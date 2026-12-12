@@ -204,11 +204,14 @@ func (r *unitcheckerFactAnalyzerRunner) RunPackageFactAnalyzer(
 		return diagnostics, nil
 	}
 	var exitErr *exec.ExitError
+	// go vet vets nothing when any package fails to load, and vets only
+	// the test variant of a package whose test files fail, so after a
+	// load with package errors its output is incomplete.
+	if errors.As(runErr, &exitErr) && exitErr.ExitCode() == 1 && request.PackageErrors {
+		return nil, ErrPackageFactAnalyzerIncomplete
+	}
 	if errors.As(runErr, &exitErr) && exitErr.ExitCode() == 1 && len(diagnostics) > 0 {
 		return diagnostics, nil
-	}
-	if errors.As(runErr, &exitErr) && exitErr.ExitCode() == 1 && request.PackageErrors {
-		return []PackageFactAnalyzerDiagnostic{}, nil
 	}
 	message := strings.TrimSpace(string(stderr))
 	if message == "" {
@@ -462,6 +465,14 @@ func unitcheckerEnvironment(options PackageLoadOptions) []string {
 		}
 	}
 	values[UnitcheckerModeEnvironment] = UnitcheckerPrintfIdentity
+	// As go/packages does, PWD names the load directory: without it, the go
+	// command resolves a directory reached through a symlink to its real
+	// path, and vet then names files that match no retained source. A load
+	// request's directory is always absolute; the go command would ignore
+	// a PWD that is not.
+	if filepath.IsAbs(options.Dir) {
+		values["PWD"] = options.Dir
+	}
 	names := make([]string, 0, len(values))
 	for name := range values {
 		names = append(names, name)

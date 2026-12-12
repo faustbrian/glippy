@@ -490,6 +490,8 @@ the documented compatibility policy.
 - [test-never-reaches-package](#test-never-reaches-package)
 - [test-os-call-not-t-method](#test-os-call-not-t-method)
 - [test-pairing](#test-pairing)
+- [testify-error-equality](#testify-error-equality)
+- [testify-expected-actual](#testify-expected-actual)
 - [testing-goroutine-call](#testing-goroutine-call)
 - [text-template-response](#text-template-response)
 - [time-after-in-loop](#time-after-in-loop)
@@ -11445,17 +11447,20 @@ _ = New(1)
 
 ## goroutine-test-termination
 
-detects FailNow, Fatal, and Skip calls in goroutines started by any function
+detects FailNow, Fatal, Skip and testify require calls in goroutines started by any function
 
-Why it matters: `Fatal` and `Skip` stop only the calling goroutine, so the test runs on with invalid
-state.
+Why it matters: `Fatal`, `Skip` and testify `require` stop only the calling goroutine, so the test
+runs on with invalid state.
 
 FailNow, Fatal, Fatalf, SkipNow, Skip, and Skipf on testing.T, testing.B, and testing.F stop only
 the goroutine that calls them, so calling them from a goroutine lets the test run on with invalid
 state. The go vet analyzer behind testing-goroutine-call only looks at goroutines started in
 functions that declare a *testing.T or *testing.B parameter. This rule reports the rest, as
 Staticcheck SA2002 does: goroutines started in helpers, methods, and fuzz targets, and calls through
-a receiver such as s.t.Fatal().
+a receiver such as s.t.Fatal(). It also reports calls to testify's require package and
+require.Assertions methods in any goroutine, since they call FailNow when the assertion fails, as
+golangci-lint's testifylint go-require check does, together with assert's FailNow and FailNowf, a go
+statement that starts such a call directly, and goroutines started with sync.WaitGroup.Go.
 
 - Default severity: `warn`
 - Presets: `suspicious`
@@ -11489,10 +11494,20 @@ None.
   declaration, whose function the go vet analyzer resolves from syntax. With testing-goroutine-call
   turned off, those calls are not reported.
 - A go statement inside a function that a test starts with go, such as go s.run() where run starts
-  its own goroutine, can be reported by both rules, because the go vet analyzer also reads nested
-  goroutines of the function it follows.
+  its own goroutine, a WaitGroup.Go call inside a declared function a test starts with go, such as
+  go helper(), and one inside a function literal passed to a function of another package that a go
+  statement starts, such as go otherpkg.Run(func() { wg.Go(...) }), can be reported by both rules,
+  because the go vet analyzer also reads nested goroutines and function literals of the function it
+  follows. A WaitGroup.Go call nested in a function literal the analyzer follows is left to it,
+  unless a testing Run lies in between, where the analyzer stops.
 - Calls through the testing.TB interface are not reported, because the callee is not static.
-- Each goroutine is reported once per method name, at the go statement.
+- Any exported function of github.com/stretchr/testify/require other than New, any method of
+  require.Assertions, including those a testify suite's Require() returns, and assert's FailNow and
+  FailNowf, as functions or as methods of assert.Assertions, including a suite's promoted
+  s.FailNow(), count as calling FailNow; other assertion packages are not recognized.
+- Goroutines started with (*sync.WaitGroup).Go are followed like go statements; testifylint's check
+  of HTTP handler functions is not ported.
+- Each goroutine is reported once per method name, at the go statement or WaitGroup.Go call.
 
 ### Example: Report failures back to the test goroutine
 
@@ -31495,8 +31510,8 @@ None.
 - The parent is a local variable or parameter of type *testing.T, *testing.B, or testing.TB declared
   outside the literal; a testing value reached through a struct field, such as a suite's s.t, is not
   reported.
-- Calls inside a function literal started by a go statement are left to goroutine-test-termination,
-  which reports them for any test value.
+- Calls inside a function literal started by a go statement or passed directly to WaitGroup.Go are
+  left to goroutine-test-termination, which reports them for any test value.
 - Helpers that receive the parent and call FailNow are not followed, except testify's require
   package functions with the parent as their first argument, and methods of *require.Assertions
   values declared outside the subtest and not assigned inside it, which always do.
@@ -31571,8 +31586,8 @@ None.
   output.
 - Any call that takes the parent as an argument is reported, including a helper that only reads its
   name; other uses, such as storing the parent in a variable, are not.
-- Uses inside a function literal started by a go statement or passed to the parent's Cleanup are not
-  reported.
+- Uses inside a function literal started by a go statement or WaitGroup.Go, or passed to the
+  parent's Cleanup, are not reported.
 - No fix is offered.
 
 ### Example: Report through the subtest
@@ -32549,6 +32564,131 @@ func Parse(input string) (Value, error) { ... }
 func Parse(input string) (Value, error) { ... }
 // parse_test.go
 func TestParse(t *testing.T) { ... }
+```
+
+## testify-error-equality
+
+detects testify equality assertions on errors
+
+Why it matters: comparing errors by value fails once the code wraps them, while ErrorIs follows the
+chain.
+
+assert.Equal(t, ErrNotFound, err) compares errors with ObjectsAreEqual, which fails as soon as the
+code wraps the error with fmt.Errorf("load: %w", err), although the test means to check that the
+error is ErrNotFound. assert.ErrorIs follows the wrap chain. Comparing an error with nil through
+Equal also prints a less useful message than NoError or Error. The rule is adapted from
+golangci-lint's testifylint error-is-as and error-nil checks, for equality assertions. It reports a
+call to Equal, EqualValues, Exactly, NotEqual or NotEqualValues, or their f variants, of testify's
+assert or require package or of their Assertions, whose two compared values both have interface
+types that implement error, such as error itself, or one of which is nil and the other such an
+error. Only the equality form of testifylint's error-nil check is ported, and the check of two
+errors compared by value is glippy's own: testifylint's error-is-as reports misuse of Error, NoError
+and True with errors.Is instead.
+
+- Default severity: `warn`
+- Presets: `suspicious`
+- Minimum Go: `1.25`
+- Analysis tier: types
+- Node interests: `call-expr`
+- Dependency syntax: not required
+- Effect facts: not required
+- Generated files: excluded
+- Type-error packages: excluded
+- Target matrix: union
+- Categories: `suspicious`, `correctness`
+
+### Fixes
+
+None.
+
+### Configuration
+
+None.
+
+### Known limitations
+
+- Errors compared as any or another interface that does not implement error, values of concrete
+  error types, which cannot hold a wrapped error, and values of type parameters constrained by
+  error, which may be instantiated with one, are not reported.
+- testifylint's other error checks, such as Nil(t, err), Error(t, err, target), True(t,
+  errors.Is(err, target)) and ErrorIs(t, err, nil), are not ported.
+- No fix is offered, because ErrorIs and Equal differ for errors that are equal but not in each
+  other's chain, such as two values of a comparable struct error type.
+
+### Example: Check the error chain
+
+**Incorrect**
+
+```go
+assert.Equal(t, ErrNotFound, err)
+```
+
+**Correct**
+
+```go
+assert.ErrorIs(t, err, ErrNotFound)
+```
+
+## testify-expected-actual
+
+detects testify comparisons with the expected and actual values swapped
+
+Why it matters: testify labels its arguments as expected then actual, so swapped arguments print a
+misleading failure.
+
+testify's comparisons, such as assert.Equal(t, expected, actual), take the expected value first, and
+the failure message labels the two values that way. Passing a literal or constant as the actual
+value and the computed value as the expected one makes Equal and its relatives print a misleading
+failure, expected: <the result>, actual: <the literal>, and makes InEpsilon measure the relative
+error against the wrong value. The rule is adapted from golangci-lint's testifylint expected-actual
+check. It reports a call to Equal, EqualValues, Exactly, EqualExportedValues, NotEqual,
+NotEqualValues, Same, NotSame, InDelta, InDeltaSlice, InDeltaMapValues, InEpsilon, InEpsilonSlice,
+IsType, IsNotType, WithinDuration, JSONEq or YAMLEq, or their f variants, of testify's assert or
+require package or of their Assertions, whose actual argument is a constant, nil, or a composite
+literal or conversion built only from them, and whose expected argument is not.
+
+- Default severity: `warn`
+- Presets: `suspicious`
+- Minimum Go: `1.25`
+- Analysis tier: types
+- Node interests: `call-expr`
+- Dependency syntax: not required
+- Effect facts: not required
+- Generated files: excluded
+- Type-error packages: excluded
+- Target matrix: union
+- Categories: `suspicious`, `maintainability`
+
+### Fixes
+
+None.
+
+### Configuration
+
+None.
+
+### Known limitations
+
+- Only constants, nil, and composite literals, address-taken composite literals and conversions
+  built from them, including map keys, count as expected values. testifylint also counts any
+  composite literal, time.Date, and a value, its dereference or its len whose name matches its
+  expected-name pattern such as want; in turn this rule counts conversions to any type and constant
+  builtin calls, which testifylint does not.
+- No fix is offered, although swapping the arguments is usually right, because the arguments may
+  have side effects whose order the swap changes.
+
+### Example: Pass the expected value first
+
+**Incorrect**
+
+```go
+assert.Equal(t, got, 3)
+```
+
+**Correct**
+
+```go
+assert.Equal(t, 3, got)
 ```
 
 ## testing-goroutine-call

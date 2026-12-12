@@ -517,6 +517,8 @@ rule sync-pool-non-pointer: warn (profile strict)
 rule tautological-comparison: warn (profile strict)
 rule tautological-test-assertion: warn (profile strict)
 rule temporary-variable-swap: warn (profile strict)
+rule testify-error-equality: warn (profile strict)
+rule testify-expected-actual: warn (profile strict)
 rule testing-goroutine-call: warn (profile strict)
 rule text-template-response: warn (profile strict)
 rule time-after-in-loop: warn (profile strict)
@@ -581,8 +583,8 @@ rule yoda-condition: warn (profile strict)
 rule zero-regexp-match-limit: warn (profile strict)
 rule zero-replace-count: warn (profile strict)
 maximum analysis tier: SSA
-generated files: readable; writes refused; enabled rules eligible=6/328
-type errors: enabled rules eligible=5/328
+generated files: readable; writes refused; enabled rules eligible=6/330
+type errors: enabled rules eligible=5/330
 test files: included through package selection
 testdata and fixtures: excluded unless explicitly selected
 vendor: excluded from recursive discovery
@@ -921,6 +923,8 @@ rule tautological-test-assertion: warn (profile pedantic)
 rule temporary-variable-swap: warn (profile pedantic)
 rule test-context-not-t-context: warn (profile pedantic)
 rule test-failure-omits-value: warn (profile pedantic)
+rule testify-error-equality: warn (profile pedantic)
+rule testify-expected-actual: warn (profile pedantic)
 rule testing-goroutine-call: warn (profile pedantic)
 rule text-template-response: warn (profile pedantic)
 rule time-after-in-loop: warn (profile pedantic)
@@ -990,8 +994,8 @@ rule yoda-condition: warn (profile pedantic)
 rule zero-regexp-match-limit: warn (profile pedantic)
 rule zero-replace-count: warn (profile pedantic)
 maximum analysis tier: SSA
-generated files: readable; writes refused; enabled rules eligible=6/361
-type errors: enabled rules eligible=5/361
+generated files: readable; writes refused; enabled rules eligible=6/363
+type errors: enabled rules eligible=5/363
 test files: included through package selection
 testdata and fixtures: excluded unless explicitly selected
 vendor: excluded from recursive discovery

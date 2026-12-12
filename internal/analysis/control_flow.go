@@ -164,7 +164,7 @@ func RunControlFlow(
 					callIsTestingFailure,
 					shared,
 				)
-				ruleStarted := beginStatisticsMeasurement(statistics)
+				ruleStarted := beginRuleMeasurement(statistics)
 				findings, err := active.rule.RunControlFlow(ruleContext)
 				statistics.recordRule(
 					active.metadata.ID,

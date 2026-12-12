@@ -7,6 +7,7 @@ import (
 	"go/parser"
 	"go/token"
 	"reflect"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -150,18 +151,53 @@ func TestLoadParsedKeepsInvalidBuildConstraintProblem(t *testing.T) {
 	}
 }
 
-func TestLoadParsedKeepsLoadErrorForCarriageReturnInLiteral(t *testing.T) {
+func TestLoadParsedAcceptsCarriageReturnInLiteral(t *testing.T) {
 	t.Parallel()
 
 	// The Go scanner accepts a raw carriage return inside an interpreted
-	// string, but Load's quoted-literal scan does not.
-	input := []byte("package project\n\nvar value = \"a\rb\"\n")
-	want, wantErr := source.Load("/project/source.go", input)
+	// string or rune literal.
+	input := []byte("package project\n\nvar value = \"a\rb\"\n\nvar char = '\r'\n")
+	want, err := source.Load("/project/source.go", input)
+	if err != nil {
+		t.Fatalf("Load() error = %v", err)
+	}
 	got, err := source.LoadParsed("/project/source.go", input, parseForPackages(t, input))
-	if err == nil || wantErr == nil || err.Error() != wantErr.Error() {
-		t.Fatalf("LoadParsed() error = %v, want Load() error %v", err, wantErr)
+	if err != nil {
+		t.Fatalf("LoadParsed() error = %v", err)
 	}
 	assertSameSourceUnit(t, got, want)
+	if !got.CanFormat() {
+		t.Fatal("CanFormat() = false for valid Go")
+	}
+	var literals []string
+	for _, item := range got.Tokens() {
+		if item.Kind == token.STRING || item.Kind == token.CHAR {
+			literals = append(literals, item.Raw)
+		}
+	}
+	if wantLiterals := []string{"\"a\rb\"", "'\r'"}; !slices.Equal(literals, wantLiterals) {
+		t.Fatalf("literal tokens = %q, want %q", literals, wantLiterals)
+	}
+}
+
+func TestLoadRejectsEscapedNewlineInLiteral(t *testing.T) {
+	t.Parallel()
+
+	input := []byte("package project\n\nvar value = \"a\\\nb\"\n")
+	file, err := source.Load("/project/source.go", input)
+	if err == nil {
+		t.Fatal("Load() accepted a newline after an escape inside a string")
+	}
+	// The string token stops at the newline, as the Go scanner's does, so
+	// the diagnostic view holds no overlapping token.
+	if strings.Contains(err.Error(), "overlapping") {
+		t.Fatalf("Load() error = %v, want the scanner's error", err)
+	}
+	for _, item := range file.Tokens() {
+		if item.Kind == token.STRING && strings.Contains(item.Raw, "\n") {
+			t.Fatalf("string token %q runs past the newline", item.Raw)
+		}
+	}
 }
 
 func TestLoadParsedRejectsMissingSyntaxAndOversizedInput(t *testing.T) {
