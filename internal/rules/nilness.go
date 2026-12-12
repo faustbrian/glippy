@@ -148,8 +148,10 @@ func (nilnessRule) RunSSA(ctx *SSAContext) ([]Finding, error) {
 // dominating length check, such as `len(s) > 0 && s[0] == 1`, shows the
 // slice is not empty. A nil slice has length zero, so that code cannot run.
 // The check and the index must name the same variable in source and read
-// the same SSA value, or both a nil constant, which SSA gives every use its
-// own copy of.
+// the same SSA value, or both a nil constant. SSA shares the nil constant a
+// lifted zero value becomes among the uses one definition reaches, but a
+// literal nil gets its own, so two nil constants of identical type count
+// as the same slice.
 func dropLengthCheckedIndexes(ctx *SSAContext, findings []Finding) ([]Finding, error) {
 	indexed := false
 	for _, finding := range findings {
@@ -665,9 +667,14 @@ func dropRepeatedDereferences(ctx *SSAContext, findings []Finding) ([]Finding, e
 	}
 	function := ctx.Function()
 	filename := ctx.FileSet().PositionFor(function.Pos(), false).Filename
-	// repeated says, by start offset, whether every dereference there that
-	// nilness could report repeats a dominating one.
-	repeated := make(map[int]bool)
+	// offsets tallies, by start offset, the dereferences there that nilness
+	// could report: whether the first repeats a dominating one, and
+	// whether all later ones do.
+	type tally struct {
+		first, rest bool
+		count int
+	}
+	offsets := make(map[int]tally)
 	for _, block := range function.Blocks {
 		for _, instruction := range block.Instrs {
 			operand := dereferencedOperand(instruction)
@@ -684,16 +691,31 @@ func dropRepeatedDereferences(ctx *SSAContext, findings []Finding) ([]Finding, e
 				return nil, err
 			}
 			repeats := dereferencedBefore(instruction, operand)
-			if known, seen := repeated[range_.Start]; seen {
-				repeats = repeats && known
+			counted := offsets[range_.Start]
+			if counted.count == 0 {
+				counted.first, counted.rest = repeats, true
+			} else {
+				counted.rest = counted.rest && repeats
 			}
-			repeated[range_.Start] = repeats
+			counted.count++
+			offsets[range_.Start] = counted
 		}
 	}
 	kept := findings[:0]
+	seen := make(map[int]bool)
 	for _, finding := range findings {
-		if repeated[finding.Range.Start] {
+		counted := offsets[finding.Range.Start]
+		switch {
+		case counted.count > 0 && counted.first && counted.rest:
+			// Every dereference here repeats one that runs before.
 			continue
+		case counted.count > 1 && counted.rest:
+			// A compound assignment, as `*x += 1` or `x.f++`, loads and
+			// stores at one token: only its first dereference can see nil.
+			if seen[finding.Range.Start] {
+				continue
+			}
+			seen[finding.Range.Start] = true
 		}
 		kept = append(kept, finding)
 	}
