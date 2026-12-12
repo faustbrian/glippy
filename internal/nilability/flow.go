@@ -44,6 +44,8 @@ type flow struct {
 	// copies caches, by local, the whole store that makes it a copy of a
 	// struct value, nil for a local that is not one.
 	copies map[*ssa.Alloc]*ssa.Store
+	// merges caches nearestMerge by block.
+	merges map[*ssa.BasicBlock]*ssa.BasicBlock
 	// stale caches redefinedBetween.
 	stale map[staleKey]bool
 	function *ssa.Function
@@ -936,6 +938,9 @@ func isFlagConst(value ssa.Value) bool {
 // observed flag is a constant of the other value cannot have been taken.
 func (f *flow) feasibleEdges(block *ssa.BasicBlock, current *facts) []bool {
 	var feasible []bool
+	if narrowed, found := current.narrowed[block]; found {
+		feasible = slices.Clone(narrowed)
+	}
 	for _, flag := range f.flagPhis()[block] {
 		fact, observed := current.truth[flag]
 		if !observed {
@@ -1285,12 +1290,39 @@ func (f *flow) correlateMerge(block *ssa.BasicBlock, before, refined *facts) {
 	if refined.dead {
 		return
 	}
-	merge := f.nearestMerge(block)
-	if merge == nil || len(merge.Preds) > maxCorrelatedEdges {
-		return
-	}
 	learned := learnedFacts(before, refined)
 	if learned.empty() {
+		return
+	}
+	// The nearest merge, and the merge of each Phi the branch learned
+	// about, however far above the branch it is.
+	var merges []*ssa.BasicBlock
+	if merge := f.nearestMerge(block); merge != nil {
+		merges = append(merges, merge)
+	}
+	for _, value := range learned.values() {
+		phi, isPhi := value.(*ssa.Phi)
+		if isPhi &&
+			!slices.Contains(merges, phi.Block()) &&
+			f.dominates(phi.Block(), block) {
+			merges = append(merges, phi.Block())
+		}
+	}
+	for index, merge := range merges {
+		if index == maxCorrelatedMerges || refined.dead {
+			return
+		}
+		f.correlateAt(merge, learned, refined)
+	}
+}
+
+// maxCorrelatedMerges bounds the merges one branch edge correlates.
+const maxCorrelatedMerges = 4
+
+// correlateAt drops the edges into merge that learned rules out, and adds
+// to refined what every remaining edge knows.
+func (f *flow) correlateAt(merge *ssa.BasicBlock, learned learned, refined *facts) {
+	if len(merge.Preds) > maxCorrelatedEdges {
 		return
 	}
 	var survivors []*facts
@@ -1329,32 +1361,34 @@ func (f *flow) correlateMerge(block *ssa.BasicBlock, before, refined *facts) {
 	for value := range survivors[0].nonNil {
 		if allNonNil(survivors[1:], value) {
 			refined.setNonNil(value)
-		}
-	}
-	for _, instruction := range merge.Instrs {
-		phi, isPhi := instruction.(*ssa.Phi)
-		if !isPhi {
-			break
-		}
-		if !nilCapable(phi.Type()) {
-			continue
-		}
-		nonNil := true
-		for position, observed := range survivors {
-			if !knownNonNil(phi.Edges[operands[position]], observed) {
-				nonNil = false
-				break
+			if !allSure(survivors, value) {
+				refined.markUnsure(value)
 			}
 		}
-		if nonNil {
-			refined.setNonNil(phi)
-		}
 	}
+	feasible := make([]bool, len(merge.Preds))
+	for _, index := range operands {
+		feasible[index] = true
+	}
+	refined.narrow(merge, feasible)
 }
 
 // nearestMerge returns the nearest block at or above block on its
 // dominator chain that more than one live edge enters, or nil.
 func (f *flow) nearestMerge(block *ssa.BasicBlock) *ssa.BasicBlock {
+	if f.merges == nil {
+		f.merges = make(map[*ssa.BasicBlock]*ssa.BasicBlock)
+	}
+	merge, known := f.merges[block]
+	if !known {
+		merge = f.findMerge(block)
+		f.merges[block] = merge
+	}
+	return merge
+}
+
+// findMerge walks block's dominator chain for nearestMerge.
+func (f *flow) findMerge(block *ssa.BasicBlock) *ssa.BasicBlock {
 	for index := block.Index; ; index = f.idom[index] {
 		if index < 0 || f.rpo[index] < 0 {
 			return nil
@@ -1376,25 +1410,35 @@ type learned struct {
 	truth map[ssa.Value]bool
 }
 
+// values returns every value learned names.
+func (l learned) values() []ssa.Value {
+	values := slices.Concat(l.nonNil, l.checkedNil)
+	for value := range l.truth {
+		values = append(values, value)
+	}
+	return values
+}
+
 func (l learned) empty() bool {
 	return len(l.nonNil) == 0 && len(l.checkedNil) == 0 && len(l.truth) == 0
 }
 
-// learnedFacts returns the facts refined holds that before does not.
+// learnedFacts returns the trusted facts refined holds that before does
+// not. A fact that may not hold rules out no edge, so it is left out.
 func learnedFacts(before, refined *facts) learned {
 	result := learned{truth: make(map[ssa.Value]bool)}
 	for value := range refined.nonNil {
-		if _, known := before.nonNil[value]; !known {
+		if _, known := before.nonNil[value]; !known && refined.sure(value) {
 			result.nonNil = append(result.nonNil, value)
 		}
 	}
 	for value := range refined.checkedNil {
-		if _, known := before.checkedNil[value]; !known {
+		if _, known := before.checkedNil[value]; !known && refined.sure(value) {
 			result.checkedNil = append(result.checkedNil, value)
 		}
 	}
 	for value, fact := range refined.truth {
-		if _, known := before.truth[value]; !known {
+		if _, known := before.truth[value]; !known && refined.sure(value) {
 			result.truth[value] = fact.value
 		}
 	}
@@ -1421,7 +1465,7 @@ func (f *flow) observeLearned(edge *facts, learned learned, merge *ssa.BasicBloc
 		if isNilConst(operand) {
 			return false
 		}
-		if _, checked := edge.checkedNil[operand]; checked {
+		if _, checked := edge.checkedNil[operand]; checked && edge.sure(operand) {
 			return false
 		}
 		edge.setNonNil(operand)
@@ -1431,7 +1475,10 @@ func (f *flow) observeLearned(edge *facts, learned learned, merge *ssa.BasicBloc
 		if !visible {
 			continue
 		}
-		if knownNonNil(operand, edge) {
+		if madeNonNil(operand) {
+			return false
+		}
+		if _, nonNil := edge.nonNil[operand]; nonNil && edge.sure(operand) {
 			return false
 		}
 	}
@@ -1446,7 +1493,7 @@ func (f *flow) observeLearned(edge *facts, learned learned, merge *ssa.BasicBloc
 			}
 			continue
 		}
-		if known, isKnown := edge.boolValue(operand); isKnown {
+		if known, isKnown := edge.boolValue(operand); isKnown && edge.sure(operand) {
 			if known != truth {
 				return false
 			}
@@ -1469,18 +1516,25 @@ func (f *flow) definedAbove(value ssa.Value, merge *ssa.BasicBlock) bool {
 	return f.guardDominates(value, merge)
 }
 
-// knownNonNil reports whether value is non-nil where edge holds, from the
-// facts or because it makes a new object. Facts are computed before
-// definitions are solved, so a definition's state cannot be read here.
-func knownNonNil(value ssa.Value, edge *facts) bool {
-	if _, nonNil := edge.nonNil[value]; nonNil {
-		return true
-	}
+// madeNonNil reports whether value makes a new object, so it is never
+// nil. Facts are computed before definitions are solved, so a
+// definition's state cannot be read here.
+func madeNonNil(value ssa.Value) bool {
 	switch value.(type) {
 	case *ssa.Alloc, *ssa.MakeMap, *ssa.MakeChan, *ssa.MakeClosure, *ssa.MakeSlice:
 		return true
 	}
 	return false
+}
+
+// allSure reports whether every one of edges trusts its fact about value.
+func allSure(edges []*facts, value ssa.Value) bool {
+	for _, edge := range edges {
+		if !edge.sure(value) {
+			return false
+		}
+	}
+	return true
 }
 
 // allNonNil reports whether every one of edges knows value is not nil.
@@ -1543,7 +1597,8 @@ func (f *flow) lookup(value ssa.Value, current *facts) Value {
 	}
 	// A Phi whose merge some observed bools narrow to fewer edges is the
 	// join of those edges alone.
-	if phi, isPhi := value.(*ssa.Phi); isPhi && !f.narrowing && len(current.truth) != 0 {
+	if phi, isPhi := value.(*ssa.Phi);
+		isPhi && !f.narrowing && (len(current.truth) != 0 || len(current.narrowed) != 0) {
 		if feasible := f.feasibleEdges(phi.Block(), current); feasible != nil {
 			f.narrowing = true
 			joined := f.joinPhiOver(phi, feasible)
@@ -2291,12 +2346,18 @@ func (f *flow) refineNil(
 		current.pass(operand)
 		if nilCapable(operand.Type()) {
 			current.setCheckedNil(operand, pos)
+			if f.untrusted || throughInterface {
+				current.markUnsure(operand)
+			}
 		}
 		f.applyNilErrorConditions(operand, current, pos)
 	} else {
 		current.fail(operand, Origin{Kind: GuardFailed, Pos: pos})
 		if nilCapable(operand.Type()) {
 			current.setNonNil(operand)
+			if f.untrusted || throughInterface {
+				current.markUnsure(operand)
+			}
 		}
 	}
 	if source, forwarded := f.forwardedSource(operand); forwarded {
@@ -2376,6 +2437,9 @@ func (f *flow) refineBool(value ssa.Value, truth bool, current *facts, pos token
 		f.refineBool(source, truth, current, pos)
 	}
 	current.setTruth(value, truth, pos)
+	if f.untrusted {
+		current.markUnsure(value)
+	}
 	if !truth {
 		return
 	}
@@ -2387,6 +2451,9 @@ func (f *flow) refineBool(value ssa.Value, truth bool, current *facts, pos token
 	if lookup, isLookup := extract.Tuple.(*ssa.Lookup); isLookup && lookup.CommaOk {
 		if _, isMap := lookup.X.Type().Underlying().(*types.Map); isMap {
 			current.setNonNil(lookup.X)
+			if f.untrusted {
+				current.markUnsure(lookup.X)
+			}
 		}
 		return
 	}
@@ -2396,6 +2463,9 @@ func (f *flow) refineBool(value ssa.Value, truth bool, current *facts, pos token
 	}
 	if asserted := extractOf(assertion, 0); asserted != nil {
 		current.setNonNil(asserted)
+		if f.untrusted {
+			current.markUnsure(asserted)
+		}
 	}
 }
 

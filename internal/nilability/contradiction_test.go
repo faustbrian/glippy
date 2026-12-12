@@ -134,6 +134,47 @@ func reachedAfterInferredTrue() {
 
 func isLike(err, target error) bool { return err != nil }
 
+func touch() {}
+
+func reachedRecheckAfterSeeThroughMerged(err error, c bool) {
+	requireNil(err)
+	if c {
+		touch()
+	}
+	if err != nil {
+		use(1)
+	}
+}
+
+func reachedRecheckAfterDiscardedMerged(p *T, c bool) {
+	assertNil(p)
+	if c {
+		touch()
+	}
+	if p != nil {
+		use(1)
+	}
+}
+
+func reachedAfterInferredTrueMerged(c bool) {
+	if c {
+		touch()
+	}
+	if valid(nil) {
+		use(1)
+	}
+}
+
+func reachedAfterConditionalMerged(target error, c bool) {
+	var err error
+	if c {
+		touch()
+	}
+	if isLike(err, target) {
+		use(1)
+	}
+}
+
 func reachedAfterConditional(target error) {
 	var err error
 	if isLike(err, target) {
@@ -218,6 +259,10 @@ func reachedAfterConditional(target error) {
 			"reachedRecheckAfterDiscarded": true,
 			"reachedAfterInferredTrue": true,
 			"reachedAfterConditional": true,
+			"reachedRecheckAfterSeeThroughMerged": true,
+			"reachedRecheckAfterDiscardedMerged": true,
+			"reachedAfterInferredTrueMerged": true,
+			"reachedAfterConditionalMerged": true,
 		} {
 		function := pkg.Func(name)
 		analyzed := Analyze(function, solved)
