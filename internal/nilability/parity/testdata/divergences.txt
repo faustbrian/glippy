@@ -571,4 +571,3 @@ extra structinitv2/paramfield/paramfield.go:136 nil-field-access N19: the fixtur
 extra structinitv2/limitations/limitations.go:159 nil-field-access N19: the fixture marks this as a NilAway false negative; the callee leaves the field nil here
 extra structinitv2/limitations/limitations_deepwrite.go:86 nil-field-access N19: the fixture marks this as a NilAway false negative; the callee leaves the field nil here
 extra structinitv2/paramsideeffect/transitive.go:115 nil-field-access N19: the fixture marks this as a NilAway false negative; the callee leaves the field nil here
-extra go.uber.org/nilabletypes/nilabletypes.go:148 nil-dereference x2 N57: nilness reports the second and third loads of x, which never run; nil-flow ends a path after dereferencing a value found nil, not the nil constant an unassigned local is; DEVELOP-7349

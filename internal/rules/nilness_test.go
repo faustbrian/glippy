@@ -1579,3 +1579,138 @@ func unproven(i int, t []int) int {
 		t.Fatalf("nilness lines = %v, want %v", lines, want)
 	}
 }
+
+// TestNilnessReportsOnlyFirstOfRepeatedDereferences checks that a
+// dereference an earlier dereference of the same value dominates is not
+// reported: the first panics when the value is nil (DEVELOP-7349). Each
+// line marked "want N" has N findings, and one also marked "col C" has its
+// finding at column C, the first dereference there.
+func TestNilnessReportsOnlyFirstOfRepeatedDereferences(t *testing.T) {
+	t.Parallel()
+
+	root, path := writeNilnessModule(
+		t,
+		`package sample
+
+type node struct{ value int }
+
+func nested() node {
+	var x *node
+	return (*(&(*(&(*x))))) // want 1 col 18
+}
+
+func separate(c bool) int {
+	var first, second *node
+	if c {
+		return first.value // want 1
+	}
+	return second.value // want 1
+}
+
+type pair struct{ a, b int }
+
+func fields() int {
+	var x *pair
+	a := x.a // want 1
+	b := x.b
+	return a + b
+}
+
+func indexes() int {
+	var p *[2]int
+	return p[0] + p[1] // want 1 col 10
+}
+
+func update() {
+	var x *pair
+	_ = x.a // want 1
+	x.b += 1
+}
+
+func dominated(c bool) {
+	var x *int
+	_ = *x // want 1
+	if c {
+		_ = *x
+	}
+}
+
+func compound() {
+	var x *int
+	*x += 1 // want 1
+}
+
+func increment() {
+	var x *pair
+	x.a++ // want 1
+}
+
+func checked(p *int, c bool) {
+	if p == nil {
+		_ = *p // want 1
+		if c {
+			_ = *p
+		}
+	}
+}
+
+func siblings(p *int, c bool) {
+	if p == nil {
+		if c {
+			_ = *p // want 1
+		} else {
+			_ = *p // want 1
+		}
+	}
+}
+`,
+	)
+	registry, err := rules.NewDefaultRegistry()
+	if err != nil {
+		t.Fatal(err)
+	}
+	result, err := analysis.RunPackages(
+		context.Background(),
+		registry,
+		analysis.RunOptions{Preset: rules.PresetSuspicious},
+		analysis.PackageLoadOptions{Dir: root, Patterns: []string{"."}},
+	)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(result.Files) != 1 || result.Files[0].Path != path {
+		t.Fatalf("RunPackages() files = %#v", result.Files)
+	}
+	source, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := make(map[int]string)
+	for index, line := range strings.Split(string(source), "\n") {
+		_, marker, found := strings.Cut(line, "// want ")
+		if found {
+			want[index + 1] = marker
+		}
+	}
+	counts := make(map[int]int)
+	columns := make(map[int]int)
+	for _, diagnostic := range result.Files[0].Diagnostics {
+		if diagnostic.RuleID != "nilness" {
+			continue
+		}
+		before := string(source[:diagnostic.Range.Start])
+		line := 1 + strings.Count(before, "\n")
+		counts[line]++
+		columns[line] = diagnostic.Range.Start - strings.LastIndex(before, "\n")
+	}
+	got := make(map[int]string)
+	for line, count := range counts {
+		got[line] = fmt.Sprint(count)
+		if strings.Contains(want[line], " col ") {
+			got[line] += fmt.Sprintf(" col %d", columns[line])
+		}
+	}
+	if !reflect.DeepEqual(got, want) {
+		t.Fatalf("nilness findings by line = %v, want %v", got, want)
+	}
+}

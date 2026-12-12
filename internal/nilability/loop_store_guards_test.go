@@ -9,8 +9,9 @@ import (
 
 // TestLoopStoreGuards checks that a value a loop-carried store put in a
 // global, field or lazily initialized map entry keeps no guard from an
-// earlier iteration: the guard's value in this iteration says nothing about
-// the stored one (DEVELOP-7340).
+// earlier iteration, and that the read's checks of a stored value a later
+// iteration defines again do not refine it: the value in this iteration
+// says nothing about the stored one (DEVELOP-7340, DEVELOP-7351).
 func TestLoopStoreGuards(t *testing.T) {
 	body := `
 var g *T
@@ -214,6 +215,156 @@ func reportedFieldStoredInEarlierOuterIteration(b *box, m map[int]*T, kss [][]in
 	return s
 }
 
+func reportedReadBeforeGuardForwarded(m map[int]*T, ks []int) int {
+	g = &T{}
+	s := 0
+	for _, k := range ks {
+		if g == nil {
+			s--
+		}
+		v, ok := m[k]
+		if ok {
+			s += g.f
+		}
+		var x *T
+		if ok {
+			x = v
+		}
+		g = x
+	}
+	return s
+}
+
+func silentGuardBeforeConditionalStore(m map[int]*T, k int, c bool) int {
+	g = &T{}
+	v, ok := m[k]
+	var x *T
+	if ok {
+		x = v
+	}
+	if c {
+		g = x
+	}
+	if ok {
+		return g.f
+	}
+	return 0
+}
+
+func reportedFieldReadBeforeGuardForwarded(b *box, m map[int]*T, ks []int) int {
+	b.p = &T{}
+	s := 0
+	for _, k := range ks {
+		if b.p == nil {
+			s--
+		}
+		v, ok := m[k]
+		if ok {
+			s += b.p.f
+		}
+		var x *T
+		if ok {
+			x = v
+		}
+		b.p = x
+	}
+	return s
+}
+
+func reportedLazyMapReadBeforeGuardForwarded(lazy, m map[int]*T, ks []int) int {
+	if _, found := lazy[0]; !found {
+		lazy[0] = &T{}
+	}
+	s := 0
+	for _, k := range ks {
+		if lazy[0] == nil {
+			s--
+		}
+		v, ok := m[k]
+		if ok {
+			s += lazy[0].f
+		}
+		var x *T
+		if ok {
+			x = v
+		}
+		lazy[0] = x
+	}
+	return s
+}
+
+func reportedAheadStoreCheckedInLaterIteration(ks []int, y *T) int {
+	g = &T{}
+	s := 0
+	for _, k := range ks {
+		x := y
+		if k > 7 {
+			x = nil
+		}
+		if k > 5 {
+			g = x
+		}
+		if x != nil {
+			s += g.f
+		}
+	}
+	return s
+}
+
+func silentAheadStoreOfValueFromBeforeLoop(ks []int, x *T) int {
+	g = &T{}
+	s := 0
+	for _, k := range ks {
+		if k > 5 {
+			g = x
+		}
+		if x != nil {
+			s += g.f
+		}
+	}
+	return s
+}
+
+var h *T
+
+func silentAheadStoreOfForwardedGlobal(ks []int) int {
+	var v *T
+	if len(ks) > 3 {
+		v = &T{}
+	}
+	h = v
+	g = &T{}
+	s := 0
+	for _, k := range ks {
+		x := h
+		if k > 5 {
+			g = x
+		}
+		if x != nil {
+			s += g.f
+		}
+	}
+	return s
+}
+
+func silentAheadStoreOfInstructionFromBeforeLoop(ks []int) int {
+	var x *T
+	if len(ks) > 3 {
+		x = &T{}
+	}
+	g = &T{}
+	s := 0
+	for _, k := range ks {
+		if k > 5 {
+			g = x
+		}
+		if x != nil {
+			s += g.f
+		}
+	}
+	return s
+}
+
 func silentGuardDefinedBeforeLoop(m map[int]*T, ks []int) int {
 	v, ok := m[0]
 	g = &T{}
@@ -322,6 +473,14 @@ func silentResetInOuterLoop(m map[int]*T, ks [][]int) int {
 			"reportedFieldStoredInEarlierIteration": true,
 			"reportedGlobalCheckedBeforeStore": true,
 			"silentGuardDefinedBeforeLoop": false,
+			"reportedReadBeforeGuardForwarded": true,
+			"silentGuardBeforeConditionalStore": false,
+			"reportedFieldReadBeforeGuardForwarded": true,
+			"reportedLazyMapReadBeforeGuardForwarded": true,
+			"reportedAheadStoreCheckedInLaterIteration": true,
+			"silentAheadStoreOfValueFromBeforeLoop": false,
+			"silentAheadStoreOfForwardedGlobal": false,
+			"silentAheadStoreOfInstructionFromBeforeLoop": false,
 			"silentGlobalResetByCallAfterRead": false,
 			"silentFieldResetByCallInNestedLoop": false,
 			"reportedFieldStoredInEarlierOuterIteration": true,
