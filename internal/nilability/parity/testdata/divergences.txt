@@ -439,6 +439,14 @@ missed structinitv2/paramsideeffect/addrofpointerlevel.go:77#1 N3: glippy report
 missed structinitv2/returnlocal/returncallboundary.go:32#1 N3: glippy reports the nil at the call that passes it, not where the callee reads the field
 missed structinitv2/returnlocal/returncallboundary.go:43#1 N3: glippy reports the nil at the call that passes it, not where the callee reads the field
 missed structinitv2/returnerr/funcreturnwitherrors.go:257#1 N56: the callee returns its parameter, and the argument passed is non-nil
+missed go.uber.org/contracts/contracts.go:153#2 N23: NilAway reports each nil source of this dereference separately; glippy reports the dereference once
+missed go.uber.org/contracts/contracts.go:153#3 N23: NilAway reports each nil source of this dereference separately; glippy reports the dereference once
+missed go.uber.org/contracts/contracts.go:153#4 N23: NilAway reports each nil source of this dereference separately; glippy reports the dereference once
+missed go.uber.org/contracts/userdefinedfunctions.go:472#2 N23: NilAway reports each nil source of this dereference separately; glippy reports the dereference once
+missed go.uber.org/contracts/userdefinedfunctions.go:876#2 N23: NilAway reports each nil source of this dereference separately; glippy reports the dereference once
+missed go.uber.org/contracts/userdefinedfunctions.go:876#3 N23: NilAway reports each nil source of this dereference separately; glippy reports the dereference once
+missed go.uber.org/functioncontracts/functioncontracts.go:59#2 N23: NilAway reports each nil source of this dereference separately; glippy reports the dereference once
+missed go.uber.org/functioncontracts/written_contracts.go:50#2 N23: NilAway reports each nil source of this dereference separately; glippy reports the dereference once
 extra structinit/local/local.go:101 nil-field-access N11: a zero field of an unnamed struct type, which NilAway leaves as a TODO
 extra structinitv2/local/local.go:103 nil-field-access N11: a zero field of an unnamed struct type, which NilAway leaves as a TODO
 extra go.uber.org/methodimplementation/embedding/embedding.go:26 nil-dereference N3: glippy reports the nil at the call that passes it, not where the callee dereferences it
@@ -563,3 +571,4 @@ extra structinitv2/paramfield/paramfield.go:136 nil-field-access N19: the fixtur
 extra structinitv2/limitations/limitations.go:159 nil-field-access N19: the fixture marks this as a NilAway false negative; the callee leaves the field nil here
 extra structinitv2/limitations/limitations_deepwrite.go:86 nil-field-access N19: the fixture marks this as a NilAway false negative; the callee leaves the field nil here
 extra structinitv2/paramsideeffect/transitive.go:115 nil-field-access N19: the fixture marks this as a NilAway false negative; the callee leaves the field nil here
+extra go.uber.org/nilabletypes/nilabletypes.go:148 nil-dereference x2 N57: each nested dereference of the unassigned x is reported, and the fixture has no expectation for this nested form
