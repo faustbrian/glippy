@@ -7742,7 +7742,8 @@ None.
   value, or a function literal called in place, including in defer and go), is not checked, and
   neither is a Run call on a package-level test variable or on one whose address the function takes.
   A function that stops the test without being passed it, such as a method of a value that holds the
-  test or a third-party logger's Fatal, is not recognized.
+  test or a third-party logger's Fatal, is not recognized, and neither is a subtest body that stops
+  the parent test.
 - A table of pointers ranged over by more than one loop is not checked, since an earlier loop can
   change a case through its pointer.
 - Cases whose name is not a constant, or is empty, are not compared; go test numbers empty names

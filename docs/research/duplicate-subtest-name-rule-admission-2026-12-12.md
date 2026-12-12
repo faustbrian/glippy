@@ -112,7 +112,9 @@ an array table with a `continue` and a closure after the call, and
 
 A helper that stops the test without being passed it, such as a method
 of a value that holds the test or a third-party logger's `Fatal`, is not
-recognized; such a loop also stops every later case, so the test is
+recognized, and neither is a subtest body that stops the parent test,
+such as `t.SkipNow()` on the outer `t`; such a loop also stops every
+later case, and go test reports the second as a failure, so the test is
 already broken in another way.
 
 ## False-Positive Boundary
