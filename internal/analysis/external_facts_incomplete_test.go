@@ -8,6 +8,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	goanalysis "golang.org/x/tools/go/analysis"
 
@@ -31,7 +32,7 @@ func TestRunPackagesRunsExternalFactRuleInProcessWhenGoVetIsIncomplete(t *testin
 	// fails; its own files still keep their findings.
 	writeTypesFixture(t, filepath.Join(root, "tested", "tested.go"), "package tested\n\nfunc run() {}\n")
 	writeTypesFixture(t, filepath.Join(root, "tested", "tested_test.go"), "package tested\n\nvar _ int = \"text\"\n")
-	assertIncompleteVetFallsBackInProcess(
+	_ = assertIncompleteVetFallsBackInProcess(
 		t,
 		root,
 		nil,
@@ -65,14 +66,32 @@ func TestRunPackagesSkipsIllTypedCachedDependencyInProcess(t *testing.T) {
 			}
 		},
 	)
-	assertIncompleteVetFallsBackInProcess(
-		t,
-		root,
-		packageAnalyzerCacheOptions(store),
-		[]string{"healthy.go: in-process finding"},
-		"./app",
-		"./healthy",
-	)
+	run := func() analysis.StatisticsCache {
+		t.Helper()
+		return assertIncompleteVetFallsBackInProcess(
+			t,
+			root,
+			packageAnalyzerCacheOptions(store),
+			[]string{"healthy.go: in-process finding"},
+			"./app",
+			"./healthy",
+		)
+	}
+	keyed := run()
+	// A source edited just now is too recent to key, so lib is not looked
+	// up; the keyed run must have looked it up, or this test no longer
+	// covers a keyed ill-typed dependency.
+	now := time.Now()
+	if err := os.Chtimes(filepath.Join(root, "lib", "lib.go"), now, now); err != nil {
+		t.Fatal(err)
+	}
+	if unkeyed := run(); keyed.Lookups <= unkeyed.Lookups {
+		t.Fatalf(
+			"cache lookups with lib keyed = %d, with lib too recent to key = %d; lib was never keyed",
+			keyed.Lookups,
+			unkeyed.Lookups,
+		)
+	}
 }
 
 func assertIncompleteVetFallsBackInProcess(
@@ -81,7 +100,7 @@ func assertIncompleteVetFallsBackInProcess(
 	cacheOptions *analysis.PackageCacheOptions,
 	want []string,
 	patterns ...string,
-) {
+) analysis.StatisticsCache {
 	t.Helper()
 	analyzer := &goanalysis.Analyzer{
 		Name: "externalfacts",
@@ -124,10 +143,15 @@ func assertIncompleteVetFallsBackInProcess(
 			return nil, analysis.ErrPackageFactAnalyzerIncomplete
 		},
 	)
+	statistics := analysis.NewStatistics()
 	result, err := analysis.RunPackages(
 		analysis.WithPackageFactAnalyzerRunner(context.Background(), runner),
 		registry,
-		analysis.RunOptions{Preset: rules.PresetCorrectness, Cache: cacheOptions},
+		analysis.RunOptions{
+			Preset: rules.PresetCorrectness,
+			Cache: cacheOptions,
+			Statistics: statistics,
+		},
 		analysis.PackageLoadOptions{
 			Dir: root,
 			Patterns: patterns,
@@ -160,4 +184,5 @@ func assertIncompleteVetFallsBackInProcess(
 	if !slices.Equal(found, want) {
 		t.Fatalf("findings = %s, want %s", strings.Join(found, "; "), strings.Join(want, "; "))
 	}
+	return statistics.Snapshot().Cache
 }
