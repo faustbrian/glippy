@@ -24400,13 +24400,10 @@ None.
 
 - Only struct tags count as evidence that a value is stored or sent: values passed to database/sql,
   encoders or caches directly, and untagged fields of encoded structs, are not seen.
-- The field's type counts after removing pointers, slices, arrays and map values. Map keys count
-  only under a json tag, where encoding/json writes an integer key as its number; a key type with
-  MarshalText, AppendText, MarshalJSON or MarshalJSONTo on the type or its pointer is not reported,
-  because encoding/json/v2 writes it as text. The v1 API ignores MarshalJSON, MarshalJSONTo and a
-  pointer MarshalText on keys and still writes those as numbers, which is a missed case. Keys under
-  the other tags, whose encoders treat them differently, and types nested inside other named types
-  are not followed.
+- The field's type counts after removing pointers, slices, arrays and map values. Map keys are not
+  followed, although encoding/json writes an integer map key as its number unless the key type has
+  MarshalText, so a map keyed by an iota enum is a missed case; types nested inside other named
+  types are not followed either.
 - The enum type must be declared in the field's own module, and its declaring package must be in the
   load with its syntax; enums from other modules are not checked.
 - A type is an iota enum when at least two of its constants are declared in its own package and at
