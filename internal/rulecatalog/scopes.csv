@@ -340,7 +340,6 @@ package-level-cobra-command,package,reads its own package and the exported API o
 package-name-stutter,file,reads only the file it reports on
 paging-order-without-tiebreaker,package,reads its own package and the exported API of its imports
 panicking-sync-once,package,reads its own package and the exported API of its imports
-parallel-subtests-without-parallel-parent,package,reads its own package and the exported API of its imports
 parallel-test-assigns-package-variable,package,reads its own package and the exported API of its imports
 parallel-test-mutates-process-state,package,reads its own package and the exported API of its imports
 parse-without-location,package,reads its own package and the exported API of its imports

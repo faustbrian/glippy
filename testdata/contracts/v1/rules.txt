@@ -339,7 +339,6 @@ package-level-cobra-command	default=warn	presets=restriction	tier=types	fixes=no
 package-name-stutter	default=warn	presets=restriction	tier=syntax	fixes=none
 paging-order-without-tiebreaker	default=warn	presets=restriction	tier=types	fixes=none
 panicking-sync-once	default=warn	presets=restriction	tier=types	fixes=none
-parallel-subtests-without-parallel-parent	default=warn	presets=restriction	tier=types	fixes=none
 parallel-test-assigns-package-variable	default=warn	presets=restriction	tier=types	fixes=none
 parallel-test-mutates-process-state	default=warn	presets=suspicious	tier=types	fixes=none
 parse-without-location	default=warn	presets=restriction	tier=types	fixes=none

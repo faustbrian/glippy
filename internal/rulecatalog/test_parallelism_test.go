@@ -110,47 +110,6 @@ func helper(t *testing.T) {
 }
 `
 
-func TestParallelSubtestsWithoutParallelParentReportsMismatches(t *testing.T) {
-	t.Parallel()
-
-	diagnostics := runParallelismRule(t, "parallel-subtests-without-parallel-parent")
-	want := []struct {
-		key, test, message, help string
-	}{
-		{
-			"parallel-subtests-without-parallel-parent",
-			"TestSerialParent",
-			"the subtests of TestSerialParent call t.Parallel but TestSerialParent does not, so it still runs alone among the package's tests",
-			"call t.Parallel at the start of the test as well",
-		},
-		{
-			"parallel-parent-without-parallel-subtests",
-			"TestParallelParent",
-			"TestParallelParent calls t.Parallel but none of its subtests does, so they run one after another",
-			"call t.Parallel at the start of each subtest that can run in parallel",
-		},
-		{
-			"parallel-parent-without-parallel-subtests",
-			"TestTBHelper",
-			"TestTBHelper calls t.Parallel but none of its subtests does, so they run one after another",
-			"call t.Parallel at the start of each subtest that can run in parallel",
-		},
-	}
-	if len(diagnostics) != len(want) {
-		t.Fatalf("diagnostics = %#v", diagnostics)
-	}
-	for index, diagnostic := range diagnostics {
-		start := strings.Index(parallelismInput, want[index].test)
-		if diagnostic.MessageKey != want[index].key ||
-			diagnostic.Range.Start != start ||
-			diagnostic.Message != want[index].message ||
-			diagnostic.Help != want[index].help ||
-			len(diagnostic.Fixes) != 0 {
-			t.Fatalf("diagnostic[%d] = %#v, want start %d", index, diagnostic, start)
-		}
-	}
-}
-
 func TestMissingParallelTestReportsSerialTestsAndSubtests(t *testing.T) {
 	t.Parallel()
 
@@ -202,17 +161,12 @@ func TestMissingParallelTestReportsSerialTestsAndSubtests(t *testing.T) {
 	}
 }
 
-func TestParallelismRulesRequireTypes(t *testing.T) {
+func TestMissingParallelTestRequiresTypes(t *testing.T) {
 	t.Parallel()
 
-	for _, rule := range
-		[]rules.Rule{
-			rules.NewParallelSubtestsWithoutParallelParentRule(),
-			rules.NewMissingParallelTestRule(),
-		} {
-		if _, err := rule.(rules.TypesRule).RunTypes(nil, nil); err == nil {
-			t.Fatalf("%s RunTypes(nil, nil) error = nil", rule.Metadata().ID)
-		}
+	rule := rules.NewMissingParallelTestRule().(rules.TypesRule)
+	if _, err := rule.RunTypes(nil, nil); err == nil {
+		t.Fatal("RunTypes(nil, nil) error = nil")
 	}
 }
 
