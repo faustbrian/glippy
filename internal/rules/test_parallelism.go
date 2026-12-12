@@ -31,7 +31,7 @@ func (parallelSubtestsWithoutParallelParentRule) Metadata() Metadata {
 	return Metadata{
 		ID: parallelSubtestsWithoutParallelParentID,
 		Summary: "detects tests whose subtests run in parallel while the test itself does not, or the reverse",
-		Documentation: "Subtests that call t.Parallel pause until their parent test's function returns, and run in parallel only with each other unless the parent also calls t.Parallel, so the top-level test still runs alone among the package's tests. A parent that calls t.Parallel while none of its subtests do runs its subtests one after another. Either way the test is slower than its author meant. The rule is adapted from golangci-lint's tparallel check. It reports a Test function whose t.Run function literals call t.Parallel when the test does not, and, under the message key parallel-parent-without-parallel-subtests, one that calls t.Parallel and has t.Run function literals none of which does.",
+		Documentation: "Subtests that call t.Parallel pause until their parent test's function returns, and run in parallel only with each other unless the parent also calls t.Parallel, so the top-level test still runs alone among the package's tests. A parent that calls t.Parallel while none of its subtests do runs its subtests one after another. Either way the test is slower than its author meant. The rule is adapted from golangci-lint's tparallel check. It reports a Test function whose t.Run function literals call t.Parallel when the test does not and calls neither t.Setenv nor t.Chdir, and, under the message key parallel-parent-without-parallel-subtests, one that calls t.Parallel and has t.Run function literals none of which does.",
 		DefaultSeverity: SeverityWarn,
 		Presets: []Preset{PresetPedantic},
 		MinimumGoVersion: "1.25",
@@ -40,8 +40,9 @@ func (parallelSubtestsWithoutParallelParentRule) Metadata() Metadata {
 		Categories: []Category{CategoryPerformance, CategoryMaintainability},
 		KnownLimitations: []string{
 			"Only Test functions in _test.go files and the function literals they pass directly to their own t.Run are checked; a named subtest function or a helper that runs subtests is not followed.",
-			"A call to t.Parallel counts anywhere in the function's own body, outside nested function literals.",
-			"No fix is offered, because a test may stay serial on purpose, such as one that uses t.Setenv.",
+			"A call to t.Parallel counts anywhere in the function's own body, outside nested function literals; a call through a helper or a method value does not.",
+			"A test with parallel subtests is not reported when it calls t.Setenv or t.Chdir, which make t.Parallel panic, and a parallel test is not reported when any of its subtests is run by name or passes its t to a helper, which may call t.Parallel.",
+			"No fix is offered, because a test may stay serial on purpose.",
 		},
 		Examples: []Example{
 			{
@@ -66,7 +67,8 @@ func (missingParallelTestRule) Metadata() Metadata {
 		Categories: []Category{CategoryPerformance},
 		KnownLimitations: []string{
 			"Only Test functions in _test.go files and the function literals they pass directly to their own t.Run are checked; a named subtest function or a helper that runs subtests is not followed.",
-			"A call to t.Parallel, t.Setenv or t.Chdir counts anywhere in the function's own body, outside nested function literals; os.Setenv and other process-state changes do not exempt a test, see parallel-test-mutates-process-state.",
+			"A call to t.Parallel, t.Setenv or t.Chdir counts anywhere in the function's own body, outside nested function literals; one made through a helper or a method value does not, so such a test is reported. os.Setenv, cryptotest.SetGlobalRandom and other process-state changes do not exempt a test, see parallel-test-mutates-process-state.",
+			"paralleltest's ignore-missing-subtests option has no counterpart; subtest findings have their own message key for suppressions.",
 			"No fix is offered, because whether a test can run in parallel is a test decision.",
 		},
 		Examples: []Example{
@@ -96,19 +98,19 @@ func (parallelSubtestsWithoutParallelParentRule) RunTypes(
 	parentParallel := callsTestingMethod(info, declaration.Body, parent, "Parallel")
 	subtests := ownSubtests(info, declaration.Body, parent)
 	parallelSubtests := 0
+	// A subtest that hands its t to a helper, or one run by name, may call
+	// t.Parallel where the rule cannot see it.
+	hidden := runsNamedSubtest(info, declaration.Body, parent)
 	for _, literal := range subtests {
-		if callsTestingMethod(
-			info,
-			literal.Body,
-			functionTestingParameter(info, literal.Type),
-			"Parallel",
-		) {
+		test := functionTestingParameter(info, literal.Type)
+		if callsTestingMethod(info, literal.Body, test, "Parallel") {
 			parallelSubtests++
 		}
+		hidden = hidden || passesTestingValue(info, literal.Body, test)
 	}
 	var finding Finding
 	switch {
-	case parallelSubtests > 0 && !parentParallel:
+	case parallelSubtests > 0 && !mayStaySerial(info, declaration.Body, parent):
 		finding = Finding{
 			MessageKey: parallelSubtestsWithoutParallelParentID,
 			Message: fmt.Sprintf(
@@ -118,7 +120,7 @@ func (parallelSubtestsWithoutParallelParentRule) RunTypes(
 			),
 			Help: "call t.Parallel at the start of the test as well",
 		}
-	case parentParallel && len(subtests) > 0 && parallelSubtests == 0:
+	case parentParallel && len(subtests) > 0 && parallelSubtests == 0 && !hidden:
 		finding = Finding{
 			MessageKey: "parallel-parent-without-parallel-subtests",
 			Message: fmt.Sprintf(
@@ -197,6 +199,56 @@ func parallelTestDeclaration(ctx *TypesContext, node ast.Node, id string) (*ast.
 		return nil, nil
 	}
 	return declaration, nil
+}
+
+// runsNamedSubtest reports whether a test body passes something other than
+// a function literal to its own t.Run.
+func runsNamedSubtest(info *types.Info, body *ast.BlockStmt, test types.Object) bool {
+	found := false
+	ast.Inspect(
+		body,
+		func(node ast.Node) bool {
+			switch value := node.(type) {
+			case *ast.FuncLit:
+				return false
+			case *ast.CallExpr:
+				selector, _ := ast.Unparen(value.Fun).(*ast.SelectorExpr)
+				if selector != nil &&
+					selector.Sel.Name == "Run" &&
+					len(value.Args) == 2 &&
+					directObject(info, selector.X) == test &&
+					testingRunLiteral(info, value) == nil {
+					found = true
+				}
+			}
+			return !found
+		},
+	)
+	return found
+}
+
+// passesTestingValue reports whether a body passes its testing parameter
+// as an argument to a call, outside nested function literals.
+func passesTestingValue(info *types.Info, body *ast.BlockStmt, test types.Object) bool {
+	if test == nil {
+		return false
+	}
+	found := false
+	ast.Inspect(
+		body,
+		func(node ast.Node) bool {
+			switch value := node.(type) {
+			case *ast.FuncLit:
+				return false
+			case *ast.CallExpr:
+				for _, argument := range value.Args {
+					found = found || directObject(info, argument) == test
+				}
+			}
+			return !found
+		},
+	)
+	return found
 }
 
 // mayStaySerial reports whether a test body calls t.Parallel, or t.Setenv

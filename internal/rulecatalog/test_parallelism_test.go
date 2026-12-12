@@ -26,8 +26,10 @@ func TestParallelParent(t *testing.T) {
 	for _, name := range []string{"a", "b"} {
 		t.Run(name, func(t *testing.T) {
 			_ = name
+			_ = func() { runCase(t) }
 		})
 	}
+	t.Run("unnamed", func(*testing.T) {})
 }
 
 func TestBoth(t *testing.T) {
@@ -49,7 +51,6 @@ func TestEnvironment(t *testing.T) {
 }
 
 func TestNested(t *testing.T) {
-	t.Parallel()
 	check := func() {
 		t.Run("hidden", func(t *testing.T) {})
 	}
@@ -60,11 +61,27 @@ func TestNested(t *testing.T) {
 func TestOtherRun(t *testing.T) {
 	t.Parallel()
 	other := &testing.T{}
-	other.Run("x", func(t *testing.T) { t.Parallel() })
+	other.Run("x", func(t *testing.T) {})
 	t.Run("named", namedSubtest)
 }
 
 func namedSubtest(t *testing.T) {}
+
+func TestEnvironmentParallelSubtests(t *testing.T) {
+	t.Setenv("KEY", "value")
+	t.Run("a", func(t *testing.T) {
+		t.Parallel()
+	})
+}
+
+func TestHelperSubtests(t *testing.T) {
+	t.Parallel()
+	t.Run("a", func(t *testing.T) {
+		runCase(t)
+	})
+}
+
+func runCase(t *testing.T) { t.Parallel() }
 
 func TestUnnamed(*testing.T) {}
 
@@ -123,7 +140,13 @@ func TestMissingParallelTestReportsSerialTestsAndSubtests(t *testing.T) {
 	want := []expectation{
 		{"missing-parallel-test", strings.Index(parallelismInput, "TestSerialParent")},
 		{"missing-parallel-subtest", subtest("TestParallelParent")},
+		{
+			"missing-parallel-subtest",
+			strings.Index(parallelismInput, "func(*testing.T) {}"),
+		},
 		{"missing-parallel-test", strings.Index(parallelismInput, "TestNoSubtests")},
+		{"missing-parallel-test", strings.Index(parallelismInput, "TestNested")},
+		{"missing-parallel-subtest", subtest("TestHelperSubtests")},
 		{"missing-parallel-test", strings.Index(parallelismInput, "TestUnnamed")},
 	}
 	if len(diagnostics) != len(want) {

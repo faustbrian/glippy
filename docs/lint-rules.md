@@ -19059,8 +19059,11 @@ None.
 - Only Test functions in _test.go files and the function literals they pass directly to their own
   t.Run are checked; a named subtest function or a helper that runs subtests is not followed.
 - A call to t.Parallel, t.Setenv or t.Chdir counts anywhere in the function's own body, outside
-  nested function literals; os.Setenv and other process-state changes do not exempt a test, see
-  parallel-test-mutates-process-state.
+  nested function literals; one made through a helper or a method value does not, so such a test is
+  reported. os.Setenv, cryptotest.SetGlobalRandom and other process-state changes do not exempt a
+  test, see parallel-test-mutates-process-state.
+- paralleltest's ignore-missing-subtests option has no counterpart; subtest findings have their own
+  message key for suppressions.
 - No fix is offered, because whether a test can run in parallel is a test decision.
 
 ### Example: Run independent tests in parallel
@@ -22940,7 +22943,7 @@ only with each other unless the parent also calls t.Parallel, so the top-level t
 among the package's tests. A parent that calls t.Parallel while none of its subtests do runs its
 subtests one after another. Either way the test is slower than its author meant. The rule is adapted
 from golangci-lint's tparallel check. It reports a Test function whose t.Run function literals call
-t.Parallel when the test does not, and, under the message key
+t.Parallel when the test does not and calls neither t.Setenv nor t.Chdir, and, under the message key
 parallel-parent-without-parallel-subtests, one that calls t.Parallel and has t.Run function literals
 none of which does.
 
@@ -22968,8 +22971,12 @@ None.
 
 - Only Test functions in _test.go files and the function literals they pass directly to their own
   t.Run are checked; a named subtest function or a helper that runs subtests is not followed.
-- A call to t.Parallel counts anywhere in the function's own body, outside nested function literals.
-- No fix is offered, because a test may stay serial on purpose, such as one that uses t.Setenv.
+- A call to t.Parallel counts anywhere in the function's own body, outside nested function literals;
+  a call through a helper or a method value does not.
+- A test with parallel subtests is not reported when it calls t.Setenv or t.Chdir, which make
+  t.Parallel panic, and a parallel test is not reported when any of its subtests is run by name or
+  passes its t to a helper, which may call t.Parallel.
+- No fix is offered, because a test may stay serial on purpose.
 
 ### Example: Run the parent in parallel as well
 
