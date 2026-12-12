@@ -937,26 +937,28 @@ func preferTypedPackage(candidate, current *packages.Package) bool {
 // packageImportPaths returns a lookup of the direct imports, as the go
 // command lists them, of every package in pkg's import closure. Each path
 // names one package there, since a test variant's closure holds only its
-// own recompiled variants.
+// own recompiled variants. The first lookup maps each path in the closure
+// to its package; a path's import list is built only when asked for.
 func packageImportPaths(pkg *packages.Package) func(path string) ([]string, bool) {
 	var once sync.Once
-	var byPath map[string][]string
+	var byPath map[string]*packages.Package
 	return func(path string) ([]string, bool) {
 		once.Do(
 			func() {
-				byPath = make(map[string][]string)
+				byPath = make(map[string]*packages.Package)
 				packages.Visit(
 					[]*packages.Package{pkg},
 					nil,
 					func(visited *packages.Package) {
-						byPath[visited.PkgPath] = slices.Sorted(
-							maps.Keys(visited.Imports),
-						)
+						byPath[visited.PkgPath] = visited
 					},
 				)
 			},
 		)
-		imports, found := byPath[path]
-		return slices.Clone(imports), found
+		found, listed := byPath[path]
+		if !listed {
+			return nil, false
+		}
+		return slices.Sorted(maps.Keys(found.Imports)), true
 	}
 }
