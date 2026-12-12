@@ -484,19 +484,34 @@ func addPackageOverlayComponents(add func(cache.Component) error, overlay map[st
 }
 
 // addPackageModuleComponent adds one module's metadata, go.mod and go.sum,
-// and those of the module that replaces it.
+// and those of the module that replaces it. go/packages decodes a module
+// once per package, so seen holds what identifies a module rather than its
+// pointer, and each module's files are read once.
 func addPackageModuleComponent(
 	add func(cache.Component) error,
 	module *packages.Module,
-	seen map[*packages.Module]struct{},
+	seen map[string]struct{},
 ) error {
 	if module == nil {
 		return nil
 	}
-	if _, found := seen[module]; found {
+	identity := fmt.Sprint(
+		module.Path,
+		"@",
+		module.Version,
+		"|",
+		module.Dir,
+		"|",
+		module.GoMod,
+		"|",
+		module.Main,
+		"|",
+		module.Replace != nil,
+	)
+	if _, found := seen[identity]; found {
 		return nil
 	}
-	seen[module] = struct{}{}
+	seen[identity] = struct{}{}
 	metadata := struct {
 		Path, Version, Time, Dir, GoMod, GoVersion, Error string
 		Main, Indirect bool
@@ -551,7 +566,7 @@ func addPackageModuleComponents(
 	options PackageLoadOptions,
 	packages_ []*packages.Package,
 ) error {
-	seen := make(map[*packages.Module]struct{})
+	seen := make(map[string]struct{})
 	for _, pkg := range packages_ {
 		if err := addPackageModuleComponent(add, pkg.Module, seen); err != nil {
 			return err

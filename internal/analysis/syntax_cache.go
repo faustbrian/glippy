@@ -3,7 +3,6 @@ package analysis
 import (
 	"context"
 	"encoding/json"
-	"errors"
 	"fmt"
 	"hash/fnv"
 	"path/filepath"
@@ -216,9 +215,8 @@ func (c *syntaxResultCache) chunkKey(files []*source.File) (cache.Key, error) {
 	return key, nil
 }
 
-// keep stores a chunk's results. The store keeps the first entry under a
-// key, so an entry that no longer restores stays in place and its chunk is
-// checked on each run.
+// keep stores a chunk's results, replacing an entry that no longer
+// restores.
 func (c *syntaxResultCache) keep(
 	ctx context.Context,
 	key cache.Key,
@@ -242,10 +240,13 @@ func (c *syntaxResultCache) keep(
 	if len(payload) > cache.MaxEntrySize {
 		return nil
 	}
-	if err := c.store.Put(ctx, key, payload); err != nil {
-		if invalid && errors.Is(err, cache.ErrConflict) {
-			return nil
-		}
+	// An entry that failed to restore is replaced, or it would miss on
+	// every run.
+	write := c.store.Put
+	if invalid {
+		write = c.store.Replace
+	}
+	if err := write(ctx, key, payload); err != nil {
 		return fmt.Errorf("write syntax result cache: %w", err)
 	}
 	statisticsFromContext(ctx).recordCacheWrite()

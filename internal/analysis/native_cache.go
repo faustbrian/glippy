@@ -168,13 +168,16 @@ func runNativePackageAnalysis(
 		if err != nil {
 			return nil, nil, err
 		}
-		if err := cachePlan.options.Store.Put(ctx, key, encoded); err != nil {
-			if !invalidHit || !errors.Is(err, cache.ErrConflict) {
-				return nil, nil, fmt.Errorf("write native analysis cache: %w", err)
-			}
-		} else {
-			statistics.recordCacheWrite()
+		// An entry that failed to restore is replaced, or it would miss on
+		// every run.
+		write := cachePlan.options.Store.Put
+		if invalidHit {
+			write = cachePlan.options.Store.Replace
 		}
+		if err := write(ctx, key, encoded); err != nil {
+			return nil, nil, fmt.Errorf("write native analysis cache: %w", err)
+		}
+		statistics.recordCacheWrite()
 	}
 	return diagnostics, abstentions, nil
 }
