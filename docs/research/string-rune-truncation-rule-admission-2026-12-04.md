@@ -127,10 +127,12 @@ share than the original dogfood, 8 of 11 production sites. A read-only
 run on 2026-12-12 over 248 Golib modules, seven of which did not load,
 and nine private application modules reports 36 sites, 25 in test files
 and 11 in production code. One production site is the known true
-positive in `go-http-middleware` (DEVELOP-6512), one is the recorded
-`go-tenancy` suspicion, and one, a carrier failure cause in a private
-application cut to a byte limit, depends on whether its sanitizer leaves
-only ASCII. The other eight are safe: two constant ASCII error messages
-in `go-ecma-regexp` and `go-scim`, two validated time zone suffixes in
-`go-xsd`, two dates, a routing code and a hexadecimal hash. At 8 of 11
-the share is unchanged, so the rule stays in `nursery`.
+positive in `go-http-middleware` (DEVELOP-6512), and one, a carrier
+failure cause in a private application cut to a byte limit, depends on
+whether its sanitizer leaves only ASCII. The other nine are safe: the
+`go-tenancy` identifier prefix, which `NewRLSPlan` only builds from an
+ASCII identifier it has checked, so the suspicion recorded on
+DEVELOP-6419 can close; two constant ASCII error messages in
+`go-ecma-regexp` and `go-scim`; two validated time zone suffixes in
+`go-xsd`; two dates; a routing code; and a hexadecimal hash. At 9 of 11
+the share is higher than before, so the rule stays in `nursery`.

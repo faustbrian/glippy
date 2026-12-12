@@ -57,7 +57,6 @@ Code that is almost certainly wrong. Every profile enables this group.
 | [`invalid-unmarshal-target`](lint-rules.md#invalid-unmarshal-target) | `default`, `recommended`, `strict`, `pedantic` | none | detects non-pointer values passed to unmarshalling APIs |
 | [`loop-capture`](lint-rules.md#loop-capture) | `default`, `recommended`, `strict`, `pedantic` | none | detects reused loop variables captured by escaping closures |
 | [`misaligned-atomic-field`](lint-rules.md#misaligned-atomic-field) | `default`, `recommended`, `strict`, `pedantic` | none | detects 64-bit sync/atomic calls on struct fields that a 32-bit target does not align to 8 bytes |
-| [`missing-sum-type-case`](lint-rules.md#missing-sum-type-case) | `default`, `recommended`, `strict`, `pedantic` | none | detects type switches that do not name every variant of a sealed sum type |
 | [`must-use-result`](lint-rules.md#must-use-result) | `default`, `recommended`, `strict`, `pedantic` | none | detects results discarded contrary to a project contract |
 | [`nan-comparison`](lint-rules.md#nan-comparison) | `default`, `recommended`, `strict`, `pedantic` | none | detects comparisons involving NaN |
 | [`net-ip-bytes-equal`](lint-rules.md#net-ip-bytes-equal) | `default`, `recommended`, `strict`, `pedantic` | suggestion | detects representation-sensitive net.IP comparisons |
@@ -102,7 +101,7 @@ Code that is almost certainly wrong. Every profile enables this group.
 ## suspicious
 
 Code that is probably wrong. The `strict` and `pedantic` profiles enable the
-whole group. The `recommended` profile enables some of its rules.
+whole group. The `default` and `recommended` profiles enable some of its rules.
 
 | Rule | Profiles | Fix | Summary |
 | --- | --- | --- | --- |
@@ -116,6 +115,7 @@ whole group. The `recommended` profile enables some of its rules.
 | [`bufio-reader-in-loop`](lint-rules.md#bufio-reader-in-loop) | `strict`, `pedantic` | none | detects a bufio reader or scanner created on every iteration over the same reader |
 | [`busy-select-loop`](lint-rules.md#busy-select-loop) | `strict`, `pedantic` | none | detects conditionless for-select loops with an empty default |
 | [`byte-rune-index-mix`](lint-rules.md#byte-rune-index-mix) | `strict`, `pedantic` | none | detects byte offsets used to index a rune slice of the same string, and rune counts used to index the string |
+| [`case-folded-literal-mismatch`](lint-rules.md#case-folded-literal-mismatch) | `default`, `recommended`, `strict`, `pedantic` | none | detects constant strings compared with a case-folded value they can never equal |
 | [`changed-wire-type`](lint-rules.md#changed-wire-type) | `strict`, `pedantic` | none | detects encoded struct fields whose type, tag options or non-json encoding differ from the committed wire contract |
 | [`closed-channel-spin`](lint-rules.md#closed-channel-spin) | `strict`, `pedantic` | none | detects select loops whose receive case keeps firing after the channel is closed |
 | [`constant-negative-zero`](lint-rules.md#constant-negative-zero) | `strict`, `pedantic` | none | detects constants such as -0.0 that try to express negative zero |
@@ -172,6 +172,7 @@ whole group. The `recommended` profile enables some of its rules.
 | [`ineffective-array-omitempty`](lint-rules.md#ineffective-array-omitempty) | `strict`, `pedantic` | none | detects json omitempty on fixed-length array fields, which encoding/json never omits |
 | [`ineffective-bitwise-operation`](lint-rules.md#ineffective-bitwise-operation) | `strict`, `pedantic` | none | detects bitwise AND, OR and XOR with zero |
 | [`ineffective-copy`](lint-rules.md#ineffective-copy) | `strict`, `pedantic` | none | detects &*x and *&x, which do not copy x |
+| [`ineffective-recover`](lint-rules.md#ineffective-recover) | `default`, `recommended`, `strict`, `pedantic` | none | detects recover calls in function literals that run in place or in a new goroutine |
 | [`ineffective-sort-conversion`](lint-rules.md#ineffective-sort-conversion) | `strict`, `pedantic` | suggestion | detects x = sort.StringSlice(x) and its int and float64 forms, which do not sort |
 | [`ineffective-value-receiver-assignment`](lint-rules.md#ineffective-value-receiver-assignment) | `recommended`, `strict`, `pedantic` | none | detects field assignments that are lost on value receivers |
 | [`integer-division-before-conversion`](lint-rules.md#integer-division-before-conversion) | `strict`, `pedantic` | none | detects integer division converted to floating point afterward |
@@ -215,6 +216,7 @@ whole group. The `recommended` profile enables some of its rules.
 | [`partially-typed-const-group`](lint-rules.md#partially-typed-const-group) | `strict`, `pedantic` | suggestion | detects constant groups in which only the first constant has an explicit type |
 | [`path-traversal`](lint-rules.md#path-traversal) | `strict`, `pedantic` | none | detects file paths built from request input or archive entry names without a containment check |
 | [`pointless-integer-rounding`](lint-rules.md#pointless-integer-rounding) | `strict`, `pedantic` | none | detects math rounding and NaN or infinity checks on a converted integer |
+| [`pooled-value-escape`](lint-rules.md#pooled-value-escape) | `default`, `recommended`, `strict`, `pedantic` | none | detects values used or returned after they are put back into a sync.Pool |
 | [`promoted-json-marshaler`](lint-rules.md#promoted-json-marshaler) | `strict`, `pedantic` | none | detects embedded fields whose promoted MarshalJSON, MarshalText or unmarshal methods replace the outer struct's JSON encoding |
 | [`read-before-finalize`](lint-rules.md#read-before-finalize) | `strict`, `pedantic` | none | detects buffer reads evaluated before the writer filling the buffer is closed or flushed |
 | [`read-error-before-data`](lint-rules.md#read-error-before-data) | `strict`, `pedantic` | none | detects a Read whose error is acted on before the bytes it returned are used |
@@ -231,6 +233,7 @@ whole group. The `recommended` profile enables some of its rules.
 | [`shadowed-error`](lint-rules.md#shadowed-error) | `recommended`, `strict`, `pedantic` | none | detects shadowed errors that leave stale error state |
 | [`shared-append-base`](lint-rules.md#shared-append-base) | `strict`, `pedantic` | none | detects two appends to the same base slice whose results are kept in different variables |
 | [`short-result-last-index`](lint-rules.md#short-result-last-index) | `strict`, `pedantic` | none | detects x[len(x)-k] on a Fields, Split, SplitList or regexp Find result that can be shorter than k |
+| [`shutdown-with-done-context`](lint-rules.md#shutdown-with-done-context) | `default`, `recommended`, `strict`, `pedantic` | none | detects Shutdown calls that receive an already canceled context |
 | [`single-argument-path-join`](lint-rules.md#single-argument-path-join) | `strict`, `pedantic` | none | detects filepath.Join and path.Join called with a single argument |
 | [`single-iteration-loop`](lint-rules.md#single-iteration-loop) | `strict`, `pedantic` | none | detects loops that exit unconditionally after one iteration |
 | [`span-not-ended`](lint-rules.md#span-not-ended) | `strict`, `pedantic` | none | detects OpenTelemetry spans not ended on a returning path |
@@ -540,6 +543,7 @@ rule by its ID in `[lint.rules]`.
 | [`missing-enum-switch-case`](lint-rules.md#missing-enum-switch-case) | none | none | detects switch statements that do not name every member of an enum |
 | [`missing-parallel-test`](lint-rules.md#missing-parallel-test) | none | none | detects tests and subtests that do not call t.Parallel |
 | [`missing-root-cas`](lint-rules.md#missing-root-cas) | none | none | detects main programs that make TLS client connections without embedding root certificates |
+| [`missing-sum-type-case`](lint-rules.md#missing-sum-type-case) | none | none | detects type switches that do not name every variant of a sealed sum type |
 | [`missing-test-helper-call`](lint-rules.md#missing-test-helper-call) | none | suggestion | detects test helpers that report test failures without calling t.Helper |
 | [`missing-tzdata`](lint-rules.md#missing-tzdata) | none | none | detects main programs that reach time.LoadLocation without embedding time/tzdata |
 | [`narrowing-integer-conversion`](lint-rules.md#narrowing-integer-conversion) | none | none | detects integer conversions that can wrap because nothing proves the value fits |

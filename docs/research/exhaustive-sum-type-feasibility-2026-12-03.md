@@ -350,14 +350,12 @@ evidence shows its findings are defects. NilAway stays out of scope.
 
 ## Promotion Of missing-sum-type-case, 2026-12-12
 
-DEVELOP-6724 gathers the corpus evidence the Rule Group section asks
-for. A read-only run on 2026-12-12 over 248 Golib modules, seven of
-which did not load, and nine private application modules reports
-nothing; two private application packages declare `//sumtype:decl`
-interfaces, and the rule reports no type switch on them. Since the rule
-only applies to annotated interfaces, it has no false positive outside
-them, and it moves from `restriction` to the default `correctness`
-preset. The release notes of the next minor release must announce it as
-an adoption-affecting change for projects on the `default` and
-`recommended` profiles that use `//sumtype:decl`; they can allow it with
-`-A missing-sum-type-case` or enable `default-signifies-exhaustive`.
+DEVELOP-6724 checks the bar this note sets: corpus evidence that the
+rule's findings are defects. A read-only run on 2026-12-12 over 248
+Golib modules, seven of which did not load, and nine private application
+modules reports nothing; two private application packages declare
+`//sumtype:decl` interfaces and the rule reports no type switch on them.
+Zero findings show no defect, so the bar is unmet, and the strict
+default of `default-signifies-exhaustive`, which reports deliberate
+default clauses, remains a project policy choice. The rule stays in
+`restriction`.

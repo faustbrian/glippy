@@ -18,9 +18,9 @@ func missingSumTypeCaseRule() (rules.Rule, error) {
 			Metadata: rules.Metadata{
 				ID: "missing-sum-type-case",
 				Summary: "detects type switches that do not name every variant of a sealed sum type",
-				Documentation: "Go has no closed sum type, but an interface with an unexported method can only be implemented in its own package. A //sumtype:decl comment on such a sealed interface declares its variants to be every named type in that package implementing it. This rule requires a type switch on the interface to name every variant, so adding one fails each switch that does not handle it. A default clause does not count unless default-signifies-exhaustive is enabled, and then not when its only statement is a panic call. It follows alecthomas/go-check-sumtype and also reports //sumtype:decl comments on declarations that cannot be sum types.",
+				Documentation: "Go has no closed sum type, but an interface with an unexported method can only be implemented in its own package. A //sumtype:decl comment on such a sealed interface declares its variants to be every named type in that package implementing it. This restriction rule requires a type switch on the interface to name every variant, so adding one fails each switch that does not handle it. A default clause does not count unless default-signifies-exhaustive is enabled, and then not when its only statement is a panic call. It follows alecthomas/go-check-sumtype and also reports //sumtype:decl comments on declarations that cannot be sum types.",
 				DefaultSeverity: rules.SeverityWarn,
-				Presets: []rules.Preset{rules.PresetCorrectness},
+				Presets: []rules.Preset{rules.PresetRestriction},
 				MinimumGoVersion: "1.25",
 				Requirement: rules.RequireTypes,
 				NodeInterests: []rules.NodeKind{rules.NodeFile},

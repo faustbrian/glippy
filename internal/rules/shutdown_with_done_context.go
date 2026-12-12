@@ -21,7 +21,7 @@ func (shutdownWithDoneContextRule) Metadata() Metadata {
 		Summary: "detects Shutdown calls that receive an already canceled context",
 		Documentation: "Graceful shutdown usually starts when a signal context is canceled. Passing that same context, or one derived from it with context.WithTimeout, WithDeadline, WithCancel, their Cause forms, or WithValue, to a Shutdown method hands it a context that is already done, so http.Server.Shutdown and similar methods return context.Canceled at once instead of draining in-flight work. Build the shutdown context from context.Background or context.WithoutCancel with its own timeout.",
 		DefaultSeverity: SeverityWarn,
-		Presets: []Preset{PresetCorrectness},
+		Presets: []Preset{PresetCorrectness, PresetSuspicious},
 		MinimumGoVersion: "1.25",
 		Requirement: RequireTypes,
 		NodeInterests: []NodeKind{NodeFile},
