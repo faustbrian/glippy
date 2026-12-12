@@ -160,10 +160,11 @@ func (f *iotaEnumFinder) check(file PackageFile, field *ast.Field) (PackageFindi
 		}
 	}
 	// encoding/json writes an integer map key as its decimal number unless
-	// the key type has a method that writes it as text. The v2 encoder, and
-	// v1 built on it, honor MarshalText, AppendText, MarshalJSON and
-	// MarshalJSONTo on the key or its pointer; the v1 API honors fewer, so
-	// such keys still reach v1 callers as numbers, a missed case.
+	// the key type has a method that writes it as text. The v2 API honors
+	// MarshalText, AppendText, MarshalJSON and MarshalJSONTo on the key or
+	// its pointer; the v1 API honors only MarshalText on the value and
+	// AppendText, so keys exempt here still reach v1 callers as numbers, a
+	// missed case.
 	if value, present := reflect.StructTag(tag).Lookup("json"); present && value != "-" {
 		for _, mapKey := range mapKeys {
 			constant := f.iotaConstant(mapKey)
