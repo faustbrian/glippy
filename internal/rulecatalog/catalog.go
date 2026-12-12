@@ -484,6 +484,7 @@ func NewRegistry() (*rules.Registry, error) {
 		rules.NewTooManyResultsRule(),
 		rules.NewCyclomaticComplexityRule(),
 		rules.NewCognitiveComplexityRule(),
+		rules.NewInterfaceMethodCountRule(),
 		rules.NewMaintainabilityIndexRule(),
 		rules.NewUndocumentedMustCallRule(),
 		rules.NewSQLTransactionNotCompletedRule(),

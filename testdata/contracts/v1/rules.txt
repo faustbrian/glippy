@@ -223,6 +223,7 @@ inefficient-string-comparison	default=warn	presets=pedantic	tier=types	fixes=non
 infinite-recursion	default=warn	presets=correctness	tier=control-flow	fixes=none
 insecure-cookie	default=warn	presets=restriction	tier=types	fixes=none
 integer-division-before-conversion	default=warn	presets=suspicious	tier=types	fixes=none
+interface-method-count	default=warn	presets=complexity	tier=syntax	fixes=none
 interrupt-without-sigterm	default=warn	presets=restriction	tier=types	fixes=none
 invalid-binary-write	default=warn	presets=correctness	tier=types	fixes=none
 invalid-build-constraint	default=warn	presets=correctness	tier=syntax	fixes=none
