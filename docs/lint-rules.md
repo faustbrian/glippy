@@ -11372,8 +11372,8 @@ _ = New(1)
 
 detects FailNow, Fatal, Skip and testify require calls in goroutines started by any function
 
-Why it matters: `Fatal` and `Skip` stop only the calling goroutine, so the test runs on with invalid
-state.
+Why it matters: `Fatal`, `Skip` and testify `require` stop only the calling goroutine, so the test
+runs on with invalid state.
 
 FailNow, Fatal, Fatalf, SkipNow, Skip, and Skipf on testing.T, testing.B, and testing.F stop only
 the goroutine that calls them, so calling them from a goroutine lets the test run on with invalid
@@ -11382,7 +11382,8 @@ functions that declare a *testing.T or *testing.B parameter. This rule reports t
 Staticcheck SA2002 does: goroutines started in helpers, methods, and fuzz targets, and calls through
 a receiver such as s.t.Fatal(). It also reports calls to testify's require package and
 require.Assertions methods in any goroutine, since they call FailNow when the assertion fails, as
-golangci-lint's testifylint go-require check does.
+golangci-lint's testifylint go-require check does, together with assert's FailNow and FailNowf, a go
+statement that starts such a call directly, and goroutines started with sync.WaitGroup.Go.
 
 - Default severity: `warn`
 - Presets: `suspicious`
@@ -11419,9 +11420,12 @@ None.
   its own goroutine, can be reported by both rules, because the go vet analyzer also reads nested
   goroutines of the function it follows.
 - Calls through the testing.TB interface are not reported, because the callee is not static.
-- Any exported function of github.com/stretchr/testify/require other than New, and any method of
-  require.Assertions, counts as able to call FailNow; testify's suite and other assertion packages
-  are not recognized.
+- Any exported function of github.com/stretchr/testify/require other than New, any method of
+  require.Assertions, including those a testify suite's Require() returns, and assert's FailNow and
+  FailNowf, as functions or as methods of assert.Assertions, including a suite's promoted
+  s.FailNow(), count as calling FailNow; other assertion packages are not recognized.
+- Goroutines started with (*sync.WaitGroup).Go are followed like go statements; testifylint's check
+  of HTTP handler functions is not ported.
 - Each goroutine is reported once per method name, at the go statement.
 
 ### Example: Report failures back to the test goroutine

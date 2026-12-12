@@ -149,12 +149,30 @@ existing check did not see it.
 The rule now also reports, in every goroutine it follows, a static call
 to an exported function of `github.com/stretchr/testify/require` other
 than `New`, including a generic one, or to a method of
-`require.Assertions`, under the message key `goroutine-test-require`.
-`testing-goroutine-call` does not know testify, so these calls are
-reported even where that analyzer covers the goroutine. Fixtures cover
-`require.NoError`, `require.New(t).NoError` in a test function, and a
-generic `require.Equalf`, and leave alone `assert.NoError` and
-`require.New` in a goroutine and a `require` call in the test goroutine.
+`require.Assertions`, including the ones a testify suite's `Require()`
+returns, and testify's `assert.FailNow` and `FailNowf`, as functions or
+as methods of `assert.Assertions`, which a suite promotes as
+`s.FailNow()`, under the message key `goroutine-test-require`. A go
+statement that starts such a call directly, such as
+`go require.NoError(t, err)`, is reported, and goroutines started with
+`(*sync.WaitGroup).Go`, added in Go 1.25, are followed like go
+statements. `testing-goroutine-call` does not know testify, so these calls
+are reported even where that analyzer covers the goroutine. The help no
+longer suggests switching to `assert`, which testifylint calls masking
+the problem; it asks to assert in the test goroutine.
+
+Deliberate differences from go-require: its check of functions with the
+`http.HandlerFunc` signature is not ported, and calls in helpers the
+goroutine calls and in nested function literals are not followed, as for
+the rule's other calls.
+
+Fixtures cover `require.NoError` in a goroutine started by a test and by
+a helper, `require.New(t).NoError` in a test function, a generic
+`require.Equalf`, a suite's `s.Require().NoError` and `s.FailNow`,
+`assert.FailNow`, `go require.NoError(...)` and `WaitGroup.Go`, and leave
+alone `assert.NoError` and `require.New` in a goroutine, a `require` call
+in a nested function literal, a `Go` method of another type that runs its
+function in place, and a `require` call in the test goroutine.
 
 A read-only run over 248 Golib modules and the nine modules of the
 private application monorepo, about 41 of whose test files import

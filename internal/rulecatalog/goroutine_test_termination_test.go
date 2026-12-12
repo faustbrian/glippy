@@ -621,9 +621,20 @@ func Equalf[T comparable](t TestingT, expected, actual T, _ string, _ ...any) {
 
 type TestingT interface{ Errorf(string, ...any) }
 
+type failNower interface{ FailNow() }
+
 func NoError(t TestingT, err error, _ ...any) bool { return err == nil }
+
+func FailNow(t TestingT, _ string, _ ...any) bool {
+	t.(failNower).FailNow()
+	return false
+}
+
+type Assertions struct{ t TestingT }
+
+func (a *Assertions) FailNow(_ string, _ ...any) bool { return FailNow(a.t, "") }
 `
-	input := `package sample
+	suite := `package suite
 
 import (
 	"testing"
@@ -632,7 +643,69 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
+type Suite struct {
+	*assert.Assertions
+	t *testing.T
+}
+
+func (s *Suite) Require() *require.Assertions { return require.New(s.t) }
+`
+	input := `package sample
+
+import (
+	"testing"
+
+	"sync"
+
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+	"github.com/stretchr/testify/suite"
+)
+
 func work() error { return nil }
+
+type checks struct{ suite.Suite }
+
+type runner struct{}
+
+func (runner) Go(run func()) { run() }
+
+func helper(t *testing.T, done chan struct{}) {
+	go func() {
+		require.NoError(t, work())
+		done <- struct{}{}
+	}()
+}
+
+func (s *checks) run(done chan struct{}) {
+	go func() {
+		s.Require().NoError(work())
+		done <- struct{}{}
+	}()
+	go func() {
+		s.FailNow("stop")
+		done <- struct{}{}
+	}()
+}
+
+func TestMore(t *testing.T) {
+	var group sync.WaitGroup
+	group.Go(func() {
+		require.NoError(t, work())
+	})
+	go require.NoError(t, work())
+	go func() {
+		assert.FailNow(t, "stop")
+	}()
+	go func() {
+		check := func() { require.NoError(t, work()) }
+		_ = check
+	}()
+	runner{}.Go(func() {
+		require.NoError(t, work())
+	})
+	group.Wait()
+}
 
 func TestRequire(t *testing.T) {
 	done := make(chan struct{}, 4)
@@ -673,6 +746,7 @@ func TestRequire(t *testing.T) {
 	)
 	writeFixture(t, filepath.Join(root, "testify", "require", "require.go"), require)
 	writeFixture(t, filepath.Join(root, "testify", "assert", "assert.go"), assert)
+	writeFixture(t, filepath.Join(root, "testify", "suite", "suite.go"), suite)
 	writeFixture(t, filepath.Join(root, "sample_test.go"), input)
 	registry, err := rulecatalog.NewRegistry()
 	if err != nil {
@@ -705,23 +779,46 @@ func TestRequire(t *testing.T) {
 			diagnostics = file.Diagnostics
 		}
 	}
-	want := []string{"require.NoError", "require.NoError", "require.Equalf"}
+	want := []struct {
+		name, at string
+	}{
+		{
+			"require.NoError",
+			"go func() {\n\t\trequire.NoError(t, work())\n\t\tdone <- struct{}{}\n\t}()\n}",
+		},
+		{"require.NoError", "go func() {\n\t\ts.Require()"},
+		{"assert.FailNow", "go func() {\n\t\ts.FailNow"},
+		{"require.NoError", "group.Go(func() {"},
+		{"require.NoError", "go require.NoError"},
+		{"assert.FailNow", "go func() {\n\t\tassert.FailNow"},
+		{
+			"require.NoError",
+			"go func() {\n\t\trequire.NoError(t, work())\n\t\tdone <- struct{}{}\n\t}()\n\tr :=",
+		},
+		{"require.NoError", "go func() {\n\t\tr.NoError"},
+		{"require.Equalf", "go func() {\n\t\trequire.Equalf"},
+	}
 	if len(diagnostics) != len(want) {
 		t.Fatalf("diagnostics = %#v", diagnostics)
 	}
-	searchFrom := 0
 	for index, diagnostic := range diagnostics {
-		start := searchFrom + strings.Index(input[searchFrom:], "go func() {")
-		searchFrom = start + 1
+		start := strings.Index(input, want[index].at)
+		message := "the goroutine calls " +
+			want[index].name +
+			", which calls T.FailNow when the assertion fails and must be called in the same goroutine as the test"
+		help := "send the result back to the test goroutine and assert there; an assert call in the goroutine must be followed by a return when it fails"
+		if strings.HasPrefix(want[index].name, "assert.") {
+			message = "the goroutine calls " +
+				want[index].name +
+				", which calls T.FailNow and must be called in the same goroutine as the test"
+			help = "send the failure back to the test goroutine and fail there, or use Fail, which is safe in any goroutine, and return"
+		}
 		if diagnostic.RuleID != "goroutine-test-termination" ||
 			diagnostic.MessageKey != "goroutine-test-require" ||
+			start < 0 ||
 			diagnostic.Range.Start != start ||
-			diagnostic.Message !=
-				"the goroutine calls " +
-					want[index] +
-					", which calls T.FailNow when the assertion fails and must be called in the same goroutine as the test" ||
-			diagnostic.Help !=
-				"send the result back to the test goroutine and assert there, or use the assert package, which is safe in any goroutine" {
+			diagnostic.Message != message ||
+			diagnostic.Help != help {
 			t.Fatalf("diagnostic[%d] = %#v, want start %d", index, diagnostic, start)
 		}
 	}

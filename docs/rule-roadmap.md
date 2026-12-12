@@ -966,7 +966,7 @@ Glippy rule that already covers it.
 
 | Ticket | Linter check | Rule | Preset | State |
 | --- | --- | --- | --- | --- |
-| DEVELOP-6751 | testifylint go-require | `goroutine-test-termination` | suspicious | extended, see [record](research/goroutine-test-termination-rule-admission-2026-12-04.md#testify-require-in-goroutines-2026-12-12) |
+| DEVELOP-6751 | testifylint go-require, apart from HTTP handlers | `goroutine-test-termination` | suspicious | extended, see [record](research/goroutine-test-termination-rule-admission-2026-12-04.md#testify-require-in-goroutines-2026-12-12) |
 
 ## Admission Evidence
 
