@@ -81,6 +81,18 @@ var Indented = 4
 // Joined has its notice inside the first paragraph.
 // Deprecated: use Split.
 func Joined() {}
+
+// Comma is old.
+//
+// Deprecated, use Period.
+func Comma() {}
+
+// Ended is old.
+//
+// Deprecated: Use Started.
+//
+// deprecated in v3 as well.
+func Ended() {}
 `
 	result := runMalformedDeprecationNotice(t, "sample.go", input)
 	want := []string{
@@ -98,6 +110,8 @@ func Joined() {}
 		"[[deprecated]]",
 		"deprecated in",
 		"Deprecated:",
+		"Deprecated, ",
+		"deprecated in",
 	}
 	if got := diagnosticNames(input, result); !reflect.DeepEqual(got, want) {
 		t.Fatalf("malformed-deprecation-notice ranges = %#v, want %#v", got, want)
@@ -176,6 +190,16 @@ func Status() {}
 //
 // Deprecated:use Other.
 func Note() {}
+
+// Lifecycle reports whether the version is active,
+// deprecated, or retired.
+func Lifecycle() {}
+
+// Directed is old.
+//
+//go:noinline
+// Deprecated: Use Other.
+func Directed() {}
 
 // Wrapped is old.
 //

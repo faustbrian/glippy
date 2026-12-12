@@ -67,8 +67,10 @@ Deliberate differences from gocritic:
   clause and struct fields outside type declarations; import
   specifications, which gocritic visits, are not, since go/doc does not
   render their comments;
-- the comma variant is matched in any case, so gocritic's own example
-  `deprecated, use FuncNew instead` is reported.
+- the comma variant is matched in any case where it starts a paragraph,
+  so gocritic's own example `deprecated, use FuncNew instead` is
+  reported, and exactly elsewhere, as in gocritic, so a sentence wrapped
+  onto a line that begins "deprecated, " is not.
 
 ## Near Misses
 
@@ -80,9 +82,12 @@ deprecated" and "note: deprecated" in the middle of a line, a wrapped
 sentence whose second line begins "deprecated. It", `Deprecated:use`
 without a space, a line too short for a prefix, a local declaration, a
 recognized notice in a block comment, a recognized notice whose wrapped
-line begins "deprecated in", a suppressed notice and a generated file.
+line begins "deprecated in", a sentence wrapped onto a line that begins
+"deprecated, ", a suppressed notice and a generated file.
 
-Positive fixtures cover each case and comma form, each of the thirteen
+Positive fixtures cover each case and comma form, including gocritic's
+exact `Deprecated, `, a notice after a directive line that still starts
+a paragraph, a prose opening after a recognized notice's paragraph ends, each of the thirteen
 misspellings in its own case and in lower case, each prose opening, a block comment, an indented
 comment, a notice inside the first paragraph, and a CRLF block comment.
 
@@ -91,8 +96,10 @@ comment, a notice inside the first paragraph, and a CRLF block comment.
 A reported line opens like a deprecation notice that tools do not
 recognize: a malformed prefix, a prose opening gocritic lists, or a
 correct prefix that does not start a paragraph. Prose elsewhere in a line
-is not reported, so descriptions such as "reports whether this type is
-deprecated" are left alone.
+is not reported. As in gocritic, a sentence wrapped so that a line begins
+with one of the openings, such as "this type is deprecated" or
+"deprecated in", is reported; that is rare in practice and reads as a
+deprecation to anyone skimming the comment.
 
 ## Preset
 

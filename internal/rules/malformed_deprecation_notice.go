@@ -70,8 +70,8 @@ func (malformedDeprecationNoticeRule) Metadata() Metadata {
 		Categories: []Category{CategorySuspicious, CategoryMaintainability},
 		KnownLimitations: []string{
 			"Only doc comments of the package clause, package-level declarations, type and value specifications, and struct fields and interface methods are inspected; local declarations inside function bodies are not.",
-			"A line is checked only at its start, for gocritic's prefixes: a case or comma variant of Deprecated:, one of its thirteen one-letter misspellings, and the prose openings this type is deprecated, this function is deprecated, [[deprecated]], note: deprecated, deprecated in, and deprecated use with an optional period or exclamation mark. Prose elsewhere in a line is not reported.",
-			"Unlike gocritic, lines in code blocks and the wrapped lines of a recognized notice are skipped, directive lines do not end a paragraph, block comments and the doc comments of the package clause and of struct fields outside type declarations are checked, import specifications are not, and the comma variant is matched without regard to case.",
+			"A line is checked only at its start, including a wrapped line of a sentence, for gocritic's prefixes: a case or comma variant of Deprecated:, one of its thirteen one-letter misspellings, and the prose openings this type is deprecated, this function is deprecated, [[deprecated]], note: deprecated, deprecated in, and deprecated use with an optional period or exclamation mark. Prose elsewhere in a line is not reported.",
+			"Unlike gocritic, lines in code blocks and the wrapped lines of a recognized notice are skipped, directive lines are not paragraph text, so a notice after one still starts a paragraph, block comments and the doc comments of the package clause and of struct fields outside type declarations are checked, import specifications are not, and the comma variant is matched in any case where it starts a paragraph.",
 			"No fix is offered because the notice's wording is a maintainer decision.",
 		},
 		Examples: []Example{
@@ -177,9 +177,14 @@ func malformedDeprecationLine(text, previous string) (string, string, bool) {
 		return "", "", false
 	}
 	opening := text[:len(deprecationNoticePrefix)]
+	// gocritic matches the comma exactly; any case is also matched where
+	// the line starts a paragraph, so "deprecated, use X" is reported but
+	// a sentence wrapped onto a line that begins "deprecated, " is not.
+	comma := opening == "Deprecated, " ||
+		previous == "" && strings.EqualFold(opening, "Deprecated, ")
 	if opening != deprecationNoticePrefix &&
 		strings.EqualFold(opening, deprecationNoticePrefix) ||
-		strings.EqualFold(opening, "Deprecated, ") {
+		comma {
 		return opening, fmt.Sprintf(malformedPrefixMessage, opening), true
 	}
 	for _, prose := range deprecationProsePrefixes {
