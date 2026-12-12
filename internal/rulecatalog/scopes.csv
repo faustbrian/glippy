@@ -465,6 +465,7 @@ swapped-seek-arguments,package,reads its own package and the exported API of its
 switch-true,package,reads its own package and the exported API of its imports
 sync-pool-non-pointer,package,reads its own package and the exported API of its imports
 tautological-comparison,package,reads its own package and the exported API of its imports
+tautological-test-assertion,closure,control flow or SSA can use what callees in dependencies do
 temporary-variable-swap,package,reads its own package and the exported API of its imports
 test-context-not-t-context,package,reads its own package and the exported API of its imports
 test-failure-omits-value,package,reads its own package and the exported API of its imports

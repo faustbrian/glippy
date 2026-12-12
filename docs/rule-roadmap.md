@@ -507,7 +507,7 @@ admitted, and the survey's syntax estimates before.
 | # | Candidate | Preset | Hits |
 | ---: | --- | --- | --- |
 | 1 | `never-failing-test` | restriction | 44, 3 real defects; admitted, see [record](research/never-failing-test-rule-admission-2026-12-09.md) |
-| 2 | `tautological-test-assertion` | suspicious | 0 |
+| 2 | `tautological-test-assertion` | suspicious | 1, a fixture guard that cannot fail; admitted, see [record](research/tautological-test-assertion-rule-admission-2026-12-12.md) |
 | 3 | `unread-test-case-field` | suspicious | 5, 2 real defects; admitted, see [record](research/unread-test-case-field-rule-admission-2026-12-09.md) |
 | 4 | `error-path-silent-pass` | restriction | 55 |
 | 5 | `example-without-output` | restriction | 32 |
