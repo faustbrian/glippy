@@ -33,6 +33,19 @@ type packageFactPlan struct {
 	// reporting holds the owners of the files whose findings the run
 	// reports: those of the roots whose results are not reused.
 	reporting map[string]string
+	// recompiled lists the packages that are not roots but that a root's
+	// test recompiles, such as a helper its external test imports that
+	// imports the root, in dependency order. go vet analyzes each against
+	// the test build of the root.
+	recompiled []packageFactRecompiled
+}
+
+// packageFactRecompiled is one dependency that a root's test recompiles.
+type packageFactRecompiled struct {
+	id string
+	path string
+	// forTest is the import path of the root whose test recompiles it.
+	forTest string
 }
 
 func preparePackageFactPlan(loaded PackageLoadResult) (packageFactPlan, error) {
@@ -66,7 +79,38 @@ func preparePackageFactPlan(loaded PackageLoadResult) (packageFactPlan, error) {
 		roots: roots,
 		owners: owners,
 		reporting: reporting,
+		recompiled: recompiledPackages(loaded.Packages, roots),
 	}, nil
+}
+
+// recompiledPackages returns, in dependency order, the packages reachable
+// from the loaded roots that are not roots themselves but that a root's
+// test recompiles. The load lists them without any cache, so a cached and
+// an uncached run see the same ones.
+func recompiledPackages(loaded []*packages.Package, roots []string) []packageFactRecompiled {
+	isRoot := make(map[string]bool, len(roots))
+	for _, id := range roots {
+		isRoot[id] = true
+	}
+	var result []packageFactRecompiled
+	packages.Visit(
+		loaded,
+		nil,
+		func(pkg *packages.Package) {
+			if pkg.ForTest == "" || isRoot[pkg.ID] || pkg.ID == pkg.PkgPath {
+				return
+			}
+			result = append(
+				result,
+				packageFactRecompiled{
+					id: pkg.ID,
+					path: pkg.PkgPath,
+					forTest: pkg.ForTest,
+				},
+			)
+		},
+	)
+	return result
 }
 
 // packageFactWaves splits dependencies, in order, into waves of at most
