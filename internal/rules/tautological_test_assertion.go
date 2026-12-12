@@ -222,8 +222,9 @@ func reflexiveEquality(type_ types.Type) bool {
 }
 
 // fixed reports whether an operand is a constant written with literals, or
-// a local variable whose every assignment stores one and that SSA proves
-// holds a constant where it is read.
+// a local variable, not of a named float or complex type, whose every
+// assignment stores one and that SSA proves holds a constant where it is
+// read.
 func (c fixedCheck) fixed(expression ast.Expr) bool {
 	expression = ast.Unparen(expression)
 	if buildIndependentConstant(c.info, expression) {
@@ -426,8 +427,9 @@ func targetSizedConstant(info *types.Info, expression ast.Expr) bool {
 	return architectureSizedConstantValue(info.TypeOf(expression), info.Types[expression].Value)
 }
 
-// buildDependentPrecision reports whether a conversion's type is a named or
-// alias type whose underlying type is a float or complex type.
+// buildDependentPrecision reports whether a type is a named or alias type
+// whose underlying type is a float or complex type, which build-constrained
+// files may declare with different precisions.
 func buildDependentPrecision(type_ types.Type) bool {
 	if _, predeclared := type_.(*types.Basic); predeclared {
 		return false
