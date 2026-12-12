@@ -173,6 +173,8 @@ var seeded *T
 func seed() { seeded = &T{} }
 var seam *T
 var passed = &T{}
+var boxed = &T{}
+var boxedInit = &T{}
 func take(p **T) {}
 func silentProductionReader() int { return shared.f }
 `
@@ -191,6 +193,10 @@ func init() {
 }
 func resetForTest() { shared = nil; testOwned = nil }
 func useAddress() { take(&passed) }
+func keep(v any) {}
+func useAny() { keep(&boxed) }
+func kept(v any) bool { return v != nil }
+var keptInit = kept(&boxedInit)
 func silentTestReader() int { return shared.f }
 func silentSeamReader() int { return seam.f }
 func reportedTestOwned() int { return testOwned.f }
@@ -201,7 +207,16 @@ func silentTestInitialized() int { return testInitialized.f }
 		t,
 		map[string]string{"p.go": production, "p_test.go": test},
 	)
-	for _, name := range []string{"shared", "configured", "addressed", "seeded", "passed"} {
+	for _, name := range
+		[]string{
+			"shared",
+			"configured",
+			"addressed",
+			"seeded",
+			"passed",
+			"boxed",
+			"boxedInit",
+		} {
 		want, wantKnown := ordinary.GlobalState(ordinaryGlobal(t, ordinary, name))
 		got, gotKnown := variant.GlobalState(pkg.Var(name))
 		if got.State != want.State || gotKnown != wantKnown {

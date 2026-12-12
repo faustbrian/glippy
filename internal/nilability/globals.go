@@ -125,12 +125,24 @@ func (p *Package) testOnly(instruction ssa.Instruction, global *ssa.Global) bool
 	return p.fromTest(instruction) && !p.inTestFile(global.Pos())
 }
 
-// fromTest reports whether an instruction comes from a _test.go file by
-// its position, which a variable initializer's store in the generated init
-// function also carries. Every instruction that stores, calls or takes an
-// address has one.
+// fromTest reports whether an instruction comes from a _test.go file: by
+// its own position, which a variable initializer's store in the generated
+// init function also carries. An instruction without one, as the implicit
+// conversion of an argument to an interface or the call a range over a
+// function makes, goes by a referrer that has one, as the call the
+// conversion feeds, and otherwise by its function.
 func (p *Package) fromTest(instruction ssa.Instruction) bool {
-	return p.inTestFile(instruction.Pos())
+	if position := instruction.Pos(); position.IsValid() {
+		return p.inTestFile(position)
+	}
+	if value, isValue := instruction.(ssa.Value); isValue {
+		for _, referrer := range *value.Referrers() {
+			if position := referrer.Pos(); position.IsValid() {
+				return p.inTestFile(position)
+			}
+		}
+	}
+	return p.inTestFile(instruction.Parent().Pos())
 }
 
 // inTestFile reports whether a position lies in a _test.go file, by the
