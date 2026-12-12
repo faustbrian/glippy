@@ -42,11 +42,11 @@ Fixtures cover a string below the length, an integer-like string, call
 arguments, a `var` declaration, a constant declaration and a constant
 expression, a concatenation, test files, a generated file, a second
 constant with the same value, the occurrence and length boundaries, and
-the default options. Positive fixtures cover a string across assignments,
-comparisons and returns, one across case clauses, returns and map keys
-that a constant already holds, bare composite literal elements, a first
-occurrence the syntax walk reaches last, and a non-ASCII string counted
-in characters, not bytes.
+the default options. Positive fixtures cover a string across
+assignments, comparisons and returns, one across case clauses, returns
+and map keys that a constant already holds, bare composite literal
+elements, a first occurrence the syntax walk reaches last, and a
+non-ASCII string counted in characters, not bytes.
 
 ## False-Positive And False-Negative Boundaries
 
