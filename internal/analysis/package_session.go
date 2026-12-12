@@ -2006,11 +2006,14 @@ func rebuildPackageSessionEffectFacts(
 		return nil, fmt.Errorf("resolve incremental project semantic contracts: %w", err)
 	}
 	facts.addContracts(resolved)
+	modelSet, err := resolveNilabilityModels(ctx, options, roots)
+	if err != nil {
+		return nil, err
+	}
+	facts.addModelNoReturns(modelSet, resolved)
 	if options.LoadNilabilityFacts {
 		facts.contracts = resolved
-		if facts.models, err = resolveNilabilityModels(ctx, options, roots); err != nil {
-			return nil, err
-		}
+		facts.models = modelSet
 	}
 	prefixes := effectModulePrefixes(roots)
 	selected := make([]*packages.Package, 0, len(freshByID))
