@@ -258,14 +258,18 @@ func RunPackages(
 	// doubled the process tree's peak memory. It starts after the check
 	// that may start the run over; a later restart releases it first, so
 	// the new run's request never takes a process started before that run
-	// began.
+	// began. The process travels in this run's context, so no other run's
+	// request can claim it.
 	releasePrefetch := func() {}
 	prefetched := false
 	if runner, ok := packageFactAnalyzerRunnerFromContext(ctx).(*unitcheckerFactAnalyzerRunner);
 		ok &&
 			runCache != nil &&
 			selectsExternalFactAnalyzer(registry, packageAnalyzerSelection) {
-		releasePrefetch, prefetched = runner.prefetchPackageFactAnalyzer(ctx, loadOptions)
+		ctx, releasePrefetch, prefetched = runner.prefetchPackageFactAnalyzer(
+			ctx,
+			loadOptions,
+		)
 	}
 	defer releasePrefetch()
 	result.RootPackagePaths, result.DependencyPackagePaths, err = packageGraphPaths(packages_)
