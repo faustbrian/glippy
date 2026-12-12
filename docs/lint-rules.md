@@ -17740,7 +17740,7 @@ func (s *store) audit() {
 
 ## log-and-return-error
 
-detects errors that are logged and then returned from the same block
+detects errors that are logged and then returned
 
 Why it matters: logging and returning the same error logs one failure several times at different
 layers.
@@ -17748,8 +17748,11 @@ layers.
 An error should be handled once. Logging an error and then returning it, wrapped or not, hands the
 same failure to a caller that will usually log it again, so one fault produces several log entries
 at different layers and the logs no longer say where it was handled. Either handle the error where
-it is logged, or return it with context and let the caller decide. The Uber and Google style guides,
-Dave Cheney, Ardan Labs, and 100 Go Mistakes #52 all give this guidance.
+it is logged, or return it with context and let the caller decide. The rule reports a logging call
+followed by a return of the error in the same block, and a logging call inside an if, switch,
+select, or nested block when every path from it leaves that statement and reaches a later return of
+the error in the enclosing block. The Uber and Google style guides, Dave Cheney, Ardan Labs, and 100
+Go Mistakes #52 all give this guidance.
 
 - Default severity: `warn`
 - Presets: `suspicious`
@@ -17773,8 +17776,20 @@ None.
 
 ### Known limitations
 
-- Only a logging call statement followed by a return statement in the same block is reported; a
-  return after the block, a bare return of named results, or a log call in a helper is not followed.
+- A logging call is followed to a return in the same block, or out of if, switch, select, and nested
+  blocks to a return in an enclosing block; a log inside a loop or a labeled statement is not
+  followed out of it, a bare return of named results is not followed, and a log call in a helper is
+  not recognized.
+- A log in a branch is reported only when no path from it to the later return contains a return,
+  break, continue, goto, or fallthrough statement, a call to panic or a selector call named Exit,
+  Fatal*, Panic*, FailNow, Skip*, or Goexit, a loop without a condition, an empty select, or a write
+  to the variable outside function literals; any of these suppresses the report even when it cannot
+  change the outcome.
+- A log in a branch is never followed for a variable that may change out of sight: a package-level
+  variable, a variable whose address is taken anywhere in the file, or a variable that a function
+  literal in the file assigns.
+- Logs in the init statement or condition of an if or switch, and logs in defer or go statements,
+  are not followed out of a branch.
 - Logging calls are the log and log/slog functions, the log.Logger and slog.Logger methods, and
   leveled methods such as Error, Errorf, Errorln, Errorw, Warn, Info, Debug, and Trace on types or
   interfaces named Logger, SugaredLogger, or Entry, including an error passed earlier in the chain

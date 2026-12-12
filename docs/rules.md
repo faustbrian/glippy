@@ -187,7 +187,7 @@ whole group. The `default` and `recommended` profiles enable some of its rules.
 | [`lock-held-across-blocking-call`](lint-rules.md#lock-held-across-blocking-call) | `strict`, `pedantic` | none | detects known blocking calls made while a sync lock is held |
 | [`lock-not-released`](lint-rules.md#lock-not-released) | `strict`, `pedantic` | none | detects sync locks left held on a normally returning path |
 | [`lock-order-inversion`](lint-rules.md#lock-order-inversion) | `strict`, `pedantic` | none | detects two mutexes acquired in opposite orders within one package |
-| [`log-and-return-error`](lint-rules.md#log-and-return-error) | `strict`, `pedantic` | none | detects errors that are logged and then returned from the same block |
+| [`log-and-return-error`](lint-rules.md#log-and-return-error) | `strict`, `pedantic` | none | detects errors that are logged and then returned |
 | [`loop-condition-unchanged`](lint-rules.md#loop-condition-unchanged) | `strict`, `pedantic` | none | detects for loops whose condition variable never changes |
 | [`lost-map-value-update`](lint-rules.md#lost-map-value-update) | `strict`, `pedantic` | none | detects field writes to a copy of a struct or array map value that is never stored back |
 | [`malformed-deprecation-notice`](lint-rules.md#malformed-deprecation-notice) | `strict`, `pedantic` | none | detects deprecation notices that Go tooling does not recognize |
