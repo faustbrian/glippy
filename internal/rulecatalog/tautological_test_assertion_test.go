@@ -73,6 +73,10 @@ func TestJustAssigned(t *testing.T) {
 	} else if 3 > 4 {
 		t.FailNow()
 	}
+	complement := ^7
+	if complement != -8 {
+		t.Fatal(complement)
+	}
 	timeout := time.Duration(2)
 	if timeout != time.Duration(2)*1 {
 		t.Fatalf("timeout %v", timeout)
@@ -127,6 +131,7 @@ func BenchmarkFixed(b *testing.B) {
 		"err != nil",
 		`name == "z"`,
 		"3 > 4",
+		"complement != -8",
 		"timeout != time.Duration(2)*1",
 		"got != same",
 		"assert.Equal(t, 5, 5)",
@@ -175,12 +180,12 @@ func BenchmarkFixed(b *testing.B) {
 		len(constant.Fixes) != 0 {
 		t.Fatalf("constant diagnostic = %#v", constant)
 	}
-	if same := diagnostics[6].Message;
+	if same := diagnostics[7].Message;
 		same !=
 			"both sides of this check are the same value, so its outcome never depends on the code under test" {
 		t.Fatalf("same-value message = %q", same)
 	}
-	if fixed := diagnostics[9].Message;
+	if fixed := diagnostics[10].Message;
 		fixed !=
 			"the value this assertion checks is fixed before the test runs, so its outcome never depends on the code under test" {
 		t.Fatalf("boolean message = %q", fixed)
@@ -325,6 +330,9 @@ func TestOnlySSAProvesChanged(t *testing.T) {
 	width := ^uint(0)
 	if width == 0 {
 		t.Fatal(width)
+	}
+	if ^uintptr(0) == 1 << 32 - 1 {
+		t.Fatal("32-bit target")
 	}
 	value := parse()
 	alias := value

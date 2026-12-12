@@ -31358,10 +31358,11 @@ None.
 ### Known limitations
 
 - A constant counts only when it is written with literals, true, false, nil and conversions of them,
-  and no part of it is an int, uint or uintptr outside the 32-bit range, such as ^uint(0). Named
-  constants, such as runtime.GOOS or a package's own constants, are not treated as fixed, since they
-  may differ between builds; a conversion to a named type whose underlying type differs between
-  build-constrained files is not detected.
+  and no part of it depends on the target's word size: an int, uint or uintptr outside the 32-bit
+  range, or the complement of a uint or uintptr, such as ^uint(0). Named constants, such as
+  runtime.GOOS or a package's own constants, are not treated as fixed, since they may differ between
+  builds; a conversion to a named type whose underlying type differs between build-constrained files
+  is not detected.
 - A local variable counts only when every assignment to it in the function stores such a constant
   and SSA proves the check reads one of them: a variable whose address is taken, that a closure
   writes, or that a loop changes is not reported.
