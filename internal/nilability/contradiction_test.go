@@ -134,6 +134,74 @@ func reachedAfterInferredTrue() {
 
 func isLike(err, target error) bool { return err != nil }
 
+func touch() {}
+
+func checkPassthrough(p *T) (bool, *T) { return true, p }
+
+func reachedAfterInferredSibling(p *T, c bool) {
+	ok, s := checkPassthrough(p)
+	if s != nil {
+		return
+	}
+	if c {
+		touch()
+	}
+	if ok {
+		use(1)
+	}
+}
+
+func reachedAfterInferredPointerMerged(p *T, c bool) {
+	if p != nil {
+		return
+	}
+	if c {
+		touch()
+	}
+	if valid(p) {
+		use(1)
+	}
+}
+
+func reachedRecheckAfterSeeThroughMerged(err error, c bool) {
+	requireNil(err)
+	if c {
+		touch()
+	}
+	if err != nil {
+		use(1)
+	}
+}
+
+func reachedRecheckAfterDiscardedMerged(p *T, c bool) {
+	assertNil(p)
+	if c {
+		touch()
+	}
+	if p != nil {
+		use(1)
+	}
+}
+
+func reachedAfterInferredTrueMerged(c bool) {
+	if c {
+		touch()
+	}
+	if valid(nil) {
+		use(1)
+	}
+}
+
+func reachedAfterConditionalMerged(target error, c bool) {
+	var err error
+	if c {
+		touch()
+	}
+	if isLike(err, target) {
+		use(1)
+	}
+}
+
 func reachedAfterConditional(target error) {
 	var err error
 	if isLike(err, target) {
@@ -188,6 +256,18 @@ func reachedAfterConditional(target error) {
 							},
 						},
 					}, true
+				case "checkPassthrough":
+					// An inferred condition that does not hold: the body
+					// returns true for a nil p.
+					return Declared{
+						TrueOnlyIf: []Condition{
+							{
+								Param: 0,
+								Holds: ConditionNonNil,
+								Inferred: true,
+							},
+						},
+					}, true
 				case "requireNil", "requireNilError":
 					return Declared{
 						ReturnsOnlyIf: []Condition{
@@ -218,6 +298,12 @@ func reachedAfterConditional(target error) {
 			"reachedRecheckAfterDiscarded": true,
 			"reachedAfterInferredTrue": true,
 			"reachedAfterConditional": true,
+			"reachedRecheckAfterSeeThroughMerged": true,
+			"reachedRecheckAfterDiscardedMerged": true,
+			"reachedAfterInferredTrueMerged": true,
+			"reachedAfterConditionalMerged": true,
+			"reachedAfterInferredSibling": true,
+			"reachedAfterInferredPointerMerged": true,
 		} {
 		function := pkg.Func(name)
 		analyzed := Analyze(function, solved)

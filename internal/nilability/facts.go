@@ -1,6 +1,7 @@
 package nilability
 
 import (
+	"go/types"
 	"slices"
 	"go/token"
 	"maps"
@@ -35,6 +36,16 @@ type facts struct {
 	// assumption gave, such as a discarded testify assertion, which may not
 	// hold.
 	assumed map[ssa.Value]struct{}
+	// unsure holds values whose nil, non-nil or truth fact came from a
+	// condition that may not hold, such as an assumption or an inferred
+	// library condition. Such facts refine but rule out no edge when a
+	// branch correlates its merge (DEVELOP-7347).
+	unsure map[ssa.Value]struct{}
+	// narrowed holds, by merge block, which of its incoming edges the last
+	// run through it may have taken, when a branch since has ruled some
+	// out: a Phi of the merge is the join of those edges' operands alone
+	// (DEVELOP-7347).
+	narrowed map[*ssa.BasicBlock][]bool
 }
 
 func (f *facts) clone() *facts {
@@ -45,6 +56,8 @@ func (f *facts) clone() *facts {
 		failed: maps.Clone(f.failed),
 		truth: maps.Clone(f.truth),
 		assumed: maps.Clone(f.assumed),
+		unsure: maps.Clone(f.unsure),
+		narrowed: maps.Clone(f.narrowed),
 		dead: f.dead,
 	}
 }
@@ -118,6 +131,25 @@ func (f *facts) intersect(other *facts) {
 			f.assumed[value] = struct{}{}
 		}
 	}
+	// A fact either side is unsure of stays unsure.
+	for value := range other.unsure {
+		f.markUnsure(value)
+	}
+	// An edge either side may have taken stays possible.
+	for block, mine := range f.narrowed {
+		theirs, found := other.narrowed[block]
+		if !found {
+			delete(f.narrowed, block)
+			continue
+		}
+		joined := orEdges(mine, theirs)
+		if !slices.Contains(joined, false) {
+			// Every edge is possible again, which says nothing.
+			delete(f.narrowed, block)
+			continue
+		}
+		f.narrowed[block] = joined
+	}
 }
 
 // overlay adds other's facts, each replacing what f says about the same
@@ -145,12 +177,45 @@ func (f *facts) overlay(other *facts) {
 	for value, fact := range other.truth {
 		f.setTruth(value, fact.value, fact.pos)
 	}
+	for value := range other.unsure {
+		f.markUnsure(value)
+	}
+	for block, edges := range other.narrowed {
+		f.narrow(block, edges)
+	}
+}
+
+// narrow records that only the edges into block that feasible marks may
+// have been taken, together with what is already known.
+func (f *facts) narrow(block *ssa.BasicBlock, feasible []bool) {
+	if f.narrowed == nil {
+		f.narrowed = make(map[*ssa.BasicBlock][]bool)
+	}
+	if known, found := f.narrowed[block]; found {
+		joined := make([]bool, len(feasible))
+		for index := range joined {
+			joined[index] = known[index] && feasible[index]
+		}
+		f.narrowed[block] = joined
+		return
+	}
+	f.narrowed[block] = slices.Clone(feasible)
+}
+
+// orEdges marks the edges either one marks.
+func orEdges(one, other []bool) []bool {
+	joined := make([]bool, len(one))
+	for index := range joined {
+		joined[index] = one[index] || other[index]
+	}
+	return joined
 }
 
 // setNonNil records that value is not nil. A later fact on a path replaces
 // an earlier one about the same value.
 func (f *facts) setNonNil(value ssa.Value) {
 	delete(f.checkedNil, value)
+	delete(f.unsure, value)
 	if f.nonNil == nil {
 		f.nonNil = make(map[ssa.Value]struct{})
 	}
@@ -160,6 +225,7 @@ func (f *facts) setNonNil(value ssa.Value) {
 func (f *facts) setCheckedNil(value ssa.Value, pos token.Pos) {
 	delete(f.nonNil, value)
 	delete(f.assumed, value)
+	delete(f.unsure, value)
 	if f.checkedNil == nil {
 		f.checkedNil = make(map[ssa.Value]token.Pos)
 	}
@@ -184,6 +250,27 @@ func (f *facts) fail(guard ssa.Value, origin Origin) {
 	f.failed[guard] = origin
 }
 
+// markUnsure records that value's fact may not hold.
+func (f *facts) markUnsure(value ssa.Value) {
+	if f.unsure == nil {
+		f.unsure = make(map[ssa.Value]struct{})
+	}
+	f.unsure[value] = struct{}{}
+}
+
+// sure reports whether value's fact is trusted: not unsure, not assumed,
+// and not about an interface, whose nil check may see through a typed
+// nil.
+func (f *facts) sure(value ssa.Value) bool {
+	if _, unsure := f.unsure[value]; unsure {
+		return false
+	}
+	if _, assumed := f.assumed[value]; assumed {
+		return false
+	}
+	return !types.IsInterface(value.Type())
+}
+
 // truthFact is the observed value of a bool and where it was observed.
 type truthFact struct {
 	value bool
@@ -196,6 +283,7 @@ func (f *facts) setTruth(value ssa.Value, truth bool, pos token.Pos) {
 		f.truth = make(map[ssa.Value]truthFact)
 	}
 	f.truth[value] = truthFact{value: truth, pos: pos}
+	delete(f.unsure, value)
 }
 
 // literal reports whether a guard is known to have passed or failed, and
