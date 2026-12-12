@@ -1208,10 +1208,10 @@ func (n *NilabilityPackages) Package(pkg *ssa.Package) *nilability.Package {
 		config.Dependency = n.effects.Nilability
 		config.Declared = n.effects.NilabilityDeclared
 		if globals, known := n.effects.(interface {
-			NonNilGlobal(*types.Var) bool
+			DependencyGlobalState(*types.Var) (nilability.State, bool)
 		});
 			known {
-			config.DependencyGlobal = globals.NonNilGlobal
+			config.DependencyGlobal = globals.DependencyGlobalState
 		}
 	}
 	solved := nilability.NewPackage(pkg, config)

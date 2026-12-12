@@ -93,10 +93,11 @@ type Config struct {
 	// Declared returns what a project contract or library model declares
 	// for a function. Nil means nothing is declared.
 	Declared func(*types.Func) (Declared, bool)
-	// DependencyGlobal reports whether a package variable of another
-	// package is non-nil after that package's initialization, from its
-	// facts. Nil means no dependency variable is known.
-	DependencyGlobal func(*types.Var) bool
+	// DependencyGlobal returns the state a package variable of another
+	// package has after that package's initialization, from its facts:
+	// NonNil or MayNil, and whether one is known. Nil means no dependency
+	// variable is known.
+	DependencyGlobal func(*types.Var) (State, bool)
 	// MaxInstructions and MaxPasses default to the design note's limits.
 	MaxInstructions int
 	MaxPasses int
@@ -126,6 +127,9 @@ type Package struct {
 	// globals holds the state of each package variable of this package,
 	// computed after the summaries are solved (see globals.go).
 	globals map[*ssa.Global]Value
+	// usedGlobals holds the package variables the package stores, loads or
+	// otherwise uses.
+	usedGlobals map[*ssa.Global]bool
 	// globalElements holds the deep state of each package variable of
 	// this package that is a collection: the join of the nilable values
 	// its functions store into its elements.
@@ -403,16 +407,44 @@ func (p *Package) ExportedGlobalIdentities(name func(*types.Var) (string, bool))
 	return identities
 }
 
-// NonNilGlobals lists the package's exported variables that are non-nil
-// after its initialization, such as error sentinels, so dependent
-// packages can rely on them.
-func (p *Package) NonNilGlobals() []*types.Var {
-	nonNil := make([]*types.Var, 0)
-	for global, state := range p.globals {
+// ExportedGlobalStates returns the state of each of the package's exported
+// variables that is NonNil or MayNil after its initialization, so dependent
+// packages read it: an error sentinel is non-nil, and a variable the
+// package never sets, or sets to nil, may be nil (DEVELOP-7150). A
+// variable set outside initialization is Unknown and left out.
+func (p *Package) ExportedGlobalStates() map[*types.Var]State {
+	states := make(map[*types.Var]State)
+	for _, member := range p.pkg.Members {
+		global, isGlobal := member.(*ssa.Global)
+		if !isGlobal {
+			continue
+		}
 		variable, isVar := global.Object().(*types.Var)
-		if isVar && variable.Exported() && state.State == NonNil {
-			nonNil = append(nonNil, variable)
+		if !isVar || !variable.Exported() {
+			continue
+		}
+		state, solved := p.globals[global]
+		if !solved && !p.usedGlobals[global] {
+			// Nothing in the package touches it, so it keeps its zero
+			// value unless another package sets it, as for p.globals.
+			state = p.zeroGlobalState(global)
+		}
+		switch state.State {
+		case NonNil, MayNil:
+			states[variable] = state.State
 		}
 	}
-	return nonNil
+	return states
+}
+
+// zeroGlobalState is the state of a package variable the package never
+// uses: MayNil for a nil-capable variable that is not a function, which is
+// left Unknown as solveGlobals leaves it, and Unknown otherwise.
+func (p *Package) zeroGlobalState(global *ssa.Global) Value {
+	element := derefType(global.Type())
+	if _, isFunction := element.Underlying().(*types.Signature);
+		isFunction || !nilCapable(element) {
+		return Value{State: Unknown}
+	}
+	return Value{State: MayNil}
 }

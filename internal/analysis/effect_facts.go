@@ -55,10 +55,10 @@ type nativeEffectFacts struct {
 	// and nilabilityPaths the package paths that have any.
 	nilability map[string]nilability.FunctionNilability
 	nilabilityPaths map[string]bool
-	// nonNilGlobals holds, by package path and objectpath, whether each
-	// exported package variable with a fact is non-nil after its
-	// package's initialization in every variant.
-	nonNilGlobals map[string]bool
+	// globalStates holds, by package path and objectpath, the state each
+	// exported package variable has after its package's initialization,
+	// NonNil or MayNil, or Unknown where variants solved it differently.
+	globalStates map[string]nilability.State
 	// contracts and models are the declarations that take precedence over
 	// inferred nilability summaries.
 	contracts contracts.Resolved
@@ -100,7 +100,7 @@ func newNativeEffectFacts() *nativeEffectFacts {
 		typedness: make(map[string]rules.TypednessSummary),
 		nilability: make(map[string]nilability.FunctionNilability),
 		nilabilityPaths: make(map[string]bool),
-		nonNilGlobals: make(map[string]bool),
+		globalStates: make(map[string]nilability.State),
 		nilabilityIdentities: make(map[*types.Func]string),
 		testVariants: make(map[*types.Package]string),
 		nilabilityDeclared: make(map[*types.Func]declaredEntry),
@@ -201,8 +201,8 @@ func cloneNativeEffectFacts(facts *nativeEffectFacts) *nativeEffectFacts {
 	for path := range facts.nilabilityPaths {
 		result.nilabilityPaths[path] = true
 	}
-	for identity, nonNil := range facts.nonNilGlobals {
-		result.nonNilGlobals[identity] = nonNil
+	for identity, state := range facts.globalStates {
+		result.globalStates[identity] = state
 	}
 	for types_, forTest := range facts.testVariants {
 		result.testVariants[types_] = forTest
