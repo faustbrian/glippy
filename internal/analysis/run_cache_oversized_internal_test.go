@@ -13,8 +13,9 @@ import (
 )
 
 // TestPackageRunCacheMarksAnOversizedRun covers a run whose entry exceeds
-// the store's size limit: a marker takes its place under the run key, the
-// next store does not encode it again, and a lookup misses.
+// the store's size limit: a marker takes its place under the key its result
+// would have, the next store for that key and listing is skipped, and a
+// lookup misses.
 func TestPackageRunCacheMarksAnOversizedRun(t *testing.T) {
 	t.Parallel()
 
@@ -52,14 +53,30 @@ func TestPackageRunCacheMarksAnOversizedRun(t *testing.T) {
 			},
 		},
 	}
-	for range 2 {
-		if err := c.store(ctx, PackageResult{}, core); err != nil {
-			t.Fatal(err)
-		}
+	if err := c.store(ctx, PackageResult{}, core); err != nil {
+		t.Fatal(err)
 	}
-	marked, found, err := store.Get(ctx, c.key)
+	markerKey, _ := readsKey(c.key, nil)
+	marked, found, err := store.Get(ctx, markerKey)
 	if err != nil || !found || !bytes.Equal(marked, packageRunOversizedMarker) {
-		t.Fatalf("run key holds %q, %t, %v, want the oversized marker", marked, found, err)
+		t.Fatalf(
+			"the result key holds %q, %t, %v, want the oversized marker",
+			marked,
+			found,
+			err,
+		)
+	}
+	// A result for the same key and listings is not encoded or stored
+	// again, even when it would fit.
+	small := packageRunCore{
+		files: []*source.File{file},
+		byPath: map[string][]rules.Diagnostic{},
+	}
+	if err := c.store(ctx, PackageResult{}, small); err != nil {
+		t.Fatal(err)
+	}
+	if _, found, err := store.Get(ctx, c.key); err != nil || found {
+		t.Fatalf("a result was stored under the marked run key: %t, %v", found, err)
 	}
 	var result PackageResult
 	if _, hit, err := c.restore(ctx, nil, nil, nil, &result); err != nil || hit {

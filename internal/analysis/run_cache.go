@@ -2,9 +2,9 @@ package analysis
 
 import (
 	"bytes"
-	"errors"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"maps"
 	"os/exec"
@@ -369,8 +369,14 @@ func (c *packageRunCache) store(
 		return nil
 	}
 	// A run whose entry was too large once is too large again for the same
-	// key, so it is not encoded again.
-	marked, found, err := c.plan.options.Store.Get(ctx, c.key)
+	// key and directory listings, so it is not encoded again. The marker
+	// sits under the key its result would have, so a run with other
+	// listings, whose entry may fit, is still stored.
+	markerKey, ok := readsKey(c.key, result.DirectoryReads)
+	if !ok {
+		return nil
+	}
+	marked, found, err := c.plan.options.Store.Get(ctx, markerKey)
 	if err != nil {
 		return fmt.Errorf("read package run cache: %w", err)
 	}
@@ -382,9 +388,12 @@ func (c *packageRunCache) store(
 		return err
 	}
 	if encoded == nil {
-		if err := c.plan.options.Store.Put(ctx, c.key, packageRunOversizedMarker);
-			err != nil && !errors.Is(err, cache.ErrConflict) {
+		err := c.plan.options.Store.Put(ctx, markerKey, packageRunOversizedMarker)
+		if err != nil && !errors.Is(err, cache.ErrConflict) {
 			return fmt.Errorf("write package run cache: %w", err)
+		}
+		if err == nil {
+			statisticsFromContext(ctx).recordCacheWrite()
 		}
 		return nil
 	}
