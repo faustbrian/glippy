@@ -28,7 +28,7 @@ func (exampleWithoutOutputRule) Metadata() Metadata {
 		NodeInterests: []NodeKind{NodeFile},
 		Categories: []Category{CategoryMaintainability},
 		KnownLimitations: []string{
-			"Examples are recognized as go/doc recognizes them: an exported-style name starting with Example, no receiver, parameters or results, in a _test.go file.",
+			"Examples are recognized as go/doc recognizes them: a function named Example, or Example followed by a character that is not a lower-case letter, with no receiver, parameters or results, in a _test.go file. Generated files are skipped, although go test runs their examples.",
 			"An empty // Output: comment counts as output, since go test then runs the example and checks that it prints nothing.",
 			"No fix is offered, because the expected output and whether the example should run are author decisions.",
 		},
