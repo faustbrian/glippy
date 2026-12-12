@@ -214,6 +214,38 @@ func reportedFieldStoredInEarlierOuterIteration(b *box, m map[int]*T, kss [][]in
 	return s
 }
 
+func reportedAheadStoreCheckedInLaterIteration(ks []int, y *T) int {
+	g = &T{}
+	s := 0
+	for _, k := range ks {
+		x := y
+		if k > 7 {
+			x = nil
+		}
+		if k > 5 {
+			g = x
+		}
+		if x != nil {
+			s += g.f
+		}
+	}
+	return s
+}
+
+func silentAheadStoreOfValueFromBeforeLoop(ks []int, x *T) int {
+	g = &T{}
+	s := 0
+	for _, k := range ks {
+		if k > 5 {
+			g = x
+		}
+		if x != nil {
+			s += g.f
+		}
+	}
+	return s
+}
+
 func silentGuardDefinedBeforeLoop(m map[int]*T, ks []int) int {
 	v, ok := m[0]
 	g = &T{}
@@ -322,6 +354,8 @@ func silentResetInOuterLoop(m map[int]*T, ks [][]int) int {
 			"reportedFieldStoredInEarlierIteration": true,
 			"reportedGlobalCheckedBeforeStore": true,
 			"silentGuardDefinedBeforeLoop": false,
+			"reportedAheadStoreCheckedInLaterIteration": true,
+			"silentAheadStoreOfValueFromBeforeLoop": false,
 			"silentGlobalResetByCallAfterRead": false,
 			"silentFieldResetByCallInNestedLoop": false,
 			"reportedFieldStoredInEarlierOuterIteration": true,
