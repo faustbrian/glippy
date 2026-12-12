@@ -113,7 +113,9 @@ func New(entries []policy.PackageLayoutPolicy) (*analysis.Analyzer, error) {
 // depend on the file system only through these listings, so they stay valid
 // while every listed directory still has the same digest, which
 // [ListingDigest] recomputes. The set includes the listings behind answers
-// the run memoized while checking an earlier package.
+// the run memoized while checking an earlier package. A directory the
+// findings read with two different listings carries a digest no listing
+// produces, so a result holding it is never current.
 type ReadSet struct {
 	listings map[string]cache.Digest
 }
@@ -586,9 +588,10 @@ type leadAnswer struct {
 }
 
 // passReader lists directories for one package and records every listing
-// its answers rest on, including those behind memoized answers. Each
-// directory is listed once per package, so every layout the package checks
-// sees the same listing.
+// its answers rest on, including those behind memoized answers. list lists
+// each directory once per package, so every layout the package checks sees
+// the same listing; the readers that compute a memoized answer list on
+// their own, and record marks any directory they saw differently.
 type passReader struct {
 	shared *directoryReader
 	reads map[string]cache.Digest
