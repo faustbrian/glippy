@@ -184,8 +184,19 @@ func TestLoadRejectsEscapedNewlineInLiteral(t *testing.T) {
 	t.Parallel()
 
 	input := []byte("package project\n\nvar value = \"a\\\nb\"\n")
-	if _, err := source.Load("/project/source.go", input); err == nil {
+	file, err := source.Load("/project/source.go", input)
+	if err == nil {
 		t.Fatal("Load() accepted a newline after an escape inside a string")
+	}
+	// The string token stops at the newline, as the Go scanner's does, so
+	// the diagnostic view holds no overlapping token.
+	if strings.Contains(err.Error(), "overlapping") {
+		t.Fatalf("Load() error = %v, want the scanner's error", err)
+	}
+	for _, item := range file.Tokens() {
+		if item.Kind == token.STRING && strings.Contains(item.Raw, "\n") {
+			t.Fatalf("string token %q runs past the newline", item.Raw)
+		}
 	}
 }
 
