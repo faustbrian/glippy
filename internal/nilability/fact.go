@@ -79,7 +79,8 @@ const (
 // ConditionSummary is the fact form of one inferred condition: parameter
 // Param, or the receiver at -1, is non-nil when the function's bool result
 // is false or true or its final error result is nil, is nil whenever the
-// function returns, or is nil when its final error result is.
+// function returns, or is nil when its final error result is; or, for a
+// bool parameter, is true or false when the bool result is false or true.
 type ConditionSummary struct {
 	Kind ConditionKind
 	Param int8
@@ -94,8 +95,9 @@ type FunctionNilability struct {
 	Receiver ParamSummary
 	Params []ParamSummary
 	// Conditions are the inferred conditions, sorted by kind and then by
-	// parameter. WhenFalse and WhenTrue need a result, the bool first one,
-	// and WhenNilError and WhenNilErrorNil at least one.
+	// parameter. WhenFalse, WhenTrue and the bool parameter kinds need a
+	// result, the bool first one, and WhenNilError and WhenNilErrorNil at
+	// least one.
 	Conditions []ConditionSummary
 	// Shapes are the result shapes' entries, sorted by result and path.
 	Shapes []ShapeSummary

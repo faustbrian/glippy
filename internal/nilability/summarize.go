@@ -743,7 +743,11 @@ func comparedWithNilAt(param *ssa.Parameter, pos token.Pos) bool {
 // that value; a parameter that is non-nil at all of them gives a condition.
 // A value no return can give gives no condition. A bool beside other
 // results, as `func accepted(err error) (bool, error) { return err == nil,
-// err }` returns, says the same about its parameters.
+// err }` returns, says the same about its parameters. A bool parameter
+// whose value all of them know gives a condition on that value, as exists
+// in `return exists && v.Content != nil` does. Such a value may come from
+// an assumption in the body; a caller refines by it but rules out nothing,
+// since inferred conditions are untrusted there.
 func (f *flow) boolConditions() (trueOnlyIf, falseOnlyIf []Condition) {
 	results := f.function.Signature.Results()
 	if results.Len() == 0 || !isBoolean(results.At(0).Type()) || len(f.params) == 0 {

@@ -301,9 +301,48 @@ func TestConditionFactsRejectInvalidEntries(t *testing.T) {
 	}
 	noResults := base
 	noResults.Results = nil
-	noResults.Conditions = []ConditionSummary{{Kind: WhenTrue, Param: 0}}
-	if _, err := noResults.MarshalBinary(); err == nil {
-		t.Error("MarshalBinary() accepted a bool condition with no result")
+	for _, kind := range []ConditionKind{WhenTrue, WhenTrueTrue, WhenFalseFalse} {
+		noResults.Conditions = []ConditionSummary{{Kind: kind, Param: 0}}
+		if _, err := noResults.MarshalBinary(); err == nil {
+			t.Errorf(
+				"MarshalBinary() accepted bool condition kind %d with no result",
+				kind,
+			)
+		}
+	}
+	unsupported := Summary{
+		Results: []Result{{State: ResultNonNil}},
+		Params: []Param{{}},
+		TrueOnlyIf: []Condition{{Param: 0, Holds: ConditionNil, Inferred: true}},
+	}
+	if _, err := NewFact(unsupported); err == nil {
+		t.Error("NewFact() accepted an inferred true-only-if nil condition")
+	}
+	mixed := Summary{
+		Results: []Result{{State: ResultNonNil}},
+		Params: []Param{{}, {}},
+		TrueOnlyIf: []Condition{
+			{Param: 0, Holds: ConditionTrue, Inferred: true},
+			{Param: 1, Holds: ConditionNonNil, Inferred: true},
+		},
+	}
+	fact, err := NewFact(mixed)
+	if err != nil {
+		t.Fatal(err)
+	}
+	encoded, err := fact.MarshalBinary()
+	if err != nil {
+		t.Fatal(err)
+	}
+	var decoded FunctionNilability
+	if err := decoded.UnmarshalBinary(encoded); err != nil {
+		t.Fatal(err)
+	}
+	round := decoded.Summary().TrueOnlyIf
+	if len(round) != 2 ||
+		!slices.Contains(round, mixed.TrueOnlyIf[0]) ||
+		!slices.Contains(round, mixed.TrueOnlyIf[1]) {
+		t.Errorf("mixed conditions round trip = %v, want %v", round, mixed.TrueOnlyIf)
 	}
 	twoResults.Conditions = []ConditionSummary{{Kind: WhenReturns, Param: 0}}
 	if _, err := twoResults.MarshalBinary(); err != nil {
