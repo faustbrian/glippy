@@ -190,6 +190,7 @@ func NewRegistry() (*rules.Registry, error) {
 		rules.NewErrorStringFormatRule(),
 		rules.NewGenericReceiverNameRule(),
 		rules.NewErrorVariablePrefixRule(),
+		rules.NewErrorTypeNameRule(),
 		rules.NewZeroReplaceCountRule(),
 		rules.NewIndexAtLengthRule(),
 		rules.NewDuplicateCallArgumentRule(),

@@ -141,6 +141,7 @@ the documented compatibility policy.
 - [error-path-silent-pass](#error-path-silent-pass)
 - [error-string-format](#error-string-format)
 - [error-type-assertion](#error-type-assertion)
+- [error-type-name](#error-type-name)
 - [error-variable-prefix](#error-variable-prefix)
 - [errors-as-target](#errors-as-target)
 - [errors-is-arguments](#errors-is-arguments)
@@ -9219,6 +9220,65 @@ var notFound *NotFoundError
 if errors.As(err, &notFound) {
 	return notFound.ID
 }
+```
+
+## error-type-name
+
+detects error types whose names do not end in Error
+
+Why it matters: an Error suffix lets readers recognize an error type in errors.As and in signatures.
+
+Go names error types with an Error suffix, such as os.PathError and json.SyntaxError, so a reader
+recognizes an error type in errors.As(err, &target) and in signatures. A type named Timeout or
+BadInput that implements error hides that it is one. The convention is style, so the rule is in the
+restriction preset. It is adapted from golangci-lint's errname check for types;
+error-variable-prefix covers its check of sentinel variables. The rule reports a package-level named
+type, other than an interface, whose value or pointer has an Error() string method declared in the
+package, when its name does not end in Error, or in Errors for a slice or map of errors.
+
+- Default severity: `warn`
+- Presets: `restriction`
+- Minimum Go: `1.25`
+- Analysis tier: types
+- Node interests: `gen-decl`
+- Dependency syntax: not required
+- Effect facts: not required
+- Generated files: excluded
+- Type-error packages: excluded
+- Target matrix: union
+- Categories: `style`
+
+### Fixes
+
+None.
+
+### Configuration
+
+None.
+
+### Known limitations
+
+- Only types with an Error method of their own, value or pointer receiver, count; a type that gets
+  Error by embedding is not reported.
+- A slice or map type may end in Errors instead, as in errname.
+- No fix is offered, because renaming an exported type breaks callers.
+
+### Example: Name an error type with an Error suffix
+
+**Incorrect**
+
+```go
+type BadInput struct{ Field string }
+
+func (e *BadInput) Error() string { return "bad " + e.Field }
+```
+
+**Correct**
+
+```go
+type BadInputError struct{ Field string }
+
+func (e *BadInputError) Error() string { return "bad " + e.Field }
 ```
 
 ## error-variable-prefix

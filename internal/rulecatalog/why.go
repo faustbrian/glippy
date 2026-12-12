@@ -139,6 +139,7 @@ var ruleWhy = map[string]string{
 	"error-string-format": "error strings are printed after other context, so capitals and punctuation read badly mid-sentence",
 	"error-type-assertion": "a type assertion sees only the outermost error, so it fails once any layer wraps the error",
 	"error-variable-prefix": "a consistent `err` prefix makes sentinel errors recognizable where callers compare them",
+	"error-type-name": "an Error suffix lets readers recognize an error type in errors.As and in signatures",
 	"errors-as-target": "an invalid target panics at run time, and `*error` matches any non-nil error",
 	"errors-is-arguments": "reversed arguments make wrapped errors fail to match the sentinel",
 	"errors-new-sprintf": "`fmt.Errorf` does the same in one call and reads more plainly",
