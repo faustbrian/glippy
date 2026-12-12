@@ -2,6 +2,8 @@ package report
 
 import (
 	"fmt"
+	"maps"
+	"slices"
 	"sort"
 	"strings"
 	"time"
@@ -62,6 +64,28 @@ type LintStatisticsCache struct {
 	Misses uint64 `json:"misses"`
 	Invalidations uint64 `json:"invalidations"`
 	Writes uint64 `json:"writes"`
+	WholeRun LintStatisticsWholeRun `json:"whole_run"`
+}
+
+// LintStatisticsWholeRun explains, by reason, why the whole-run cache could
+// not key a run or did not store its result.
+type LintStatisticsWholeRun struct {
+	Unkeyed []LintStatisticsReason `json:"unkeyed"`
+	SkippedStores []LintStatisticsReason `json:"skipped_stores"`
+}
+
+// LintStatisticsReason counts one reason.
+type LintStatisticsReason struct {
+	Reason string `json:"reason"`
+	Count uint64 `json:"count"`
+}
+
+func lintStatisticsReasons(counts map[string]uint64) []LintStatisticsReason {
+	result := make([]LintStatisticsReason, 0, len(counts))
+	for _, reason := range slices.Sorted(maps.Keys(counts)) {
+		result = append(result, LintStatisticsReason{Reason: reason, Count: counts[reason]})
+	}
+	return result
 }
 
 // LintStatistics is the schema-versioned opt-in lint profiling document.
@@ -208,15 +232,20 @@ func NewLintStatistics(
 			Misses: snapshot.Cache.Misses,
 			Invalidations: snapshot.Cache.Invalidations,
 			Writes: snapshot.Cache.Writes,
+			WholeRun: LintStatisticsWholeRun{
+				Unkeyed: lintStatisticsReasons(snapshot.Cache.WholeRunUnkeyed),
+				SkippedStores: lintStatisticsReasons(
+					snapshot.Cache.WholeRunSkipped,
+				),
+			},
 		},
 		DependencySyntax: LintStatisticsLoad{
-			Loaded: snapshot.PackageLoads.Calls > 0 &&
+			Loaded: snapshot.AnalysisLoads > 0 &&
 				len(snapshot.DependencySyntaxReasons) > 0,
 			Reasons: append([]string{}, snapshot.DependencySyntaxReasons...),
 		},
 		EffectFacts: LintStatisticsLoad{
-			Loaded: snapshot.PackageLoads.Calls > 0 &&
-				len(snapshot.EffectFactReasons) > 0,
+			Loaded: snapshot.AnalysisLoads > 0 && len(snapshot.EffectFactReasons) > 0,
 			Reasons: append([]string{}, snapshot.EffectFactReasons...),
 		},
 	}
@@ -322,6 +351,18 @@ func RenderLintStatisticsText(statistics LintStatistics) []byte {
 		statistics.Cache.Invalidations,
 		statistics.Cache.Writes,
 	)
+	for _, group := range
+		[]struct {
+			name string
+			reasons []LintStatisticsReason
+		}{
+			{"whole-run cache unkeyed", statistics.Cache.WholeRun.Unkeyed},
+			{"whole-run cache skipped store", statistics.Cache.WholeRun.SkippedStores},
+		} {
+		for _, reason := range group.reasons {
+			fmt.Fprintf(&output, "%s: %s=%d\n", group.name, reason.Reason, reason.Count)
+		}
+	}
 	fmt.Fprintf(
 		&output,
 		"dependency syntax: loaded=%t; reasons=%s\neffect facts: loaded=%t; reasons=%s\n",

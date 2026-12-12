@@ -1,8 +1,10 @@
 package analysis
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"maps"
 	"os/exec"
@@ -126,6 +128,7 @@ func preparePackageRunCache(
 	}
 	if err != nil {
 		// The package load reports this failure in its usual form.
+		statisticsFromContext(ctx).recordRunUnkeyed("listing-failed")
 		return nil, nil
 	}
 	statisticsFromContext(
@@ -138,8 +141,15 @@ func preparePackageRunCache(
 	var encoded []byte
 	var graph []*packages.Package
 	keyable := true
+	// unkeyed names why the run cannot be keyed, for --stats.
+	unkeyed := ""
+	unkey := func(reason string) {
+		keyable = false
+		unkeyed = reason
+	}
 	locations, err := readGoSourceLocations(ctx, options)
 	if err != nil {
+		statisticsFromContext(ctx).recordRunUnkeyed("go-env-failed")
 		return nil, nil
 	}
 	immutable, generated := locations.immutable, locations.generated
@@ -161,6 +171,11 @@ func preparePackageRunCache(
 		loaded,
 		nil,
 		func(pkg *packages.Package) {
+			// One file too recent or unreadable leaves the run unkeyed, so
+			// nothing after it is hashed or built.
+			if !keyable {
+				return
+			}
 			graph = append(graph, pkg)
 			start := len(encoded)
 			defer func() {
@@ -186,12 +201,12 @@ func preparePackageRunCache(
 			if needsBuild {
 				build, err := packageBuild(pkg)
 				if err != nil {
-					keyable = false
+					unkey("build-facts-failed")
 					return
 				}
 				digest, err := digestPackageCacheJSON(build)
 				if err != nil {
-					keyable = false
+					unkey("build-facts-failed")
 					return
 				}
 				encoded = append(encoded, digest[:]...)
@@ -223,7 +238,8 @@ func preparePackageRunCache(
 			}
 			if len(pkg.GoFiles) > 0 && !generated(pkg.GoFiles[0]) {
 				if _, ok := stamp(filepath.Dir(pkg.GoFiles[0]), true); !ok {
-					keyable = false
+					unkey("recent-or-unreadable-source")
+					return
 				}
 			}
 			for _, path := range paths {
@@ -238,8 +254,8 @@ func preparePackageRunCache(
 				}
 				current, ok := stamp(path, true)
 				if !ok {
-					keyable = false
-					continue
+					unkey("recent-or-unreadable-source")
+					return
 				}
 				if immutable(path) {
 					encoded = fmt.Appendf(
@@ -252,18 +268,20 @@ func preparePackageRunCache(
 				}
 				digest, err := digestPackageCacheFile(path)
 				if err != nil {
-					keyable = false
-					continue
+					unkey("recent-or-unreadable-source")
+					return
 				}
 				encoded = append(encoded, digest[:]...)
 			}
 		},
 	)
 	if !keyable {
+		statisticsFromContext(ctx).recordRunUnkeyed(unkeyed)
 		return nil, nil
 	}
 	environment, files, err := packageRunEnvironmentDigest(options, graph)
 	if err != nil {
+		statisticsFromContext(ctx).recordRunUnkeyed("environment-unreadable")
 		return nil, nil
 	}
 	// A go.work that appears in a searched directory would change the
@@ -280,6 +298,7 @@ func preparePackageRunCache(
 	}
 	for _, path := range files {
 		if _, ok := stamp(path, false); !ok {
+			statisticsFromContext(ctx).recordRunUnkeyed("recent-module-file")
 			return nil, nil
 		}
 	}
@@ -357,28 +376,71 @@ func (c *packageRunCache) store(
 	result PackageResult,
 	core packageRunCore,
 ) error {
-	if !c.storable(result) || !consistentDirectoryReads(core.directoryReads) {
+	statistics := statisticsFromContext(ctx)
+	if reason := c.unstorableReason(result); reason != "" {
+		statistics.recordRunSkipped(reason)
+		return nil
+	}
+	if !consistentDirectoryReads(core.directoryReads) {
+		statistics.recordRunSkipped("mixed-listings")
+		return nil
+	}
+	// A run whose entry was too large once is too large again for the same
+	// key and directory listings, so it is not encoded again. The marker
+	// sits under the key its result would have, so a run with other
+	// listings, whose entry may fit, is still stored.
+	markerKey, ok := readsKey(c.key, result.DirectoryReads)
+	if !ok {
+		statistics.recordRunSkipped("unlisted-reads")
+		return nil
+	}
+	marked, found, err := c.plan.options.Store.Get(ctx, markerKey)
+	if err != nil {
+		return fmt.Errorf("read package run cache: %w", err)
+	}
+	if found && bytes.Equal(marked, packageRunOversizedMarker) {
+		statistics.recordRunSkipped("oversized")
 		return nil
 	}
 	encoded, err := encodePackageRunEntry(result, core)
-	if err != nil || encoded == nil {
+	if err != nil {
 		return err
+	}
+	if encoded == nil {
+		statistics.recordRunSkipped("oversized")
+		err := c.plan.options.Store.Put(ctx, markerKey, packageRunOversizedMarker)
+		if err != nil && !errors.Is(err, cache.ErrConflict) {
+			return fmt.Errorf("write package run cache: %w", err)
+		}
+		if err == nil {
+			statisticsFromContext(ctx).recordCacheWrite()
+		}
+		return nil
 	}
 	// The result is stored under the listings it read, behind the run key's
 	// chain of manifests, so a run that reads other directories with no Go
 	// file changed stores its own result instead of meeting the old one.
-	if err := c.storeManifestChain(
+	skipped, err := c.storeManifestChain(
 		ctx,
 		c.key,
 		result.DirectoryReads,
 		encoded,
 		map[string]cache.Digest{},
-	);
-		err != nil {
+	)
+	if err != nil {
 		return fmt.Errorf("write package run cache: %w", err)
+	}
+	if skipped != "" {
+		statistics.recordRunSkipped(skipped)
 	}
 	return nil
 }
+
+// packageRunOversizedMarker is stored, in place of an entry that exceeds the
+// store's size limit, under the key that entry would have: the run key with
+// the listings it read. It is not JSON, so it is never read as a manifest or
+// a result.
+var packageRunOversizedMarker = []byte("glippy-package-run-oversized-v1")
 
 // consistentDirectoryReads reports whether every package that read a
 // directory saw the same listing. Packages that saw one directory list
@@ -404,15 +466,21 @@ func consistentDirectoryReads(reads map[string]map[string]map[string]cache.Diges
 // storable reports whether a run's result may be stored under keys built
 // from the metadata read.
 func (c *packageRunCache) storable(result PackageResult) bool {
+	return c.unstorableReason(result) == ""
+}
+
+// unstorableReason names why a run's result may not be stored under keys
+// built from the metadata read, or returns "" when it may.
+func (c *packageRunCache) unstorableReason(result PackageResult) string {
 	if !packageFactSourcesUnchanged(c.stamps) {
-		return false
+		return "source-changed"
 	}
 	// The key lists packages but never builds them, so it cannot see a
 	// load that failed while compiling; such a run is not stored. A cgo
 	// boundary diagnostic follows from the sources and is kept.
 	for _, diagnostic := range result.LoadDiagnostics {
 		if !diagnostic.IsCgoBoundary() {
-			return false
+			return "load-diagnostics"
 		}
 	}
 	// What an embed pattern leaves out comes from walking directories no
@@ -421,10 +489,10 @@ func (c *packageRunCache) storable(result PackageResult) bool {
 	for _, embeds := range c.embeds {
 		current, err := embedExclusions(embeds.pkg)
 		if err != nil || !slices.Equal(current, embeds.exclusions) {
-			return false
+			return "embed-changed"
 		}
 	}
-	return true
+	return ""
 }
 
 // encodePackageRunEntry encodes a result and its core, or returns nil when
@@ -499,7 +567,7 @@ func (c *packageRunCache) restore(
 	if err != nil {
 		return packageRunCore{}, false, fmt.Errorf("read package run cache: %w", err)
 	}
-	if encoded == nil {
+	if encoded == nil || bytes.Equal(encoded, packageRunOversizedMarker) {
 		statistics.recordCacheLookup(false, false)
 		return packageRunCore{}, false, nil
 	}

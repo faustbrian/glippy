@@ -440,6 +440,7 @@ func NewRegistry() (*rules.Registry, error) {
 		rules.NewSubtestStopsParentRule(),
 		rules.NewSubtestUsesParentTestRule(),
 		rules.NewDeferBeforeParallelSubtestsRule(),
+		rules.NewParallelSubtestsWithoutParallelParentRule(),
 		rules.NewMissingParallelTestRule(),
 		rules.NewParallelTestMutatesProcessStateRule(),
 		rules.NewParallelTestAssignsPackageVariableRule(),

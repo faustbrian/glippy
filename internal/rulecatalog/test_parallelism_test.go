@@ -68,6 +68,13 @@ func TestOtherRun(t *testing.T) {
 
 func namedSubtest(t *testing.T) {}
 
+func TestOtherNamedRun(t *testing.T) {
+	t.Parallel()
+	other := &testing.T{}
+	other.Run("y", namedSubtest)
+	t.Run("serial", func(t *testing.T) {})
+}
+
 func TestEnvironmentParallelSubtests(t *testing.T) {
 	t.Setenv("KEY", "value")
 	t.Run("a", func(t *testing.T) {
@@ -84,6 +91,34 @@ func TestHelperSubtests(t *testing.T) {
 
 func runCase(t *testing.T) { t.Parallel() }
 
+func TestTBHelper(t *testing.T) {
+	t.Parallel()
+	t.Run("a", func(t *testing.T) {
+		check(t)
+		_ = any(t)
+	})
+}
+
+func check(tb testing.TB) {}
+
+func TestVariadicHelper(t *testing.T) {
+	t.Parallel()
+	t.Run("a", func(t *testing.T) {
+		runAll(1, t)
+	})
+}
+
+func runAll(_ int, tests ...*testing.T) {}
+
+type caseFunc func(*testing.T)
+
+func TestNamedFuncTypeHelper(t *testing.T) {
+	t.Parallel()
+	var run caseFunc = runCase
+	t.Run("a", func(t *testing.T) {
+		run(t)
+	})
+}
 
 func TestUnnamed(*testing.T) {}
 
@@ -91,6 +126,53 @@ func helper(t *testing.T) {
 	t.Run("a", func(t *testing.T) { t.Parallel() })
 }
 `
+
+func TestParallelSubtestsWithoutParallelParentReportsMismatches(t *testing.T) {
+	t.Parallel()
+
+	diagnostics := runParallelismRule(t, "parallel-subtests-without-parallel-parent")
+	want := []struct {
+		key, test, message, help string
+	}{
+		{
+			"parallel-subtests-without-parallel-parent",
+			"TestSerialParent",
+			"the subtests of TestSerialParent call t.Parallel but TestSerialParent does not, so it still runs alone among the package's tests",
+			"call t.Parallel at the start of the test as well",
+		},
+		{
+			"parallel-parent-without-parallel-subtests",
+			"TestParallelParent",
+			"TestParallelParent calls t.Parallel but none of its subtests does, so they run one after another",
+			"call t.Parallel at the start of each subtest that can run in parallel",
+		},
+		{
+			"parallel-parent-without-parallel-subtests",
+			"TestOtherNamedRun",
+			"TestOtherNamedRun calls t.Parallel but none of its subtests does, so they run one after another",
+			"call t.Parallel at the start of each subtest that can run in parallel",
+		},
+		{
+			"parallel-parent-without-parallel-subtests",
+			"TestTBHelper",
+			"TestTBHelper calls t.Parallel but none of its subtests does, so they run one after another",
+			"call t.Parallel at the start of each subtest that can run in parallel",
+		},
+	}
+	if len(diagnostics) != len(want) {
+		t.Fatalf("diagnostics = %#v", diagnostics)
+	}
+	for index, diagnostic := range diagnostics {
+		start := strings.Index(parallelismInput, want[index].test)
+		if diagnostic.MessageKey != want[index].key ||
+			diagnostic.Range.Start != start ||
+			diagnostic.Message != want[index].message ||
+			diagnostic.Help != want[index].help ||
+			len(diagnostic.Fixes) != 0 {
+			t.Fatalf("diagnostic[%d] = %#v, want start %d", index, diagnostic, start)
+		}
+	}
+}
 
 func TestMissingParallelTestReportsSerialTestsAndSubtests(t *testing.T) {
 	t.Parallel()
@@ -117,7 +199,11 @@ func TestMissingParallelTestReportsSerialTestsAndSubtests(t *testing.T) {
 			"missing-parallel-subtest",
 			strings.Index(parallelismInput, "func(t *testing.T) {})\n}"),
 		},
+		{"missing-parallel-subtest", subtest("TestOtherNamedRun")},
 		{"missing-parallel-subtest", subtest("TestHelperSubtests")},
+		{"missing-parallel-subtest", subtest("TestTBHelper")},
+		{"missing-parallel-subtest", subtest("TestVariadicHelper")},
+		{"missing-parallel-subtest", subtest("TestNamedFuncTypeHelper")},
 		{"missing-parallel-test", strings.Index(parallelismInput, "TestUnnamed")},
 	}
 	if len(diagnostics) != len(want) {
@@ -141,12 +227,17 @@ func TestMissingParallelTestReportsSerialTestsAndSubtests(t *testing.T) {
 	}
 }
 
-func TestMissingParallelTestRequiresTypes(t *testing.T) {
+func TestParallelismRulesRequireTypes(t *testing.T) {
 	t.Parallel()
 
-	rule := rules.NewMissingParallelTestRule().(rules.TypesRule)
-	if _, err := rule.RunTypes(nil, nil); err == nil {
-		t.Fatal("RunTypes(nil, nil) error = nil")
+	for _, rule := range
+		[]rules.Rule{
+			rules.NewParallelSubtestsWithoutParallelParentRule(),
+			rules.NewMissingParallelTestRule(),
+		} {
+		if _, err := rule.(rules.TypesRule).RunTypes(nil, nil); err == nil {
+			t.Fatalf("%s RunTypes(nil, nil) error = nil", rule.Metadata().ID)
+		}
 	}
 }
 

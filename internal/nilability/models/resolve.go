@@ -63,6 +63,8 @@ type Statistics struct {
 type Resolved struct {
 	functions map[string]contracts.Function
 	globals map[string]Global
+	// noReturns holds the loaded functions an entry marks noreturn.
+	noReturns []*types.Func
 	statistics Statistics
 }
 
@@ -85,6 +87,13 @@ func (r Resolved) Global(variable *types.Var) (Global, bool) {
 	}
 	model, found := r.globals[variable.Pkg().Path() + "." + variable.Name()]
 	return model, found
+}
+
+// NoReturnFunctions returns the loaded functions and methods an entry
+// marks as never returning, so a no-return predicate built without
+// nilability facts can honor them (DEVELOP-7069).
+func (r Resolved) NoReturnFunctions() []*types.Func {
+	return r.noReturns
 }
 
 // Len returns the number of resolved function and global entries.
@@ -146,6 +155,9 @@ func (l *Library) Resolve(environment Environment) Resolved {
 			switch status {
 			case lookupFound:
 				resolved.functions[model.Symbol] = model
+				if model.NoReturn {
+					resolved.noReturns = append(resolved.noReturns, function)
+				}
 			case lookupMissing:
 				resolved.statistics.SkippedEntries++
 			default:

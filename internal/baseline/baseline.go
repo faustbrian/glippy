@@ -405,8 +405,9 @@ func portablePath(root string, file *source.File) (string, error) {
 
 // diagnosticKeys returns the entry key that identifies a diagnostic, and the
 // keys of the earlier ranges older releases reported for the same finding:
-// its start alone, when the diagnostic was widened from a point, and a range
-// that ended short at a block comment holding carriage returns. A finding
+// its start alone, when the diagnostic was widened from a point, and the
+// ranges that ended short at a block or line comment holding carriage
+// returns. A finding
 // that never had such an earlier range has no earlier keys, so it never
 // matches an entry of a different finding.
 func diagnosticKeys(
@@ -456,7 +457,7 @@ func diagnosticKeys(
 		)
 		earlier = append(earlier, point)
 	}
-	if short, found := shortCommentSpan(file, diagnostic.Range, span); found {
+	for _, short := range shortCommentSpans(file, diagnostic.Range, span) {
 		shortened := key
 		shortened.SourceFingerprint = sourceFingerprint(
 			version,
@@ -489,31 +490,48 @@ func strippedCarriageReturns(raw string) int {
 	return len(raw) - len(kept)
 }
 
-// shortCommentSpan returns the span a range had in releases before
-// DEVELOP-6805 when it ends at a block comment holding carriage returns.
-// go/ast measures ast.Comment.End from the comment text, from which the
-// scanner strips every \r, so such a range ended one byte short per \r in
-// its last comment.
-func shortCommentSpan(file *source.File, range_ source.Range, span string) (string, bool) {
+// shortCommentSpans returns the spans a range had in older releases when it
+// ends at a comment holding carriage returns. go/ast measures
+// ast.Comment.End from the comment text, from which the scanner strips every
+// \r, so a range taken from it ended one byte short per \r: before
+// DEVELOP-6805 for a block comment, and before DEVELOP-7371 for a line
+// comment. Before DEVELOP-7371 a line comment also ended at its first
+// carriage return, so a range taken from the comment token, which may start
+// inside the comment, stopped there.
+func shortCommentSpans(file *source.File, range_ source.Range, span string) []string {
 	if range_.End == range_.Start {
-		return "", false
+		return nil
 	}
 	last, valid := file.TokensInRange(source.Range{Start: range_.End - 1, End: range_.End})
 	if !valid || len(last) != 1 {
-		return "", false
+		return nil
 	}
 	comment := last[0]
-	if comment.Kind != token.COMMENT ||
-		comment.Range.End != range_.End ||
-		comment.Range.Start < range_.Start ||
-		!strings.HasPrefix(comment.Raw, "/*") {
-		return "", false
+	if comment.Kind != token.COMMENT || comment.Range.End != range_.End {
+		return nil
+	}
+	if strings.HasPrefix(comment.Raw, "//") {
+		index := strings.IndexByte(comment.Raw, '\r')
+		if index < 0 {
+			return nil
+		}
+		var spans []string
+		if range_.Start <= comment.Range.Start + index {
+			spans = append(spans, span[:len(span) - (len(comment.Raw) - index)])
+		}
+		if comment.Range.Start >= range_.Start {
+			spans = append(spans, span[:len(span) - strings.Count(comment.Raw, "\r")])
+		}
+		return spans
+	}
+	if !strings.HasPrefix(comment.Raw, "/*") || comment.Range.Start < range_.Start {
+		return nil
 	}
 	carriageReturns := strippedCarriageReturns(comment.Raw)
 	if carriageReturns == 0 {
-		return "", false
+		return nil
 	}
-	return span[:len(span) - carriageReturns], true
+	return []string{span[:len(span) - carriageReturns]}
 }
 
 func sourceFingerprint(version int, declarations *declarationIndex, start int, span string) string {
