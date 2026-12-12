@@ -432,6 +432,7 @@ single-product-factory	default=warn	presets=restriction	tier=types	fixes=none
 sleep-in-test	default=warn	presets=pedantic	tier=types	fixes=none
 slog-mixed-arguments	default=warn	presets=style	tier=types	fixes=none
 sort-wrapper-call	default=warn	presets=style	tier=types	fixes=safe
+span-not-ended	default=warn	presets=suspicious	tier=control-flow	fixes=none
 split-declaration-assignment	default=warn	presets=style	tier=types	fixes=safe
 sprint-of-literal	default=warn	presets=style	tier=types	fixes=safe
 sprintf-concatenation	default=warn	presets=restriction	tier=types	fixes=suggestion

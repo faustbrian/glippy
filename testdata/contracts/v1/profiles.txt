@@ -486,6 +486,7 @@ rule single-case-switch: warn (profile strict)
 rule single-iteration-loop: warn (profile strict)
 rule slog-mixed-arguments: warn (profile strict)
 rule sort-wrapper-call: warn (profile strict)
+rule span-not-ended: warn (profile strict)
 rule split-declaration-assignment: warn (profile strict)
 rule sprint-of-literal: warn (profile strict)
 rule sprintf-for-conversion: warn (profile strict)
@@ -579,8 +580,8 @@ rule yoda-condition: warn (profile strict)
 rule zero-regexp-match-limit: warn (profile strict)
 rule zero-replace-count: warn (profile strict)
 maximum analysis tier: SSA
-generated files: readable; writes refused; enabled rules eligible=6/326
-type errors: enabled rules eligible=5/326
+generated files: readable; writes refused; enabled rules eligible=6/327
+type errors: enabled rules eligible=5/327
 test files: included through package selection
 testdata and fixtures: excluded unless explicitly selected
 vendor: excluded from recursive discovery
@@ -882,6 +883,7 @@ rule single-iteration-loop: warn (profile pedantic)
 rule sleep-in-test: warn (profile pedantic)
 rule slog-mixed-arguments: warn (profile pedantic)
 rule sort-wrapper-call: warn (profile pedantic)
+rule span-not-ended: warn (profile pedantic)
 rule split-declaration-assignment: warn (profile pedantic)
 rule sprint-of-literal: warn (profile pedantic)
 rule sprintf-for-conversion: warn (profile pedantic)
@@ -986,8 +988,8 @@ rule yoda-condition: warn (profile pedantic)
 rule zero-regexp-match-limit: warn (profile pedantic)
 rule zero-replace-count: warn (profile pedantic)
 maximum analysis tier: SSA
-generated files: readable; writes refused; enabled rules eligible=6/359
-type errors: enabled rules eligible=5/359
+generated files: readable; writes refused; enabled rules eligible=6/360
+type errors: enabled rules eligible=5/360
 test files: included through package selection
 testdata and fixtures: excluded unless explicitly selected
 vendor: excluded from recursive discovery

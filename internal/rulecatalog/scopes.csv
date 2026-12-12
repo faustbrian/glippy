@@ -433,6 +433,7 @@ single-product-factory,package,reads its own package and the exported API of its
 sleep-in-test,package,reads its own package and the exported API of its imports
 slog-mixed-arguments,package,reads its own package and the exported API of its imports
 sort-wrapper-call,package,reads its own package and the exported API of its imports
+span-not-ended,closure,reads dependency syntax or effect facts
 split-declaration-assignment,package,reads its own package and the exported API of its imports
 sprint-of-literal,package,reads its own package and the exported API of its imports
 sprintf-concatenation,package,reads its own package and the exported API of its imports
