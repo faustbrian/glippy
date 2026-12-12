@@ -36,12 +36,15 @@ word and no other word `error`; for a slice or array type, `Error` or
 `Errors` as its last word and no other word `error` or `errors`; or a
 name all in lower case or all in upper case, such as `timeout` or `EOF`,
 which errname accepts as an initialism. It reports at the type name and
-suggests a name with the suffix, dropping a leading and a trailing
-`Err`, `Error` or `Errors` word, using `Xxx` when only such a word is
-left, and keeping the first letter's case, so `ErrMissing` becomes
-`MissingError`, `ErrorResponse` `ResponseError`, `errTimeout`
-`timeoutError` and `Errors` `XxxError`. A test checks that every
-suggestion passes the rule's own name check for each kind of type.
+suggests a name with the suffix, dropping every `Err`, `Error` or
+`Errors` word, using `Xxx` when nothing is left, and keeping the first
+letter's case, so `ErrMissing` becomes `MissingError`, `APIErrorCode`
+`APICodeError`, `errAPI` `apiError` and `Errors` `XxxError`. A generated
+test builds every name of up to three words from `Err`, `Error`,
+`Errors`, `API`, `Code`, `Foo`, `err` and `HTTP` and checks that each
+suggestion passes the rule's own name check for struct, slice, array and
+map types. A slice or array is recognized by its underlying type, while
+errname reads the declared type expression.
 
 Unlike errname, a type that gets `Error` by embedding, and an alias of
 an error type, are not reported.

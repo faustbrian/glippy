@@ -32,7 +32,7 @@ func (errorTypeNameRule) Metadata() Metadata {
 		Categories: []Category{CategoryStyle},
 		KnownLimitations: []string{
 			"Only types with an Error method of their own, value or pointer receiver, count; unlike errname, a type that gets Error by embedding, and an alias of an error type, are not reported.",
-			"As in errname, a slice or array type may end in Errors instead, a map type may not, and an all-lower-case or all-upper-case name, such as timeout or EOF, is accepted.",
+			"As in errname, a slice or array type may end in Errors instead, a map type may not, and an all-lower-case or all-upper-case name, such as timeout or EOF, is accepted. Unlike errname, which reads the declared type expression, a slice or array is recognized by its underlying type, so a type declared from another slice type counts as one.",
 			"No fix is offered, because renaming an exported type breaks callers.",
 		},
 		Examples: []Example{
@@ -152,36 +152,33 @@ func camelWords(name string) []string {
 	return append(words, string(runes[start:]))
 }
 
-// suggestedErrorTypeName proposes a name with an Error suffix. A leading
-// and a trailing Err, Error or Errors word is dropped, so ErrMissing
-// becomes MissingError and ParseErr ParseError, Xxx stands in when only
-// such a word is left, and the first letter keeps its case, so the name
-// keeps its visibility.
+// suggestedErrorTypeName proposes a name with an Error suffix. Every Err,
+// Error or Errors word is dropped, so ErrMissing becomes MissingError and
+// APIErrorCode APICodeError, Xxx stands in when nothing is left, and the
+// first letter keeps its case, so the name keeps its visibility.
 func suggestedErrorTypeName(name string) string {
-	words := camelWords(name)
 	exported := unicode.IsUpper([]rune(name)[0])
-	errorWord := func(word string) bool {
+	kept := make([]string, 0)
+	for _, word := range camelWords(name) {
 		switch strings.ToLower(word) {
 		case "err", "error", "errors":
-			return true
+		default:
+			kept = append(kept, word)
 		}
-		return false
 	}
-	if len(words) > 1 && errorWord(words[len(words) - 1]) {
-		words = words[:len(words) - 1]
+	if len(kept) == 0 {
+		kept = []string{"Xxx"}
 	}
-	if len(words) > 1 && errorWord(words[0]) {
-		words = words[1:]
+	first := []rune(kept[0])
+	switch {
+	case exported:
+		first[0] = unicode.ToUpper(first[0])
+	case kept[0] == strings.ToUpper(kept[0]):
+		// An initialism such as API becomes api, not aPI.
+		first = []rune(strings.ToLower(kept[0]))
+	default:
+		first[0] = unicode.ToLower(first[0])
 	}
-	// Only an error word is left, as in Err or Errors.
-	if len(words) == 1 && errorWord(words[0]) {
-		words = []string{"Xxx"}
-	}
-	base := []rune(strings.Join(words, ""))
-	if exported {
-		base[0] = unicode.ToUpper(base[0])
-	} else {
-		base[0] = unicode.ToLower(base[0])
-	}
-	return string(base) + "Error"
+	kept[0] = string(first)
+	return strings.Join(kept, "") + "Error"
 }

@@ -9263,7 +9263,9 @@ None.
 - Only types with an Error method of their own, value or pointer receiver, count; unlike errname, a
   type that gets Error by embedding, and an alias of an error type, are not reported.
 - As in errname, a slice or array type may end in Errors instead, a map type may not, and an
-  all-lower-case or all-upper-case name, such as timeout or EOF, is accepted.
+  all-lower-case or all-upper-case name, such as timeout or EOF, is accepted. Unlike errname, which
+  reads the declared type expression, a slice or array is recognized by its underlying type, so a
+  type declared from another slice type counts as one.
 - No fix is offered, because renaming an exported type breaks callers.
 
 ### Example: Name an error type with an Error suffix
