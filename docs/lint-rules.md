@@ -32370,8 +32370,9 @@ None.
 
 - Only constants, nil, and composite literals, address-taken composite literals and conversions
   built from them, including map keys, count as expected values. testifylint also counts any
-  composite literal, a dereference, len of a value, time.Date and values whose names match its
-  expected-name pattern, such as want or expected; those are not reported here.
+  composite literal, time.Date, and a value, its dereference or its len whose name matches its
+  expected-name pattern such as want; in turn this rule counts conversions to any type and constant
+  builtin calls, which testifylint does not.
 - No fix is offered, although swapping the arguments is usually right, because the arguments may
   have side effects whose order the swap changes.
 
