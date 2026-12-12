@@ -73,15 +73,40 @@ func (Appender) AppendText(b []byte) ([]byte, error) { return b, nil }
 
 type Streamer struct{}
 
+// MarshalJSONTo takes a *jsontext.Encoder in encoding/json/v2; the rule
+// matches the method by name, result and parameter count only.
+
 func (Streamer) MarshalJSONTo(*struct{}) error { return nil }
 
 type Chain[T any] struct{ Next *Chain[T] }
 
 type ViaPointer struct{ *Leaf }
 
+type Self struct {
+	*Self
+	ID int
+}
+
+type shadowed struct {
+	Name string ` +
+	"`json:\",format:x\"`" +
+	`
+}
+
+type Shadow struct {
+	Name string
+	shadowed
+}
+
+type Euro struct {
+	Count int ` +
+	"`json:\"€\"`" +
+	`
+}
+
 type Inline struct {
 	Leaf ` +
-	"`json:\",inline\"`" +
+	"`json:\",format:x\"`" +
 	`
 	Tagged string ` +
 	"`json:\"tagged,omitempty,omitzero,string\"`" +
@@ -98,6 +123,7 @@ func reports(p Plain) error {
 	b, err = json.Marshal(nil)
 	b, err = json.Marshal([2]Level{})
 	b, err = json.Marshal(ViaPointer{})
+	b, err = json.Marshal(Self{})
 	_ = b
 	return err
 }
@@ -124,6 +150,8 @@ func skips(w io.Writer, p Plain, value any, n *Node) ([]byte, error) {
 	_, err = json.Marshal(Chain[int]{})
 	_, err = json.Marshal(map[json.Number]int{})
 	_, err = json.Marshal(Inline{})
+	_, err = json.Marshal(Shadow{})
+	_, err = json.Marshal(Euro{})
 	_, err = json.Marshal(make(chan int))
 	_, err = Marshal(p)
 	err = json.NewEncoder(w).Encode(p)
@@ -151,6 +179,7 @@ func TestJSONErrorCheckUnneededReportsErrorFreeEncoding(t *testing.T) {
 		{"json.Marshal(nil)", "json.Marshal", "untyped nil"},
 		{"json.Marshal([2]Level{})", "json.Marshal", "[2]Level"},
 		{"json.Marshal(ViaPointer{})", "json.Marshal", "ViaPointer"},
+		{"json.Marshal(Self{})", "json.Marshal", "Self"},
 	}
 	if len(diagnostics) != len(want) {
 		t.Fatalf("diagnostics = %#v", diagnostics)

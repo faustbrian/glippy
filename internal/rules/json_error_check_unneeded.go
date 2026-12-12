@@ -36,7 +36,7 @@ func (jsonErrorCheckUnneededRule) Metadata() Metadata {
 			"Unlike errchkjson, a recursive type counts as able to fail, because encoding/json rejects cyclic values, and fields promoted from unexported embedded structs are followed, because encoding/json encodes them.",
 			"An argument of interface or type parameter type counts as able to fail, since its dynamic type is unknown.",
 			"Only an error result assigned to anything other than _ is reported; a returned error or one passed straight to a function is the caller's choice.",
-			"A type with a MarshalJSON, MarshalText, MarshalJSONTo or AppendText method, or a field tag with an option other than omitempty, string and omitzero, counts as able to fail, covering the encoding/json/v2-based build that Go 1.27 uses by default; a string-kind map key with a MarshalText method, which the default build ignores, counts as able to fail as well.",
+			"A type with a MarshalJSON, MarshalText, MarshalJSONTo or AppendText method, or a candidate field, including one a dominant field hides, whose tag has an option other than omitempty, string and omitzero or a name the legacy encoder rejects, counts as able to fail, covering the encoding/json/v2-based build that Go 1.27 uses by default; a string-kind map key with a MarshalText method, which the default build ignores, counts as able to fail as well.",
 		},
 		Examples: []Example{
 			{
@@ -123,10 +123,12 @@ func jsonErrorFree(t marshalType, active map[types.Type]bool) bool {
 			namedPath(t.typ) != "encoding/json.Number" ||
 			underlying.Kind() == types.UntypedNil
 	case *types.Struct:
+		if !jsonLegacyTags(t, map[types.Type]bool{}) {
+			return false
+		}
 		for _, field := range jsonEncodedFields(t) {
 			fieldType, _ := fieldByIndex(t, field.index)
-			if !jsonLegacyTagOptions(t, field.index) ||
-				!jsonErrorFree(fieldType, active) {
+			if !jsonErrorFree(fieldType, active) {
 				return false
 			}
 		}
@@ -184,17 +186,35 @@ func jsonMarshalsItself(t marshalType) bool {
 		t.marshals(appendTexter)
 }
 
-// jsonLegacyTagOptions reports whether every struct tag along a field index
-// uses only the options encoding/json has always had. Options such as
-// inline, unknown and format belong to encoding/json/v2, which can reject
-// them for a field's type.
-func jsonLegacyTagOptions(t marshalType, index []int) bool {
-	for _, position := range index {
-		if t.isPointer() {
-			t = t.elem()
+// jsonLegacyTags reports whether every candidate field of a struct, one
+// that is exported or an embedded struct and not tagged "-", has a tag
+// that encoding/json has always accepted: a valid or empty name and only
+// the omitempty, string and omitzero options. The encoding/json/v2-based
+// build reads the tags of every candidate, including fields a dominant
+// field hides, and options such as format, inline or embed, or a name the
+// legacy encoder would ignore, change or break its output.
+func jsonLegacyTags(t marshalType, visiting map[types.Type]bool) bool {
+	if visiting[t.typ] {
+		return true
+	}
+	visiting[t.typ] = true
+	for index := range t.underlying().(*types.Struct).NumFields() {
+		field, tag, fieldType := t.field(index)
+		embedded := fieldType
+		if embedded.isPointer() {
+			embedded = embedded.elem()
 		}
-		_, tag, fieldType := t.field(position)
-		_, options, _ := strings.Cut(reflect.StructTag(tag).Get("json"), ",")
+		if !field.Exported() && (!field.Anonymous() || !embedded.isStruct()) {
+			continue
+		}
+		value := reflect.StructTag(tag).Get("json")
+		if value == "-" {
+			continue
+		}
+		name, options, _ := strings.Cut(value, ",")
+		if name != "" && !validJSONName(name) {
+			return false
+		}
 		for option := range strings.SplitSeq(options, ",") {
 			if option != "" &&
 				option != "omitempty" &&
@@ -203,7 +223,9 @@ func jsonLegacyTagOptions(t marshalType, index []int) bool {
 				return false
 			}
 		}
-		t = fieldType
+		if field.Anonymous() && embedded.isStruct() && !jsonLegacyTags(embedded, visiting) {
+			return false
+		}
 	}
 	return true
 }

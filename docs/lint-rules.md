@@ -16287,8 +16287,9 @@ None.
   unknown.
 - Only an error result assigned to anything other than _ is reported; a returned error or one passed
   straight to a function is the caller's choice.
-- A type with a MarshalJSON, MarshalText, MarshalJSONTo or AppendText method, or a field tag with an
-  option other than omitempty, string and omitzero, counts as able to fail, covering the
+- A type with a MarshalJSON, MarshalText, MarshalJSONTo or AppendText method, or a candidate field,
+  including one a dominant field hides, whose tag has an option other than omitempty, string and
+  omitzero or a name the legacy encoder rejects, counts as able to fail, covering the
   encoding/json/v2-based build that Go 1.27 uses by default; a string-kind map key with a
   MarshalText method, which the default build ignores, counts as able to fail as well.
 

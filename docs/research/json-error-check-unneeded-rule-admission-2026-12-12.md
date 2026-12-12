@@ -29,10 +29,13 @@ error-free types, with no `MarshalJSON`, `MarshalText`, `MarshalJSONTo`
 or `AppendText` method that applies, as `unsupported-marshal` decides it
 with addressability, and no recursion. The last two are the methods
 encoding/json calls when built on encoding/json/v2, which Go 1.27 does
-by default; for the same reason a field tag with an option other than
-`omitempty`, `string` and `omitzero`, such as v2's `inline` or `format`,
-makes the type count as able to fail. Struct fields are the ones
-encoding/json encodes, found by the same walk `unsupported-marshal`
+by default; for the same reason a candidate field, exported or an
+embedded struct and not tagged `-`, including one a dominant field
+hides, whose tag has an option other than `omitempty`, `string` and
+`omitzero`, such as v2's `format` or `embed`, or a non-empty name the
+legacy encoder rejects, makes the struct count as able to fail, because
+the v2-based build reads every candidate's tag. Struct fields are the
+ones encoding/json encodes, found by the same walk `unsupported-marshal`
 uses, now shared.
 
 Differences from errchkjson: a recursive type is not error-free, since
@@ -40,8 +43,8 @@ encoding/json rejects cyclic values; fields promoted from unexported
 embedded structs are followed, since encoding/json encodes them; a
 pointer-receiver marshal method applies only to addressable values; and
 map keys of `json.Number` or of a string kind with a `MarshalText`
-method conservatively count as able to fail, since the v2-based build
-calls their methods.
+method conservatively count as able to fail, although the v2-based
+build's legacy mode does not call those methods on keys.
 
 ## Near Misses
 
@@ -51,14 +54,15 @@ unexported embedded struct with a float field, `time.Time`, a
 pointer-receiver `MarshalJSON` reached through a pointer, a
 `MarshalText` value and integer map key, `AppendText` and
 `MarshalJSONTo` methods, a byte slice whose element pointer has
-`MarshalJSON`, float and bool-free map keys, a float map value, a
-recursive generic type, a v2 `inline` tag option, `json.Number` as a
-value and a map key, channels, a same-named function in another package,
-`Encoder.Encode`, a returned call and a two-value type assertion.
-Positive fixtures cover a struct with every error-free field kind and an
-excluded float, a pointer argument in a `var` declaration, an
-integer-keyed map, a struct promoting fields through an embedded
-pointer, `nil`, and a pointer-receiver `MarshalJSON` that a
+`MarshalJSON`, float map keys, a float map value, a recursive generic
+type, a v2 `format:` tag option, also on a field a dominant field hides,
+an invalid tag name, `json.Number` as a value and a map key, channels, a
+same-named function in another package, `Encoder.Encode`, a returned
+call and a two-value type assertion. Positive fixtures cover a struct
+with every error-free field kind and an excluded float, a pointer
+argument in a `var` declaration, an integer-keyed map, a struct
+promoting fields through an embedded pointer, `nil`, a struct embedding
+itself through a pointer, and a pointer-receiver `MarshalJSON` that a
 non-addressable struct or array does not reach.
 
 ## False-Positive And False-Negative Boundaries
