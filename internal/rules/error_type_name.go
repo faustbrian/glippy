@@ -23,7 +23,7 @@ func (errorTypeNameRule) Metadata() Metadata {
 	return Metadata{
 		ID: errorTypeNameID,
 		Summary: "detects error types whose names do not end in Error",
-		Documentation: "Go names error types with an Error suffix, such as os.PathError and json.SyntaxError, so a reader recognizes an error type in errors.As(err, &target) and in signatures. A type named Timeout or BadInput that implements error hides that it is one. The convention is style, so the rule is in the restriction preset. It is adapted from golangci-lint's errname check for types; error-variable-prefix covers its check of sentinel variables. The rule reports a package-level named type, other than an interface or an alias, whose value or pointer has an Error() string method declared on it, unless Error is the last camel-case word of its name and appears nowhere else in it, or, for a slice or array type, its last word is Error or Errors and neither appears elsewhere, or the name is all lower case or all upper case, which errname accepts as an initialism.",
+		Documentation: "Go names error types with an Error suffix, such as os.PathError and json.SyntaxError, so a reader recognizes an error type in errors.As(err, &target) and in signatures. A type named Timeout or BadInput that implements error hides that it is one. The convention is style, so the rule is in the restriction preset. It is adapted from golangci-lint's errname check for types; error-variable-prefix covers its check of sentinel variables. The rule reports a package-level named type, other than an interface or an alias, whose value or pointer has an Error() string method declared on it, unless Error is the last camel-case word of its name and appears nowhere else in it, or, for a slice or array type, its last word is Error or Errors and either error or errors appears exactly once, or the name is all lower case or all upper case, which errname accepts as an initialism.",
 		DefaultSeverity: SeverityWarn,
 		Presets: []Preset{PresetRestriction},
 		MinimumGoVersion: "1.25",
@@ -121,12 +121,17 @@ func errorTypeNamed(object *types.TypeName) bool {
 	count := 0
 	switch object.Type().Underlying().(type) {
 	case *types.Slice, *types.Array:
+		errorCount, errorsCount := 0, 0
 		for _, word := range words {
-			if lower := strings.ToLower(word); lower == "error" || lower == "errors" {
-				count++
+			switch strings.ToLower(word) {
+			case "error":
+				errorCount++
+			case "errors":
+				errorsCount++
 			}
 		}
-		return count == 1 && (last == "Error" || last == "Errors")
+		return (errorsCount == 1 || errorCount == 1) &&
+			(last == "Error" || last == "Errors")
 	}
 	for _, word := range words {
 		if strings.ToLower(word) == "error" {

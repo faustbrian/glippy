@@ -114,6 +114,10 @@ type ValidationErrors []error
 
 func (ValidationErrors) Error() string { return "validation" }
 
+type ValidationErrorErrors []error
+
+func (ValidationErrorErrors) Error() string { return "validation" }
+
 type BatchErrors [4]error
 
 func (BatchErrors) Error() string { return "batch" }

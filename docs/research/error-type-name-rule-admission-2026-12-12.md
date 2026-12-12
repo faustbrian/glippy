@@ -33,7 +33,8 @@ The rule reports a package-level named type, other than an interface or
 an alias, whose value or pointer has an `Error() string` method declared
 on it, unless its name follows errname: `Error` as its last camel-case
 word and no other word `error`; for a slice or array type, `Error` or
-`Errors` as its last word and no other word `error` or `errors`; or a
+`Errors` as its last word and either `error` or `errors` exactly once,
+as errname counts them; or a
 name all in lower case or all in upper case, such as `timeout` or `EOF`,
 which errname accepts as an initialism. It reports at the type name and
 suggests a name with the suffix, dropping every `Err`, `Error` or
@@ -52,7 +53,8 @@ an error type, are not reported.
 ## Near Misses
 
 Each has a fixture: `PathError`, `HTTPError`, a slice type
-`ValidationErrors`, an array type `BatchErrors`, the all-lower-case
+`ValidationErrors`, a slice type `ValidationErrorErrors`, an array type
+`BatchErrors`, the all-lower-case
 `timeout` and all-upper-case `EOF`, an interface with an `Error` method, a struct that
 embeds `error`, a type with only `String`, `Error` methods with a
 parameter and with a `[]byte` result, an alias, a sentinel variable, and
