@@ -391,7 +391,9 @@ hits, misses, semantic invalidations, and successful writes. Store-level
 corruption that degrades to recomputation is a miss because the store does not
 expose corrupt bytes to analysis. A semantic invalidation is a verified payload
 returned for the current key and then rejected by current rule, source, or
-diagnostic validation.
+diagnostic validation. It MUST also count, by reason, runs the whole-run
+cache could not key and results it did not store, and it MUST report
+dependency syntax and effect facts as loaded only when an analysis load ran.
 
 Timing and allocation sampling MAY add profiling overhead and MUST NOT be used
 to alter scheduling or cache identities. Allocation deltas describe the Glippy

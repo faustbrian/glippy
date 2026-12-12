@@ -165,3 +165,69 @@ func TestLintStatisticsOrdersRulesAndCountsFinalDispositions(t *testing.T) {
 		}
 	}
 }
+
+// TestLintStatisticsReportsWholeRunReasonsAndRestoredLoads covers the
+// whole-run cache fields: empty reason lists encode as empty arrays, reasons
+// appear in the JSON and text, and a run that only listed packages for the
+// cache key reports neither dependency syntax nor effect facts as loaded.
+func TestLintStatisticsReportsWholeRunReasonsAndRestoredLoads(t *testing.T) {
+	t.Parallel()
+
+	restored := report.NewLintStatistics(
+		"lint",
+		"clean",
+		0,
+		analysis.StatisticsSnapshot{
+			PackageLoads: analysis.StatisticsMetric{Calls: 1},
+			DependencySyntaxReasons: []string{"alpha"},
+			EffectFactReasons: []string{"beta"},
+		},
+		nil,
+	)
+	if restored.DependencySyntax.Loaded || restored.EffectFacts.Loaded {
+		t.Fatalf(
+			"a key listing alone reported loads: %#v %#v",
+			restored.DependencySyntax,
+			restored.EffectFacts,
+		)
+	}
+	encoded, err := report.MarshalLintStatisticsJSON(restored)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var document struct {
+		Cache struct {
+			WholeRun map[string]json.RawMessage `json:"whole_run"`
+		} `json:"cache"`
+	}
+	if err := json.Unmarshal(encoded, &document); err != nil {
+		t.Fatal(err)
+	}
+	for _, field := range []string{"unkeyed", "skipped_stores"} {
+		if got := string(document.Cache.WholeRun[field]); got != "[]" {
+			t.Fatalf("empty whole_run.%s encoded as %q, want []", field, got)
+		}
+	}
+	skipped := report.NewLintStatistics(
+		"lint",
+		"clean",
+		0,
+		analysis.StatisticsSnapshot{
+			Cache: analysis.StatisticsCache{
+				WholeRunUnkeyed: map[string]uint64{"recent-module-file": 1},
+				WholeRunSkipped: map[string]uint64{"result-conflict": 2},
+			},
+		},
+		nil,
+	)
+	text := string(report.RenderLintStatisticsText(skipped))
+	for _, want := range
+		[]string{
+			"whole-run cache unkeyed: recent-module-file=1\n",
+			"whole-run cache skipped store: result-conflict=2\n",
+		} {
+		if !strings.Contains(text, want) {
+			t.Fatalf("text statistics lack %q:\n%s", want, text)
+		}
+	}
+}

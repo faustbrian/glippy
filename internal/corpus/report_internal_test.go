@@ -1,8 +1,12 @@
 package corpus
 
 import (
+	"encoding/json"
 	"strings"
 	"testing"
+
+	"github.com/faustbrian/glippy/internal/analysis"
+	"github.com/faustbrian/glippy/internal/report"
 )
 
 func TestAddProfileMeasurementRejectsAggregateOverflow(t *testing.T) {
@@ -51,5 +55,46 @@ func TestAddProfileMeasurementRejectsAggregateOverflow(t *testing.T) {
 				}
 			},
 		)
+	}
+}
+
+// TestRecordedStatisticsShapeAcceptsCurrentStatistics covers the statistics
+// document glippy writes now, including the whole-run cache reasons, and an
+// older one without them.
+func TestRecordedStatisticsShapeAcceptsCurrentStatistics(t *testing.T) {
+	t.Parallel()
+
+	statistics := report.NewLintStatistics(
+		"lint",
+		"findings",
+		1,
+		analysis.StatisticsSnapshot{
+			Cache: analysis.StatisticsCache{
+				WholeRunUnkeyed: map[string]uint64{
+					"recent-or-unreadable-source": 1,
+				},
+				WholeRunSkipped: map[string]uint64{"oversized": 2},
+			},
+		},
+		nil,
+	)
+	encoded, err := report.MarshalLintStatisticsJSON(statistics)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := validateJSONShape(encoded, recordedStatisticsShape, "statistics"); err != nil {
+		t.Fatalf("current statistics: %v", err)
+	}
+	var document map[string]any
+	if err := json.Unmarshal(encoded, &document); err != nil {
+		t.Fatal(err)
+	}
+	delete(document["cache"].(map[string]any), "whole_run")
+	older, err := json.Marshal(document)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := validateJSONShape(older, recordedStatisticsShape, "statistics"); err != nil {
+		t.Fatalf("statistics without whole-run reasons: %v", err)
 	}
 }
