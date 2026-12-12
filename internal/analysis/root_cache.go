@@ -1,6 +1,7 @@
 package analysis
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
@@ -196,7 +197,9 @@ func (e *rootDecodeError) Error() string {
 
 // reuseRoots looks up every root group of a run that missed the whole-run
 // cache. It returns nil when a selected rule reads the whole run. The run
-// analyzes every root when none or most of them must be analyzed again.
+// analyzes every root when most of them must be analyzed again. When none
+// must, as when the whole run's entry is too large to store, every root is
+// reused.
 func (c *packageRunCache) reuseRoots(
 	ctx context.Context,
 	registry *rules.Registry,
@@ -222,7 +225,7 @@ func (c *packageRunCache) reuseRoots(
 		if err != nil {
 			return nil, fmt.Errorf("read package root cache: %w", err)
 		}
-		if encoded != nil {
+		if encoded != nil && !bytes.Equal(encoded, packageRunOversizedMarker) {
 			found[index] = encoded
 			foundKeys[index] = key
 		} else {
@@ -232,7 +235,7 @@ func (c *packageRunCache) reuseRoots(
 	statistics := statisticsFromContext(ctx)
 	reuse := &packageRootReuse{}
 	// Analyzing most roots again costs about as much as analyzing all.
-	if misses == 0 || misses * 2 > len(c.roots.groups) {
+	if misses * 2 > len(c.roots.groups) {
 		for index, group := range c.roots.groups {
 			if found[index] == nil {
 				statistics.recordCacheLookup(false, false)
@@ -465,6 +468,19 @@ func (c *packageRunCache) storeRoots(
 		if !consistent {
 			continue
 		}
+		// A group whose entry was too large once is too large again under
+		// the same key and listings, so it is not encoded again.
+		markerKey, ok := readsKey(group.key, reads)
+		if !ok {
+			continue
+		}
+		marked, err := c.markedOversized(ctx, markerKey)
+		if err != nil {
+			return fmt.Errorf("read package root cache: %w", err)
+		}
+		if marked {
+			continue
+		}
 		encoded, err := encodePackageRunEntry(
 			PackageResult{
 				Sources: sources[index],
@@ -478,6 +494,9 @@ func (c *packageRunCache) storeRoots(
 			return err
 		}
 		if encoded == nil {
+			if err := c.markOversized(ctx, markerKey); err != nil {
+				return fmt.Errorf("write package root cache: %w", err)
+			}
 			continue
 		}
 		if err := c.storeRoot(ctx, group, reads, encoded, listings); err != nil {
