@@ -255,74 +255,157 @@ func (f *flow) effectAt(
 	at ssa.Instruction,
 	current *facts,
 ) (Value, bool) {
+	if len(f.effectCalls()) == 0 {
+		return Value{}, false
+	}
 	root = f.canonical(root)
-	var found *ssa.Call
-	var effect FieldEffect
-	var method *types.Func
+	// Which call's effect reaches at depends on the graph and summaries
+	// alone, so it is found once per load; only instantiate reads the
+	// facts (DEVELOP-7336).
+	key := effectKey{root: root, path: path, at: at}
+	found, known := f.effectsAt[key]
+	if !known {
+		found = f.findEffect(root, path, at)
+		if f.effectsAt == nil {
+			f.effectsAt = make(map[effectKey]foundEffect)
+		}
+		f.effectsAt[key] = found
+	}
+	if found.call == nil {
+		return Value{}, false
+	}
+	// The resolver's object names the method of a call devirtualized
+	// through an interface, which has no static callee (DEVELOP-7337).
+	origin := Origin{
+		Kind: ArgumentField,
+		Pos: found.call.Pos(),
+		Reason: found.effect.Result.Reason,
+		Callee: found.method,
+	}
+	return f.instantiate(found.call, found.effect.Result, origin, current), true
+}
+
+// effectKey names one load's question to effectAt.
+type effectKey struct {
+	root ssa.Value
+	path FieldPath
+	at ssa.Instruction
+}
+
+// foundEffect is the call whose field effect a load reads, nil for none.
+type foundEffect struct {
+	call *ssa.Call
+	method *types.Func
+	effect FieldEffect
+}
+
+// findEffect returns the nearest call that dominates at and has a field
+// effect on root's path, with no write of the path after it.
+func (f *flow) findEffect(root ssa.Value, path FieldPath, at ssa.Instruction) foundEffect {
+	var found foundEffect
 	for _, call := range f.effectCalls() {
-		if !f.dominatesInstruction(call, at) {
+		if !f.dominatesInstruction(call.call, at) {
 			continue
 		}
-		callee, _ := f.resolver.Resolve(&call.Call)
-		for _, candidate := range callee.Summary.FieldEffects {
-			argument := argumentFor(&call.Call, candidate.Param)
-			if argument == nil {
-				continue
-			}
+		for _, candidate := range call.arguments {
 			// The argument may itself be a field chain of root, as
 			// o.mid passed to a function that writes its leaf.
-			prefix, argumentRoot, chained := f.fieldChain(argument)
-			if !chained ||
-				argumentRoot != root ||
-				prefix.Len + candidate.Path.Len > maxFieldDepth {
-				if !f.confinedEffect(root, path, argument, candidate.Path, call) ||
-					replacesContainer(callee.Summary.FieldEffects, candidate) {
+			if !candidate.chained ||
+				candidate.root != root ||
+				candidate.prefix.Len + candidate.effect.Path.Len > maxFieldDepth {
+				if !f.confinedEffect(
+					root,
+					path,
+					candidate.argument,
+					candidate.effect.Path,
+					call.call,
+				) ||
+					replacesContainer(call.effects, candidate.effect) {
 					continue
 				}
 			} else {
-				for _, step := range candidate.Path.Fields[:candidate.Path.Len] {
+				prefix := candidate.prefix
+				for _, step := range
+					candidate.effect.Path.Fields[:candidate.effect.Path.Len] {
 					prefix = prefix.with(int(step))
 				}
 				if prefix != path {
 					continue
 				}
 			}
-			if found == nil || f.dominatesInstruction(found, call) {
-				found, effect, method = call, candidate, callee.Object
+			if found.call == nil || f.dominatesInstruction(found.call, call.call) {
+				found = foundEffect{
+					call: call.call,
+					method: call.method,
+					effect: candidate.effect,
+				}
 			}
 		}
 	}
-	if found == nil || f.writesBetweenBy(found, at, f.pathWrites(root, path)) {
-		return Value{}, false
+	if found.call != nil && f.writesBetweenBy(found.call, at, f.pathWrites(root, path)) {
+		return foundEffect{}
 	}
-	// The resolver's object names the method of a call devirtualized
-	// through an interface, which has no static callee.
-	origin := Origin{
-		Kind: ArgumentField,
-		Pos: found.Pos(),
-		Reason: effect.Result.Reason,
-		Callee: method,
-	}
-	return f.instantiate(found, effect.Result, origin, current), true
+	return found
+}
+
+// effectCall is a call whose callee has field effects, resolved once with
+// each effect's argument and the field chain that argument is.
+type effectCall struct {
+	call *ssa.Call
+	method *types.Func
+	effects []FieldEffect
+	arguments []effectArgument
+}
+
+// effectArgument is one field effect of a call with its argument.
+type effectArgument struct {
+	effect FieldEffect
+	argument ssa.Value
+	prefix FieldPath
+	root ssa.Value
+	chained bool
 }
 
 // effectCalls lists, once per flow, the calls whose callee has field
-// effects.
-func (f *flow) effectCalls() []*ssa.Call {
+// effects, each resolved once.
+func (f *flow) effectCalls() []effectCall {
 	if f.fieldEffectCalls != nil {
 		return *f.fieldEffectCalls
 	}
-	calls := make([]*ssa.Call, 0)
+	calls := make([]effectCall, 0)
 	for _, block := range f.order {
 		for _, instruction := range f.instructions(block) {
 			call, isCall := instruction.(*ssa.Call)
 			if !isCall {
 				continue
 			}
-			if callee, known := f.resolver.Resolve(&call.Call);
-				known && len(callee.Summary.FieldEffects) > 0 {
-				calls = append(calls, call)
+			callee, known := f.resolver.Resolve(&call.Call)
+			if !known || len(callee.Summary.FieldEffects) == 0 {
+				continue
 			}
+			entry := effectCall{
+				call: call,
+				method: callee.Object,
+				effects: callee.Summary.FieldEffects,
+			}
+			for _, effect := range callee.Summary.FieldEffects {
+				argument := argumentFor(&call.Call, effect.Param)
+				if argument == nil {
+					continue
+				}
+				prefix, root, chained := f.fieldChain(argument)
+				entry.arguments = append(
+					entry.arguments,
+					effectArgument{
+						effect: effect,
+						argument: argument,
+						prefix: prefix,
+						root: root,
+						chained: chained,
+					},
+				)
+			}
+			calls = append(calls, entry)
 		}
 	}
 	f.fieldEffectCalls = &calls
