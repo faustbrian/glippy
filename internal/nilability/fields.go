@@ -342,17 +342,6 @@ func (f *flow) zeroAt(
 				return false
 			}
 		}
-		// In a function that converts pointers to unsafe.Pointer, a field
-		// store on an object of another struct type may be this escaped
-		// one seen through that type, as layout punning does.
-		if store, isStore := instruction.(*ssa.Store); isStore && f.convertsToUnsafe() {
-			if target, isField := store.Addr.(*ssa.FieldAddr);
-				isField &&
-					!types.Identical(target.X.Type(), allocation.Type()) &&
-					escapes(allocation, 0, escaped) {
-				return true
-			}
-		}
 		return mayWriteField(
 			instruction,
 			field,
@@ -558,6 +547,19 @@ func mayWriteField(
 		return true
 	}
 	if target.Field != field || !sameStructUnderlying(target.X.Type(), structPointer) {
+		// In a function that converts pointers to unsafe.Pointer, a field
+		// store on an object of another struct type may write this one
+		// seen through that type, as layout punning does; zeroField counts
+		// the same stores (DEVELOP-7142).
+		if escaped != nil &&
+			escaped.flow != nil &&
+			escaped.flow.convertsToUnsafe() &&
+			!sameStructUnderlying(target.X.Type(), structPointer) {
+			allocation, isAlloc := base.(*ssa.Alloc)
+			if !isAlloc || escapes(allocation, 0, escaped) {
+				return true
+			}
+		}
 		// A store to a field that holds a struct or an array by value may
 		// hold the tracked object.
 		switch store.Val.Type().Underlying().(type) {
