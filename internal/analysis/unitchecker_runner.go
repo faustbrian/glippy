@@ -464,8 +464,9 @@ func unitcheckerEnvironment(options PackageLoadOptions) []string {
 	values[UnitcheckerModeEnvironment] = UnitcheckerPrintfIdentity
 	// As go/packages does, PWD names the load directory: without it, the go
 	// command resolves a directory reached through a symlink to its real
-	// path, and vet then names files that match no retained source. The go
-	// command ignores a PWD that is not absolute.
+	// path, and vet then names files that match no retained source. A load
+	// request's directory is always absolute; the go command would ignore
+	// a PWD that is not.
 	if filepath.IsAbs(options.Dir) {
 		values["PWD"] = options.Dir
 	}

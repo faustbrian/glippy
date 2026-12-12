@@ -146,7 +146,7 @@ func TestUnitcheckerFactAnalyzerRunnerUsesBoundedExactGoInvocation(t *testing.T)
 		"printf '%s\\n' \"$@\" > \"$GLIPPY_TEST_ARGUMENTS\"\n" +
 		"printf '%s\\n' \"$" +
 		UnitcheckerModeEnvironment +
-		"\" > \"$GLIPPY_TEST_ENVIRONMENT\"\n" +
+		"\" \"$PWD\" > \"$GLIPPY_TEST_ENVIRONMENT\"\n" +
 		"printf '{\"example.com/sample\":{\"printf\":[{\"posn\":\"%s:2:6\",\"end\":\"%s:2:9\",\"message\":\"external diagnostic\"}]}}' \"$GLIPPY_TEST_SOURCE\" \"$GLIPPY_TEST_SOURCE\"\n" +
 		"exit 1\n"
 	if err := os.WriteFile(goBinary, []byte(script), 0o700); err != nil {
@@ -205,7 +205,8 @@ func TestUnitcheckerFactAnalyzerRunnerUsesBoundedExactGoInvocation(t *testing.T)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if string(environment) != UnitcheckerPrintfIdentity + "\n" {
+	// PWD names the load directory, as go/packages sets it.
+	if string(environment) != UnitcheckerPrintfIdentity + "\n" + root + "\n" {
 		t.Fatalf("unitchecker environment = %q", environment)
 	}
 }
