@@ -25,6 +25,7 @@ func IsType(t TestingT, expectedType, object any, _ ...any) bool { return true }
 func NotSame(t TestingT, expected, actual any, _ ...any) bool { return true }
 func InEpsilon(t TestingT, expected, actual any, _ float64, _ ...any) bool { return true }
 func Contains(t TestingT, s, contains any, _ ...any) bool { return true }
+func ErrorIs(t TestingT, err, target error, _ ...any) bool { return true }
 
 type Assertions struct{ t TestingT }
 

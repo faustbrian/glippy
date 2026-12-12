@@ -487,6 +487,7 @@ the documented compatibility policy.
 - [test-never-reaches-package](#test-never-reaches-package)
 - [test-os-call-not-t-method](#test-os-call-not-t-method)
 - [test-pairing](#test-pairing)
+- [testify-error-equality](#testify-error-equality)
 - [testify-expected-actual](#testify-expected-actual)
 - [testing-goroutine-call](#testing-goroutine-call)
 - [text-template-response](#text-template-response)
@@ -32326,6 +32327,62 @@ func Parse(input string) (Value, error) { ... }
 func Parse(input string) (Value, error) { ... }
 // parse_test.go
 func TestParse(t *testing.T) { ... }
+```
+
+## testify-error-equality
+
+detects testify equality assertions on errors
+
+Why it matters: comparing errors by value fails once the code wraps them, while ErrorIs follows the
+chain.
+
+assert.Equal(t, ErrNotFound, err) compares errors with ObjectsAreEqual, which fails as soon as the
+code wraps the error with fmt.Errorf("load: %w", err), although the test means to check that the
+error is ErrNotFound. assert.ErrorIs follows the wrap chain. Comparing an error with nil through
+Equal also prints a less useful message than NoError or Error. The rule is adapted from
+golangci-lint's testifylint error-is-as and error-nil checks, for equality assertions. It reports a
+call to Equal, EqualValues, Exactly, NotEqual or NotEqualValues, or their f variants, of testify's
+assert or require package or of their Assertions, whose two compared values both have types that
+implement error, or one of which is nil and the other an error.
+
+- Default severity: `warn`
+- Presets: `suspicious`
+- Minimum Go: `1.25`
+- Analysis tier: types
+- Node interests: `call-expr`
+- Dependency syntax: not required
+- Effect facts: not required
+- Generated files: excluded
+- Type-error packages: excluded
+- Target matrix: union
+- Categories: `suspicious`, `correctness`
+
+### Fixes
+
+None.
+
+### Configuration
+
+None.
+
+### Known limitations
+
+- Errors compared as any or another interface that does not implement error are not reported.
+- No fix is offered, because ErrorIs and Equal differ for errors that are equal but not in each
+  other's chain, such as two values of a comparable struct error type.
+
+### Example: Check the error chain
+
+**Incorrect**
+
+```go
+assert.Equal(t, ErrNotFound, err)
+```
+
+**Correct**
+
+```go
+assert.ErrorIs(t, err, ErrNotFound)
 ```
 
 ## testify-expected-actual

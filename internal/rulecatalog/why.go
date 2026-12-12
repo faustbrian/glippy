@@ -578,6 +578,7 @@ var ruleWhy = map[string]string{
 	"duplicate-subtest-name": "two cases with one name differ only by a numbered suffix, so a failure does not say which case failed",
 	"tautological-test-assertion": "a check whose outcome is fixed before the test runs passes or fails whatever the code under test does",
 	"testify-expected-actual": "testify labels its arguments as expected then actual, so swapped arguments print a misleading failure",
+	"testify-error-equality": "comparing errors by value fails once the code wraps them, while ErrorIs follows the chain",
 	"large-value-copy": "a large struct or array copied on every call or iteration costs time and memory that a pointer or an index avoids",
 	"time-after-in-loop": "each iteration allocates a new timer or ticker where one reused time.Timer or time.Ticker would do",
 	"struct-field-padding": "padding between badly ordered fields is paid again by every element of a slice, array or map that stores the struct",

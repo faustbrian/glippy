@@ -967,6 +967,7 @@ Glippy rule that already covers it.
 | Ticket | Linter check | Rule | Preset | State |
 | --- | --- | --- | --- | --- |
 | DEVELOP-6751 | testifylint expected-actual | `testify-expected-actual` | suspicious | admitted, see [record](research/testify-expected-actual-rule-admission-2026-12-12.md) |
+| DEVELOP-6751 | testifylint error-is-as and error-nil, equality form | `testify-error-equality` | suspicious | admitted, see [record](research/testify-error-equality-rule-admission-2026-12-12.md) |
 
 ## Admission Evidence
 
