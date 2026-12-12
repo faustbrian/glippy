@@ -45,14 +45,20 @@ when:
   (`continue`, `break`, `goto`, `return`, or a call to `panic`,
   `runtime.Goexit`, `os.Exit`, the log package's `Fatal` and `Panic`
   functions or the testing package's `Skip`, `Fatal` and `FailNow`, a
-  call that is passed the test, which a helper may skip, or a call of a
-  local function value, all outside closures) nor change a case variable
+  call that is passed the test, which a helper may skip, a call of a
+  local function value or of a function literal in place, all outside
+  closures) nor change a case variable
   or the test the call runs on, also through a range clause with `=`: it uses the case only to read fields, never assigns to one,
   increments one, takes its address, calls a method on one, or uses it in
   a closure, and never assigns the test variable;
-- the call's function argument uses the case only to read fields outside
-  the function literals it passes without calling them, since Go leaves
-  the order of evaluating the name and that argument open;
+- the call's function argument uses the case only to read fields and
+  makes none of those calls, outside the function literals it passes
+  without calling them, since Go leaves the order of evaluating the name
+  and that argument open;
+- the loop body never assigns the test variable, so every iteration runs
+  on the same parent;
+- a table of pointers is ranged over by this loop only, since another
+  loop could change a case through its pointer;
 - the case sets that field to a non-empty string constant that, after go
   test's rewrite of spaces to underscores and of unprintable characters to
   escapes, equals the name of an earlier case.
@@ -71,7 +77,10 @@ the one passed to `t.Run`, a `continue`, `t.Skip`, `panic`,
 `runtime.Goexit`, `os.Exit` or `log.Fatal` before the call, a helper
 passed the test or a local function value called before the call, a
 name changed by a range clause, a name changed by a function literal
-called in the `t.Run` arguments, a case
+called in the `t.Run` arguments, a helper in the `t.Run` arguments that
+is passed the test, a captured closure and a function literal called in
+place that skip, a test variable reassigned after the call, a table of
+pointers renamed by an earlier loop, a case
 shadowed by a new value, a case passed by address to the function
 argument of `t.Run`, a test variable reassigned before the call, a call
 inside an `if`, a nested `t.Run` inside a per-case parent, a parent declared inside
@@ -89,6 +98,11 @@ the case, a named constant equal to a literal, names equal after the space
 rewrite, unprintable characters, a `var`-bound table read with `len`, a
 table variable that spells its type, a table ranged over by two loops,
 and `b.Run`.
+
+A helper that stops the test without being passed it, such as a method
+of a value that holds the test or a third-party logger's `Fatal`, is not
+recognized; such a loop also stops every later case, so the test is
+already broken in another way.
 
 ## False-Positive Boundary
 

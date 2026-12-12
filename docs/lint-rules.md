@@ -7732,10 +7732,15 @@ None.
   *testing.B declared outside the loop. Computed names, such as fmt.Sprintf results or
   concatenations, are not checked.
 - A loop body that can continue, break, return, jump, skip or fail the test, panic or exit before
-  the Run call, that passes the test to a function or calls a local function value before the call,
-  that assigns to the case or the test, also in a range clause, takes the case's address or uses it
-  in a closure before the call, or whose Run call passes the case to a function, is not checked,
-  since the repeated case may then run under another name or not at all.
+  the Run call, that passes the test to a function, calls a local function value or a function
+  literal in place before the call or in the Run arguments, that assigns the test anywhere, that
+  assigns to the case or the test, also in a range clause, takes the case's address or uses it in a
+  closure before the call, or whose Run call passes the case to a function, is not checked, since
+  the repeated case may then run under another name or not at all.
+- A function that stops the test without being passed it, such as a method of a value that holds the
+  test or a third-party logger's Fatal, is not recognized.
+- A table of pointers ranged over by more than one loop is not checked, since an earlier loop can
+  change a case through its pointer.
 - Cases whose name is not a constant, or is empty, are not compared; go test numbers empty names
   instead of repeating them.
 - No fix is offered, because which case to rename is a test decision.

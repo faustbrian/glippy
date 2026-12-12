@@ -35,7 +35,9 @@ func (duplicateSubtestNameRule) Metadata() Metadata {
 		KnownLimitations: []string{
 			"Only a range with := over a slice or array literal, or over a local variable bound to one that is used only as a range operand or with len and cap, is checked. Map tables cannot repeat a key, and tables passed to helpers or changed before the loop are not checked.",
 			"The name must be a field of the case value, or of a local copy made with :=, passed unchanged as the first argument of a Run call that is a statement of the loop body itself, on a *testing.T or *testing.B declared outside the loop. Computed names, such as fmt.Sprintf results or concatenations, are not checked.",
-			"A loop body that can continue, break, return, jump, skip or fail the test, panic or exit before the Run call, that passes the test to a function or calls a local function value before the call, that assigns to the case or the test, also in a range clause, takes the case's address or uses it in a closure before the call, or whose Run call passes the case to a function, is not checked, since the repeated case may then run under another name or not at all.",
+			"A loop body that can continue, break, return, jump, skip or fail the test, panic or exit before the Run call, that passes the test to a function, calls a local function value or a function literal in place before the call or in the Run arguments, that assigns the test anywhere, that assigns to the case or the test, also in a range clause, takes the case's address or uses it in a closure before the call, or whose Run call passes the case to a function, is not checked, since the repeated case may then run under another name or not at all.",
+			"A function that stops the test without being passed it, such as a method of a value that holds the test or a third-party logger's Fatal, is not recognized.",
+			"A table of pointers ranged over by more than one loop is not checked, since an earlier loop can change a case through its pointer.",
 			"Cases whose name is not a constant, or is empty, are not compared; go test numbers empty names instead of repeating them.",
 			"No fix is offered, because which case to rename is a test decision.",
 		},
@@ -260,7 +262,8 @@ func (w subtestNameWalker) namedTable(statement *ast.RangeStmt) (*ast.CompositeL
 					return nil, 0
 				}
 			}
-			if !w.inertArgument(call.Args[1], cases) {
+			if !w.inertArgument(call.Args[1], cases, receiver) ||
+				w.assignsAnywhere(statement.Body, receiver) {
 				return nil, 0
 			}
 			return table, field
@@ -303,10 +306,13 @@ func (w subtestNameWalker) tableLiteral(statement *ast.RangeStmt) *ast.Composite
 	if literal == nil {
 		return nil
 	}
+	_, pointers := types.Unalias(tableCaseElement(w.info.TypeOf(literal))).(*types.Pointer)
 	for _, use := range w.uses[object] {
 		switch parent := w.parents[use].(type) {
 		case *ast.RangeStmt:
-			if parent.X != use {
+			// Another range over a table of pointers can change a case
+			// before this loop reads it.
+			if parent.X != use || pointers && parent != statement {
 				return nil
 			}
 		case *ast.CallExpr:
@@ -335,6 +341,17 @@ func (w subtestNameWalker) definition(object types.Object) ast.Node {
 		},
 	)
 	return found
+}
+
+// tableCaseElement returns the element type of a slice or array type.
+func tableCaseElement(type_ types.Type) types.Type {
+	switch value := types.Unalias(type_).Underlying().(type) {
+	case *types.Slice:
+		return value.Elem()
+	case *types.Array:
+		return value.Elem()
+	}
+	return nil
 }
 
 // casesLiteral returns the literal when its elements are struct cases.
@@ -480,7 +497,11 @@ func (w subtestNameWalker) caseCopyOf(statement ast.Stmt, cases []types.Object) 
 // inertArgument reports whether the Run call's function argument uses a
 // case only by reading its fields, outside the function literals it passes,
 // since Go leaves the order of evaluating the name and that argument open.
-func (w subtestNameWalker) inertArgument(argument ast.Expr, cases []types.Object) bool {
+func (w subtestNameWalker) inertArgument(
+	argument ast.Expr,
+	cases []types.Object,
+	receiver types.Object,
+) bool {
 	inert := true
 	called := make(map[*ast.FuncLit]bool)
 	ast.Inspect(
@@ -496,6 +517,8 @@ func (w subtestNameWalker) inertArgument(argument ast.Expr, cases []types.Object
 				// A literal that is only passed runs after the name is read;
 				// one called here runs before Run.
 				return called[value]
+			case *ast.CallExpr:
+				inert = inert && !w.mayEndTest(value, receiver)
 			case *ast.Ident:
 				if containsObject(cases, w.info.Uses[value]) {
 					inert = inert && w.fieldRead(value)
@@ -516,17 +539,62 @@ func (w subtestNameWalker) mayEndTest(call *ast.CallExpr, receiver types.Object)
 		return true
 	}
 	for _, argument := range call.Args {
-		if identifier, ok := ast.Unparen(argument).(*ast.Ident);
-			ok && w.info.Uses[identifier] == receiver {
+		if w.mentions(argument, receiver) {
 			return true
 		}
 	}
-	identifier, ok := ast.Unparen(call.Fun).(*ast.Ident)
-	if !ok {
-		return false
+	switch function := ast.Unparen(call.Fun).(type) {
+	case *ast.FuncLit:
+		// A function literal called in place may stop the test itself.
+		return true
+	case *ast.Ident:
+		_, variable := w.info.Uses[function].(*types.Var)
+		return variable
 	}
-	_, variable := w.info.Uses[identifier].(*types.Var)
-	return variable
+	return false
+}
+
+// mentions reports whether an expression refers to the object.
+func (w subtestNameWalker) mentions(expression ast.Expr, object types.Object) bool {
+	found := false
+	ast.Inspect(
+		expression,
+		func(node ast.Node) bool {
+			if identifier, ok := node.(*ast.Ident);
+				ok && w.info.Uses[identifier] == object {
+				found = true
+			}
+			return !found
+		},
+	)
+	return found
+}
+
+// assignsAnywhere reports whether the loop body assigns the test variable
+// anywhere, so that a later iteration may run on another parent.
+func (w subtestNameWalker) assignsAnywhere(body *ast.BlockStmt, receiver types.Object) bool {
+	assigns := false
+	ast.Inspect(
+		body,
+		func(node ast.Node) bool {
+			var targets []ast.Expr
+			switch value := node.(type) {
+			case *ast.AssignStmt:
+				targets = value.Lhs
+			case *ast.RangeStmt:
+				if value.Tok == token.ASSIGN {
+					targets = []ast.Expr{value.Key, value.Value}
+				}
+			}
+			for _, target := range targets {
+				identifier, _ := target.(*ast.Ident)
+				assigns = assigns ||
+					identifier != nil && w.info.Uses[identifier] == receiver
+			}
+			return !assigns
+		},
+	)
+	return assigns
 }
 
 // namesAny reports whether a range target is a case variable, a field of

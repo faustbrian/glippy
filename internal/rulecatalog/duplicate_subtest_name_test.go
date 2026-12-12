@@ -86,6 +86,13 @@ func TestTypedTables(t *testing.T) {
 	}
 }
 
+func TestArrayTable(t *testing.T) {
+	fixed := [2]namedCase{{name: "array"}, {name: "array"}}
+	for _, tc := range fixed {
+		t.Run(tc.name, nil)
+	}
+}
+
 func BenchmarkTable(b *testing.B) {
 	var cases = []namedCase{{name: "same"}, {name: "same"}}
 	for _, c := range cases {
@@ -104,6 +111,7 @@ func BenchmarkTable(b *testing.B) {
 	}`,
 		`"typed"}}`,
 		`"twice"}}`,
+		`"array"}}`,
 		`"same"}}`,
 	}
 	diagnostics := result.Files[0].Diagnostics
@@ -257,6 +265,13 @@ func prepare(*namedCase) func(*testing.T) { return nil }
 
 func helperSkip(t *testing.T) { t.Skip("not here") }
 
+func skipIf(t *testing.T, skip bool) func(*testing.T) {
+	if skip {
+		t.Skip("not here")
+	}
+	return nil
+}
+
 func TestShadowedAndEndedCases(t *testing.T) {
 	for _, tc := range []namedCase{{name: "a", group: "x"}, {name: "a", group: "y"}} {
 		tc := namedCase{name: tc.group}
@@ -315,6 +330,43 @@ func TestShadowedAndEndedCases(t *testing.T) {
 	}
 	for _, tc := range []namedCase{{name: "a", group: "x"}, {name: "a", group: "y"}} {
 		t.Run(tc.name, func() func(*testing.T) { tc.name += tc.group; return nil }())
+	}
+	pointers := []*namedCase{{name: "a"}, {name: "a"}}
+	for index, tc := range pointers {
+		tc.name += string(rune('0' + index))
+	}
+	for _, tc := range pointers {
+		t.Run(tc.name, nil)
+	}
+	for _, tc := range []namedCase{{name: "a"}, {name: "a", skip: true}} {
+		t.Run(tc.name, skipIf(t, tc.skip))
+	}
+	for index, tc := range []namedCase{{name: "a"}, {name: "a"}} {
+		skipLater := func() {
+			if index == 1 {
+				t.SkipNow()
+			}
+		}
+		skipLater()
+		t.Run(tc.name, nil)
+	}
+	for index, tc := range []namedCase{{name: "a"}, {name: "a"}} {
+		func() {
+			if index == 1 {
+				t.SkipNow()
+			}
+		}()
+		t.Run(tc.name, nil)
+	}
+	others := []*testing.T{t, t}
+	for index, tc := range []namedCase{{name: "a"}, {name: "a"}} {
+		t.Run(tc.name, nil)
+		t = others[index]
+	}
+	for index, tc := range []namedCase{{name: "a"}, {name: "a"}} {
+		t.Run(tc.name, nil)
+		for _, t = range others[index:index + 1] {
+		}
 	}
 	parents := []*testing.T{t, t}
 	for index, tc := range []namedCase{{name: "a"}, {name: "a"}} {
