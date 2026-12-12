@@ -136,3 +136,54 @@ This is a new rule in the `suspicious` preset. It does not change the
 `default` preset, the `default` or `recommended` profiles, or
 `testing-goroutine-call`, so it is a minor change. The `strict` and
 `pedantic` profiles now include it.
+
+## Testify Require In Goroutines (2026-12-12)
+
+DEVELOP-6751 ports the defect subset of golangci-lint's testifylint. Its
+`go-require` check reports testify `require` assertions in goroutines:
+each calls `FailNow` when the assertion fails, so it stops only the
+goroutine and the test runs on, the same defect as a direct `t.FailNow`.
+The rule's call through the `TestingT` interface is not static, so the
+existing check did not see it.
+
+The rule now also reports, in every goroutine it follows, a static call
+to an exported function of `github.com/stretchr/testify/require` other
+than `New`, including a generic one, or to a method of
+`require.Assertions`, including the ones a testify suite's `Require()`
+returns, and testify's `assert.FailNow` and `FailNowf`, as functions or
+as methods of `assert.Assertions`, which a suite promotes as
+`s.FailNow()`, under the message key `goroutine-test-testify`. A go
+statement that starts such a call directly, such as
+`go require.NoError(t, err)`, is reported, and goroutines started with
+`(*sync.WaitGroup).Go`, added in Go 1.25, are followed like go
+statements. `testing-goroutine-call` does not know testify, so these calls
+are reported even where that analyzer covers the goroutine. A testing
+method called in a `WaitGroup.Go` function that is nested in a goroutine
+the analyzer follows, directly or through a local function value, is
+left to it, since it reads nested function literals, unless a testing
+`Run` lies in between, where the analyzer stops. `subtest-stops-parent`
+and `subtest-uses-parent-test` leave function literals passed to
+`WaitGroup.Go` to this rule but still check its other arguments, so each
+mistake is reported once. A `WaitGroup.Go` call in a declared function a
+test starts with `go helper()` can still be reported by both rules. The help no
+longer suggests switching to `assert`, which testifylint calls masking
+the problem; it asks to assert in the test goroutine.
+
+Deliberate differences from go-require: its check of functions with the
+`http.HandlerFunc` signature is not ported, and calls in helpers the
+goroutine calls and in nested function literals are not followed, as for
+the rule's other calls.
+
+Fixtures cover `require.NoError` in a goroutine started by a test and by
+a helper taking `testing.TB`, which the analyzer does not scan, `require.New(t).NoError` in a test function, a generic
+`require.Equalf`, a suite's `s.Require().NoError` and `s.FailNow`,
+`assert.FailNow` and `FailNowf`, `go require.NoError(...)` and
+`WaitGroup.Go`, a `t.Fatal` in `WaitGroup.Go` reported once at top level,
+inside a go statement and inside a subtest, and leave
+alone `assert.NoError` and `require.New` in a goroutine, a `require` call
+in a nested function literal, a `Go` method of another type that runs its
+function in place, and a `require` call in the test goroutine.
+
+A read-only run over 248 Golib modules and the nine modules of the
+private application monorepo, about 41 of whose test files import
+testify's `require`, reports nothing with or without the extension.

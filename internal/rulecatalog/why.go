@@ -168,7 +168,7 @@ var ruleWhy = map[string]string{
 	"generic-receiver-name": "receivers named `self` or `this` hide which type the method belongs to and go against Go conventions",
 	"get-prefixed-getter": "a Get prefix adds nothing to a getter, so callers read obj.GetOwner where obj.Owner says the same",
 	"go-fix-inline": "the symbol asks callers to use its replacement, usually because it is deprecated",
-	"goroutine-test-termination": "`Fatal` and `Skip` stop only the calling goroutine, so the test runs on with invalid state",
+	"goroutine-test-termination": "`Fatal`, `Skip` and testify `require` stop only the calling goroutine, so the test runs on with invalid state",
 	"goroutine-without-recover": "a panic escaping a goroutine kills the whole process, including all work running beside it",
 	"grow-only-package-state": "package state that is only ever added to grows for the life of the process and leaks memory",
 	"hand-quoted-string-verb": "a quote or newline inside the value prints ambiguously, where %q escapes it",

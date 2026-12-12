@@ -151,7 +151,7 @@ whole group. The `recommended` profile enables some of its rules.
 | [`fixed-aead-nonce`](lint-rules.md#fixed-aead-nonce) | `strict`, `pedantic` | none | detects AEAD encryption that reuses a fixed nonce under one key |
 | [`flag-dereferenced-at-definition`](lint-rules.md#flag-dereferenced-at-definition) | `strict`, `pedantic` | none | detects flag values dereferenced where the flag is defined |
 | [`foreign-package-variable-assignment`](lint-rules.md#foreign-package-variable-assignment) | `strict`, `pedantic` | none | detects assignments to another package's sentinel variables, such as io.EOF = nil |
-| [`goroutine-test-termination`](lint-rules.md#goroutine-test-termination) | `strict`, `pedantic` | none | detects FailNow, Fatal, and Skip calls in goroutines started by any function |
+| [`goroutine-test-termination`](lint-rules.md#goroutine-test-termination) | `strict`, `pedantic` | none | detects FailNow, Fatal, Skip and testify require calls in goroutines started by any function |
 | [`http-canonical-header-key`](lint-rules.md#http-canonical-header-key) | `strict`, `pedantic` | none | detects noncanonical keys used in direct http.Header access |
 | [`http-error-without-return`](lint-rules.md#http-error-without-return) | `strict`, `pedantic` | none | detects handlers that keep using the response writer after http.Error |
 | [`http-response-body-not-closed`](lint-rules.md#http-response-body-not-closed) | `recommended`, `strict`, `pedantic` | none | detects HTTP response bodies not closed on every normal return |
