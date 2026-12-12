@@ -1475,10 +1475,11 @@ func (f *flow) define(value ssa.Value, current *facts) Value {
 type reachingValue struct {
 	value ssa.Value
 	store ssa.Instruction
-	// after is the earlier store the read follows, nil when the earlier
-	// access is a load: a path that passes the store again brings the read
-	// its value, not this one's.
-	after ssa.Instruction
+	// overwrites reports the instructions that replace the stored value on
+	// the way to the read, as another store to the same variable does: a
+	// path through one brings the read its value, not this one's. Nil
+	// means none.
+	overwrites func(ssa.Instruction) bool
 	// ahead marks a store that reaches the read without going around a
 	// loop, so the read's facts about its value hold too and the more
 	// precise of the two states applies.
@@ -1499,7 +1500,7 @@ func (f *flow) reachingState(load ssa.Instruction, reaching []reachingValue, cur
 			stored,
 			candidate.store,
 			load,
-			candidate.after,
+			candidate.overwrites,
 		);
 			stale {
 			// The read's facts about a stale guard describe a later run of
@@ -1522,12 +1523,16 @@ func (f *flow) reachingState(load ssa.Instruction, reaching []reachingValue, cur
 
 // dropStaleGuards makes a NilWithError value stored at store MayNil when
 // one of its guards is defined again on a path that carries the value from
-// store to load without passing after, as a guard defined inside the loop
-// that carries the store around to load is: at load the guard holds the
-// value of a later run, which says nothing about the one that guarded the
-// stored value (DEVELOP-7340). A path through after brings load that
-// access's value instead, so it does not count.
-func (f *flow) dropStaleGuards(stored Value, store, load, after ssa.Instruction) (Value, bool) {
+// store to load without passing an instruction overwrites reports, as a
+// guard defined inside the loop that carries the store around to load is:
+// at load the guard holds the value of a later run, which says nothing
+// about the one that guarded the stored value (DEVELOP-7340). A path
+// through an overwrite brings load another value, so it does not count.
+func (f *flow) dropStaleGuards(
+	stored Value,
+	store, load ssa.Instruction,
+	overwrites func(ssa.Instruction) bool,
+) (Value, bool) {
 	if stored.State != NilWithError {
 		return stored, false
 	}
@@ -1536,7 +1541,7 @@ func (f *flow) dropStaleGuards(stored Value, store, load, after ssa.Instruction)
 		if !defined || definition.Block() == nil {
 			continue
 		}
-		if f.redefinedBetween(definition, store, load, after) {
+		if f.redefinedBetween(definition, store, load, overwrites) {
 			stored.State = MayNil
 			stored.Guards = nil
 			return stored, true
@@ -1546,20 +1551,26 @@ func (f *flow) dropStaleGuards(stored Value, store, load, after ssa.Instruction)
 }
 
 // staleKey names a guard's definition on the way from a store to a read.
+// Each store and read pair has one overwrites rule, so it is not part of
+// the key.
 type staleKey struct {
-	definition, store, load, after ssa.Instruction
+	definition, store, load ssa.Instruction
 }
 
 // redefinedBetween reports whether some path from store reaches load
-// through definition without passing after. It depends on the graph
-// alone, so each answer is kept for the solver's later passes.
-func (f *flow) redefinedBetween(definition, store, load, after ssa.Instruction) bool {
-	key := staleKey{definition, store, load, after}
+// through definition without passing an instruction overwrites reports.
+// It depends on the graph alone, so each answer is kept for the solver's
+// later passes.
+func (f *flow) redefinedBetween(
+	definition, store, load ssa.Instruction,
+	overwrites func(ssa.Instruction) bool,
+) bool {
+	key := staleKey{definition, store, load}
 	if answer, known := f.stale[key]; known {
 		return answer
 	}
 	passes := func(instruction ssa.Instruction) bool {
-		return instruction == after
+		return overwrites != nil && overwrites(instruction)
 	}
 	answer := f.reachesWithout(store, definition, passes) &&
 		f.reachesWithout(definition, load, passes)

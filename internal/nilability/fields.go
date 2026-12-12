@@ -133,8 +133,10 @@ func (f *flow) localFieldSources() map[*ssa.UnOp]ssa.Value {
 									reachingValue{
 										value: store.Val,
 										store: store,
-										after: storeOnly(
-											earlier,
+										overwrites: isInstruction(
+											storeOnly(
+												earlier,
+											),
 										),
 									},
 								)
@@ -446,7 +448,7 @@ func (f *flow) globalSource(
 						reachingValue{
 							value: store.Val,
 							store: store,
-							after: storeOnly(earlier),
+							overwrites: storeToGlobal(global),
 							ahead: f.precedesInOrder(store, load),
 						},
 					)
@@ -886,4 +888,22 @@ func storeOnly(access ssa.Instruction) ssa.Instruction {
 		return store
 	}
 	return nil
+}
+
+// isInstruction reports exactly one instruction, none when it is nil.
+func isInstruction(target ssa.Instruction) func(ssa.Instruction) bool {
+	if target == nil {
+		return nil
+	}
+	return func(instruction ssa.Instruction) bool {
+		return instruction == target
+	}
+}
+
+// storeToGlobal reports the stores to a package variable.
+func storeToGlobal(global *ssa.Global) func(ssa.Instruction) bool {
+	return func(instruction ssa.Instruction) bool {
+		store, isStore := instruction.(*ssa.Store)
+		return isStore && store.Addr == global
+	}
 }

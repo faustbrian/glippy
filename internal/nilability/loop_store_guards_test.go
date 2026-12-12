@@ -77,6 +77,26 @@ func reportedGlobalCheckedBeforeStore(m map[int]*T, ks []int) int {
 	return s
 }
 
+func silentResetAndReadBeforeStore(m map[int]*T, ks []int) int {
+	s := 0
+	for _, k := range ks {
+		v, ok := m[k]
+		g = &T{}
+		s += g.f
+		if k > 0 {
+			var x *T
+			if ok {
+				x = v
+			}
+			g = x
+		}
+		if ok {
+			s += g.f
+		}
+	}
+	return s
+}
+
 func silentGuardDefinedBeforeLoop(m map[int]*T, ks []int) int {
 	v, ok := m[0]
 	g = &T{}
@@ -185,6 +205,7 @@ func silentResetInOuterLoop(m map[int]*T, ks [][]int) int {
 			"reportedFieldStoredInEarlierIteration": true,
 			"reportedGlobalCheckedBeforeStore": true,
 			"silentGuardDefinedBeforeLoop": false,
+			"silentResetAndReadBeforeStore": false,
 			"reportedLazyMapStoredInEarlierIteration": true,
 			"silentLazyMapGuardDefinedBeforeLoop": false,
 			"silentResetEachIteration": false,

@@ -119,7 +119,13 @@ func (f *flow) lazyState(read *ssa.Lookup, lazy lazyRead, current *facts) (Value
 	joined := Value{}
 	for _, store := range lazy.stores {
 		stored := f.at(store.Value, store)
-		if fresh, stale := f.dropStaleGuards(stored, store, read, lazy.earlier); stale {
+		if fresh, stale := f.dropStaleGuards(
+			stored,
+			store,
+			read,
+			isInstruction(lazy.earlier),
+		);
+			stale {
 			joined = Join(joined, fresh)
 			continue
 		}
