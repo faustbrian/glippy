@@ -18885,8 +18885,10 @@ ed25519.Sign, produces a different digest or signature on every run for the same
 signature never matches, a content address changes, and a cache keyed by it misses. Collect and sort
 the keys first, for example with slices.Sorted(maps.Keys(m)), and range over them. Hashing each
 entry on its own, with a Reset of the hash in the loop or a hash per entry, does not depend on the
-order and is not reported; reading Sum without Reset digests everything written so far, so it is.
-map-order-output reports builders, buffers and encoders written in map order.
+order and is not reported; reading Sum without Reset digests everything written so far, so it is. A
+buffer reset for each entry and digested after the loop holds only the last entry, which depends on
+the order, so it is reported too. map-order-output reports builders, buffers and encoders written in
+map order.
 
 - Default severity: `warn`
 - Presets: `suspicious`
@@ -18922,14 +18924,19 @@ None.
   []byte variable that the loop assigns from its own contents, as in x = append(x, ...), x =
   strconv.AppendInt(x, ...) or x, err = encode(x), declared outside the loop and not reset in it: a
   Reset of the buffer, or an assignment of x[:0] or of a value that does not mention the []byte,
-  such as nil, a fresh literal or make, builds each entry on its own. A digest after the loop of a
-  buffer reset per entry sees only the last entry, which depends on the order, and is a missed case.
-  Sinks are identified by their full path, such as s.log, not only their root variable. It is
-  reported when a call after the loop in the same function, before any Reset of the buffer or
-  assignment to it of a value not built from it, passes an expression that mentions it to a Sum
-  function of crypto/md5, crypto/sha1, crypto/sha256, crypto/sha512 or crypto/sha3, to Write on a
-  hash, or to ed25519.Sign, rsa.SignPKCS1v15, rsa.SignPSS, ecdsa.Sign or ecdsa.SignASN1. Flows
-  through other functions, fields, channels or later copies are not followed.
+  such as nil, a fresh literal or make, builds each entry on its own. Such a buffer digested after
+  the loop holds only the last entry, and is reported only when the last reset is a statement of the
+  loop body itself rather than inside a condition, a write that mentions the range's key or value,
+  or a variable the loop defines from them, follows that reset, and the body has no goto, no labeled
+  break or continue, no break that ends the range itself and no continue to it before the reset: a
+  reset under a condition or after a continue guard picks a chosen entry, such as the highest key,
+  and breaking at a chosen entry would be deterministic too. Sinks are identified by their full
+  path, such as s.log, not only their root variable. It is reported when a call after the loop in
+  the same function, before any Reset of the buffer or assignment to it of a value not built from
+  it, passes an expression that mentions it to a Sum function of crypto/md5, crypto/sha1,
+  crypto/sha256, crypto/sha512 or crypto/sha3, to Write on a hash, or to ed25519.Sign,
+  rsa.SignPKCS1v15, rsa.SignPSS, ecdsa.Sign or ecdsa.SignASN1. Flows through other functions,
+  fields, channels or later copies are not followed.
 - A map range is a range over a value whose type is a map, or over maps.All, maps.Keys or
   maps.Values of one. A range over a type parameter whose type set holds only maps is not
   recognized.
@@ -24397,10 +24404,13 @@ None.
 
 - Only struct tags count as evidence that a value is stored or sent: values passed to database/sql,
   encoders or caches directly, and untagged fields of encoded structs, are not seen.
-- The field's type counts after removing pointers, slices, arrays and map values. Map keys are not
-  followed, although encoding/json writes an integer map key as its number unless the key type has
-  MarshalText, so a map keyed by an iota enum is a missed case; types nested inside other named
-  types are not followed either.
+- The field's type counts after removing pointers, slices, arrays and map values. Map keys count
+  only under a json tag, where encoding/json writes an integer key as its number; a key type with
+  MarshalText, AppendText, MarshalJSON or MarshalJSONTo on the type or its pointer is not reported,
+  because encoding/json/v2 writes it as text. The v1 API ignores MarshalJSON, MarshalJSONTo and a
+  pointer MarshalText on keys and still writes those as numbers, which is a missed case. Keys under
+  the other tags, whose encoders treat them differently, and types nested inside other named types
+  are not followed.
 - The enum type must be declared in the field's own module, and its declaring package must be in the
   load with its syntax; enums from other modules are not checked.
 - A type is an iota enum when at least two of its constants are declared in its own package and at
