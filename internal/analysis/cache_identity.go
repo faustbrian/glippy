@@ -557,6 +557,16 @@ func addPackageModuleComponents(
 			return err
 		}
 	}
+	return addPackageWorkspaceComponents(add, options, packages_)
+}
+
+// addPackageWorkspaceComponents adds the workspace selection, the go.work
+// and go.work.sum files, and in vendor mode the vendor manifest.
+func addPackageWorkspaceComponents(
+	add func(cache.Component) error,
+	options PackageLoadOptions,
+	packages_ []*packages.Package,
+) error {
 	environment := packageLoadEnvironment(options)
 	goWork := environmentValue(environment, "GOWORK")
 	workspace := ""

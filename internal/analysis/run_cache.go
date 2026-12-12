@@ -262,7 +262,7 @@ func preparePackageRunCache(
 	if !keyable {
 		return nil, nil
 	}
-	environment, files, err := packageFactEnvironmentDigest(options, graph)
+	environment, files, err := packageRunEnvironmentDigest(options, graph)
 	if err != nil {
 		return nil, nil
 	}
