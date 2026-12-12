@@ -64,13 +64,13 @@ Logging calls are:
 
 These do not report, and each has a fixture: logging without returning,
 returning without logging, returning a different sentinel after logging,
-logging one error and returning another, an error reassigned or passed by
-address between the log and the return, error-typed struct fields,
-`log.Fatal`, look-alike `Printf`
-methods on other types, other methods on a type named `Logger`,
-`fmt.Println`, a return before the log call, a return after the enclosing
-block, an error captured only by a returned function literal, and a returned
-`err.Error()` string.
+logging one error and returning another, an error reassigned or passed
+by address between the log and the return, error-typed struct fields,
+`log.Fatal`, look-alike `Printf` methods on other types, other methods
+on a type named `Logger`, `fmt.Println`, a return before the log call,
+an error captured only by a returned function literal, and a returned
+`err.Error()` string. A return after the enclosing block was a near miss
+until the 2026-12-12 update below made it a report.
 
 ## False-Positive Boundary
 
@@ -116,3 +116,66 @@ loading. The focused benchmark is `BenchmarkLogAndReturnErrorPackageAnalysis`.
 
 This is a new opt-in rule in the suspicious preset and does not change the
 default preset or any existing rule, so it is a minor change.
+
+## Update, 2026-12-12: Logs In Branches
+
+The tier section left a log on one branch followed by a return after the
+branch to a later version. That shape is now reported:
+
+```go
+if err != nil {
+	log.Printf("load: %v", err)
+}
+return err
+```
+
+The rule stays at the types tier and keeps its node interests. Moving it
+to the control-flow tier would change its tier in the rule contract for
+a shape that a conservative walk over the syntax tree can decide, so the
+walk is syntactic. When a statement list reaches an `if`, `switch`, type
+switch, `select`, or nested block, the rule collects the logging calls
+inside it from which every path leaves that statement. A logging call
+leaves its statement list when no later statement in the list could end
+or divert the path, and leaves an enclosing statement when its list
+does. The candidates then follow the outer list to its next `return`,
+and are reported when that return has an error result that mentions the
+logged variable. A return of `nil`, of another error, or a bare return
+ends the candidate without a report, as does the end of the function.
+
+A statement stops a candidate when it contains a `return`, `break`,
+`continue`, `goto`, or `fallthrough` statement, a call to `panic` or to
+a function named `Exit`, `Fatal`, `Panic`, `FailNow`, `Skip`, or
+`Goexit`, a loop without a condition, or an empty `select`, outside
+function literals, or when it assigns the variable or takes its address.
+A variable that any function literal in the file assigns or takes the
+address of is never followed out of a branch, because a call on the way
+may run that literal. Loops and labeled statements are not entered, so a
+log in a loop body that can come round again and replace the error is
+not reported. These checks are deliberately coarse: a `break` that only
+leaves an inner loop also stops the candidate. Same-list reports are
+unchanged and do not use these checks.
+
+A log in one arm whose other arm returns without the error is reported,
+because no path from the log runs through that other arm. Every path
+that starts at the log still reaches the return of the error, which is
+the double handling the rule forbids.
+
+Reports share the existing message key and message, "error err is logged
+and then returned", because the fault and its fix are the same whether
+the log sits in the same block or in a branch before the return.
+
+New fixtures report a log in an `if` body, an `else` branch, an
+`else if`, two blocks deep, a `switch` case, a type switch case, a
+`select` clause, a bare block, before a call that takes a function
+literal, and in the arm opposite an early `return nil`. New near misses
+cover the variable reassigned after the branch or inside it after the
+log, its address taken after the branch or inside the return, a function
+literal that writes it, a return of another error, a `return nil` inside
+the arm or between the branch and the return, a loop that reassigns the
+error before its logging branch, `os.Exit`, `panic`, a loop without a
+condition, an empty `select`, `fallthrough`, a labeled statement, the
+end of the function, a bare return, a deferred log, a log of another
+variable, and a log inside a function literal.
+
+A read-only run over 248 Golib modules and nine private application
+modules after the change reports no finding, as before.

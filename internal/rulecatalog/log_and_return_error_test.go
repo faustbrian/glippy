@@ -180,14 +180,6 @@ func returnFirst() error {
 	return nil
 }
 
-func nested() error {
-	err := load()
-	if err != nil {
-		log.Printf("load: %v", err)
-	}
-	return err
-}
-
 func closure() (func() error, error) {
 	err := load()
 	log.Print(err)
@@ -242,6 +234,379 @@ func message() (string, error) {
 	result := runOnePedanticRule(t, "log-and-return-error", input)
 	if len(result.Files) != 1 || len(result.Files[0].Diagnostics) != 0 {
 		t.Fatalf("log-and-return-error negative result = %#v", result)
+	}
+}
+
+func TestLogAndReturnErrorReportsBranchLogsBeforeALaterReturn(t *testing.T) {
+	t.Parallel()
+
+	input := `package sample
+
+import (
+	"errors"
+	"fmt"
+	"log"
+	"log/slog"
+)
+
+func load() error { return errors.New("load") }
+
+func work() {}
+
+func ifBody() error {
+	err := load()
+	if err != nil {
+		log.Printf("if: %v", err)
+	}
+	return err
+}
+
+func elseBranch(ok bool) error {
+	err := load()
+	if ok {
+		work()
+	} else {
+		log.Printf("else: %v", err)
+	}
+	return fmt.Errorf("wrap: %w", err)
+}
+
+func elseIf(ok bool) error {
+	err := load()
+	if ok {
+		work()
+	} else if err != nil {
+		log.Printf("else if: %v", err)
+	}
+	return err
+}
+
+func twoDeep(ok bool) (int, error) {
+	err := load()
+	count := 0
+	if ok {
+		if err != nil {
+			slog.Error("two deep", "error", err)
+			count++
+		}
+		work()
+	}
+	work()
+	return count, err
+}
+
+func switchCase(kind int) error {
+	err := load()
+	switch kind {
+	case 1:
+		log.Print("switch ", err)
+	default:
+		work()
+	}
+	return err
+}
+
+func typeSwitch(value any) error {
+	err := load()
+	switch value.(type) {
+	case string:
+		log.Print("type switch ", err)
+	}
+	return err
+}
+
+func selectClause(done chan struct{}) error {
+	err := load()
+	select {
+	case <-done:
+		log.Print("select ", err)
+	default:
+	}
+	return err
+}
+
+func bareBlock() error {
+	err := load()
+	{
+		log.Print("block ", err)
+	}
+	return err
+}
+
+func literalBetween(run func(func() error)) error {
+	err := load()
+	if err != nil {
+		log.Print("literal between ", err)
+	}
+	run(func() error { return nil })
+	return err
+}
+
+func otherArmReturns() error {
+	err := load()
+	if err != nil {
+		log.Print("other arm ", err)
+	} else {
+		return nil
+	}
+	return err
+}
+`
+	result := runOnePedanticRule(t, "log-and-return-error", input)
+	assertRuleRanges(
+		t,
+		input,
+		result,
+		"log-and-return-error",
+		"log-and-return-error",
+		[]string{
+			`log.Printf("if: %v", err)`,
+			`log.Printf("else: %v", err)`,
+			`log.Printf("else if: %v", err)`,
+			`slog.Error("two deep", "error", err)`,
+			`log.Print("switch ", err)`,
+			`log.Print("type switch ", err)`,
+			`log.Print("select ", err)`,
+			`log.Print("block ", err)`,
+			`log.Print("literal between ", err)`,
+			`log.Print("other arm ", err)`,
+		},
+	)
+	for index, diagnostic := range result.Files[0].Diagnostics {
+		if diagnostic.Message != "error err is logged and then returned" {
+			t.Fatalf("log-and-return-error diagnostic[%d] = %#v", index, diagnostic)
+		}
+	}
+}
+
+func TestLogAndReturnErrorIgnoresBranchLogsWithAnotherPath(t *testing.T) {
+	t.Parallel()
+
+	input := `package sample
+
+import (
+	"errors"
+	"fmt"
+	"log"
+	"os"
+)
+
+func load() error { return errors.New("load") }
+
+func work() {}
+
+func reassignedAfter() error {
+	err := load()
+	if err != nil {
+		log.Print(err)
+	}
+	err = fmt.Errorf("wrap: %w", err)
+	return err
+}
+
+func reassignedInArm() error {
+	err := load()
+	if err != nil {
+		log.Print(err)
+		err = nil
+	}
+	return err
+}
+
+func addressedAfter(fill func(*error)) error {
+	err := load()
+	if err != nil {
+		log.Print(err)
+	}
+	fill(&err)
+	return err
+}
+
+func closureWrites() error {
+	err := load()
+	if err != nil {
+		log.Print(err)
+	}
+	func() { err = nil }()
+	return err
+}
+
+func closureDeclaredEarlier() error {
+	err := load()
+	reset := func() { err = nil }
+	if err != nil {
+		log.Print(err)
+	}
+	reset()
+	return err
+}
+
+func differentError(other error) error {
+	err := load()
+	if err != nil {
+		log.Print(err)
+	}
+	return other
+}
+
+func nilInArm(retry bool) error {
+	err := load()
+	if err != nil {
+		log.Print(err)
+		if retry {
+			return nil
+		}
+	}
+	return err
+}
+
+func nilBetween(skip bool) error {
+	err := load()
+	if err != nil {
+		log.Print(err)
+	}
+	if skip {
+		return nil
+	}
+	return err
+}
+
+func loopBack(items []int, process func(int) error) error {
+	var err error
+	for _, item := range items {
+		if err != nil {
+			log.Print(err)
+		}
+		err = process(item)
+	}
+	return err
+}
+
+func loopReassignsFirst(items []int, process func(int) error) error {
+	var err error
+	for _, item := range items {
+		err = process(item)
+		if err != nil {
+			log.Print(err)
+		}
+	}
+	return err
+}
+
+func addressedInReturn(fill func(*error) error) error {
+	err := load()
+	if err != nil {
+		log.Print(err)
+	}
+	return fill(&err)
+}
+
+func exits(fatal bool) error {
+	err := load()
+	if err != nil {
+		log.Print(err)
+	}
+	if fatal {
+		os.Exit(1)
+	}
+	return err
+}
+
+func panics() error {
+	err := load()
+	if err != nil {
+		log.Print(err)
+		panic(err)
+	}
+	return err
+}
+
+func spins() error {
+	err := load()
+	if err != nil {
+		log.Print(err)
+	}
+	for {
+		work()
+	}
+	return err
+}
+
+func blocks() error {
+	err := load()
+	if err != nil {
+		log.Print(err)
+	}
+	select {}
+	return err
+}
+
+func fallsThrough(kind int) error {
+	err := load()
+	switch kind {
+	case 1:
+		log.Print(err)
+		fallthrough
+	default:
+		work()
+	}
+	return err
+}
+
+func endsFunction() {
+	err := load()
+	if err != nil {
+		log.Print(err)
+	}
+	work()
+}
+
+func bareReturn() (err error) {
+	err = load()
+	if err != nil {
+		log.Print(err)
+	}
+	return
+}
+
+func deferred() error {
+	err := load()
+	if err != nil {
+		defer log.Print(err)
+	}
+	return err
+}
+
+func otherVariable() error {
+	first, second := load(), load()
+	if first != nil {
+		log.Print(first)
+	}
+	return second
+}
+
+func literal() error {
+	err := load()
+	if err != nil {
+		func() { log.Print(err) }()
+	}
+	return err
+}
+
+func labeled() error {
+	err := load()
+outer:
+	switch {
+	case err != nil:
+		log.Print(err)
+		break outer
+	}
+	return err
+}
+`
+	result := runOnePedanticRule(t, "log-and-return-error", input)
+	if len(result.Files) != 1 || len(result.Files[0].Diagnostics) != 0 {
+		t.Fatalf("log-and-return-error branch negative result = %#v", result)
 	}
 }
 
