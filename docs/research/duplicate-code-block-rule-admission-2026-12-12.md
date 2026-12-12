@@ -40,11 +40,12 @@ package's test variant, are not compared.
 
 Fixtures cover a function with a different shape, a table of thirteen
 similar statements, two registration functions of different lengths made
-of one repeating call, a block alternating two statements, a doc comment
-on one copy, a copy in a test file paired with another test file, lookup
-tables of literals, map entries and rows with irregular signs, a
-threshold above the match, the package clause and imports, and the copy
-in the in-package test variant. The positive fixture covers two
+of one repeating call, two with a setup line before it, two handler maps
+of different lengths, a block alternating two statements five times, a
+doc comment on one copy, a copy in a test file paired with another test
+file, lookup tables of literals, map entries and rows with irregular
+signs, a threshold above the match, the package clause and imports, and
+the copy in the in-package test variant. The positive fixture covers two
 functions in different files followed by two more matching functions, so
 the match extends to both.
 
@@ -61,8 +62,11 @@ in different packages and copies in test files are missed.
 The rule joins `restriction`, rather than `pedantic` as the gap analysis
 proposed, because much parallel code is deliberate. It needs types, as
 package rules do, skips packages with type errors, supports Go 1.25 and
-later, honors ordinary suppressions, and offers no fix. Work is linear
-in the number of nodes apart from hashing each candidate run.
+later, honors ordinary suppressions, and offers no fix. Subtrees smaller
+than the threshold are skipped, each candidate run costs O(1) to measure
+and key with prefix sums and rolling hashes, a run whose key matches a
+group is compared in full, and checking reported runs against earlier
+ones grows with the matches in a file.
 
 ## Frequency, Cost, And Dogfood
 

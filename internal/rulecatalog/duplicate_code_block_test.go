@@ -45,6 +45,9 @@ func pattern(n int) {
 		n--
 		fmt.Println(n)
 	}
+	for k := 0; k < n; k++ {
+		fmt.Println(k, n, k+n)
+	}
 }
 
 `
@@ -142,7 +145,15 @@ func runDuplicateCodeBlock(t *testing.T, threshold int64) map[string][]rules.Dia
 		duplicateCodeBlockA +
 			printCalls("table", 13, 2) +
 			printCalls("registerSome", 8, 1) +
-			printCalls("registerMore", 9, 1),
+			printCalls("registerMore", 9, 1) +
+			setupCalls("setupSome", 8) +
+			setupCalls("setupMore", 9) +
+			"\nvar handlersSome = map[string]func(){" +
+			handlerEntries(7) +
+			"}\n" +
+			"\nvar handlersMore = map[string]func(){" +
+			handlerEntries(9) +
+			"}\n",
 	)
 	writeFixture(t, filepath.Join(root, "table.go"), duplicateCodeBlockTables())
 	writeFixture(t, filepath.Join(root, "b.go"), duplicateCodeBlockB)
@@ -240,4 +251,17 @@ func duplicateCodeBlockTables() string {
 		pair +
 		rows.String() +
 		"}\n"
+}
+
+// setupCalls is a function whose repeating calls follow a setup line.
+func setupCalls(name string, count int) string {
+	return strings.Replace(printCalls(name, count, 1), "{\n", "{\n\tfmt.Println(\"setup\", 0, 0)\n", 1)
+}
+
+func handlerEntries(count int) string {
+	var entries strings.Builder
+	for index := range count {
+		entries.WriteString(`"h` + strconv.Itoa(index) + `": table, `)
+	}
+	return entries.String()
 }

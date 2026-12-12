@@ -158,6 +158,10 @@ func (duplicateCodeBlockRule) RunPackage(ctx *PackageContext) ([]PackageFinding,
 		}
 		var visit func(*shapeNode)
 		visit = func(parent *shapeNode) {
+			// No list below a subtree smaller than the threshold reaches it.
+			if int64(parent.size) < threshold {
+				return
+			}
 			list := newShapeList(file, parent.children)
 			// Sizes are never negative, so the shortest run's end only
 			// moves forward as its start does.
@@ -275,17 +279,20 @@ func (duplicateCodeBlockRule) RunPackage(ctx *PackageContext) ([]PackageFinding,
 	return findings, nil
 }
 
-// periodic reports whether a run of at least two siblings repeats one
-// pattern, as a list of similar statements does.
+// periodic reports whether a run repeats one pattern, as a list of
+// similar statements does, also after one leading sibling such as a map
+// literal's type or a setup line.
 func periodic(run shapeRun) bool {
 	siblings := run.hashes()
-	for period := 1; period <= len(siblings) / 2; period++ {
-		repeats := true
-		for index := period; index < len(siblings) && repeats; index++ {
-			repeats = siblings[index].hash == siblings[index - period].hash
-		}
-		if repeats {
-			return true
+	for _, rest := range [][]*shapeNode{siblings, siblings[1:]} {
+		for period := 1; period <= len(rest) / 2; period++ {
+			repeats := true
+			for index := period; index < len(rest) && repeats; index++ {
+				repeats = rest[index].hash == rest[index - period].hash
+			}
+			if repeats {
+				return true
+			}
 		}
 	}
 	return false
