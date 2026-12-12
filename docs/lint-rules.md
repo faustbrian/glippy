@@ -3647,9 +3647,9 @@ break.
 Cognitive complexity, as Sonar defines it, measures how hard a function is to follow rather than how
 many paths it has: each if, else if, else, switch, select, for and range loop, goto and labeled
 break or continue adds one, nested control flow adds one more per level of nesting, each run of like
-boolean operators adds one, and a direct recursive call adds one. The rule is adapted from
-golangci-lint's gocognit, and reports a function declaration or literal whose cognitive complexity
-exceeds the maximum, 30 by default as in golangci-lint's gocognit default.
+boolean operators adds one, and direct recursion adds one. The rule is adapted from golangci-lint's
+gocognit, and reports a function declaration or literal whose cognitive complexity exceeds the
+maximum, 30 by default as in golangci-lint's gocognit default.
 
 - Default severity: `warn`
 - Presets: `complexity`
