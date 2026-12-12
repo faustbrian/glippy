@@ -1579,3 +1579,62 @@ func unproven(i int, t []int) int {
 		t.Fatalf("nilness lines = %v, want %v", lines, want)
 	}
 }
+
+// TestNilnessReportsOnlyFirstOfRepeatedDereferences checks that a
+// dereference an earlier dereference of the same value dominates is not
+// reported: the first panics when the value is nil (DEVELOP-7349).
+func TestNilnessReportsOnlyFirstOfRepeatedDereferences(t *testing.T) {
+	t.Parallel()
+
+	root, path := writeNilnessModule(
+		t,
+		`package sample
+
+type node struct{ value int }
+
+func nested() node {
+	var x *node
+	return (*(&(*(&(*x)))))
+}
+
+func separate(c bool) int {
+	var first, second *node
+	if c {
+		return first.value
+	}
+	return second.value
+}
+`,
+	)
+	registry, err := rules.NewDefaultRegistry()
+	if err != nil {
+		t.Fatal(err)
+	}
+	result, err := analysis.RunPackages(
+		context.Background(),
+		registry,
+		analysis.RunOptions{Preset: rules.PresetSuspicious},
+		analysis.PackageLoadOptions{Dir: root, Patterns: []string{"."}},
+	)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(result.Files) != 1 || result.Files[0].Path != path {
+		t.Fatalf("RunPackages() files = %#v", result.Files)
+	}
+	source, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	lines := make(map[int]int)
+	for _, diagnostic := range result.Files[0].Diagnostics {
+		if diagnostic.RuleID == "nilness" {
+			lines[1 + strings.Count(string(source[:diagnostic.Range.Start]), "\n")]++
+		}
+	}
+	// One finding for the nested loads on line 7, and one in each branch.
+	want := map[int]int{7: 1, 13: 1, 15: 1}
+	if !reflect.DeepEqual(lines, want) {
+		t.Fatalf("nilness findings by line = %v, want %v", lines, want)
+	}
+}

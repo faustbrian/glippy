@@ -34,6 +34,7 @@ func (nilnessRule) Metadata() Metadata {
 			"Functions defined in build-constrained or GOOS/GOARCH-suffixed files do not export return-state relationships because an unloaded platform or tag variant may have a different contract.",
 			"Return relationships require explicit results with exact nil, definitely non-nil allocation forms, errors.New, or fmt.Errorf. Exact static same-arity delegation may reuse a selected local-source relationship through a bounded recursion-rejecting summary. Bare returns, dynamic or recursive results, &*x expressions, unknown error construction, aliases, and conflicting returns remain unknown.",
 			"Functions marked with //go:cgo_unsafe_args are excluded because their runtime behavior is not represented faithfully in SSA.",
+			"A dereference of a value that an earlier dereference of the same value dominates is not reported, as the second and third loads of x in *(&(*(&(*x)))), since the earlier one panics when the value is nil.",
 			"An index of a slice proven nil is not reported where a dominating length check of the same variable and value, such as len(s) > 0, len(s)-1 >= 0, or i < len(s) for a loop index counting up from zero, shows the slice is not empty, since that code cannot run. The body of a range loop over a nil slice never runs, so no index of a nil slice of the same type in it is reported.",
 			"A slice expression on a slice proven nil is reported when a bound is neither the constant zero nor bounded by the same slice's length (len(s), min with such an argument, max with only such arguments), even when it is zero at run time, as in s[:cap(s)] or s[:max(len(s), 0)]; under a length check that proves the slice not empty it is not reported, as for an index.",
 			"Code after a testing.TB method call that never returns, such as Fatal, FailNow or SkipNow, is not reported, even when the value is a type that embeds testing.TB and overrides the method to return.",
@@ -132,6 +133,10 @@ func (nilnessRule) RunSSA(ctx *SSAContext) ([]Finding, error) {
 		return nil, err
 	}
 	findings, err = dropUnreachableFindings(ctx, findings)
+	if err != nil {
+		return nil, err
+	}
+	findings, err = dropRepeatedDereferences(ctx, findings)
 	if err != nil {
 		return nil, err
 	}
@@ -644,6 +649,89 @@ func dropUnreachableFindings(ctx *SSAContext, findings []Finding) ([]Finding, er
 		kept = append(kept, finding)
 	}
 	return kept, nil
+}
+
+// dropRepeatedDereferences removes findings at a dereference of a value
+// that an earlier dereference of the same value dominates, as the second
+// and third loads of x in `*(&(*(&(*x))))` (DEVELOP-7349). The earlier one
+// panics when the value is nil, so the later one runs only with a non-nil
+// value. Only nilness findings are dropped; nil-flow analyzes the code
+// after the panic on its own terms (divergence N18).
+func dropRepeatedDereferences(ctx *SSAContext, findings []Finding) ([]Finding, error) {
+	if len(findings) == 0 {
+		return findings, nil
+	}
+	function := ctx.Function()
+	filename := ctx.FileSet().PositionFor(function.Pos(), false).Filename
+	// repeated says, by start offset, whether every dereference there
+	// repeats a dominating one.
+	repeated := make(map[int]bool)
+	for _, block := range function.Blocks {
+		for position, instruction := range block.Instrs {
+			operand := dereferencedOperand(instruction)
+			if operand == nil {
+				continue
+			}
+			at := instruction.Pos()
+			if !at.IsValid() ||
+				ctx.FileSet().PositionFor(at, false).Filename != filename {
+				continue
+			}
+			range_, err := ctx.TokenRange(at)
+			if err != nil {
+				return nil, err
+			}
+			repeats := dereferencedBefore(block, position, operand)
+			if known, seen := repeated[range_.Start]; seen {
+				repeats = repeats && known
+			}
+			repeated[range_.Start] = repeats
+		}
+	}
+	kept := findings[:0]
+	for _, finding := range findings {
+		if repeated[finding.Range.Start] {
+			continue
+		}
+		kept = append(kept, finding)
+	}
+	return kept, nil
+}
+
+// dereferencedOperand returns the pointer a load, field address or index
+// address of a pointer dereferences, or nil.
+func dereferencedOperand(instruction ssa.Instruction) ssa.Value {
+	switch typed := instruction.(type) {
+	case *ssa.UnOp:
+		if typed.Op == token.MUL {
+			return typed.X
+		}
+	case *ssa.FieldAddr:
+		return typed.X
+	case *ssa.IndexAddr:
+		if _, isPointer := typed.X.Type().Underlying().(*types.Pointer); isPointer {
+			return typed.X
+		}
+	}
+	return nil
+}
+
+// dereferencedBefore reports whether an instruction that dominates the
+// position-th instruction of block dereferences operand.
+func dereferencedBefore(block *ssa.BasicBlock, position int, operand ssa.Value) bool {
+	for index := 0; index < position; index++ {
+		if dereferencedOperand(block.Instrs[index]) == operand {
+			return true
+		}
+	}
+	for dominator := block.Idom(); dominator != nil; dominator = dominator.Idom() {
+		for _, instruction := range dominator.Instrs {
+			if dereferencedOperand(instruction) == operand {
+				return true
+			}
+		}
+	}
+	return false
 }
 
 func appendReturnStateFindings(ctx *SSAContext, findings []Finding) ([]Finding, error) {
