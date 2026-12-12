@@ -47,7 +47,7 @@ func (persistedIotaEnumRule) Metadata() Metadata {
 		Categories: []Category{CategoryCorrectness, CategoryMaintainability},
 		KnownLimitations: []string{
 			"Only struct tags count as evidence that a value is stored or sent: values passed to database/sql, encoders or caches directly, and untagged fields of encoded structs, are not seen.",
-			"The field's type counts after removing pointers, slices, arrays and map values. Map keys are not followed, although encoding/json writes an integer map key as its number unless the key type has MarshalText, so a map keyed by an iota enum is a missed case; types nested inside other named types are not followed either.",
+			"The field's type counts after removing pointers, slices, arrays and map values. Map keys count only under a json tag, where encoding/json writes an integer key as its number unless the key type itself, not its pointer, has MarshalText; it ignores MarshalJSON on keys. Keys under the other tags, whose encoders treat them differently, and types nested inside other named types are not followed.",
 			"The enum type must be declared in the field's own module, and its declaring package must be in the load with its syntax; enums from other modules are not checked.",
 			"A type is an iota enum when at least two of its constants are declared in its own package and at least one takes its value from an expression that uses iota, including implicit repetition of such a specification.",
 			"A type with a method that changes how the tag's encoder writes it, such as MarshalJSON or MarshalText for json, or Value for db, is not reported for that tag. The methods are matched by name, on the type or its pointer.",
@@ -136,52 +136,94 @@ func (f *iotaEnumFinder) check(file PackageFile, field *ast.Field) (PackageFindi
 	}
 	// A tag that parsed is a valid string literal, so unquoting it succeeds.
 	tag, _ := strconv.Unquote(field.Tag.Value)
-	named := encodedNamedType(f.ctx.Info().TypeOf(field.Type))
-	if named == nil {
-		return PackageFinding{}, false, nil
+	named, mapKeys := encodedNamedTypes(f.ctx.Info().TypeOf(field.Type))
+	if constant := f.iotaConstant(named); constant != nil {
+		for _, key := range encodingTagKeys {
+			value, present := reflect.StructTag(tag).Lookup(key)
+			// Only the exact value "-" omits a field; "-," names it "-".
+			if !present ||
+				value == "-" ||
+				hasAnyMethod(named, encodingTagMethods[key]) {
+				continue
+			}
+			return iotaEnumFinding(
+				file,
+				field,
+				key + " tag as a number",
+				named,
+				constant,
+			)
+		}
 	}
-	constant := f.iotaConstant(named.Obj())
-	if constant == nil {
-		return PackageFinding{}, false, nil
-	}
-	for _, key := range encodingTagKeys {
-		value, present := reflect.StructTag(tag).Lookup(key)
-		// Only the exact value "-" omits a field; "-," names it "-".
-		if !present || value == "-" || hasAnyMethod(named, encodingTagMethods[key]) {
-			continue
+	// encoding/json writes an integer map key as its decimal number unless
+	// the key's own method set has MarshalText: it ignores MarshalJSON and a
+	// MarshalText on the pointer for keys.
+	if value, present := reflect.StructTag(tag).Lookup("json"); present && value != "-" {
+		for _, mapKey := range mapKeys {
+			constant := f.iotaConstant(mapKey)
+			if constant == nil ||
+				types.NewMethodSet(mapKey).Lookup(
+					mapKey.Obj().Pkg(),
+					"MarshalText",
+				) !=
+					nil {
+				continue
+			}
+			return iotaEnumFinding(
+				file,
+				field,
+				"json tag with " +
+					mapKey.Obj().Name() +
+					" map keys written as numbers",
+				mapKey,
+				constant,
+			)
 		}
-		var anchor ast.Node = field.Type
-		label := "embedded field"
-		if len(field.Names) > 0 {
-			anchor = field.Names[0]
-			label = "field " + field.Names[0].Name
-		}
-		range_, err := file.Range(anchor)
-		if err != nil {
-			return PackageFinding{}, false, err
-		}
-		return PackageFinding{
-			File: file,
-			Finding: Finding{
-				MessageKey: "persisted-iota-enum",
-				Message: fmt.Sprintf(
-					"%s is encoded under its %s tag as a number, but %s numbers its constants with iota from %s, so inserting or reordering a constant changes values already stored or sent",
-					label,
-					key,
-					named.Obj().Name(),
-					constant.Name(),
-				),
-				Range: range_,
-				Help: "give each constant an explicit value, or encode the type by name with MarshalText",
-			},
-		}, true, nil
 	}
 	return PackageFinding{}, false, nil
 }
 
-// encodedNamedType returns the defined integer type a field encodes, looking
-// through pointers, slices, arrays and map values.
-func encodedNamedType(type_ types.Type) *types.Named {
+// iotaEnumFinding reports a field whose encoding, as described, writes the
+// iota enum's numbers.
+func iotaEnumFinding(
+	file PackageFile,
+	field *ast.Field,
+	encoding string,
+	named *types.Named,
+	constant *types.Const,
+) (PackageFinding, bool, error) {
+	var anchor ast.Node = field.Type
+	label := "embedded field"
+	if len(field.Names) > 0 {
+		anchor = field.Names[0]
+		label = "field " + field.Names[0].Name
+	}
+	range_, err := file.Range(anchor)
+	if err != nil {
+		return PackageFinding{}, false, err
+	}
+	return PackageFinding{
+		File: file,
+		Finding: Finding{
+			MessageKey: "persisted-iota-enum",
+			Message: fmt.Sprintf(
+				"%s is encoded under its %s, but %s numbers its constants with iota from %s, so inserting or reordering a constant changes values already stored or sent",
+				label,
+				encoding,
+				named.Obj().Name(),
+				constant.Name(),
+			),
+			Range: range_,
+			Help: "give each constant an explicit value, or encode the type by name with MarshalText",
+		},
+	}, true, nil
+}
+
+// encodedNamedTypes returns the defined integer type a field encodes,
+// looking through pointers, slices, arrays and map values, and the defined
+// integer key types of the maps it passes on the way.
+func encodedNamedTypes(type_ types.Type) (*types.Named, []*types.Named) {
+	mapKeys := make([]*types.Named, 0)
 	for {
 		switch current := types.Unalias(type_).(type) {
 		case *types.Pointer:
@@ -191,20 +233,31 @@ func encodedNamedType(type_ types.Type) *types.Named {
 		case *types.Array:
 			type_ = current.Elem()
 		case *types.Map:
-			type_ = current.Elem()
-		case *types.Named:
-			basic, ok := current.Underlying().(*types.Basic)
-			if !ok ||
-				basic.Info() & types.IsInteger == 0 ||
-				current.TypeParams().Len() > 0 ||
-				current.Obj().Pkg() == nil {
-				return nil
+			if key := integerNamedType(current.Key()); key != nil {
+				mapKeys = append(mapKeys, key)
 			}
-			return current
+			type_ = current.Elem()
 		default:
-			return nil
+			return integerNamedType(current), mapKeys
 		}
 	}
+}
+
+// integerNamedType returns the type when it is a non-generic defined integer
+// type declared in a package, or nil.
+func integerNamedType(type_ types.Type) *types.Named {
+	named, ok := types.Unalias(type_).(*types.Named)
+	if !ok {
+		return nil
+	}
+	basic, ok := named.Underlying().(*types.Basic)
+	if !ok ||
+		basic.Info() & types.IsInteger == 0 ||
+		named.TypeParams().Len() > 0 ||
+		named.Obj().Pkg() == nil {
+		return nil
+	}
+	return named
 }
 
 // hasAnyMethod reports whether the type or a pointer to it has one of the
@@ -220,8 +273,13 @@ func hasAnyMethod(named *types.Named, names []string) bool {
 }
 
 // iotaConstant returns the first constant of the type whose value uses iota
-// when the type is an iota enum of the field's module, or nil.
-func (f *iotaEnumFinder) iotaConstant(object *types.TypeName) *types.Const {
+// when the type is an iota enum of the field's module, or nil, also for a
+// nil type.
+func (f *iotaEnumFinder) iotaConstant(named *types.Named) *types.Const {
+	if named == nil {
+		return nil
+	}
+	object := named.Obj()
 	if constant, found := f.enums[object]; found {
 		return constant
 	}
