@@ -20,8 +20,9 @@ func TestStatisticsRuleCallbacksAccumulateAcrossWorkers(t *testing.T) {
 	for range workers {
 		group.Go(
 			func() {
+				// Each callback started a millisecond ago.
 				for range calls {
-					started := beginRuleMeasurement(statistics)
+					started := time.Now().Add(-time.Millisecond)
 					statistics.recordRule("callback", rules.RequireSyntax, started)
 				}
 			},
@@ -46,7 +47,7 @@ func TestStatisticsRuleCallbacksAccumulateAcrossWorkers(t *testing.T) {
 	if callback.ID != "callback" ||
 		callback.Requirement != rules.RequireSyntax ||
 		callback.Metric.Calls != workers * calls + 1 ||
-		callback.Metric.Duration < time.Second ||
+		callback.Metric.Duration < time.Second + workers * calls * time.Millisecond ||
 		callback.Metric.Allocations != 7 ||
 		callback.Metric.AllocatedBytes != 70 {
 		t.Fatalf("callback rule = %+v", callback)
@@ -60,10 +61,10 @@ func TestStatisticsRuleCallbacksAccumulateAcrossWorkers(t *testing.T) {
 	}
 }
 
-// TestStatisticsRuleCallbackReadsNoAllocationCounterAndDoesNotAllocate pins
+// TestStatisticsRuleCallbackDoesNotAllocate pins
 // the per-callback cost: once a rule is known, timing a callback allocates
 // nothing, and without statistics it records nothing.
-func TestStatisticsRuleCallbackReadsNoAllocationCounterAndDoesNotAllocate(t *testing.T) {
+func TestStatisticsRuleCallbackDoesNotAllocate(t *testing.T) {
 	statistics := NewStatistics()
 	statistics.recordRule("known", rules.RequireSyntax, beginRuleMeasurement(statistics))
 	allocations := testing.AllocsPerRun(

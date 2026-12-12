@@ -47,9 +47,10 @@ Go-tool subprocesses used by package loading. Rule callbacks are timed but
 their allocations are not counted, because callbacks run on concurrent workers
 whose allocations the process-wide counters cannot tell apart, and reading
 them on every callback slowed the run. A rule's `allocations` and
-`allocated_bytes` therefore cover only the passes measured as a whole, such as
-fact rules' package passes, and are zero for other rules; the total, the phases
-and the tiers still count every allocation. Cache invalidation means a value
+`allocated_bytes` therefore cover only in-process fact rules' shared dependency
+and root passes, which are measured as a whole, and are zero for every other
+rule, external fact analyzers included; the total, the phases and the tiers
+still count every allocation. Cache invalidation means a value
 was found for the current key but rejected by semantic validation; a changed
 key is an ordinary miss.
 

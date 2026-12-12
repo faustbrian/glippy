@@ -141,8 +141,9 @@ func finishStatisticsMeasurement(started statisticsMeasurement) StatisticsMetric
 
 // allocationMetrics are the runtime/metrics counters that add up to
 // runtime.MemStats.Mallocs and TotalAlloc. Reading them does not stop the
-// world, as runtime.ReadMemStats does: every rule callback is measured, and
-// stopping every worker twice per callback dominated a large run. Unlike
+// world, as runtime.ReadMemStats does, which dominated a large run when every
+// rule callback was measured this way; tiers, phases, package loads and fact
+// passes are now. Unlike
 // ReadMemStats, a read does not first flush each processor's cached spans,
 // so allocations reach the process-wide counters a span at a time: a
 // measurement can miss up to a cached span's worth of its own allocations
