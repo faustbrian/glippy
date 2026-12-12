@@ -357,6 +357,10 @@ func TestOnlySSAProvesChanged(t *testing.T) {
 	if sum != 0.3 {
 		t.Fatal(sum)
 	}
+	var tenth real = 0.1
+	if tenth != 0.1000000001 {
+		t.Fatal(tenth)
+	}
 	if ^limb(0) != 0xFFFFFFFF {
 		t.Fatal("64-bit limb")
 	}

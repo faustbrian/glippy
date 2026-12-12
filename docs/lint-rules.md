@@ -31362,9 +31362,9 @@ None.
   range, or the complement of a uint, a uintptr or a named or alias type, such as ^uint(0). Named
   constants, such as runtime.GOOS or a package's own constants, are not treated as fixed, since they
   may differ between builds; a conversion to a named or alias integer type whose underlying type
-  differs between build-constrained files is not detected except in a complement, conversions to
-  named or alias float and complex types are not fixed, and testify EqualValues on two constants of
-  different types is not reported, since it converts by type size.
+  differs between build-constrained files is not detected except in a complement, values and
+  conversions of named or alias float and complex types are not fixed, and testify EqualValues on
+  two constants of different types is not reported, since it converts by type size.
 - A local variable counts only when every assignment to it in the function stores such a constant
   and SSA proves the check reads one of them: a variable whose address is taken, that a closure
   writes, or that a loop changes is not reported.

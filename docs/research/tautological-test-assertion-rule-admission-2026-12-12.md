@@ -60,7 +60,8 @@ assigned from them. A constant any part of which is an `int`, `uint` or
 either, since its value differs between 32-bit and 64-bit targets, or
 between build-constrained declarations of the type; the complement is
 checked itself because on a 32-bit target its value stays in range.
-A conversion to a named or alias float or complex type is not fixed,
+A value or conversion of a named or alias float or complex type is not
+fixed,
 since build-constrained files may declare it as `float32` in one build
 and `float64` in another, and constant arithmetic rounds to the type.
 `EqualValues` and `NotEqualValues` on two fixed operands of different
@@ -84,7 +85,7 @@ rejects, a variable a loop sets to another literal after the check, one
 whose address is passed to a function or taken by a pointer-method call,
 `^uint(0)` directly and through a variable, `^uintptr(0)` compared with
 the 32-bit maximum, the complement of an alias and of a named type, a sum of a named float
-type's constants, a variable assigned `runtime.GOOS` through a
+type's constants, a variable of a named float type set to a literal, a variable assigned `runtime.GOOS` through a
 parenthesized target,
 `EqualValues` on an integer and a float, a method expression on a nil
 `Assertions`, `for` and range loop variables compared with their first
