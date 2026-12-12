@@ -342,6 +342,7 @@ var ruleWhy = map[string]string{
 	"path-traversal-flow": "unchecked request or archive paths can use `..` to read or write files outside the intended directory",
 	"permissive-file-mode": "group or world access lets other local users read or modify the files",
 	"persisted-iota-enum": "inserting or reordering iota constants renumbers stored values, silently changing the meaning of saved data",
+	"iota-mixed-const-group": "a constant with an explicit value in an iota group breaks the count, and the constants after it repeat that value",
 	"pgtype-null-unchecked": "reading a pgtype value without checking `Valid` treats SQL NULL as a zero value",
 	"pgx-batch-not-closed": "unclosed batch results keep the connection busy, so later queries on it fail or the pool leaks",
 	"pgx-batch-result-count": "reading a batch a different number of times than queued leaves results unread or reads past the end",

@@ -247,6 +247,7 @@ the documented compatibility policy.
 - [invalid-url](#invalid-url)
 - [invalid-utf8-cutset](#invalid-utf8-cutset)
 - [invisible-character-literal](#invisible-character-literal)
+- [iota-mixed-const-group](#iota-mixed-const-group)
 - [json-number-precision-loss](#json-number-precision-loss)
 - [large-value-copy](#large-value-copy)
 - [leaked-guarded-state](#leaked-guarded-state)
@@ -15825,6 +15826,72 @@ separator := "​" // holds an invisible U+200B
 
 ```go
 separator := "\u200b"
+```
+
+## iota-mixed-const-group
+
+detects constants with explicit values in a const group that counts with iota
+
+Why it matters: a constant with an explicit value in an iota group breaks the count, and the
+constants after it repeat that value.
+
+A const group that counts with iota reads as a sequence, but a constant in it with an explicit value
+that does not use iota breaks the sequence, and every constant after it without a value repeats that
+explicit value instead of counting: in const ( A = iota; B = 5; C ), C is 5, not 6. Even when no
+constant follows, the explicit value hides among the counted ones. This is golangci-lint's
+iotamixing check. The rule reports, in a parenthesized const group in which some constant's value
+uses the predeclared iota, each constant specification with a value that does not use iota.
+
+- Default severity: `warn`
+- Presets: `suspicious`
+- Minimum Go: `1.25`
+- Analysis tier: types
+- Node interests: `gen-decl`
+- Dependency syntax: not required
+- Effect facts: not required
+- Generated files: excluded
+- Type-error packages: excluded
+- Target matrix: union
+- Categories: `suspicious`, `maintainability`
+
+### Fixes
+
+None.
+
+### Configuration
+
+None.
+
+### Known limitations
+
+- Only parenthesized const groups are checked, since iota restarts in each declaration.
+- A value built only from other constants of the group, and conversions, such as a mask of counted
+  flags or an alias of a counted value, belongs to the sequence and is not reported.
+- A specification that names several constants is reported once, at its first name.
+- No fix is offered, because whether the constant belongs in its own block or should count is a
+  design decision.
+
+### Example: Keep explicit constants out of an iota group
+
+**Incorrect**
+
+```go
+const (
+	Red = iota
+	Green
+	MaxColors = 8
+)
+```
+
+**Correct**
+
+```go
+const (
+	Red = iota
+	Green
+)
+
+const MaxColors = 8
 ```
 
 ## json-number-precision-loss

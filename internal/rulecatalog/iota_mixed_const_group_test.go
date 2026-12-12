@@ -1,0 +1,174 @@
+package rulecatalog_test
+
+import (
+	"context"
+	"path/filepath"
+	"strings"
+	"testing"
+
+	"github.com/faustbrian/glippy/internal/analysis"
+	"github.com/faustbrian/glippy/internal/rulecatalog"
+	"github.com/faustbrian/glippy/internal/rules"
+)
+
+func TestIotaMixedConstGroupReportsExplicitValuesInIotaGroups(t *testing.T) {
+	t.Parallel()
+
+	input := `package sample
+
+type Kind int
+
+const (
+	KindA Kind = iota
+	KindB = 5
+	KindC
+)
+
+const (
+	Unknown = -1
+	First = iota
+	Second
+	Limit, Ceiling = 8, 9
+)
+
+const (
+	_ = iota
+	KiB = 1 << (10 * iota)
+	MiB
+	Name = "units"
+	Mixed = MiB + Outside
+	Sized = len("abc") + MiB
+)
+
+const Outside = 3
+`
+	result := runIotaMixedConstGroup(t, input)
+	want := []struct {
+		name, message string
+	}{
+		{
+			"KindB",
+			"KindB has an explicit value in a const group that counts with iota, so the constants after it repeat that value instead of counting",
+		},
+		{"Unknown", "Unknown has an explicit value in a const group that counts with iota"},
+		{"Limit", "Limit has an explicit value in a const group that counts with iota"},
+		{"Name", "Name has an explicit value in a const group that counts with iota"},
+		{"Mixed", "Mixed has an explicit value in a const group that counts with iota"},
+		{"Sized", "Sized has an explicit value in a const group that counts with iota"},
+	}
+	diagnostics := result.Files[0].Diagnostics
+	if len(diagnostics) != len(want) {
+		t.Fatalf("diagnostics = %#v", diagnostics)
+	}
+	for index, diagnostic := range diagnostics {
+		start := strings.Index(input, "\n\t" + want[index].name) + 2
+		if diagnostic.Range.Start != start ||
+			diagnostic.Range.End != start + len(want[index].name) ||
+			diagnostic.Message != want[index].message ||
+			diagnostic.Help !=
+				"move the constants with explicit values to their own const block, or derive the value from iota" ||
+			len(diagnostic.Fixes) != 0 {
+			t.Fatalf(
+				"diagnostic[%d] = %#v, want %q at %d",
+				index,
+				diagnostic,
+				want[index].name,
+				start,
+			)
+		}
+	}
+}
+
+func TestIotaMixedConstGroupIgnoresGroupsThatDoNotMix(t *testing.T) {
+	t.Parallel()
+
+	input := `package sample
+
+const Single = iota
+
+const (
+	A = 1
+	B = 2
+)
+
+const (
+	Low = iota
+	High
+)
+
+const (
+	Shifted = iota + 1
+	Next
+	Doubled = iota * 2
+)
+
+func local() {
+	const iota = 7
+	const (
+		X = iota
+		Y = 3
+	)
+	_, _ = X, Y
+}
+
+var (
+	V = iota2
+	W = 1
+)
+
+const iota2 = 0
+
+type Flag uint8
+
+const (
+	FlagA Flag = 1 << iota
+	FlagB
+	FlagAll = FlagA | FlagB
+	FlagAlias = Flag(FlagB)
+)
+`
+	result := runIotaMixedConstGroup(t, input)
+	if len(result.Files[0].Diagnostics) != 0 {
+		t.Fatalf("diagnostics = %#v", result.Files[0].Diagnostics)
+	}
+}
+
+func TestIotaMixedConstGroupRequiresTypes(t *testing.T) {
+	t.Parallel()
+
+	rule := rules.NewIotaMixedConstGroupRule().(rules.TypesRule)
+	if _, err := rule.RunTypes(nil, nil); err == nil {
+		t.Fatal("RunTypes(nil, nil) error = nil")
+	}
+}
+
+func runIotaMixedConstGroup(t *testing.T, input string) analysis.PackageResult {
+	t.Helper()
+	root := t.TempDir()
+	writeFixture(t, filepath.Join(root, "go.mod"), "module example.com/sample\n\ngo 1.25.0\n")
+	writeFixture(t, filepath.Join(root, "sample.go"), input)
+	registry, err := rulecatalog.NewRegistry()
+	if err != nil {
+		t.Fatal(err)
+	}
+	result, err := runFixturePackages(
+		context.Background(),
+		registry,
+		analysis.RunOptions{
+			Presets: []rules.Preset{},
+			Overrides: map[string]rules.Severity{
+				"iota-mixed-const-group": rules.SeverityWarn,
+			},
+			SourceGoVersion: "go1.25",
+		},
+		analysis.PackageLoadOptions{
+			Dir: root,
+			Patterns: []string{"."},
+			ModuleMode: analysis.ModuleReadonly,
+		},
+	)
+	if err != nil || len(result.LoadDiagnostics) != 0 || len(result.Files) != 1 {
+		t.Fatalf("fixture = %#v, %v", result, err)
+	}
+	return result
+}

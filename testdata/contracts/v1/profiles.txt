@@ -378,6 +378,7 @@ rule invalid-unmarshal-target: warn (profile strict)
 rule invalid-url: warn (profile strict)
 rule invalid-utf8-cutset: warn (profile strict)
 rule invisible-character-literal: warn (profile strict)
+rule iota-mixed-const-group: warn (profile strict)
 rule legacy-octal-literal: warn (profile strict)
 rule literal-division-truncates-to-zero: warn (profile strict)
 rule lock-held-across-blocking-call: warn (profile strict)
@@ -579,8 +580,8 @@ rule yoda-condition: warn (profile strict)
 rule zero-regexp-match-limit: warn (profile strict)
 rule zero-replace-count: warn (profile strict)
 maximum analysis tier: SSA
-generated files: readable; writes refused; enabled rules eligible=6/326
-type errors: enabled rules eligible=5/326
+generated files: readable; writes refused; enabled rules eligible=6/327
+type errors: enabled rules eligible=5/327
 test files: included through package selection
 testdata and fixtures: excluded unless explicitly selected
 vendor: excluded from recursive discovery
@@ -759,6 +760,7 @@ rule invalid-unmarshal-target: warn (profile pedantic)
 rule invalid-url: warn (profile pedantic)
 rule invalid-utf8-cutset: warn (profile pedantic)
 rule invisible-character-literal: warn (profile pedantic)
+rule iota-mixed-const-group: warn (profile pedantic)
 rule large-value-copy: warn (profile pedantic)
   option parameter-size=80
   option range-size=128
@@ -986,8 +988,8 @@ rule yoda-condition: warn (profile pedantic)
 rule zero-regexp-match-limit: warn (profile pedantic)
 rule zero-replace-count: warn (profile pedantic)
 maximum analysis tier: SSA
-generated files: readable; writes refused; enabled rules eligible=6/359
-type errors: enabled rules eligible=5/359
+generated files: readable; writes refused; enabled rules eligible=6/360
+type errors: enabled rules eligible=5/360
 test files: included through package selection
 testdata and fixtures: excluded unless explicitly selected
 vendor: excluded from recursive discovery
