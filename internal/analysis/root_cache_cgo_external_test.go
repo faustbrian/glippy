@@ -26,7 +26,9 @@ import (
 // root. The cgo boundary makes the go vet request report package errors,
 // and per-root reuse still runs. An edit to one plain root analyzes only
 // that root again, whether go vet answers or comes back incomplete so the
-// rule runs in process, and each result equals an uncached run.
+// rule runs in process, and each result equals an uncached run, also when
+// go vet answered for the run that stored the reused roots and comes back
+// incomplete for the next.
 func TestRunPackagesReusesRootsBesideACgoRootWithAnExternalFactRule(t *testing.T) {
 	t.Parallel()
 
@@ -37,23 +39,30 @@ func TestRunPackagesReusesRootsBesideACgoRootWithAnExternalFactRule(t *testing.T
 	if _, err := exec.LookPath(strings.TrimSpace(string(compiler))); err != nil {
 		t.Skip("cgo needs the go command's C compiler")
 	}
-	for _, incomplete := range []bool{false, true} {
-		name := "go vet answers"
-		if incomplete {
-			name = "go vet is incomplete"
-		}
+	for _, test := range
+		[]struct {
+			name string
+			first, later bool
+		}{
+			{name: "go vet answers"},
+			{name: "go vet is incomplete", first: true, later: true},
+			{name: "go vet answers, then is incomplete", later: true},
+		} {
 		t.Run(
-			name,
+			test.name,
 			func(t *testing.T) {
 				t.Parallel()
-				assertCgoReuseWithExternalFactRule(t, incomplete)
+				assertCgoReuseWithExternalFactRule(t, test.first, test.later)
 			},
 		)
 	}
 }
 
-func assertCgoReuseWithExternalFactRule(t *testing.T, incomplete bool) {
+// assertCgoReuseWithExternalFactRule runs the first, cache-filling run with
+// go vet incomplete when first is set, and the later runs when later is.
+func assertCgoReuseWithExternalFactRule(t *testing.T, first, later bool) {
 	t.Helper()
+	incomplete := first
 	const module = "example.com/cgofacts"
 	root := t.TempDir()
 	write := func(path, contents string) {
@@ -141,6 +150,7 @@ func assertCgoReuseWithExternalFactRule(t *testing.T, incomplete bool) {
 		) ([]analysis.PackageFactAnalyzerDiagnostic, error) {
 			mu.Lock()
 			requests++
+			incomplete := incomplete
 			mu.Unlock()
 			if !request.PackageErrors {
 				t.Error(
@@ -250,16 +260,19 @@ func assertCgoReuseWithExternalFactRule(t *testing.T, incomplete bool) {
 	}
 	want := []string{"b.go: " + message, "c.go: " + message, "d.go: " + message}
 
-	first, analyzed := lint(true)
+	stored, analyzed := lint(true)
 	every := []string{module + "/b", module + "/c", module + "/d", module + "/native"}
 	if !slices.Equal(analyzed, every) {
 		t.Fatalf("the first run analyzed %v, want %v", analyzed, every)
 	}
-	if got := findings(first); !slices.Equal(got, want) {
+	if got := findings(stored); !slices.Equal(got, want) {
 		t.Fatalf("the first run found %v, want %v", got, want)
 	}
 	write("d/d.go", "package d\nfunc F() { _ = 1 }\n")
 	backdate(t, root)
+	mu.Lock()
+	incomplete = later
+	mu.Unlock()
 	partial, analyzed := lint(true)
 	if want := []string{module + "/d"}; !slices.Equal(analyzed, want) {
 		t.Fatalf("an edit of d analyzed %v, want %v", analyzed, want)
@@ -268,6 +281,17 @@ func assertCgoReuseWithExternalFactRule(t *testing.T, incomplete bool) {
 		t.Fatalf("the partial run found %v, want %v", got, want)
 	}
 	fresh, _ := lint(false)
+	// go vet's diagnostics carry no related list where the in-process ones
+	// carry an empty one; reports print both alike.
+	for _, result := range []analysis.PackageResult{partial, fresh} {
+		for _, file := range result.Files {
+			for index := range file.Diagnostics {
+				if len(file.Diagnostics[index].Related) == 0 {
+					file.Diagnostics[index].Related = nil
+				}
+			}
+		}
+	}
 	if !reflect.DeepEqual(partial.Files, fresh.Files) ||
 		!reflect.DeepEqual(partial.LoadDiagnostics, fresh.LoadDiagnostics) {
 		t.Fatalf("the run differs from an uncached run:\n%#v\n%#v", partial, fresh)
