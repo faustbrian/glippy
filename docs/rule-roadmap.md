@@ -968,6 +968,7 @@ migration guidance in its release notes, under the
 | --- | --- | --- |
 | DEVELOP-6724 | `pooled-value-escape`, `shutdown-with-done-context`, `ineffective-recover` and `case-folded-literal-mismatch` join `correctness`, staying in `suspicious` | The `default` and `recommended` profiles report them; allow a rule with `-A <rule>` while fixing its findings, see each record's promotion section |
 | DEVELOP-6723 | `log-and-return-error` also reports an error logged in a branch and returned after it, and its summary changes to "detects errors that are logged and then returned" | Existing configurations may gain findings; remove the log or the return, or suppress a deliberate one with a reason, see the record's 2026-12-12 update |
+| DEVELOP-6723 | `persisted-iota-enum` also reports iota enums used as JSON map keys whose type has no method that writes them as text | Configurations that select `persisted-iota-enum` may gain findings; give the key type `MarshalText`, or keep the map keyed by a string type, see the record's 2026-12-13 section |
 | DEVELOP-6723 | `map-order-hash` also reports a digest after a map loop that resets its buffer for each entry | Configurations that enable `suspicious` may gain findings; sort the keys before the loop, see the record's 2026-12-13 section |
 
 ## Sound Linter Port Queue
