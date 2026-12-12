@@ -175,6 +175,8 @@ var seam *T
 var passed = &T{}
 var boxed = &T{}
 var boxedInit = &T{}
+var iterated *T
+func iterate(yield func() bool) { iterated = &T{} }
 func take(p **T) {}
 func silentProductionReader() int { return shared.f }
 `
@@ -185,6 +187,8 @@ var testInitialized *T
 var hold **T
 
 func init() {
+	for range iterate {
+	}
 	configured = nil
 	testInitialized = &T{}
 	seed()
@@ -216,6 +220,7 @@ func silentTestInitialized() int { return testInitialized.f }
 			"passed",
 			"boxed",
 			"boxedInit",
+			"iterated",
 		} {
 		want, wantKnown := ordinary.GlobalState(ordinaryGlobal(t, ordinary, name))
 		got, gotKnown := variant.GlobalState(pkg.Var(name))
