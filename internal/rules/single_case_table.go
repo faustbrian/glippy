@@ -3,6 +3,7 @@ package rules
 import (
 	"fmt"
 	"go/ast"
+	"go/constant"
 	"go/types"
 )
 
@@ -20,7 +21,7 @@ func (singleCaseTableRule) Metadata() Metadata {
 	return Metadata{
 		ID: singleCaseTableID,
 		Summary: "detects case tables with a single case",
-		Documentation: "A table-driven test lists its cases and loops over them. A table with one case adds the table and the loop without covering a second case; often the other cases were never written. A one-case table is correct and may grow, so the rule is in the restriction preset. It reports, in a _test.go file, a slice, array or map literal of struct cases, or pointers to them, with exactly one element, that a range loop with a value variable iterates directly or through a local variable used only by range loops and len or cap.",
+		Documentation: "A table-driven test lists its cases and loops over them. A table with one case adds the table and the loop without covering a second case; often the other cases were never written. A one-case table is correct and may grow, so the rule is in the restriction preset. It reports, in a _test.go file, a slice, array or map literal of struct cases, or pointers to them, whose loop runs over exactly one case, that a range loop with a value variable iterates directly or through a local variable used only by range loops and len or cap.",
 		DefaultSeverity: SeverityWarn,
 		Presets: []Preset{PresetRestriction},
 		MinimumGoVersion: "1.25",
@@ -29,7 +30,7 @@ func (singleCaseTableRule) Metadata() Metadata {
 		Categories: []Category{CategoryMaintainability},
 		KnownLimitations: []string{
 			"Only tables of struct cases count; a loop over a one-element slice of strings or numbers is not reported.",
-			"A table bound to a variable is checked only when that variable is used by nothing but range loops and len or cap, so a table that is appended to or passed to a helper is not reported, and neither is a table returned by a function.",
+			"A table bound to a variable is checked only when that variable is used by nothing but range loops and len or cap, so a table that is appended to or passed to a helper is not reported, and neither is a table returned by a function. An array literal counts by its type's length, and a keyed slice literal only when its one element is at index zero, since the loop also runs over the zero-value cases before it.",
 			"No fix is offered, because whether to add cases or drop the table is a test decision.",
 		},
 		Examples: []Example{
@@ -96,11 +97,26 @@ func (singleCaseTableRule) RunTypes(ctx *TypesContext, node ast.Node) ([]Finding
 }
 
 // singleCaseLiteral returns the struct-case table a range iterates, as
-// duplicate-subtest-name finds it, when it has exactly one element.
+// duplicate-subtest-name finds it, when the loop runs over exactly one
+// case: an array type of length one, or a slice or map literal with one
+// element, which in a slice must sit at index zero.
 func singleCaseLiteral(walker subtestNameWalker, statement *ast.RangeStmt) *ast.CompositeLit {
-	literal := walker.tableLiteral(statement)
+	literal := walker.tableLiteral(statement, true)
 	if literal == nil || len(literal.Elts) != 1 {
 		return nil
+	}
+	switch table := types.Unalias(walker.info.TypeOf(literal)).Underlying().(type) {
+	case *types.Array:
+		if table.Len() != 1 {
+			return nil
+		}
+	case *types.Slice:
+		if pair, keyed := literal.Elts[0].(*ast.KeyValueExpr); keyed {
+			index := walker.info.Types[pair.Key].Value
+			if index == nil || constant.Sign(index) != 0 {
+				return nil
+			}
+		}
 	}
 	return literal
 }

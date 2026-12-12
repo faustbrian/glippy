@@ -23,23 +23,30 @@ Glippy rule does.
 
 In a function in a `_test.go` file the rule reports a slice, array or map
 literal whose elements or values are struct cases, or pointers to them,
-with exactly one element, when a range loop with a value variable
+when a loop over it runs over exactly one case: an array type of length
+one, a map literal with one entry, or a slice literal with one element
+that is not keyed or is keyed at index zero, since a keyed element at a
+higher index leaves zero-value cases before it; and when a range loop with a value variable
 iterates it directly or through a local variable bound to it with `:=` or
 `var` and used only by range loops and `len` or `cap`. It finds tables as
-`duplicate-subtest-name` does, sharing that rule's walker, so a table of
-pointers is checked only when one loop ranges over it. Each table is
-reported once, at its type.
+`duplicate-subtest-name` does, sharing that rule's walker, but also
+follows a table of pointers that several loops range over, since a loop
+cannot change how many cases a table has. Each table is reported once, at
+its type.
 
 ## Near Misses
 
 Each has a fixture: a table with two cases, a table returned by a
-function, a one-element slice of strings, a table appended to, a table
+function, directly and through a variable, an array of length two with
+one element written, an array whose one element is keyed at index five, a
+slice whose one element is keyed at index one, a one-element slice of strings, a table appended to, a table
 passed to a helper, an empty table, a key-only range, a table that is
 never ranged over, and a one-case table in a non-test file.
 
 Positive fixtures cover a bound anonymous table ranged twice and read
 with `len`, a direct table of pointers, a `var`-bound map table, and a
-direct array table.
+direct array table, a bound table of pointers ranged by two loops, and a
+slice whose one element is keyed at index zero.
 
 ## False-Positive Boundary
 

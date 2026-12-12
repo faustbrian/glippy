@@ -246,7 +246,7 @@ func (w subtestNameWalker) namedTable(statement *ast.RangeStmt) (*ast.CompositeL
 	if caseValue == nil || statement.Tok != token.DEFINE {
 		return nil, 0
 	}
-	table := w.tableLiteral(statement)
+	table := w.tableLiteral(statement, false)
 	if table == nil {
 		return nil, 0
 	}
@@ -279,10 +279,15 @@ func (w subtestNameWalker) namedTable(statement *ast.RangeStmt) (*ast.CompositeL
 	return nil, 0
 }
 
-// tableLiteral returns the slice or array literal a range iterates
-// directly, or through a local variable bound to it and used only as a
-// range operand or with len and cap.
-func (w subtestNameWalker) tableLiteral(statement *ast.RangeStmt) *ast.CompositeLit {
+// tableLiteral returns the slice, array or map literal of struct cases a
+// range iterates directly, or through a local variable bound to it and used
+// only as a range operand or with len and cap. Unless anyRanges is set, a
+// table of pointers ranged by more than one loop is not returned, since an
+// earlier loop can change a case through its pointer.
+func (w subtestNameWalker) tableLiteral(
+	statement *ast.RangeStmt,
+	anyRanges bool,
+) *ast.CompositeLit {
 	if literal, ok := ast.Unparen(statement.X).(*ast.CompositeLit); ok {
 		return casesLiteral(w.info, literal)
 	}
@@ -316,7 +321,7 @@ func (w subtestNameWalker) tableLiteral(statement *ast.RangeStmt) *ast.Composite
 		case *ast.RangeStmt:
 			// Another range over a table of pointers can change a case
 			// before this loop reads it.
-			if parent.X != use || pointers && parent != statement {
+			if parent.X != use || pointers && !anyRanges && parent != statement {
 				return nil
 			}
 		case *ast.CallExpr:

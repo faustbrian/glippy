@@ -28647,9 +28647,9 @@ means the other cases were never written.
 A table-driven test lists its cases and loops over them. A table with one case adds the table and
 the loop without covering a second case; often the other cases were never written. A one-case table
 is correct and may grow, so the rule is in the restriction preset. It reports, in a _test.go file, a
-slice, array or map literal of struct cases, or pointers to them, with exactly one element, that a
-range loop with a value variable iterates directly or through a local variable used only by range
-loops and len or cap.
+slice, array or map literal of struct cases, or pointers to them, whose loop runs over exactly one
+case, that a range loop with a value variable iterates directly or through a local variable used
+only by range loops and len or cap.
 
 - Default severity: `warn`
 - Presets: `restriction`
@@ -28677,7 +28677,9 @@ None.
   reported.
 - A table bound to a variable is checked only when that variable is used by nothing but range loops
   and len or cap, so a table that is appended to or passed to a helper is not reported, and neither
-  is a table returned by a function.
+  is a table returned by a function. An array literal counts by its type's length, and a keyed slice
+  literal only when its one element is at index zero, since the loop also runs over the zero-value
+  cases before it.
 - No fix is offered, because whether to add cases or drop the table is a test decision.
 
 ### Example: Cover more than one case

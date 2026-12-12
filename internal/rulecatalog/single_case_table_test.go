@@ -54,9 +54,32 @@ func TestArray(t *testing.T) {
 		_ = tc
 	}
 }
+
+func TestPointersRangedTwice(t *testing.T) {
+	tests := []*tableCase{{in: "a"}}
+	for _, tt := range tests {
+		tt.in += "!"
+	}
+	for _, tt := range tests {
+		_ = tt
+	}
+}
+
+func TestIndexZero(t *testing.T) {
+	for _, tc := range []tableCase{0: {in: "a"}} {
+		_ = tc
+	}
+}
 `
 	result := runSingleCaseTable(t, input)
-	want := []string{"[]struct", "[]*tableCase", "map[string]tableCase", "[...]tableCase"}
+	want := []string{
+		"[]struct",
+		"[]*tableCase",
+		"map[string]tableCase",
+		"[...]tableCase",
+		"[]*tableCase{{in",
+		"[]tableCase{0:",
+	}
 	diagnostics := result.Files[0].Diagnostics
 	if len(diagnostics) != len(want) {
 		t.Fatalf("single-case-table diagnostics = %#v", diagnostics)
@@ -125,6 +148,19 @@ func TestOthers(t *testing.T) {
 	}
 	unranged := []tableCase{{in: "a"}}
 	t.Log(len(unranged))
+	built := cases()
+	for _, tc := range built {
+		_ = tc
+	}
+	for _, tc := range [2]tableCase{{in: "a"}} {
+		_ = tc
+	}
+	for _, tc := range [...]tableCase{5: {in: "a"}} {
+		_ = tc
+	}
+	for _, tc := range []tableCase{1: {in: "a"}} {
+		_ = tc
+	}
 }
 
 func use([]tableCase) {}
