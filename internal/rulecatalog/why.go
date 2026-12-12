@@ -347,6 +347,7 @@ var ruleWhy = map[string]string{
 	"pgx-batch-not-closed": "unclosed batch results keep the connection busy, so later queries on it fail or the pool leaks",
 	"pgx-batch-result-count": "reading a batch a different number of times than queued leaves results unread or reads past the end",
 	"pgx-conn-not-released": "an unreleased connection is never returned to the pool, which eventually runs out of connections",
+	"span-not-ended": "a span that is never ended is never exported, so its trace has a gap and a processor may keep it in memory",
 	"pgx-listen-on-pool": "LISTEN on a pool binds to an arbitrary connection that is returned, so notifications are lost",
 	"pgx-rows-not-closed": "unclosed rows keep the connection busy and can exhaust the pool",
 	"pointer-to-reference-field-or-result": "a pointer to a map, interface, channel or function adds an indirection and a nil risk the value never needed",

@@ -444,6 +444,7 @@ the documented compatibility policy.
 - [sleep-in-test](#sleep-in-test)
 - [slog-mixed-arguments](#slog-mixed-arguments)
 - [sort-wrapper-call](#sort-wrapper-call)
+- [span-not-ended](#span-not-ended)
 - [split-declaration-assignment](#split-declaration-assignment)
 - [sprint-of-literal](#sprint-of-literal)
 - [sprintf-concatenation](#sprintf-concatenation)
@@ -29383,6 +29384,84 @@ sort.Sort(sort.StringSlice(names))
 
 ```go
 sort.Strings(names)
+```
+
+## span-not-ended
+
+detects OpenTelemetry spans not ended on a returning path
+
+Why it matters: a span that is never ended is never exported, so its trace has a gap and a processor
+may keep it in memory.
+
+An OpenTelemetry span is recorded and exported only when End runs. A path that returns without
+ending a span it started loses the span and its timing, and a span processor that holds unended
+spans keeps them in memory. The rule is adapted from golangci-lint's spancheck. It follows the
+trace.Span that a Start method returns, such as tracer.Start(ctx, name) on a trace.Tracer, through
+the shared control-flow graph, and reports when a normally returning path reaches neither End nor an
+ownership hand-off. It also reports a span that Start returns into the blank identifier or a Start
+call whose results are discarded, since nothing can end that span. A deferred End covers every path.
+Returning the span, storing it, sending it, capturing it in a function literal, taking its End
+method value, or passing it to a call other than a formatting or logging call hands it off, since
+the receiver may end it.
+
+- Default severity: `warn`
+- Presets: `suspicious`
+- Minimum Go: `1.25`
+- Analysis tier: control flow
+- Node interests: none
+- Dependency syntax: not required
+- Effect facts: required
+- Generated files: excluded
+- Type-error packages: excluded
+- Target matrix: union
+- Categories: `correctness`, `maintainability`
+
+### Fixes
+
+None.
+
+### Configuration
+
+None.
+
+### Known limitations
+
+- Candidates are identifier-backed local assignments or one-spec initialized local var declarations
+  of the trace.Span result of a method named Start whose results are a context.Context and a
+  go.opentelemetry.io/otel/trace.Span; spans from trace.SpanFromContext, which the caller does not
+  own, and from a struct field of function type named Start are not candidates.
+- Passing the span to any call other than the formatting calls below, including a helper in the same
+  module, hands it off without checking that the helper ends it, and a function literal that
+  captures the span, such as a deferred closure, hands it off whatever its paths do.
+- Passing the span to a fmt function, or as an any-typed argument of a log or log/slog function or
+  method such as log.Printf, slog.Info or slog.Any, only lends it for formatting and leaves the
+  obligation open.
+- A span whose address is passed to a call, such as defer finish(&span, &err), and a span ended by a
+  deferred function declared before Start assigns it are reported.
+- Spans started in a switch or select case body or in an if statement's init statement are not
+  tracked.
+- spancheck's other checks, RecordError and SetStatus on error paths, are not ported.
+- Generated files and packages with type errors are excluded.
+
+### Example: End the span on every path
+
+**Incorrect**
+
+```go
+ctx, span := tracer.Start(ctx, "load")
+if err := load(ctx); err != nil {
+	return err
+}
+span.End()
+return nil
+```
+
+**Correct**
+
+```go
+ctx, span := tracer.Start(ctx, "load")
+defer span.End()
+return load(ctx)
 ```
 
 ## split-declaration-assignment

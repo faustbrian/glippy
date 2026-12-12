@@ -483,6 +483,7 @@ func NewRegistry() (*rules.Registry, error) {
 		rules.NewDatabasePoolPerCallRule(),
 		rules.NewPGXRowsNotClosedRule(),
 		rules.NewPGXConnNotReleasedRule(),
+		rules.NewSpanNotEndedRule(),
 		rules.NewPGXBatchNotClosedRule(),
 		rules.NewPGXBatchResultCountRule(),
 		rules.NewStatementOutsideTransactionRule(),
