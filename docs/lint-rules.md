@@ -234,6 +234,7 @@ the documented compatibility policy.
 - [infinite-recursion](#infinite-recursion)
 - [insecure-cookie](#insecure-cookie)
 - [integer-division-before-conversion](#integer-division-before-conversion)
+- [interface-method-count](#interface-method-count)
 - [interrupt-without-sigterm](#interrupt-without-sigterm)
 - [invalid-binary-write](#invalid-binary-write)
 - [invalid-build-constraint](#invalid-build-constraint)
@@ -1127,8 +1128,8 @@ Exported package-scope interfaces usable as runtime values are reported in the e
 trailing /... trees listed in interface-provider-packages. Overlapping entries are rejected. Move
 the smallest required interface to its consumer.
 
-golangci-lint ireturn keeps return-site interface policy and interfacebloat method-count thresholds;
-this rule owns configured declaration placement.
+golangci-lint ireturn keeps return-site interface policy, and interface-method-count owns
+method-count thresholds; this rule owns configured declaration placement.
 
 Configured by [lint.policy] `interface-provider-packages`. Owner: platform-architecture.
 
@@ -3674,8 +3675,7 @@ None.
 
 - `maximum` (`integer`; optional, default `30`, range `1..1000`): maximum permitted cognitive
   complexity
-- `include-tests` (`boolean`; optional, default `false`): analyze functions declared in _test.go
-  files
+- `include-tests` (`boolean`; optional, default `false`): analyze _test.go files
 
 ### Known limitations
 
@@ -5212,8 +5212,7 @@ None.
 
 - `maximum` (`integer`; optional, default `30`, range `1..1000`): maximum permitted cyclomatic
   complexity
-- `include-tests` (`boolean`; optional, default `false`): analyze functions declared in _test.go
-  files
+- `include-tests` (`boolean`; optional, default `false`): analyze _test.go files
 
 ### Known limitations
 
@@ -9965,8 +9964,7 @@ None.
 
 - `maximum` (`integer`; optional, default `5`, range `1..100`): maximum permitted control-flow
   nesting depth
-- `include-tests` (`boolean`; optional, default `false`): analyze functions declared in _test.go
-  files
+- `include-tests` (`boolean`; optional, default `false`): analyze _test.go files
 
 ### Known limitations
 
@@ -15160,6 +15158,67 @@ float64(total / count)
 
 ```go
 float64(total) / float64(count)
+```
+
+## interface-method-count
+
+detects interfaces that declare too many methods
+
+Why it matters: a large interface is hard to implement and fake, and most consumers need only a few
+of its methods.
+
+An interface with many methods is hard to implement and to fake in tests, and it usually serves
+several consumers that each need only a few of its methods. The rule is adapted from golangci-lint's
+interfacebloat, and reports an interface type that declares more methods than the maximum, 10 by
+default as in interfacebloat. Embedded interfaces and type-set terms are not counted, since
+composing small interfaces is the remedy.
+
+- Default severity: `warn`
+- Presets: `complexity`
+- Minimum Go: `1.25`
+- Analysis tier: syntax
+- Node interests: `interface-type`
+- Dependency syntax: not required
+- Effect facts: not required
+- Generated files: excluded
+- Type-error packages: not applicable
+- Target matrix: union
+- Categories: `complexity`, `maintainability`
+
+### Fixes
+
+None.
+
+### Configuration
+
+- `maximum` (`integer`; optional, default `10`, range `1..1000`): maximum permitted methods declared
+  in one interface
+- `include-tests` (`boolean`; optional, default `false`): analyze _test.go files
+
+### Known limitations
+
+- Unlike interfacebloat, which counts every element of the interface body, embedded interfaces and
+  type-set terms are not counted, and an embedded interface's methods are not added.
+- Each interface type is measured where it is written, including anonymous interfaces in signatures
+  and type parameter constraints.
+
+### Example: Split a large interface by consumer
+
+**Incorrect**
+
+```go
+type Store interface {
+	Get(id string) (Item, error)
+	Put(item Item) error
+	/* nine more methods */
+}
+```
+
+**Correct**
+
+```go
+type Getter interface{ Get(id string) (Item, error) }
+type Putter interface{ Put(item Item) error }
 ```
 
 ## interrupt-without-sigterm
@@ -34217,8 +34276,7 @@ None.
 
 - `maximum` (`integer`; optional, default `100`, range `1..10000`): maximum permitted logical source
   lines
-- `include-tests` (`boolean`; optional, default `false`): analyze functions declared in _test.go
-  files
+- `include-tests` (`boolean`; optional, default `false`): analyze _test.go files
 
 ### Known limitations
 
@@ -34270,8 +34328,7 @@ None.
 ### Configuration
 
 - `maximum` (`integer`; optional, default `7`, range `1..100`): maximum permitted parameters
-- `include-tests` (`boolean`; optional, default `false`): analyze functions declared in _test.go
-  files
+- `include-tests` (`boolean`; optional, default `false`): analyze _test.go files
 
 ### Known limitations
 
@@ -34322,8 +34379,7 @@ None.
 ### Configuration
 
 - `maximum` (`integer`; optional, default `3`, range `1..100`): maximum permitted results
-- `include-tests` (`boolean`; optional, default `false`): analyze functions declared in _test.go
-  files
+- `include-tests` (`boolean`; optional, default `false`): analyze _test.go files
 
 ### Known limitations
 
