@@ -433,6 +433,7 @@ the documented compatibility policy.
 - [single-argument-path-join](#single-argument-path-join)
 - [single-case-select](#single-case-select)
 - [single-case-switch](#single-case-switch)
+- [single-case-table](#single-case-table)
 - [single-implementation-interface](#single-implementation-interface)
 - [single-instantiation-generic](#single-instantiation-generic)
 - [single-iteration-loop](#single-iteration-loop)
@@ -28633,6 +28634,67 @@ case int:
 ```go
 if v, ok := value.(int); ok {
 	return v
+}
+```
+
+## single-case-table
+
+detects case tables with a single case
+
+Why it matters: a table with one case adds a loop without covering a second case, which usually
+means the other cases were never written.
+
+A table-driven test lists its cases and loops over them. A table with one case adds the table and
+the loop without covering a second case; often the other cases were never written. A one-case table
+is correct and may grow, so the rule is in the restriction preset. It reports, in a _test.go file, a
+slice, array or map literal of struct cases, or pointers to them, with exactly one element, that a
+range loop with a value variable iterates directly or through a local variable used only by range
+loops and len or cap.
+
+- Default severity: `warn`
+- Presets: `restriction`
+- Minimum Go: `1.25`
+- Analysis tier: types
+- Node interests: `func-decl`
+- Dependency syntax: not required
+- Effect facts: not required
+- Generated files: excluded
+- Type-error packages: excluded
+- Target matrix: union
+- Categories: `maintainability`
+
+### Fixes
+
+None.
+
+### Configuration
+
+None.
+
+### Known limitations
+
+- Only tables of struct cases count; a loop over a one-element slice of strings or numbers is not
+  reported.
+- A table bound to a variable is checked only when that variable is used by nothing but range loops
+  and len or cap, so a table that is appended to or passed to a helper is not reported, and neither
+  is a table returned by a function.
+- No fix is offered, because whether to add cases or drop the table is a test decision.
+
+### Example: Cover more than one case
+
+**Incorrect**
+
+```go
+for _, tt := range []struct{ in, want string }{{"a", "A"}} {
+	check(t, tt.in, tt.want)
+}
+```
+
+**Correct**
+
+```go
+for _, tt := range []struct{ in, want string }{{"a", "A"}, {"", ""}} {
+	check(t, tt.in, tt.want)
 }
 ```
 

@@ -423,6 +423,7 @@ shutdown-with-done-context,package,reads its own package and the exported API of
 single-argument-path-join,package,reads its own package and the exported API of its imports
 single-case-select,package,reads its own package and the exported API of its imports
 single-case-switch,file,reads only the file it reports on
+single-case-table,package,reads its own package and the exported API of its imports
 single-implementation-interface,run,reads every package in the run or directories outside its own package
 single-instantiation-generic,run,reads every package in the run or directories outside its own package
 single-iteration-loop,package,reads its own package and the exported API of its imports

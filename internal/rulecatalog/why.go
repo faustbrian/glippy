@@ -570,6 +570,7 @@ var ruleWhy = map[string]string{
 	"never-failing-test": "a test that cannot fail passes whatever the code does, so it checks nothing its name promises",
 	"non-failing-assertion-helper": "every test that relies on an assertion helper which cannot fail passes whatever the code does",
 	"unconditionally-skipped-test": "a test that always skips never runs, so the code it covered goes untested without anyone noticing",
+	"single-case-table": "a table with one case adds a loop without covering a second case, which usually means the other cases were never written",
 	"unread-test-case-field": "an expected value that is set and never compared lets the test pass whatever the code does",
 	"duplicate-subtest-name": "two cases with one name differ only by a numbered suffix, so a failure does not say which case failed",
 	"tautological-test-assertion": "a check whose outcome is fixed before the test runs passes or fails whatever the code under test does",
