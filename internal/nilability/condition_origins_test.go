@@ -75,6 +75,23 @@ func comparedThenAssumed(p *T) int {
 	return 0
 }
 
+func viaMixedMerge(p *T, c bool) int {
+	if c {
+		mustBeNil(p)
+	} else if p != nil {
+		return 0
+	}
+	return p.f
+}
+
+func comparedThenAssumedReturns(p *T) *T {
+	if p == nil {
+		assertNil(p)
+		return nil
+	}
+	return &T{}
+}
+
 func viaComparison(p *T) int {
 	if p == nil {
 		return p.f
@@ -120,6 +137,7 @@ func viaComparison(p *T) int {
 			"comparedInsideCondition": "the value was compared equal to nil",
 			"viaMergedReturns": "example.com/p.mustBeNil returns only when this argument is nil",
 			"comparedThenAssumed": "the value was compared equal to nil",
+			"viaMixedMerge": "the value was compared equal to nil",
 		} {
 		function := pkg.Func(name)
 		if function == nil {
@@ -140,5 +158,14 @@ func viaComparison(p *T) int {
 		if len(texts) == 0 || texts[0] != want {
 			t.Errorf("%s explains %q, want %q", name, texts, want)
 		}
+	}
+	// The restored comparison keeps the result following its parameter:
+	// nil exactly when p is.
+	summary := summaryOf(t, solved, pkg, "comparedThenAssumedReturns")
+	if summary.Results[0].State != ResultFromParams {
+		t.Errorf(
+			"comparedThenAssumedReturns result = %+v, want from-params",
+			summary.Results[0],
+		)
 	}
 }
