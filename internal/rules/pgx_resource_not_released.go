@@ -66,7 +66,7 @@ func (pgxRowsNotClosedRule) Metadata() Metadata {
 			"A statically resolved helper in a selected local-source module that calls Next on its pgx.Rows parameter takes ownership, because pgx closes the rows once Next returns false; one that provably borrows the rows without iterating them leaves the obligation open; helpers outside those modules, dynamic calls, and function literals that capture the rows transfer ownership conservatively.",
 			"A helper that calls Next on its pgx.Rows parameter is treated as the owner even when it reads only some rows, for example one Next check followed by Scan and a return, or a return inside the Next loop; the leak is then in the helper and its caller is not reported.",
 			"Passing the value to a fmt function, or as an any-typed argument of a log or log/slog function or method such as log.Printf, slog.Info or slog.Any, only lends it for formatting and leaves the obligation open; a writer or handler passed to log.New, slog.New or a handler constructor is kept and transfers ownership.",
-			"Taking the rows' address, as in defer cleanup(&rows) or p := &rows, hands them off; a deferred function literal declared before the acquisition, in a block or case body that encloses it, counts as closing the rows on every return when it calls Close on them anywhere in its body, even conditionally, though overwriting the rows still reports; rows acquired in case bodies and if init statements are followed too.",
+			"Taking the rows' address, as in defer cleanup(&rows) or p := &rows, hands them off; a deferred function literal declared before the acquisition, in a block or case body that encloses it and is not a loop body reusing a variable declared outside the loop, counts as closing the rows on every return when it calls Close on them anywhere in its body, even conditionally, though overwriting the rows still reports; rows acquired in case bodies and if init statements are followed too.",
 			"Generated files and packages with type errors are excluded.",
 		},
 		Examples: []Example{
@@ -95,7 +95,7 @@ func (pgxConnNotReleasedRule) Metadata() Metadata {
 			"Helper summaries record Release with the signature func() and Hijack with the signature func() *pgx.Conn as a release when the method is declared by pgxpool or on an interface; the effect is a separate kind that only this rule accepts. On a value whose type also has Close, Release is recorded without ending the summary, so a later Close still counts.",
 			"A statically resolved helper in a selected local-source module that provably borrows the connection leaves the obligation open; helpers outside those modules, dynamic calls, and function literals that capture the connection transfer ownership conservatively.",
 			"Passing the value to a fmt function, or as an any-typed argument of a log or log/slog function or method such as log.Printf, slog.Info or slog.Any, only lends it for formatting and leaves the obligation open; a writer or handler passed to log.New, slog.New or a handler constructor is kept and transfers ownership.",
-			"Taking the connection's address, as in defer cleanup(&conn) or p := &conn, hands it off; a deferred function literal declared before Acquire, in a block or case body that encloses it, counts as releasing it on every return when it calls Release or Hijack on it anywhere in its body, even conditionally, though overwriting the connection still reports; connections acquired in case bodies and if init statements are followed too.",
+			"Taking the connection's address, as in defer cleanup(&conn) or p := &conn, hands it off; a deferred function literal declared before Acquire, in a block or case body that encloses it and is not a loop body reusing a variable declared outside the loop, counts as releasing it on every return when it calls Release or Hijack on it anywhere in its body, even conditionally, though overwriting the connection still reports; connections acquired in case bodies and if init statements are followed too.",
 			"Generated files and packages with type errors are excluded.",
 		},
 		Examples: []Example{
@@ -846,7 +846,12 @@ func releasedByEarlierDefer(
 	spec pgxResourceSpec,
 ) bool {
 	acquisition := candidate.acquisition
+	declared := candidate.object.Pos()
 	released := false
+	// A defer in a loop body that closes a variable declared outside the
+	// loop runs once per iteration but only for the last value, so the
+	// values of earlier iterations still leak.
+	loopBodies := make(map[*ast.BlockStmt]bool)
 	ast.Inspect(
 		body,
 		func(node ast.Node) bool {
@@ -862,7 +867,15 @@ func releasedByEarlierDefer(
 			}
 			var statements []ast.Stmt
 			switch value := node.(type) {
+			case *ast.ForStmt:
+				loopBodies[value.Body] = true
+			case *ast.RangeStmt:
+				loopBodies[value.Body] = true
 			case *ast.BlockStmt:
+				if loopBodies[value] &&
+					(declared < value.Pos() || value.End() < declared) {
+					return true
+				}
 				statements = value.List
 			case *ast.CaseClause:
 				statements = value.Body

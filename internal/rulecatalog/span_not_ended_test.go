@@ -164,6 +164,14 @@ func shadowed(ctx context.Context, tracer trace.Tracer) {
 	}
 }
 
+func earlyLoopDefer(ctx context.Context, tracer trace.Tracer, n int) {
+	var span trace.Span
+	for range n {
+		defer func() { span.End() }()
+		ctx, span = tracer.Start(ctx, "loop-defer")
+	}
+}
+
 func earlyMethod(ctx context.Context, tracer trace.Tracer) {
 	var span trace.Span
 	defer span.End()
@@ -195,6 +203,7 @@ func discarded(ctx context.Context, tracer trace.Tracer) {
 		"ctx, span = tracer.Start(ctx, \"early-loop\")",
 		"_, span := tracer.Start(ctx, \"late\")",
 		"_, span := tracer.Start(ctx, \"shadow\")",
+		"ctx, span = tracer.Start(ctx, \"loop-defer\")",
 		"ctx, span = tracer.Start(ctx, \"early-method\")",
 	}
 	discards := []struct {
@@ -372,6 +381,23 @@ func earlyDefer(ctx context.Context, tracer trace.Tracer) {
 		}
 	}()
 	ctx, span = tracer.Start(ctx, "early")
+}
+
+func earlyInComm(ctx context.Context, tracer trace.Tracer, ready chan int) {
+	select {
+	case <-ready:
+		var span trace.Span
+		defer func() { span.End() }()
+		ctx, span = tracer.Start(ctx, "early-comm")
+	}
+}
+
+func earlyLoopLocal(ctx context.Context, tracer trace.Tracer, n int) {
+	for range n {
+		var span trace.Span
+		defer func() { span.End() }()
+		ctx, span = tracer.Start(ctx, "loop-local")
+	}
 }
 
 func earlyInCase(ctx context.Context, tracer trace.Tracer, kind int) {
