@@ -9,20 +9,14 @@ and cyclop and the second with gocognit, three of the complexity checks
 DEVELOP-6751 ports.
 
 The [complexity preset admission](complexity-preset-admission-2026-08-14.md)
-deferred a cognitive score until a model had a defensible observable
-contract beyond a weighted syntax score. Sonar's published cognitive
-complexity specification, which gocognit implements and golangci-lint
-ships, now supplies that contract: each increment is defined, so a
-reported value can be checked by hand, and users migrating from
-golangci-lint get the same threshold semantics. maintidx, a fixed
-formula over Halstead volume, cyclomatic complexity and line count,
-follows in its own change in the same opt-in preset.
+deferred a cognitive score until it had an observable contract. Sonar's cognitive complexity specification, which
+gocognit implements, supplies one: each increment is defined, so a value
+can be checked by hand. maintidx follows in its own change.
 
 ## Existing Coverage
 
 No compiler, `go vet` or Staticcheck check measures complexity; the
-complexity preset's other rules bound nesting, lines, parameters and
-results.
+preset's other rules bound nesting, lines, parameters and results.
 
 ## Contracts
 
