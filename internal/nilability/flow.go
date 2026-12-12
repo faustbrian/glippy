@@ -1260,12 +1260,237 @@ func (f *flow) successorFacts(block *ssa.BasicBlock, end *facts) []*facts {
 	}
 	whenTrue := end.clone()
 	f.refineCondition(branch.Cond, true, whenTrue, conditionPos(branch.Cond))
+	f.correlateMerge(block, end, whenTrue)
 	whenFalse := end.clone()
 	f.refineCondition(branch.Cond, false, whenFalse, conditionPos(branch.Cond))
+	f.correlateMerge(block, end, whenFalse)
 	whenTrue.dead = whenTrue.dead || f.infeasible(whenTrue)
 	whenFalse.dead = whenFalse.dead || f.infeasible(whenFalse)
 	edges[0], edges[1] = whenTrue, whenFalse
 	return edges
+}
+
+// correlateMerge adds to refined, the facts on one edge out of block,
+// what held on every edge into the nearest merge above block that the
+// facts the branch learned still allow (DEVELOP-7347). A fact about a
+// value defined before the merge holds on each edge into it, and a fact
+// about a Phi of the merge holds of the operand it takes there; an edge
+// that knows the opposite was not taken. What every remaining edge knows
+// of a value then holds here, and so does a Phi of the merge whose operand
+// is non-nil on each of them; an operand merely not known to be nil, as a
+// value its guard passed, does not count. With no edge left, the branch is dead. A merge a
+// back edge enters is left alone, since its edges' facts describe other
+// executions of it too.
+func (f *flow) correlateMerge(block *ssa.BasicBlock, before, refined *facts) {
+	if refined.dead {
+		return
+	}
+	merge := f.nearestMerge(block)
+	if merge == nil || len(merge.Preds) > maxCorrelatedEdges {
+		return
+	}
+	learned := learnedFacts(before, refined)
+	if learned.empty() {
+		return
+	}
+	var survivors []*facts
+	var operands []int
+	dropped := false
+	seen := make(map[*ssa.BasicBlock]int)
+	for index, pred := range merge.Preds {
+		occurrence := seen[pred]
+		seen[pred]++
+		if f.rpo[pred.Index] < 0 {
+			continue
+		}
+		if f.rpo[pred.Index] >= f.rpo[merge.Index] {
+			return
+		}
+		edge := f.nthEdgeFacts(pred, merge, occurrence)
+		if edge == nil || edge.dead {
+			continue
+		}
+		observed := edge.clone()
+		if !f.observeLearned(observed, learned, merge, index) {
+			dropped = true
+			continue
+		}
+		survivors = append(survivors, observed)
+		operands = append(operands, index)
+	}
+	if len(survivors) == 0 {
+		refined.dead = true
+		return
+	}
+	if !dropped {
+		// Every edge stays, so the merge's own facts already say this.
+		return
+	}
+	for value := range survivors[0].nonNil {
+		if allNonNil(survivors[1:], value) {
+			refined.setNonNil(value)
+		}
+	}
+	for _, instruction := range merge.Instrs {
+		phi, isPhi := instruction.(*ssa.Phi)
+		if !isPhi {
+			break
+		}
+		if !nilCapable(phi.Type()) {
+			continue
+		}
+		nonNil := true
+		for position, observed := range survivors {
+			if !knownNonNil(phi.Edges[operands[position]], observed) {
+				nonNil = false
+				break
+			}
+		}
+		if nonNil {
+			refined.setNonNil(phi)
+		}
+	}
+}
+
+// nearestMerge returns the nearest block at or above block on its
+// dominator chain that more than one live edge enters, or nil.
+func (f *flow) nearestMerge(block *ssa.BasicBlock) *ssa.BasicBlock {
+	for index := block.Index; ; index = f.idom[index] {
+		if index < 0 || f.rpo[index] < 0 {
+			return nil
+		}
+		candidate := f.function.Blocks[index]
+		if len(f.livePreds(candidate)) > 1 {
+			return candidate
+		}
+		if index == 0 {
+			return nil
+		}
+	}
+}
+
+// learned holds the facts a branch added to those before it.
+type learned struct {
+	nonNil []ssa.Value
+	checkedNil []ssa.Value
+	truth map[ssa.Value]bool
+}
+
+func (l learned) empty() bool {
+	return len(l.nonNil) == 0 && len(l.checkedNil) == 0 && len(l.truth) == 0
+}
+
+// learnedFacts returns the facts refined holds that before does not.
+func learnedFacts(before, refined *facts) learned {
+	result := learned{truth: make(map[ssa.Value]bool)}
+	for value := range refined.nonNil {
+		if _, known := before.nonNil[value]; !known {
+			result.nonNil = append(result.nonNil, value)
+		}
+	}
+	for value := range refined.checkedNil {
+		if _, known := before.checkedNil[value]; !known {
+			result.checkedNil = append(result.checkedNil, value)
+		}
+	}
+	for value, fact := range refined.truth {
+		if _, known := before.truth[value]; !known {
+			result.truth[value] = fact.value
+		}
+	}
+	return result
+}
+
+// observeLearned records on an edge into merge, the edge-th, the learned
+// facts that name values the edge can see, and reports false when the
+// edge knows the opposite of one, so it was not taken.
+func (f *flow) observeLearned(edge *facts, learned learned, merge *ssa.BasicBlock, index int) bool {
+	// translate maps a value to what it is on this edge: a Phi of the
+	// merge to its operand, a value defined before the merge to itself.
+	translate := func(value ssa.Value) (ssa.Value, bool) {
+		if phi, isPhi := value.(*ssa.Phi); isPhi && phi.Block() == merge {
+			return phi.Edges[index], true
+		}
+		return value, f.definedAbove(value, merge)
+	}
+	for _, value := range learned.nonNil {
+		operand, visible := translate(value)
+		if !visible {
+			continue
+		}
+		if isNilConst(operand) {
+			return false
+		}
+		if _, checked := edge.checkedNil[operand]; checked {
+			return false
+		}
+		edge.setNonNil(operand)
+	}
+	for _, value := range learned.checkedNil {
+		operand, visible := translate(value)
+		if !visible {
+			continue
+		}
+		if knownNonNil(operand, edge) {
+			return false
+		}
+	}
+	for value, truth := range learned.truth {
+		operand, visible := translate(value)
+		if !visible {
+			continue
+		}
+		if isFlagConst(operand) {
+			if constant.BoolVal(operand.(*ssa.Const).Value) != truth {
+				return false
+			}
+			continue
+		}
+		if known, isKnown := edge.boolValue(operand); isKnown {
+			if known != truth {
+				return false
+			}
+			continue
+		}
+		f.refineCondition(operand, truth, edge, token.NoPos)
+		if edge.dead {
+			return false
+		}
+	}
+	return true
+}
+
+// definedAbove reports whether value is defined before merge on every
+// path to it, so it has one value on all edges into it.
+func (f *flow) definedAbove(value ssa.Value, merge *ssa.BasicBlock) bool {
+	if _, isConst := value.(*ssa.Const); isConst {
+		return false
+	}
+	return f.guardDominates(value, merge)
+}
+
+// knownNonNil reports whether value is non-nil where edge holds, from the
+// facts or because it makes a new object. Facts are computed before
+// definitions are solved, so a definition's state cannot be read here.
+func knownNonNil(value ssa.Value, edge *facts) bool {
+	if _, nonNil := edge.nonNil[value]; nonNil {
+		return true
+	}
+	switch value.(type) {
+	case *ssa.Alloc, *ssa.MakeMap, *ssa.MakeChan, *ssa.MakeClosure, *ssa.MakeSlice:
+		return true
+	}
+	return false
+}
+
+// allNonNil reports whether every one of edges knows value is not nil.
+func allNonNil(edges []*facts, value ssa.Value) bool {
+	for _, edge := range edges {
+		if _, nonNil := edge.nonNil[value]; !nonNil {
+			return false
+		}
+	}
+	return true
 }
 
 // solve iterates definitions over the reachable blocks until none changes.
