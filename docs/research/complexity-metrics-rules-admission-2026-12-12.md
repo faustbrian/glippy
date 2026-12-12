@@ -50,9 +50,9 @@ alone; bodyless declarations and test files are skipped.
 
 Both values are exact for their definitions; whether a function above
 the threshold should be split is a design judgement. Both rules join
-`complexity`, as the gap analysis proposed, which the `strict` profile
-includes. They are syntax rules, skip generated files, support Go 1.25
-and later, honor ordinary suppressions, and offer no fix.
+`complexity`, which only the `strict` and `pedantic` profiles include.
+They are syntax rules, skip generated files, support Go 1.25 and later,
+honor suppressions, and offer no fix.
 
 ## Frequency, Cost, And Dogfood
 
