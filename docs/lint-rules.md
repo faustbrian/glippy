@@ -118,6 +118,7 @@ the documented compatibility policy.
 - [duplicate-condition](#duplicate-condition)
 - [duplicate-cutset-character](#duplicate-cutset-character)
 - [duplicate-import](#duplicate-import)
+- [duplicate-select-case](#duplicate-select-case)
 - [duplicate-subtest-name](#duplicate-subtest-name)
 - [duplicate-switch-case](#duplicate-switch-case)
 - [duplicated-sentinel-error](#duplicated-sentinel-error)
@@ -7689,6 +7690,72 @@ import (
 
 ```go
 import "fmt"
+```
+
+## duplicate-select-case
+
+detects select cases that repeat an earlier case's communication with a different body
+
+Why it matters: two select cases on one communication run one of two bodies at random, which usually
+hides a copied case.
+
+A select statement runs one case whose communication can proceed, choosing at random when several
+can. Two cases written the same, such as case <-done: twice, are ready at the same moments, so when
+the channel is ready Go picks one of their bodies at random. When the bodies differ, that is almost
+always a case copied and not updated to wait on another channel, and the program behaves differently
+from run to run. gocritic reports repeated select cases as part of dupCase.
+
+- Default severity: `warn`
+- Presets: `suspicious`
+- Minimum Go: `1.25`
+- Analysis tier: syntax
+- Node interests: `select-stmt`
+- Dependency syntax: not required
+- Effect facts: not required
+- Generated files: excluded
+- Type-error packages: not applicable
+- Target matrix: union
+- Categories: `correctness`, `suspicious`
+
+### Fixes
+
+None.
+
+### Configuration
+
+None.
+
+### Known limitations
+
+- Cases are compared by the printed form of their whole communication, including the variables a
+  receive assigns, so a repeat that binds differently named variables is not reported.
+- A repeat whose body is printed the same as the earlier case's is not reported, since repeating a
+  case is a known way to make select favour a channel.
+- A communication whose channel or sent value contains a call, a channel receive or an address
+  operation is not compared, since its two evaluations can differ.
+
+### Example: Wait on the intended channel
+
+**Incorrect**
+
+```go
+select {
+case <-done:
+	return
+case <-done:
+	flush()
+}
+```
+
+**Correct**
+
+```go
+select {
+case <-done:
+	return
+case <-tick:
+	flush()
+}
 ```
 
 ## duplicate-subtest-name
