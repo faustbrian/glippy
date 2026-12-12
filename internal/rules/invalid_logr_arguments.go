@@ -25,7 +25,7 @@ func (invalidLogrArgumentsRule) Metadata() Metadata {
 	return Metadata{
 		ID: invalidLogrArgumentsID,
 		Summary: "detects malformed key and value lists passed to logr",
-		Documentation: "logr's Info, Error and WithValues take alternating string keys and values after the message. An odd number of them leaves the last key without a value, and a key that is not a string, such as an error or a number in key position, shifts every pair after it, so the log record is malformed. The rule is adapted from golangci-lint's loggercheck for logr, and reports a call on a github.com/go-logr/logr Logger whose key and value list has an odd length, and each key whose static type is neither a string nor an interface.",
+		Documentation: "logr's Info, Error and WithValues take alternating string keys and values after the message. An odd number of them leaves the last key without a value, and a key that is not a string, such as an error or a number in key position, shifts every pair after it, so the log record is malformed. The rule is adapted from golangci-lint's loggercheck for logr, and reports a call on a github.com/go-logr/logr Logger whose key and value list has an odd length, and each key whose static type can never hold a plain string: anything but string, an interface a string satisfies or a type parameter, so an error or a named string type in key position is reported, since logr's sinks render such keys as non-string keys.",
 		DefaultSeverity: SeverityWarn,
 		Presets: []Preset{PresetRestriction},
 		MinimumGoVersion: "1.25",
@@ -33,7 +33,7 @@ func (invalidLogrArgumentsRule) Metadata() Metadata {
 		NodeInterests: []NodeKind{NodeCallExpr},
 		Categories: []Category{CategoryCorrectness},
 		KnownLimitations: []string{
-			"A list passed with ... is not checked, since its length is unknown, nor is a key of interface type, whose dynamic type is unknown.",
+			"A list passed with ..., or a call whose result spreads into several arguments, is not checked, since the pairs are unknown; a key of type parameter type or of an interface a string satisfies, such as any, is not checked either.",
 			"Only the Info, Error and WithValues methods of logr.Logger are checked, as in loggercheck; LogSink implementations and other wrappers are not.",
 			"loggercheck's options to require inlined ASCII constant keys and to reject printf-style messages, and its check for nil pointers whose element type is a fmt.Stringer, are not ported; invalid-slog-arguments covers log/slog.",
 		},
@@ -64,9 +64,22 @@ func (invalidLogrArgumentsRule) RunTypes(ctx *TypesContext, node ast.Node) ([]Fi
 		!namedReceiver(signature.Recv().Type(), logrPackagePath, "Logger") {
 		return nil, nil
 	}
-	fixed, checked := map[string]int{"Info": 1, "Error": 2, "WithValues": 0}[method.Name()]
-	if !checked || len(call.Args) < fixed {
+	if _, checked := map[string]bool{
+		"Info": true,
+		"Error": true,
+		"WithValues": true,
+	}[method.Name()];
+		!checked {
 		return nil, nil
+	}
+	// The pairs follow the fixed parameters, counted from the call's own
+	// signature so that a method expression's receiver argument counts.
+	fixed := ctx.Info().TypeOf(call.Fun).(*types.Signature).Params().Len() - 1
+	for _, argument := range call.Args {
+		// A call returning several values expands to several arguments.
+		if _, tuple := ctx.Info().TypeOf(argument).(*types.Tuple); tuple {
+			return nil, nil
+		}
 	}
 	pairs := call.Args[fixed:]
 	var findings []Finding
@@ -88,15 +101,11 @@ func (invalidLogrArgumentsRule) RunTypes(ctx *TypesContext, node ast.Node) ([]Fi
 			},
 		)
 	}
-	for index := 0; index < len(pairs); index += 2 {
+	for index := 0; index + 1 < len(pairs); index += 2 {
+		if !logrNonStringKey(ctx.Info().TypeOf(pairs[index])) {
+			continue
+		}
 		key := ctx.Info().TypeOf(pairs[index])
-		if key == nil || types.IsInterface(key) {
-			continue
-		}
-		if basic, ok := key.Underlying().(*types.Basic);
-			ok && basic.Info() & types.IsString != 0 {
-			continue
-		}
 		range_, err := ctx.Range(pairs[index])
 		if err != nil {
 			return nil, err
@@ -115,4 +124,18 @@ func (invalidLogrArgumentsRule) RunTypes(ctx *TypesContext, node ast.Node) ([]Fi
 		)
 	}
 	return findings, nil
+}
+
+// logrNonStringKey reports whether a key of the type can never hold a
+// plain string, which logr's sinks require: a type parameter or an
+// interface a string satisfies may, and any other type, a named string
+// type included, cannot.
+func logrNonStringKey(key types.Type) bool {
+	if _, parameter := types.Unalias(key).(*types.TypeParam); parameter || key == nil {
+		return false
+	}
+	if types.IsInterface(key) {
+		return !types.AssignableTo(types.Typ[types.String], key)
+	}
+	return !types.Identical(types.Default(key), types.Typ[types.String])
 }

@@ -40,6 +40,18 @@ type other struct{}
 
 func (other) Info(msg string, keysAndValues ...any) {}
 
+type Logger struct{}
+
+func (Logger) Info(msg string, keysAndValues ...any) {}
+
+type embedded struct{ logr.Logger }
+
+func pair() (string, any) { return "k", 1 }
+
+func triple() (error, string, any) { return nil, "m", 1 }
+
+func generic[K any](logger logr.Logger, key K) { logger.Info("generic", key, 1) }
+
 func logs(logger logr.Logger, err error, value any, extra []any) {
 	logger.Info("odd", "method")
 	logger.Error(err, "odd", "a", 1, "b")
@@ -47,7 +59,15 @@ func logs(logger logr.Logger, err error, value any, extra []any) {
 	logger.Info("number key", 1, "value")
 	logger.Error(err, "struct key", other{}, "value")
 	logger.Error(err, "interface key", err, "value")
-	logger.Info("fine", "a", 1, key("b"), 2, value, 3)
+	logger.Info("named key", key("b"), 2)
+	logr.Logger.Info(logger, "expression", "k")
+	logger.Info("odd int", "k", 1, 2)
+	embedded{logger}.Info("embedded", "k")
+	logger.Info("fine", "a", 1, value, 3)
+	logr.Logger.Info(logger, "expression fine", "k", 1)
+	logger.WithValues(pair())
+	logger.Error(triple())
+	Logger{}.Info("local", "odd")
 	logger.Info("spread", extra...)
 	logger.Info("none")
 	logger.Error(errors.New("x"), "pairs", "a", 1)
@@ -93,6 +113,36 @@ func TestInvalidLogrArgumentsReportsMalformedPairs(t *testing.T) {
 			"logr-non-string-key",
 			"argument in key position has type other, not string",
 		},
+		{
+			`logger.Error(err, "interface key", err, "value")`,
+			`err`,
+			"logr-non-string-key",
+			"argument in key position has type error, not string",
+		},
+		{
+			`logger.Info("named key", key("b"), 2)`,
+			`key("b")`,
+			"logr-non-string-key",
+			"argument in key position has type key, not string",
+		},
+		{
+			`logr.Logger.Info(logger, "expression", "k")`,
+			`"k"`,
+			"logr-odd-key-values",
+			"Info has an odd number of key and value arguments, so the last key has no value",
+		},
+		{
+			`logger.Info("odd int", "k", 1, 2)`,
+			`2`,
+			"logr-odd-key-values",
+			"Info has an odd number of key and value arguments, so the last key has no value",
+		},
+		{
+			`embedded{logger}.Info("embedded", "k")`,
+			`"k"`,
+			"logr-odd-key-values",
+			"Info has an odd number of key and value arguments, so the last key has no value",
+		},
 	}
 	if len(diagnostics) != len(want) {
 		t.Fatalf("diagnostics = %#v", diagnostics)
@@ -100,6 +150,9 @@ func TestInvalidLogrArgumentsReportsMalformedPairs(t *testing.T) {
 	for index, diagnostic := range diagnostics {
 		line := strings.Index(invalidLogrInput, want[index].line)
 		start := line + strings.LastIndex(want[index].line, want[index].target)
+		if want[index].target == "err" {
+			start = line + strings.Index(want[index].line, "err, \"value\"")
+		}
 		end := start + len(want[index].target)
 		if diagnostic.RuleID != "invalid-logr-arguments" ||
 			diagnostic.MessageKey != want[index].key ||
