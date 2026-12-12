@@ -242,6 +242,7 @@ the documented compatibility policy.
 - [invalid-directive](#invalid-directive)
 - [invalid-flag-name](#invalid-flag-name)
 - [invalid-listen-address](#invalid-listen-address)
+- [invalid-logr-arguments](#invalid-logr-arguments)
 - [invalid-random-bound](#invalid-random-bound)
 - [invalid-regexp](#invalid-regexp)
 - [invalid-slog-arguments](#invalid-slog-arguments)
@@ -15672,6 +15673,66 @@ http.ListenAndServe("localhost", handler)
 
 ```go
 http.ListenAndServe("localhost:8080", handler)
+```
+
+## invalid-logr-arguments
+
+detects malformed key and value lists passed to logr
+
+Why it matters: misaligned keys and values produce malformed logr records.
+
+logr's Info, Error and WithValues take alternating string keys and values after the message. An odd
+number of them leaves the last key without a value, and a key that is not a string, such as an error
+or a number in key position, shifts every pair after it, so the log record is malformed. The rule is
+adapted from golangci-lint's loggercheck for logr, and reports a call on a github.com/go-logr/logr
+Logger whose key and value list has an odd length, and each key whose static type can never hold a
+plain string: anything but string, an interface a string satisfies or a type parameter, so an error
+or a named string type in key position is reported, since logr's sinks render such keys as
+non-string keys.
+
+- Default severity: `warn`
+- Presets: `restriction`
+- Minimum Go: `1.25`
+- Analysis tier: types
+- Node interests: `call-expr`
+- Dependency syntax: not required
+- Effect facts: not required
+- Generated files: excluded
+- Type-error packages: excluded
+- Target matrix: union
+- Categories: `correctness`
+
+### Fixes
+
+None.
+
+### Configuration
+
+None.
+
+### Known limitations
+
+- A list passed with ..., or a call whose result spreads into several arguments, is not checked,
+  since the pairs are unknown; a key of type parameter type or of an interface a string satisfies,
+  such as any, is not checked either.
+- Only the Info, Error and WithValues methods of logr.Logger are checked, as in loggercheck; LogSink
+  implementations and other wrappers are not.
+- loggercheck's options to require inlined ASCII constant keys and to reject printf-style messages,
+  and its check for nil pointers whose element type is a fmt.Stringer, are not ported;
+  invalid-slog-arguments covers log/slog.
+
+### Example: Pair each key with a value
+
+**Incorrect**
+
+```go
+logger.Info("request", "method")
+```
+
+**Correct**
+
+```go
+logger.Info("request", "method", method)
 ```
 
 ## invalid-random-bound
