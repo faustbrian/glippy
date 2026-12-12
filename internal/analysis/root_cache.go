@@ -177,8 +177,9 @@ type packageRootReuse struct {
 	entryKeys []cache.Key
 }
 
-// rejectedRootEntry is a stored root group result that no longer decodes:
-// the group's key and the key the result was found under.
+// rejectedRootEntry names a root group the run that analyzes every root
+// stores again: one whose stored result no longer decodes, with the key it
+// was found under, or one the failed attempt analyzed, with no found key.
 type rejectedRootEntry struct {
 	group cache.Key
 	found cache.Key
@@ -295,28 +296,7 @@ func (r *packageRootReuse) merge(
 		return errors.New("a listed source changed during the run")
 	}
 	restored := make(map[string]bool)
-	// Every entry that no longer decodes is named, so the run that analyzes
-	// every root replaces each one.
-	var rejected []rejectedRootEntry
-	for index, entry := range r.entries {
-		if _, _, _, ok := c.decode(registry, selection, overlay, entry); !ok {
-			rejected = append(
-				rejected,
-				rejectedRootEntry{
-					group: r.entryGroups[index].key,
-					found: r.entryKeys[index],
-				},
-			)
-		}
-	}
-	if len(rejected) > 0 {
-		return &rootDecodeError{rejected: rejected}
-	}
-	for _, entry := range r.entries {
-		cached, _, stored, ok := c.decode(registry, selection, overlay, entry)
-		if !ok {
-			return errors.New("a reused root result no longer decodes")
-		}
+	merge := func(cached packageRunCore, stored packageRunCacheEntry) error {
 		// The entry was found under its listings as they are now; the
 		// run's result keeps them for the whole-run key.
 		for ruleID, listings := range stored.DirectoryReads {
@@ -353,6 +333,39 @@ func (r *packageRootReuse) merge(
 			restored[file.Path()] = true
 		}
 		core.abstentions = append(core.abstentions, cached.abstentions...)
+		return nil
+	}
+	// Every entry that no longer decodes is named, so the run that analyzes
+	// every root replaces each one; each entry is decoded once.
+	var rejected []rejectedRootEntry
+	var failed error
+	for index, entry := range r.entries {
+		cached, _, stored, ok := c.decode(registry, selection, overlay, entry)
+		if !ok {
+			rejected = append(
+				rejected,
+				rejectedRootEntry{
+					group: r.entryGroups[index].key,
+					found: r.entryKeys[index],
+				},
+			)
+			continue
+		}
+		if len(rejected) > 0 || failed != nil {
+			continue
+		}
+		failed = merge(cached, stored)
+	}
+	if len(rejected) > 0 {
+		// The groups the run analyzed are stored too, as they would have
+		// been.
+		for _, group := range r.misses {
+			rejected = append(rejected, rejectedRootEntry{group: group.key})
+		}
+		return &rootDecodeError{rejected: rejected}
+	}
+	if failed != nil {
+		return failed
 	}
 	// A file added to a reused root after the run was listed has no stored
 	// result.
@@ -691,7 +704,9 @@ func (c *packageRunCache) rejectedGroups(
 	groups := make(map[cache.Key]bool, len(rejected))
 	for _, entry := range rejected {
 		groups[entry.group] = true
-		c.reject(entry.found)
+		if entry.found != (cache.Key{}) {
+			c.reject(entry.found)
+		}
 	}
 	var result []packageRootGroup
 	for _, group := range c.roots.groups {
