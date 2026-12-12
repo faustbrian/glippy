@@ -28648,8 +28648,8 @@ A table-driven test lists its cases and loops over them. A table with one case a
 the loop without covering a second case; often the other cases were never written. A one-case table
 is correct and may grow, so the rule is in the restriction preset. It reports, in a _test.go file, a
 slice, array or map literal of struct cases, or pointers to them, whose loop runs over exactly one
-case, that a range loop with a value variable iterates directly or through a local variable used
-only by range loops and len or cap.
+case, written in the literal, that a range loop with a value variable iterates directly or through a
+local variable used only by range loops and len or cap.
 
 - Default severity: `warn`
 - Presets: `restriction`
