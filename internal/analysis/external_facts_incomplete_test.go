@@ -2,7 +2,9 @@ package analysis_test
 
 import (
 	"context"
+	"os"
 	"path/filepath"
+	"runtime"
 	"slices"
 	"strings"
 	"testing"
@@ -10,6 +12,7 @@ import (
 	goanalysis "golang.org/x/tools/go/analysis"
 
 	"github.com/faustbrian/glippy/internal/analysis"
+	"github.com/faustbrian/glippy/internal/cache"
 	"github.com/faustbrian/glippy/internal/rules"
 )
 
@@ -24,11 +27,68 @@ func TestRunPackagesRunsExternalFactRuleInProcessWhenGoVetIsIncomplete(t *testin
 	writeTypesFixture(t, filepath.Join(root, "go.mod"), "module example.com/incomplete\n\ngo 1.26.0\n")
 	writeTypesFixture(t, filepath.Join(root, "broken", "broken.go"), "package broken\n\nimport _ \"example.com/missing/pkg\"\n")
 	writeTypesFixture(t, filepath.Join(root, "healthy", "healthy.go"), "package healthy\n\nfunc run() {}\n")
+	// go vet vets only the test variant of a package whose test file
+	// fails; its own files still keep their findings.
+	writeTypesFixture(t, filepath.Join(root, "tested", "tested.go"), "package tested\n\nfunc run() {}\n")
+	writeTypesFixture(t, filepath.Join(root, "tested", "tested_test.go"), "package tested\n\nvar _ int = \"text\"\n")
+	assertIncompleteVetFallsBackInProcess(
+		t,
+		root,
+		nil,
+		[]string{"healthy.go: in-process finding", "tested.go: in-process finding"},
+		"./...",
+	)
+}
+
+// TestRunPackagesSkipsIllTypedCachedDependencyInProcess covers the same
+// fallback with the dependency fact cache on and a dependency, not a root,
+// whose function body has a type error: the metadata listing does not
+// type-check, so the dependency is keyed, yet the in-process pass skips it
+// and must not try to store facts it never produced.
+func TestRunPackagesSkipsIllTypedCachedDependencyInProcess(t *testing.T) {
+	t.Parallel()
+
+	root := t.TempDir()
+	writeTypesFixture(t, filepath.Join(root, "go.mod"), "module example.com/incomplete\n\ngo 1.26.0\n")
+	writeTypesFixture(t, filepath.Join(root, "lib", "lib.go"), "package lib\n\nfunc F() {\n\tvar x int = \"text\"\n\t_ = x\n}\n")
+	writeTypesFixture(t, filepath.Join(root, "app", "app.go"), "package app\n\nimport _ \"example.com/incomplete/lib\"\n")
+	writeTypesFixture(t, filepath.Join(root, "healthy", "healthy.go"), "package healthy\n\nfunc run() {}\n")
+	backdate(t, root)
+	store, err := cache.Open(filepath.Join(t.TempDir(), "cache"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(
+		func() {
+			if err := store.Close(); err != nil {
+				t.Error(err)
+			}
+		},
+	)
+	assertIncompleteVetFallsBackInProcess(
+		t,
+		root,
+		packageAnalyzerCacheOptions(store),
+		[]string{"healthy.go: in-process finding"},
+		"./app",
+		"./healthy",
+	)
+}
+
+func assertIncompleteVetFallsBackInProcess(
+	t *testing.T,
+	root string,
+	cacheOptions *analysis.PackageCacheOptions,
+	want []string,
+	patterns ...string,
+) {
+	t.Helper()
 	analyzer := &goanalysis.Analyzer{
 		Name: "externalfacts",
 		Doc: "runs through an exact external fact driver",
 		Run: func(pass *goanalysis.Pass) (any, error) {
-			if pass.Pkg.Path() == "example.com/incomplete/healthy" {
+			if pass.Pkg.Path() == "example.com/incomplete/healthy" ||
+				pass.Pkg.Path() == "example.com/incomplete/tested" {
 				pass.ReportRangef(pass.Files[0].Name, "in-process finding")
 			}
 			return nil, nil
@@ -67,11 +127,15 @@ func TestRunPackagesRunsExternalFactRuleInProcessWhenGoVetIsIncomplete(t *testin
 	result, err := analysis.RunPackages(
 		analysis.WithPackageFactAnalyzerRunner(context.Background(), runner),
 		registry,
-		analysis.RunOptions{Preset: rules.PresetCorrectness},
+		analysis.RunOptions{Preset: rules.PresetCorrectness, Cache: cacheOptions},
 		analysis.PackageLoadOptions{
 			Dir: root,
-			Patterns: []string{"./..."},
+			Patterns: patterns,
+			Tests: true,
 			ModuleMode: analysis.ModuleReadonly,
+			Env: append(os.Environ(), "CGO_ENABLED=0", "GOENV=off"),
+			GOOS: runtime.GOOS,
+			GOARCH: runtime.GOARCH,
 		},
 	)
 	if err != nil {
@@ -81,7 +145,7 @@ func TestRunPackagesRunsExternalFactRuleInProcessWhenGoVetIsIncomplete(t *testin
 		t.Fatalf("external runner requests = %d, want 1", requests)
 	}
 	if len(result.LoadDiagnostics) == 0 {
-		t.Fatal("the missing module produced no load diagnostic")
+		t.Fatal("the broken package produced no load diagnostic")
 	}
 	var found []string
 	for _, file := range result.Files {
@@ -91,7 +155,9 @@ func TestRunPackagesRunsExternalFactRuleInProcessWhenGoVetIsIncomplete(t *testin
 			}
 		}
 	}
-	if !slices.Equal(found, []string{"healthy.go: in-process finding"}) {
-		t.Fatalf("findings = %s, want only the healthy package's", strings.Join(found, "; "))
+	slices.Sort(found)
+	found = slices.Compact(found)
+	if !slices.Equal(found, want) {
+		t.Fatalf("findings = %s, want %s", strings.Join(found, "; "), strings.Join(want, "; "))
 	}
 }
