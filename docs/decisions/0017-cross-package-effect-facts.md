@@ -328,6 +328,32 @@ helper ended, and `http-response-body-not-closed` may report a value
 passed to a helper in a build-variant file that closes it. Declared
 contracts and library models still apply.
 
+On 2026-12-13 a configured `[[analysis.targets]]` matrix makes an
+exception; the active schema becomes 37 and the cache component
+`native-effects-v37`. Before the runs, each target loads its effect facts
+once and records, for every function its packages define in a
+build-variant or cgo file, the no-return, testing-skip, testing-failure,
+parameter, receiver, owned HTTP response and HTTP body facts the target
+derives. A fact survives only when every target that defines the
+function derives it with the same value, so it holds on every configured
+target. A target that analyzed the defining package, by package ID, but
+does not define the function cannot call it and adds no constraint; a
+target that did not analyze it, a differing signature, or a file selected
+by any term other than a GOOS or GOARCH name, `unix` or `cgo` drops the
+function, so a custom tag such as `integration`, which targets cannot
+enumerate, stays withheld. Each target's run reads its own loaded facts
+with the surviving facts added and does not load them again. Those facts
+reach direct callers and the no-return analysis the tiers repeat over the
+roots; facts the effect layers already derived for shared functions that
+call a variant function are not derived again, which loses reports but
+never adds a false one. A declared contract's parameter or receiver
+effect stays first. A withheld definition evaluated for the record reads
+other withheld variants as unknown. When the selected rules read no effect
+facts, or any target's facts fail to load, the runs keep withholding. The
+intersected facts join each target's rule identity, so a change to any
+target's variant source invalidates every target's cached results.
+Nilability summaries are not part of the exception.
+
 ## Alternatives
 
 - Load the complete dependency syntax closure with `packages.NeedDeps`:

@@ -144,6 +144,12 @@ constraint. No-op Close,
 writer-borrow and cleanup-managed facts are kept, because they only hide
 reports. Declared project contracts are unaffected.
 
+On 2026-12-13 a configured target matrix keeps those facts when every
+target that defines the function agrees on them (ADR 0017), and the
+representation advances to version 37 and `native-effects-v37`. A
+declared parameter or receiver effect still takes precedence over an
+agreed inferred one.
+
 Contract files are data only. They do not execute code, provide replacement Go
 types, load runtime plugins, or grant write authority. Syntax-only lint does
 not load type state because contracts are configured. External contracts use

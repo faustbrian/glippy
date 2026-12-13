@@ -53,6 +53,13 @@ type RunOptions struct {
 	Statistics *Statistics
 	Profiler PhaseProfiler
 	PackageSession *PackageSession
+	// TargetFacts holds the effect facts CollectTargetFacts loaded for this
+	// run's target, which the run reads instead of loading them again.
+	TargetFacts *TargetFacts
+	// VariantFacts holds the build-variant facts every target of a matrix
+	// agrees on, which the run adds to TargetFacts. It requires
+	// TargetFacts.
+	VariantFacts *VariantFacts
 	// analyzeEveryRoot keeps a run from reusing cached roots.
 	analyzeEveryRoot bool
 	// rejectedRoots names stored root group results an earlier attempt of

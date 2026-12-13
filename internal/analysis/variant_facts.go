@@ -2,12 +2,14 @@ package analysis
 
 import (
 	"fmt"
+	"slices"
 	"go/ast"
 	"go/build/constraint"
 	"go/types"
 	"maps"
 	"strings"
 
+	"github.com/faustbrian/glippy/internal/cache"
 	"github.com/faustbrian/glippy/internal/rules"
 	"golang.org/x/tools/go/packages"
 )
@@ -18,9 +20,10 @@ import (
 // targets' records into the facts every target agrees on.
 type VariantFacts struct {
 	functions map[string]*variantFunction
-	// packages holds the path of every package the target analyzed, so
-	// a function missing from functions is known not to be defined there
-	// only when its package is listed.
+	// packages holds the ID of every package the target analyzed, so a
+	// function missing from functions is known not to be defined there
+	// only when every package that defines it elsewhere is listed. IDs,
+	// unlike paths, tell a package from its test variant.
 	packages map[string]bool
 }
 
@@ -29,7 +32,8 @@ type VariantFacts struct {
 // and cgo, and the facts of each analysis that observed it.
 type variantFunction struct {
 	identity string
-	packagePath string
+	// packageIDs holds the IDs of the packages that define the function.
+	packageIDs map[string]bool
 	eligible bool
 	families map[variantFamily]map[variantAtom]struct{}
 }
@@ -82,7 +86,6 @@ func newVariantFacts() *VariantFacts {
 // differs between targets, or that some target defines in a file selected
 // by any other build term, keeps no facts either.
 func IntersectVariantFacts(targets ...*VariantFacts) (*VariantFacts, error) {
-	merged := newVariantFacts()
 	for index, target := range targets {
 		if target == nil {
 			return nil, fmt.Errorf(
@@ -90,6 +93,13 @@ func IntersectVariantFacts(targets ...*VariantFacts) (*VariantFacts, error) {
 				index,
 			)
 		}
+	}
+	return intersectVariantFacts(targets), nil
+}
+
+func intersectVariantFacts(targets []*VariantFacts) *VariantFacts {
+	merged := newVariantFacts()
+	for _, target := range targets {
 		for key, function := range target.functions {
 			existing := merged.functions[key]
 			if existing == nil {
@@ -99,6 +109,7 @@ func IntersectVariantFacts(targets ...*VariantFacts) (*VariantFacts, error) {
 			existing.eligible = existing.eligible &&
 				function.eligible &&
 				existing.identity == function.identity
+			maps.Copy(existing.packageIDs, function.packageIDs)
 			for family, atoms := range existing.families {
 				observed := function.families[family]
 				maps.DeleteFunc(
@@ -125,16 +136,21 @@ func IntersectVariantFacts(targets ...*VariantFacts) (*VariantFacts, error) {
 	maps.DeleteFunc(
 		merged.functions,
 		func(_ string, function *variantFunction) bool {
-			return !function.eligible || !merged.packages[function.packagePath]
+			for id := range function.packageIDs {
+				if !merged.packages[id] {
+					return true
+				}
+			}
+			return !function.eligible
 		},
 	)
-	return merged, nil
+	return merged
 }
 
 func (f *variantFunction) clone() *variantFunction {
 	cloned := &variantFunction{
 		identity: f.identity,
-		packagePath: f.packagePath,
+		packageIDs: maps.Clone(f.packageIDs),
 		eligible: f.eligible,
 		families: make(map[variantFamily]map[variantAtom]struct{}, len(f.families)),
 	}
@@ -152,7 +168,7 @@ func (v *VariantFacts) noteLayer(packages_ []*packages.Package) {
 		if pkg == nil || pkg.TypesInfo == nil {
 			continue
 		}
-		v.packages[pkg.PkgPath] = true
+		v.packages[pkg.ID] = true
 		for _, file := range pkg.Syntax {
 			variant, known := sourceVariant(pkg, file)
 			if known && variant == "" {
@@ -166,23 +182,24 @@ func (v *VariantFacts) noteLayer(packages_ []*packages.Package) {
 				}
 				if object, _ := pkg.TypesInfo.Defs[function.Name].(*types.Func);
 					object != nil {
-					v.note(object, eligible)
+					v.note(pkg.ID, object, eligible)
 				}
 			}
 		}
 	}
 }
 
-func (v *VariantFacts) note(function *types.Func, eligible bool) {
+func (v *VariantFacts) note(packageID string, function *types.Func, eligible bool) {
 	key := variantFunctionKey(function)
 	identity := stableFunctionIdentity(function)
 	if existing := v.functions[key]; existing != nil {
 		existing.eligible = existing.eligible && eligible && existing.identity == identity
+		existing.packageIDs[packageID] = true
 		return
 	}
 	v.functions[key] = &variantFunction{
 		identity: identity,
-		packagePath: function.Pkg().Path(),
+		packageIDs: map[string]bool{packageID: true},
 		eligible: eligible,
 		families: make(map[variantFamily]map[variantAtom]struct{}),
 	}
@@ -344,5 +361,68 @@ func (v *VariantFacts) observeHTTPResponseResults(analysis *httpResponseResultAn
 			atoms = append(atoms, variantAtom{kind: variantHTTPResponse, index: result})
 		}
 		v.observe(definition.function, variantHTTPResponseFamily, atoms...)
+	}
+}
+
+// digest identifies the record's facts, which key every run that reads
+// them.
+func (v *VariantFacts) digest() cache.Digest {
+	lines := make([]string, 0, len(v.functions))
+	for key, function := range v.functions {
+		for _, atoms := range function.families {
+			for atom := range atoms {
+				lines = append(
+					lines,
+					fmt.Sprintf("%s\x00%s\x00%v", key, function.identity, atom),
+				)
+			}
+		}
+	}
+	slices.Sort(lines)
+	return cache.DigestOf([]byte(strings.Join(lines, "\n")))
+}
+
+// addVariantFacts adds the facts every target agrees on to a target's own
+// facts. A contract's parameter or receiver effect stays first.
+func (f *nativeEffectFacts) addVariantFacts(variants *VariantFacts) {
+	for _, function := range variants.functions {
+		identity := function.identity
+		for _, atoms := range function.families {
+			for atom := range atoms {
+				f.addVariantAtom(identity, atom)
+			}
+		}
+	}
+}
+
+func (f *nativeEffectFacts) addVariantAtom(identity string, atom variantAtom) {
+	switch atom.kind {
+	case variantNoReturn:
+		f.noReturns[identity] = struct{}{}
+	case variantTestingSkip:
+		f.testingSkips[identity] = struct{}{}
+	case variantTestingFailure:
+		f.testingFailures[identity] = struct{}{}
+	case variantParameter:
+		if f.parameters[identity] == nil {
+			f.parameters[identity] = make(map[int]rules.ParameterEffectSummary)
+		}
+		if _, configured := f.parameters[identity][atom.index]; !configured {
+			f.parameters[identity][atom.index] = atom.parameter
+		}
+	case variantReceiver:
+		if _, configured := f.receivers[identity]; !configured {
+			f.receivers[identity] = atom.parameter
+		}
+	case variantHTTPBody:
+		if f.httpBodies[identity] == nil {
+			f.httpBodies[identity] = make(map[int]rules.HTTPBodyEffect)
+		}
+		f.httpBodies[identity][atom.index] = atom.body
+	case variantHTTPResponse:
+		if f.httpResponses[identity] == nil {
+			f.httpResponses[identity] = make(map[int]struct{})
+		}
+		f.httpResponses[identity][atom.index] = struct{}{}
 	}
 }

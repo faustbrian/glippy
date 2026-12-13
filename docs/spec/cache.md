@@ -164,7 +164,7 @@ loaded-graph input.
 Every native entry MUST include the `nilability-models-v1` component, the
 SHA-256 digest of the paths and bytes of the library nilability model files
 embedded in the binary, so an entry computed with different models never
-hits. An effect-aware native entry MUST include the `native-effects-v36` component.
+hits. An effect-aware native entry MUST include the `native-effects-v37` component.
 Its digest binds the effect schema version, canonically ordered no-return
 identities, testing-skip identities, testing-failure identities, and every
 exported parameter-effect identity, parameter index,
@@ -242,6 +242,16 @@ tags, and cgo selection remain independent key inputs for each load. A warm
 entry from one target MUST NOT satisfy another target unless every target field
 is identical, which configuration rejects as a duplicate. Statistics aggregate
 lookups, hits, misses, invalidations, and writes across the complete matrix.
+
+When the selected rules read effect facts, a matrix first loads each
+target's effect facts and intersects the facts its build-variant functions
+derive (ADR 0017). Each target's run then reads its own loaded facts with
+the intersected facts added, so the SHA-256 digest of the intersected facts,
+over their canonically ordered function keys, identities and facts, MUST be
+part of the rule identity that keys the target's whole-run, root and syntax
+entries. A change in any target's build-variant source therefore invalidates
+every target's entries, and the effect loads run even when every target's
+whole-run entry then hits.
 
 Persistent object identity is the owning package path plus the canonical
 x/tools `objectpath`. It is proven across independent type checks for package

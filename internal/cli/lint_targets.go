@@ -38,11 +38,10 @@ func runLintTargets(
 			return targets[left].ID() < targets[right].ID()
 		},
 	)
-	var combined analysis.PackageResult
-	var matrixErr error
-	for _, target := range targets {
-		selected := task
-		selected.options.buildSelection = config.Analysis{
+	tasks := make([]lintPackageTask, len(targets))
+	for index, target := range targets {
+		tasks[index] = task
+		tasks[index].options.buildSelection = config.Analysis{
 			BuildTags: slices.Clone(target.BuildTags),
 			GOOS: target.GOOS,
 			GOARCH: target.GOARCH,
@@ -50,6 +49,16 @@ func runLintTargets(
 			ContractFiles: slices.Clone(task.options.buildSelection.ContractFiles),
 			Contracts: task.options.buildSelection.Contracts,
 		}
+	}
+	if err := shareTargetVariantFacts(ctx, registry, tasks); err != nil {
+		return analysis.PackageResult{}, err
+	}
+	var combined analysis.PackageResult
+	var matrixErr error
+	for index, target := range targets {
+		selected := tasks[index]
+		// The run owns its target's facts from here on.
+		tasks[index] = lintPackageTask{}
 		result, analysisErr := runPackageAnalysis(ctx, registry, selected)
 		var targetErr error
 		combined, targetErr = mergeLintTargetResult(
@@ -73,6 +82,40 @@ func runLintTargets(
 		omitUnprovenMatrixUnusedSuppressions(&combined)
 	}
 	return combined, matrixErr
+}
+
+// shareTargetVariantFacts loads each target's effect facts and gives every
+// run them with the build-variant facts all targets agree on (ADR 0017).
+// When the rules read no effect facts, or a target's facts fail to load,
+// the runs load their own facts and keep withholding build-variant facts;
+// such a target's own run reports its failure.
+func shareTargetVariantFacts(
+	ctx context.Context,
+	registry *rules.Registry,
+	tasks []lintPackageTask,
+) error {
+	collected := make([]*analysis.TargetFacts, len(tasks))
+	for index, task := range tasks {
+		facts, err := analysis.CollectTargetFacts(
+			ctx,
+			registry,
+			task.options.analysis,
+			packageLoadOptions(task, nil),
+		)
+		if contextErr := ctx.Err(); contextErr != nil {
+			return contextErr
+		}
+		if err != nil || facts == nil {
+			return nil
+		}
+		collected[index] = facts
+	}
+	merged := analysis.IntersectTargetFacts(collected)
+	for index := range tasks {
+		tasks[index].options.analysis.TargetFacts = collected[index]
+		tasks[index].options.analysis.VariantFacts = merged
+	}
+	return nil
 }
 
 // intersectTargetMatrixFindings drops the findings of rules that merge a

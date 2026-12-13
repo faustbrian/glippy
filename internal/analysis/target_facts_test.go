@@ -1,0 +1,289 @@
+package analysis
+
+import (
+	"context"
+	"go/types"
+	"os"
+	"testing"
+
+	"golang.org/x/tools/go/packages"
+
+	"github.com/faustbrian/glippy/internal/rules"
+)
+
+// newVariantTargetRegistry registers a control-flow rule that reads
+// effect facts and one that does not.
+func newVariantTargetRegistry(t *testing.T) *rules.Registry {
+	t.Helper()
+	effect := rules.Metadata{
+		ID: "effect-cache",
+		Summary: "consumes imported effects",
+		Documentation: "Full effect-aware rule documentation.",
+		DefaultSeverity: rules.SeverityWarn,
+		Presets: []rules.Preset{rules.PresetCorrectness},
+		MinimumGoVersion: "1.22",
+		Requirement: rules.RequireControlFlow,
+		RequiresEffectFacts: true,
+		Categories: []rules.Category{rules.CategoryCorrectness},
+		Examples: []rules.Example{{Incorrect: "bad()", Correct: "good()"}},
+	}
+	plain := effect
+	plain.ID = "plain-cache"
+	plain.RequiresEffectFacts = false
+	registry, err := rules.NewRegistry(
+		nativeCacheControlFlowRule{metadata: effect},
+		nativeCacheControlFlowRule{metadata: plain},
+	)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return registry
+}
+
+// variantTargetModule writes a module whose Exit never returns on linux
+// and darwin, and whose shared Run calls it.
+func variantTargetModule(t *testing.T) string {
+	t.Helper()
+	exits := "package fixture\nimport \"os\"\nfunc Exit() { os.Exit(1) }\n"
+	return writeBuildVariantModule(
+		t,
+		map[string]string{
+			"go.mod": "module example.com/fixture\n\ngo 1.22\n",
+			"shared.go": "package fixture\nfunc Run() { Exit() }\n",
+			"exit_linux.go": exits,
+			"exit_darwin.go": exits,
+		},
+	)
+}
+
+func collectVariantTarget(t *testing.T, root, goos string, only ...string) *TargetFacts {
+	t.Helper()
+	facts, err := CollectTargetFacts(
+		context.Background(),
+		newVariantTargetRegistry(t),
+		RunOptions{Preset: rules.PresetCorrectness, Only: only},
+		PackageLoadOptions{
+			Dir: root,
+			Patterns: []string{"./..."},
+			GOOS: goos,
+			GOARCH: "amd64",
+		},
+	)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return facts
+}
+
+func TestCollectTargetFactsSharesAgreeingFacts(t *testing.T) {
+	t.Parallel()
+
+	root := variantTargetModule(t)
+	linux := collectVariantTarget(t, root, "linux", "effect-cache")
+	darwin := collectVariantTarget(t, root, "darwin", "effect-cache")
+	merged := IntersectTargetFacts([]*TargetFacts{linux, darwin})
+	checkVariantKinds(t, merged, map[string][]variantAtomKind{"Exit": {variantNoReturn}})
+	options, err := linux.use(merged, linux.options)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if options.effectFacts != linux.effects ||
+		!linux.effects.noReturn(
+			merged.functions["example.com/fixture.Exit"].object(t, root),
+		) {
+		t.Error("the run does not read the shared no-return fact")
+	}
+	// Rules that read no effect facts collect nothing.
+	if facts := collectVariantTarget(t, root, "linux", "plain-cache"); facts != nil {
+		t.Error("a run without effect rules collected target facts")
+	}
+}
+
+// object returns a function of the fixture module carrying the record's
+// identity, as a run's load would type-check it.
+func (f *variantFunction) object(t *testing.T, root string) *types.Func {
+	t.Helper()
+	loaded, err := packages.Load(
+		&packages.Config{
+			Mode: packages.LoadAllSyntax,
+			Dir: root,
+			Env: append(os.Environ(), "GOOS=linux"),
+		},
+		".",
+	)
+	if err != nil || len(loaded) != 1 {
+		t.Fatalf("load %s: %v", root, err)
+	}
+	function := loaded[0].Types.Scope().Lookup("Exit").(*types.Func)
+	if stableFunctionIdentity(function) != f.identity {
+		t.Fatalf("identity %q, want %q", stableFunctionIdentity(function), f.identity)
+	}
+	return function
+}
+
+func TestTargetFactsRejectMismatchedUse(t *testing.T) {
+	t.Parallel()
+
+	root := variantTargetModule(t)
+	linux := collectVariantTarget(t, root, "linux", "effect-cache")
+	merged := IntersectTargetFacts([]*TargetFacts{linux})
+	other := clonePackageLoadOptions(linux.options)
+	other.GOOS = "darwin"
+	var missing *TargetFacts
+	for name, use := range
+		map[string]func() (
+			PackageLoadOptions,
+			error,
+		){
+			"variants without target facts": func() (PackageLoadOptions, error) {
+				return missing.use(merged, linux.options)
+			},
+			"target facts without variants": func() (PackageLoadOptions, error) {
+				return linux.use(nil, linux.options)
+			},
+			"another selection": func() (PackageLoadOptions, error) {
+				return linux.use(merged, other)
+			},
+		} {
+		if _, err := use(); err == nil {
+			t.Errorf("%s accepted", name)
+		}
+	}
+	if _, err := missing.use(nil, other); err != nil {
+		t.Errorf("a run without a matrix: %v", err)
+	}
+	_, err := RunPackages(
+		context.Background(),
+		newVariantTargetRegistry(t),
+		RunOptions{
+			Preset: rules.PresetCorrectness,
+			Only: []string{"effect-cache"},
+			VariantFacts: merged,
+		},
+		PackageLoadOptions{Dir: root, Patterns: []string{"./..."}},
+	)
+	if err == nil {
+		t.Error("a run took variant facts without its target facts")
+	}
+}
+
+func TestCollectTargetFactsRejectsSessionsAndBadLoads(t *testing.T) {
+	t.Parallel()
+
+	registry := newVariantTargetRegistry(t)
+	root := variantTargetModule(t)
+	for name, test := range
+		map[string]struct {
+			run RunOptions
+			dir string
+		}{
+			"session": {
+				RunOptions{
+					Preset: rules.PresetCorrectness,
+					PackageSession: &PackageSession{},
+				},
+				root,
+			},
+			"conflicting presets": {
+				RunOptions{
+					Preset: rules.PresetCorrectness,
+					Presets: []rules.Preset{rules.PresetCorrectness},
+				},
+				root,
+			},
+			"unknown rule": {
+				RunOptions{
+					Preset: rules.PresetCorrectness,
+					Only: []string{"no-such-rule"},
+				},
+				root,
+			},
+			"missing directory": {
+				RunOptions{
+					Preset: rules.PresetCorrectness,
+					Only: []string{"effect-cache"},
+				},
+				root + "/missing",
+			},
+		} {
+		_, err := CollectTargetFacts(
+			context.Background(),
+			registry,
+			test.run,
+			PackageLoadOptions{Dir: test.dir, Patterns: []string{"./..."}},
+		)
+		if err == nil {
+			t.Errorf("%s: collected", name)
+		}
+	}
+}
+
+func TestVariantFactsDigestFollowsFacts(t *testing.T) {
+	t.Parallel()
+
+	record := func(observed variantObservations) *VariantFacts {
+		return variantFixtureRecord(t, "exit_linux.go", observed)
+	}
+	agreeing := record(variantAgreeing).digest()
+	if agreeing != record(variantAgreeing).digest() {
+		t.Error("equal records digest differently")
+	}
+	if agreeing == record(nil).digest() {
+		t.Error("records with different facts digest alike")
+	}
+}
+
+func TestAddVariantFactsKeepsContracts(t *testing.T) {
+	t.Parallel()
+
+	package_ := variantTargetPackage(
+		t,
+		map[string]string{
+			"shared.go": variantSharedFixture,
+			"exit_linux.go": variantFixtureSource,
+		},
+	)
+	exit := variantFixtureFunction(package_, "Exit")
+	shut := variantFixtureFunction(package_, "nop.Shut")
+	facts := newNativeEffectFacts()
+	configured := rules.ParameterEffectSummary{Known: true, Kinds: rules.ParameterEffectClose}
+	facts.parameters[stableFunctionIdentity(exit)] = map[int]rules.ParameterEffectSummary{
+		0: configured,
+	}
+	facts.receivers[stableFunctionIdentity(shut)] = configured
+	variants := newVariantFacts()
+	observeVariantPackage(variants, package_, variantAgreeing)
+	facts.addVariantFacts(variants)
+	checks := map[string]bool{
+		"no return": facts.noReturn(exit),
+		"testing skip": facts.testingSkip(exit),
+		"contract parameter": facts.ParameterEffect(exit, 0) == configured,
+		"contract receiver": facts.ReceiverEffect(shut) == configured,
+		"http body": facts.HTTPBodyEffect(exit, 0) == rules.HTTPBodyEnded,
+		"http response": facts.OwnedHTTPResponseResult(exit, 0),
+	}
+	for name, holds := range checks {
+		if !holds {
+			t.Errorf("%s fact missing", name)
+		}
+	}
+	// Without a contract the agreed parameter and receiver effects apply.
+	facts = newNativeEffectFacts()
+	facts.addVariantFacts(variants)
+	if facts.ParameterEffect(exit, 0) != variantClosesAtom.parameter ||
+		facts.ReceiverEffect(shut) != variantReceiverAtom.parameter {
+		t.Error("agreed parameter or receiver effect missing")
+	}
+	failure := newVariantFacts()
+	observeVariantPackage(
+		failure,
+		package_,
+		variantObservations{
+			"Exit": {variantNoReturnFamily: {variantNoReturnAtom, variantFailureAtom}},
+		},
+	)
+	facts.addVariantFacts(failure)
+	if !facts.testingFailure(exit) {
+		t.Error("testing failure fact missing")
+	}
+}
