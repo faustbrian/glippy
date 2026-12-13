@@ -148,3 +148,49 @@ widening. The rule now treats a nil `Body` like a nil response, and the
 `nilBody` and `nilBodyLater` fixtures reproduce both shapes without a
 finding. No other module reported a finding, and no finding came from a
 returned, stored or passed response.
+
+## 2026-12-13 Helper And Transport Ownership
+
+This change closes the helper and transport shapes that the
+standard-library audit deferred. The parameter-effect fact now says what
+a helper does to the body of a `*http.Response` parameter. A helper ends
+the body when it calls `Body.Close`, defers it, or passes the body or
+the response to a helper that closes or takes it over on every path. It
+borrows the body when it only reads `Body`, other fields, or the
+`Cookies`, `Location` and `ProtoAtLeast` methods. Any other use makes
+the fact unknown: replacing or aliasing `Body`, copying the response or
+taking its address, calling another method such as `Write`, or passing
+the response where a parameter of another type expects it.
+
+At the caller, passing the response to a helper whose fact closes or
+hands on the body on every normally returning path completes the
+obligation. Passing it to a helper that borrows it on every path leaves
+the obligation open. Every other call still takes over the response,
+including a helper that closes the body on some paths only, so a status
+check that closes the body before returning an error does not report the
+caller. The owned-response fact uses the same borrow proof, so a wrapper
+that logs the response through a borrowing helper before returning it
+now passes its obligation to the caller.
+
+The RoundTrip method declared on `*http.Transport` is an acquisition
+like `Client.Do`, and a middleware RoundTrip that returns its base
+transport's result gets the owned-response fact. RoundTrip through an
+`http.RoundTripper` interface is not tracked, because a test double or a
+transport that builds a fresh response may stand behind it.
+
+A body passed into a variadic parameter is judged by its element type
+alone. The parameter-effect fact does not follow slice elements, so a
+helper that closes its variadic bodies in a range loop was recorded as a
+borrow and its caller was reported. The fixture `closedByVariadic`
+reproduced that false positive; the earlier `passBodyVariadic` fixture,
+a no-op variadic helper, is now a hand-off and no longer reported.
+
+The fixtures in `TestHTTPResponseBodyNotClosedFollowsResponseHelpers`
+cover closing helpers, a deferred close, helper chains, a body helper, a
+local helper, near misses that close on one path or only when the
+response is not nil, helpers that read or log without closing, every
+unknown use listed above, `*http.Transport` and interface RoundTrip, a
+middleware over an interface, a transport that returns a fresh response,
+and wrappers. The meaning of the parameter-effect and owned-response
+facts changed, so the cache component is now `native-effects-v34`. No
+corpus or hit run was made for this change.

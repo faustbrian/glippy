@@ -271,6 +271,15 @@ are non-nil whenever that error is nil, so a caller that checks the
 error can rely on them. The nilability fact schema becomes 10, the
 active schema 33 and the cache component `native-effects-v33`.
 
+The 2026-12-13 response-helper refinement advances the active schema to
+34 and the cache component to `native-effects-v34`. The parameter
+summary of a `*http.Response` parameter now follows its body:
+`Body.Close` and a helper that ends the body on every path close it,
+reads borrow it, and any other use of the body or the response is
+unknown. The owned-response fact accepts a call whose `*http.Response`
+parameter borrows the body on every path, and the RoundTrip method of
+`*http.Transport` is an acquisition.
+
 ## Alternatives
 
 - Load the complete dependency syntax closure with `packages.NeedDeps`:

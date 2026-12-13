@@ -27,7 +27,7 @@ amd64 and arm64.
 | HTTP | local values with `Close() error` | Retain `resource-not-closed` | The conservative general ownership rule covers direct call results whose own static type has `Close() error`; `*http.Response` itself does not satisfy that contract. |
 | HTTP | direct response-body ownership | Admit `http-response-body-not-closed` | The CFG rule recognizes exact package and Client acquisitions after a successful error guard, distinguishes body consumption from closer-typed ownership transfer, and reports partial cleanup and reassignment. |
 | HTTP | noncanonical direct header keys | Admit `http-canonical-header-key` | Constant direct map access bypasses method canonicalization; public fixes and Staticcheck SA1008 establish the defect and exception boundary. |
-| HTTP | interprocedural response-body ownership | Defer | Proving cleanup through arbitrary helpers, middleware, body replacement, and custom transports still needs effect facts beyond the admitted local contract. |
+| HTTP | interprocedural response-body ownership | Partly admitted 2026-12-13 | Returned responses, body and response helpers, and `*http.Transport` RoundTrip are followed through effect facts; interface RoundTrip, dynamic calls and body replacement stay boundaries, see the dated section below. |
 | atomic | update result assigned back through the same pointer | Retain adapted `atomic-update-assignment` | The standard atomic analyzer proves the second non-atomic write and resulting race hazard. |
 | atomic | 64-bit alignment on 32-bit targets | Defer outside v0.2 support | Staticcheck SA1027 is target-sensitive and applies to 32-bit architectures, while Glippy v0.2 supports amd64 and arm64 runtimes only. Revisit if 32-bit analysis targets are admitted. |
 | atomic | typed wrapper analogues | Reject as currently redundant | `atomic.Int64`, `atomic.Uint64`, and related wrapper methods return scalar values, so the legacy pointer double-write shape does not type-check as an assignment back to the wrapper. Other ignored-return patterns can be intentional. |
@@ -50,3 +50,53 @@ Revisit when a supported Go release changes one of these API contracts, when
 Glippy adds 32-bit runtime or analysis support, or when dogfood supplies a
 repeatable HTTP ownership defect that package facts can prove without guessing
 transfer semantics.
+
+## 2026-12-13 Interprocedural Response-Body Ownership
+
+The deferred row is now partly admitted to
+`http-response-body-not-closed`. Two of its four shapes were already
+closed before this change. A function that returns a response it
+acquired is followed through the owned-response fact since 2026-12-07,
+and a helper that receives `Body` as an `io.ReadCloser` and closes it on
+every path completes the obligation through the parameter-effect fact.
+
+Helpers that receive the `*http.Response` itself are now followed too.
+The parameter-effect fact of a `*http.Response` parameter records what
+the helper does to the body: `Body.Close`, including a deferred one, or
+a helper that closes or takes over the body on every path ends it, while
+reads of `Body`, other fields, and the `Cookies`, `Location` and
+`ProtoAtLeast` methods borrow it. Any other use makes the fact unknown,
+so the caller treats the call as a hand-off. That covers replacing or
+aliasing `Body`, copying the response, taking its address, other methods
+such as `Write`, which closes the body on some paths only, and passing
+the response to a parameter of another type.
+
+The caller completes its obligation only when the helper closes or hands
+on the body on every normally returning path. A helper that only borrows
+on every path leaves the obligation open, so the caller is reported. A
+helper that closes on some paths only is not trusted either way: a
+status check that closes the body before returning an error is common,
+and treating it as a borrow would report the caller's correct error
+return.
+
+The RoundTrip method declared on `*http.Transport` is now an
+acquisition, with the same contract as `Client.Do`. A middleware or
+custom transport is followed only through the owned-response fact, so a
+RoundTrip that returns its `*http.Transport` base's result is followed
+and one that builds a fresh response is not. RoundTrip through an
+`http.RoundTripper` interface stays untracked. The contract asks the
+caller to close the body, but a test double or a fresh response may
+stand behind the interface, and nothing at the call site tells them
+apart.
+
+While adding fixtures, a body passed to a variadic helper that closes
+its arguments in a range loop was reported. The parameter-effect fact
+does not follow the elements of a slice, so it records such a helper as
+a borrow. A body passed into a variadic parameter is now judged by its
+element type alone, as an unknown helper is. The no-op variadic helper
+that the original fixture reported is now a hand-off.
+
+Two shapes stay boundaries. Responses from function values and other
+dynamic calls are not tracked, and a body replaced in place is not
+followed, because nothing proves that the replacement closes the
+original body.

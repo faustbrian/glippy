@@ -12596,12 +12596,13 @@ Why it matters: an unclosed response body leaks the connection and prevents its 
 A successful net/http client request returns a response whose Body must be closed. A locally owned
 response that reaches a normal return without closing or conservatively transferring its body can
 leak connections and prevent transport reuse. This rule follows responses from net/http package and
-Client request functions, and from functions in the selected local-source modules whose effect facts
-prove that they return such a response with its body still open, through the shared control-flow
-graph from the acquisition onwards. A branch on which the request error is non-nil or the response
-is nil carries no obligation, wherever the check appears, because net/http returns a nil response,
-or one whose body is already closed, with any error. Versioned selected local-source module effects
-decide what helpers do with a body passed to them.
+Client request functions and the RoundTrip method of *http.Transport, and from functions in the
+selected local-source modules whose effect facts prove that they return such a response with its
+body still open, through the shared control-flow graph from the acquisition onwards. A branch on
+which the request error is non-nil or the response is nil carries no obligation, wherever the check
+appears, because net/http returns a nil response, or one whose body is already closed, with any
+error. Versioned selected local-source module effects decide what helpers do with a response or a
+body passed to them.
 
 - Default severity: `warn`
 - Presets: `suspicious`
@@ -12628,31 +12629,43 @@ None.
 - Taking the value's address, as in cleanup(&value) or p := &value, hands it off, without checking
   what the holder of the pointer does, except as a formatting argument.
 - Responses are recognized from net/http Get, Head, Post, and PostForm functions, Client.Do, Get,
-  Head, Post, and PostForm methods, and statically resolved functions and methods whose
-  owned-response fact holds, bound by an assignment or by any specification of a local var
-  declaration, including declarations with several specifications. Parallel multi-expression
-  assignments such as a, b := f(), g() remain conservative, and a response assigned to a parameter,
-  named result or package variable is handed on.
+  Head, Post, and PostForm methods, the RoundTrip method of *http.Transport, and statically resolved
+  functions and methods whose owned-response fact holds, bound by an assignment or by any
+  specification of a local var declaration, including declarations with several specifications.
+  Parallel multi-expression assignments such as a, b := f(), g() remain conservative, and a response
+  assigned to a parameter, named result or package variable is handed on.
 - A function's result has the owned-response fact when every explicit return yields nil, a
   recognized acquisition, or a local bound once to one beside only nil errors, the local is used
-  otherwise only for field reads, nil comparisons and formatting, and no use of its Body, no method
-  call on it, no other call receiving it, and no defer, go statement or function literal mentioning
-  it can reach a return that yields it. A result whose name a defer or function literal mentions,
-  bare returns of named results, recursion, interface dispatch, function values and helpers outside
-  the selected modules do not have the fact, so their callers are not checked.
+  otherwise only for field reads, nil comparisons, formatting and calls whose *http.Response
+  parameter provably borrows it, and no use of its Body, no method call on it, no other call
+  receiving it, and no defer, go statement or function literal mentioning it can reach a return that
+  yields it. A result whose name a defer or function literal mentions, bare returns of named
+  results, recursion, interface dispatch, function values and helpers outside the selected modules
+  do not have the fact, so their callers are not checked.
 - The request error may be checked anywhere after the call, but on every path its first read must be
   an if condition that only compares it with nil; an error read first by errors.Is, os.IsTimeout, a
   switch case or any other expression leaves the acquisition untracked, while a discarded error does
   not. A condition proves failure through err != nil, response == nil or response.Body == nil,
   combined with &&, || and !, only while err still holds the acquisition's error on every path to
   it.
-- Returning, passing, sending, storing, or capturing the response transfers ownership. A body
-  argument transfers ownership only when the destination parameter itself has Close() error; passing
-  Body as an io.Reader does not discharge the obligation.
+- Returning, sending, storing, or capturing the response transfers ownership. A body argument
+  transfers ownership only when the destination parameter itself has Close() error; passing Body as
+  an io.Reader does not discharge the obligation. A body passed into a variadic parameter is judged
+  by its element type alone, because a summary does not follow the slice's elements.
+- Passing the response to a statically resolved selected-module function completes the obligation
+  when the *http.Response parameter's summary closes or hands on the body on every normally
+  returning path, and leaves it open when the helper only reads the body, fields, Cookies, Location
+  or ProtoAtLeast on every path. Any other destination takes over the response: a helper that closes
+  the body on some paths only, replaces or aliases Body, copies the response or takes its address,
+  calls another method such as Write, or hands the response to a parameter of another type, and also
+  a parameter of another type, a function value or a dynamic call at the caller.
 - A statically resolved helper in a selected local-source module that provably borrows Body leaves
   the obligation open; guaranteed closure or transfer must cover every normally returning helper
   path.
-- Responses from RoundTrip, middleware and other dynamic calls are not tracked.
+- RoundTrip through an http.RoundTripper interface, function values and other dynamic calls are not
+  tracked, because a test double or a transport that builds a fresh response may stand behind them;
+  a middleware or custom transport is followed only through the owned-response fact, as when its
+  RoundTrip returns the result of a *http.Transport.
 - Passing the response or its Body to a fmt function, or as an any-typed argument of a log or
   log/slog function or method, only formats it and leaves the obligation open.
 - Generated files and packages with type errors are excluded.

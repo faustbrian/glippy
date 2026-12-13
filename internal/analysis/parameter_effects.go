@@ -351,6 +351,12 @@ func (a *parameterEffectAnalysis) parameterNodeEffect(
 		ok && expressionUsesObjectForEffects(info, asynchronous.Call, parameter) {
 		return rules.ParameterEffectTransfer, rules.ParameterEffectTransfer, 0, false
 	}
+	if rules.HTTPResponsePointer(parameter.Type()) {
+		effect, ambiguous := a.httpResponseParameterNodeEffect(info, node, parameter)
+		if ambiguous || effect != 0 {
+			return effect, effect, 0, ambiguous
+		}
+	}
 	var effect rules.ParameterEffectKind
 	var guaranteed rules.ParameterEffectKind
 	var partial rules.ParameterEffectKind
