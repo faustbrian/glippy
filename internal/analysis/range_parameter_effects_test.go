@@ -147,7 +147,10 @@ func rangeFunc(sequence func(func(io.Closer) bool)) {
 }
 type closerList []io.Closer
 
-func (list *closerList) reset() { *list = nil }
+// reset hands its receiver to a helper so that its own summary stays a
+// borrow; only the range guard then sees that it may rebind the list.
+func (list *closerList) reset() { clearList(list) }
+func clearList(list *closerList) { *list = nil }
 func closeReset(closers closerList) {
 	closers.reset()
 	for _, closer := range closers { _ = closer.Close() }

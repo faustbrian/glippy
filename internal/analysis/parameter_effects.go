@@ -5,6 +5,7 @@ import (
 	"go/ast"
 	"go/token"
 	"go/types"
+	"slices"
 
 	"github.com/faustbrian/glippy/internal/rules"
 	"golang.org/x/tools/go/cfg"
@@ -242,14 +243,106 @@ func (a *parameterEffectAnalysis) buildReceiver(
 		definition.receiverStarted = false
 	}()
 
-	definition.receiver = a.summarizeParameter(
-		a.graphFor(definition),
-		definition.info,
-		definition.signature.Recv(),
-		true,
-	)
+	receiver := definition.signature.Recv()
+	definition.receiver = rules.ParameterEffectSummary{
+		Known: true,
+		Always: true,
+		Kinds: rules.ParameterEffectTransfer,
+		GuaranteedKinds: rules.ParameterEffectTransfer,
+	}
+	if receiverUsesFollowed(definition.info, definition.body, receiver) {
+		definition.receiver = a.summarizeParameter(
+			a.graphFor(definition),
+			definition.info,
+			receiver,
+			true,
+		)
+	}
 	definition.receiverBuilt = true
 	return definition.receiver
+}
+
+// receiverUsesFollowed reports whether every use of a receiver is one the
+// summary follows. Any other use, such as a method value,
+// a copy into an interface or another variable, or its address, may end
+// the receiver under another name, so the receiver is handed off: callers
+// read an unknown receiver summary as no effect at all.
+func receiverUsesFollowed(info *types.Info, body *ast.BlockStmt, receiver types.Object) bool {
+	followed := true
+	ast.PreorderStack(
+		body,
+		nil,
+		func(node ast.Node, stack []ast.Node) bool {
+			if identifier, ok := node.(*ast.Ident);
+				ok && info.Uses[identifier] == receiver {
+				followed = receiverUseFollowed(info, identifier, stack)
+			}
+			return followed
+		},
+	)
+	return followed
+}
+
+// receiverUseFollowed accepts a field read, a method call that cannot take
+// the receiver's address, an argument of a statically resolved call, a
+// comparison, a return, a send, a composite element, a range operand and
+// a discard.
+func receiverUseFollowed(info *types.Info, identifier *ast.Ident, stack []ast.Node) bool {
+	child, parent, outer := unparenthesizedParent(identifier, stack)
+	switch parent := parent.(type) {
+	case *ast.SelectorExpr:
+		selection := info.Selections[parent]
+		if selection.Kind() == types.FieldVal {
+			return true
+		}
+		_, enclosing, _ := unparenthesizedParent(parent, outer)
+		call, _ := enclosing.(*ast.CallExpr)
+		return call != nil &&
+			ast.Unparen(call.Fun) == parent &&
+			(isPointer(info.TypeOf(identifier)) ||
+				!pointerReceiverMethod(selection.Obj()))
+	case *ast.CallExpr:
+		return child == parent.Fun || typeutil.StaticCallee(info, parent) != nil
+	case *ast.BinaryExpr:
+		return parent.Op == token.EQL || parent.Op == token.NEQ
+	case *ast.RangeStmt:
+		return child == parent.X
+	case *ast.AssignStmt:
+		// A bare receiver on the right always has its own target.
+		index := slices.Index(parent.Rhs, child)
+		if index < 0 {
+			return false
+		}
+		blank, _ := parent.Lhs[index].(*ast.Ident)
+		return blank != nil && blank.Name == "_"
+	case *ast.ReturnStmt, *ast.SendStmt, *ast.CompositeLit, *ast.KeyValueExpr:
+		return true
+	}
+	return false
+}
+
+// unparenthesizedParent returns the outermost parenthesized form of node,
+// its first enclosing node that is not a parenthesis, and the stack above
+// that enclosing node.
+func unparenthesizedParent(node ast.Expr, stack []ast.Node) (ast.Expr, ast.Node, []ast.Node) {
+	index := len(stack) - 1
+	for {
+		parenthesized, ok := stack[index].(*ast.ParenExpr)
+		if !ok {
+			return node, stack[index], stack[:index]
+		}
+		node = parenthesized
+		index--
+	}
+}
+
+func pointerReceiverMethod(method types.Object) bool {
+	return isPointer(method.(*types.Func).Signature().Recv().Type())
+}
+
+func isPointer(type_ types.Type) bool {
+	_, pointer := type_.Underlying().(*types.Pointer)
+	return pointer
 }
 
 func (a *parameterEffectAnalysis) summary(

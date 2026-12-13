@@ -328,6 +328,18 @@ helper ended, and `http-response-body-not-closed` may report a value
 passed to a helper in a build-variant file that closes it. Declared
 contracts and library models still apply.
 
+On 2026-12-13 a receiver summary follows only an allowlist of uses: a
+field read, a method call that cannot take the receiver's address, an
+argument of a statically resolved call, `==` and `!=`, a return, a send,
+a composite element, a range operand and a discard. Any other use, such
+as a method value, a copy into an interface or another variable, a
+conversion, a dereference, an increment or the receiver's address, may
+end the receiver under another name, so the summary becomes a transfer.
+An unknown summary would not do, because the obligation rules read one
+as no effect and would still report a caller whose receiver is closed.
+A transfer only hides reports. The active schema becomes 37 and the
+cache component `native-effects-v37`.
+
 ## Alternatives
 
 - Load the complete dependency syntax closure with `packages.NeedDeps`:
