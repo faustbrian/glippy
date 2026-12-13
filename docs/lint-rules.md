@@ -20701,7 +20701,10 @@ None.
   not. Every path must hold the mutex through the same variable, so a branch that locks the same
   field of another value does not count. A function that uses goto or fallthrough is skipped. When
   two values of one type are locked at once, only the one locked first counts as held, and when
-  several mutexes of the same path are held, the first one locked is the queue's mutex.
+  several mutexes of the same path are held, the first one locked is the queue's mutex. A variable
+  reassigned while it holds the mutex, as in q = q.next under q.mu, still counts as holding it
+  through that variable, so a drain after the reassignment can be reported for a value whose mutex
+  is not held.
 - The filling and draining functions must differ, and at least one must be started by a go statement
   in the package, as a function literal or a function or method declared in the package, or be
   called directly from such a function. The drain must repeat: it sits inside a for or range loop,
