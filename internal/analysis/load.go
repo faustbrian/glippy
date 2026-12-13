@@ -91,6 +91,9 @@ type PackageLoadOptions struct {
 	// follow, taken from the whole run's listing. A load of only some roots
 	// must follow the same modules a load of every root does.
 	effectPrefixes []string
+	// effectFacts, when set, are the facts an earlier load of the same
+	// target derived, which the load reads instead of deriving them.
+	effectFacts *nativeEffectFacts
 }
 
 // PackageDiagnostic is one canonical package-loading or type-checking error.
@@ -353,6 +356,13 @@ func LoadPackages(ctx context.Context, options PackageLoadOptions) (PackageLoadR
 	}
 	// A session leaves the roots to the tiers, so their variant functions
 	// would be missing from the record without a trace.
+	// A record describes only the full load that derived it; facts read
+	// from an earlier load derive none.
+	if options.CollectVariantFacts && options.effectFacts != nil {
+		return PackageLoadResult{}, fmt.Errorf(
+			"variant facts require freshly derived effect facts",
+		)
+	}
 	if options.CollectVariantFacts && (!options.LoadEffectFacts || !options.rootEffectLayer) {
 		return PackageLoadResult{}, fmt.Errorf(
 			"variant facts require the roots' effect facts",
@@ -420,7 +430,9 @@ func LoadPackages(ctx context.Context, options PackageLoadOptions) (PackageLoadR
 	diagnostics = append(diagnostics, cgoDiagnostics...)
 	orderPackageDiagnostics(diagnostics)
 	var effects *nativeEffectFacts
-	if options.LoadEffectFacts {
+	if options.LoadEffectFacts && options.effectFacts != nil {
+		effects = options.effectFacts
+	} else if options.LoadEffectFacts {
 		effects, err = loadNativeEffectFacts(ctx, options, ordered, sources)
 		if err != nil {
 			return PackageLoadResult{}, err
