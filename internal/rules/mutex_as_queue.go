@@ -6,7 +6,6 @@ import (
 	"go/token"
 	"go/types"
 	"sort"
-	"strings"
 )
 
 type mutexAsQueueRule struct{}
@@ -28,7 +27,7 @@ func (mutexAsQueueRule) Metadata() Metadata {
 		Requirement: RequireTypes,
 		Categories: []Category{CategoryMaintainability, CategorySuspicious},
 		KnownLimitations: []string{
-			"Only struct fields locked through a sync.Mutex or sync.RWMutex field, named or embedded, of the same struct value path are tracked, not mutexes held as a sync.Locker or reached through an index expression or a call. A field is filled by field = append(field, ...) on a slice or field[key] = value on a map, and drained by assigning it nil, an empty literal, make, or a slice of itself, or, for a map, by clear, in a function that also reads it, as in batch := field or field[0]. The lock is followed through the branches of one function: a mutex counts as held only when every path to the operation holds it, so an unlock in a branch that returns or continues keeps it held after the branch, while a lock taken in only one branch, or released by a loop before it loops back, does not. Every path must hold the mutex through the same variable, so a branch that locks the same field of another value does not count. A function that uses goto or fallthrough is skipped. When two values of one type are locked at once, only the one locked first counts as held, and when several mutexes of the same path are held, the first one locked is the queue's mutex. A variable reassigned while it holds the mutex, as in q = q.next under q.mu, still counts as holding it through that variable, so a drain after the reassignment can be reported for a value whose mutex is not held.",
+			"Only struct fields locked through a sync.Mutex or sync.RWMutex field, named or embedded, of the same struct value path are tracked, not mutexes held as a sync.Locker or reached through a call. The path may index a slice or array with a constant or with a local variable that is never reassigned and whose address is never taken, and the same index must reach the mutex and the field; map indexes and other indexes are not followed. A mutex reached through an index is forgotten at any call other than a builtin that writes nothing, at a write that may replace its element, the slice or the variable it is reached from, and at an unlock of the same field or of a mutex variable. A field is filled by field = append(field, ...) on a slice or field[key] = value on a map, and drained by assigning it nil, an empty literal, make, or a slice of itself, or, for a map, by clear, in a function that also reads it, as in batch := field or field[0]. The lock is followed through the branches of one function: a mutex counts as held only when every path to the operation holds it, so an unlock in a branch that returns or continues keeps it held after the branch, while a lock taken in only one branch, or released by a loop before it loops back, does not. Every path must hold the mutex through the same variable, so a branch that locks the same field of another value does not count. A function that uses goto or fallthrough is skipped. When two values of one type are locked at once, only the one locked first counts as held, and when several mutexes of the same path are held, the first one locked is the queue's mutex. A variable reassigned while it holds the mutex, as in q = q.next under q.mu, still counts as holding it through that variable, so a drain after the reassignment can be reported for a value whose mutex is not held.",
 			"The filling and draining functions must differ, and at least one must be started by a go statement in the package, as a function literal or a function or method declared in the package, or be called directly from such a function. The drain must repeat: it sits inside a for or range loop, or its function is called inside a loop of a started goroutine, so a list emptied once, as at shutdown, is not reported. Goroutines started in other packages, through function values, or more than one call deep are not followed, so queues drained by an exported method that callers run on their own goroutines are not reported.",
 			"No fix is offered because replacing the field with a channel changes the type's API and its blocking behavior.",
 		},
@@ -99,10 +98,11 @@ func (mutexAsQueueRule) RunPackage(ctx *PackageContext) ([]PackageFinding, error
 		)
 	}
 	started, repeated := goroutineFunctions(info, ctx.Files(), declarations)
+	indexes := newLockIndexes(info, ctx.Files())
 	fills := make(map[queueKey][]queueSite)
 	drains := make(map[queueKey][]queueSite)
 	for _, function := range functions {
-		filled, drained := queueOperations(info, function.body)
+		filled, drained := queueOperations(info, indexes, function.body)
 		for _, operation := range filled {
 			fills[operation.key] = append(
 				fills[operation.key],
@@ -283,9 +283,14 @@ type queueOperation struct {
 
 // queueOperations returns the fills and drains of struct fields that the
 // body makes while every path to them holds a mutex of the same struct
-// value path, outside nested function literals. A body that uses goto or
+// value path, outside nested function literals. The path may run through
+// the index expressions indexes accept. A body that uses goto or
 // fallthrough is skipped, because the lock walker does not follow them.
-func queueOperations(info *types.Info, body *ast.BlockStmt) ([]queueOperation, []queueOperation) {
+func queueOperations(
+	info *types.Info,
+	indexes *lockIndexes,
+	body *ast.BlockStmt,
+) ([]queueOperation, []queueOperation) {
 	if jumpsBetweenBlocks(body) {
 		return nil, nil
 	}
@@ -296,6 +301,7 @@ func queueOperations(info *types.Info, body *ast.BlockStmt) ([]queueOperation, [
 		info: info,
 		mustHold: true,
 		loopBackEdges: true,
+		indexes: indexes,
 		statement: func(statement ast.Stmt, held []heldLock) {
 			switch value := statement.(type) {
 			case *ast.ExprStmt:
@@ -306,7 +312,8 @@ func queueOperations(info *types.Info, body *ast.BlockStmt) ([]queueOperation, [
 					!isMap(info.TypeOf(call.Args[0])) {
 					return
 				}
-				if key, ok := heldQueueField(info, held, call.Args[0]); ok {
+				if key, ok := heldQueueField(info, indexes, held, call.Args[0]);
+					ok {
 					candidates = append(
 						candidates,
 						queueOperation{key: key, node: call},
@@ -321,7 +328,7 @@ func queueOperations(info *types.Info, body *ast.BlockStmt) ([]queueOperation, [
 				left := ast.Unparen(value.Lhs[0])
 				right := ast.Unparen(value.Rhs[0])
 				if index, ok := left.(*ast.IndexExpr); ok {
-					if key, ok := heldQueueField(info, held, index.X);
+					if key, ok := heldQueueField(info, indexes, held, index.X);
 						ok && isMap(info.TypeOf(index.X)) {
 						consumed[ast.Unparen(index.X)] = true
 						fills = append(
@@ -331,7 +338,7 @@ func queueOperations(info *types.Info, body *ast.BlockStmt) ([]queueOperation, [
 					}
 					return
 				}
-				key, ok := heldQueueField(info, held, left)
+				key, ok := heldQueueField(info, indexes, held, left)
 				if !ok {
 					return
 				}
@@ -475,7 +482,12 @@ func resetsQueue(
 // also holds a mutex field the walk holds. The first such mutex locked
 // guards the field; a second one locked inside it guards something
 // narrower.
-func heldQueueField(info *types.Info, held []heldLock, expression ast.Expr) (queueKey, bool) {
+func heldQueueField(
+	info *types.Info,
+	indexes *lockIndexes,
+	held []heldLock,
+	expression ast.Expr,
+) (queueKey, bool) {
 	selector, ok := ast.Unparen(expression).(*ast.SelectorExpr)
 	if !ok {
 		return queueKey{}, false
@@ -489,17 +501,14 @@ func heldQueueField(info *types.Info, held []heldLock, expression ast.Expr) (que
 	default:
 		return queueKey{}, false
 	}
-	chain, root, ok := lockFieldChain(info, selector.X)
+	chain, root, _, ok := lockChain(info, selector.X, indexes)
 	if !ok {
 		return queueKey{}, false
 	}
-	path := make([]string, 0, len(chain) + 1)
-	for _, object := range chain {
-		path = append(path, fmt.Sprintf("%p", object))
-	}
 	for _, lock := range held {
 		if lock.root == root &&
-			lock.key == strings.Join(append(path, fmt.Sprintf("%p", lock.field)), ".") {
+			lock.key ==
+				lockChainKey(append(chain[:len(chain):len(chain)], lock.field)) {
 			return queueKey{
 				mutex: lock.field,
 				field: fieldOrigin(selection.Obj()),

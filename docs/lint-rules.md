@@ -20748,12 +20748,17 @@ None.
 ### Known limitations
 
 - Only struct fields locked through a sync.Mutex or sync.RWMutex field, named or embedded, of the
-  same struct value path are tracked, not mutexes held as a sync.Locker or reached through an index
-  expression or a call. A field is filled by field = append(field, ...) on a slice or field[key] =
-  value on a map, and drained by assigning it nil, an empty literal, make, or a slice of itself, or,
-  for a map, by clear, in a function that also reads it, as in batch := field or field[0]. The lock
-  is followed through the branches of one function: a mutex counts as held only when every path to
-  the operation holds it, so an unlock in a branch that returns or continues keeps it held after the
+  same struct value path are tracked, not mutexes held as a sync.Locker or reached through a call.
+  The path may index a slice or array with a constant or with a local variable that is never
+  reassigned and whose address is never taken, and the same index must reach the mutex and the
+  field; map indexes and other indexes are not followed. A mutex reached through an index is
+  forgotten at any call other than a builtin that writes nothing, at a write that may replace its
+  element, the slice or the variable it is reached from, and at an unlock of the same field or of a
+  mutex variable. A field is filled by field = append(field, ...) on a slice or field[key] = value
+  on a map, and drained by assigning it nil, an empty literal, make, or a slice of itself, or, for a
+  map, by clear, in a function that also reads it, as in batch := field or field[0]. The lock is
+  followed through the branches of one function: a mutex counts as held only when every path to the
+  operation holds it, so an unlock in a branch that returns or continues keeps it held after the
   branch, while a lock taken in only one branch, or released by a loop before it loops back, does
   not. Every path must hold the mutex through the same variable, so a branch that locks the same
   field of another value does not count. A function that uses goto or fallthrough is skipped. When

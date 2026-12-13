@@ -182,7 +182,8 @@ The walker does not follow `goto` or `fallthrough`, so a function that
 uses either is skipped; both are rare in the code this rule targets.
 The walker identifies a mutex by its field chain from a variable, so a
 mutex or queue reached through an index expression or a call, as in
-`p.shards[i].mu`, is no longer tracked. When two values of one type
+`p.shards[i].mu`, is no longer tracked; Index Paths below restores
+index expressions with a stable index. When two values of one type
 are locked at once, only the one locked first counts, because the
 walker keeps one entry per field identity. Both only miss reports.
 
@@ -198,7 +199,8 @@ returns before a drain under a second mutex, and a queue in a nested
 struct are reported. A drain after a `select` case that locks and
 returns, a loop that releases a mutex taken before it, an unlock before
 `continue`, a lock taken in one branch only, a `goto`, a
-`fallthrough`, a mutex reached through an index, branches or loop
+`fallthrough`, a mutex reached through an index, until Index Paths
+below, branches or loop
 iterations that lock the same field of different values, a post
 statement reached by a `continue` after an unlock, an inner loop that
 unlocks and continues the outer one, nested loops entered holding the
@@ -219,3 +221,59 @@ under `q.mu`, still counts as holding it through that variable, so a
 drain after the reassignment can be reported for a value whose mutex is
 not held. Tracking that would need the walker to forget a root on
 assignment; the shape is rare in queue code and is left documented.
+
+## Index Paths, 2026-12-13
+
+DEVELOP-7413 restores the sharded queue that the branch-aware walker
+stopped reporting, without the old text match. The old version keyed
+`p.shards[i].mu` by its source text, so a lock on `p.shards[i]`
+matched a drain of `p.shards[i]` after `i` or `p.shards` had changed.
+
+A new opt-in walker mode, `indexes`, lets a lock chain run through an
+index expression on a slice or an array. The index must be a constant,
+keyed by its value so `p.shards[0]` and `p.shards[first]` agree, or a
+local variable that the package never assigns after declaring it and
+never takes the address of. Selecting from the variable counts as an
+assignment, because it may call a pointer method. The step is that
+variable, so `p.shards[i]` and `p.shards[j]` are different elements
+even when `i` and `j` are equal at run time, which only misses
+reports. Map indexes, pointers to arrays, and any other index, such as
+a call, keep the chain untracked.
+
+The walker forgets a mutex reached through an index wherever its
+element may change between the lock and the use:
+
+- at any call other than a builtin that writes nothing, because the
+  callee may reassign the slice;
+- at a write, including a `range` assignment, to the variable the
+  chain starts from, to anything but a field of the locked element
+  itself, or to such a field whose type holds a struct, an array, or a
+  type parameter; and
+- at an unlock of the same field through another path, as in
+  `s := &p.shards[i]; s.mu.Unlock()`, or of a mutex variable, which may
+  point at the same mutex.
+
+The same index variable must then reach the queue field, as in
+`p.shards[i].queue`. Only `mutex-as-queue` enables the mode, so the
+other lock rules keep their results; a `reentrant-lock` fixture that
+locks `children[i].mu` twice pins that.
+
+The shard fixture is a positive again: a goroutine per shard that
+drains `p.shards[i].queue` under `p.shards[i].mu`, with an early
+unlock and `continue`, and a drain of `p.shards[0]` named once by a
+literal and once by a constant. Near misses cover a reassigned index,
+different indexes for the mutex and the queue, a map index, an index
+from a call, the slice reassigned through a dereference, a call that
+may reassign it, another element replaced, an unlock through an alias
+and through a mutex pointer, a `range` that reassigns the receiver, a
+write to another package's variables, and a loop that releases an
+indexed lock taken before it. Removing the stability check, the index
+identity, the map exclusion, write forgetting, the root, selector or
+fallback write checks, call forgetting, either unlock check, the
+`indexes` copy in the quiet loop walk, or the mode itself makes a
+fixture fail; so does treating `len` as a writing call.
+
+Index paths stay out of the other documented limits: a mutex held
+through an alias, as in `s := &p.shards[i]; s.mu.Lock()`, is still
+matched only through `s`, and goroutines that reassign the slice
+concurrently are not modeled, as for every lock this rule follows.

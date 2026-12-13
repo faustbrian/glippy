@@ -755,33 +755,285 @@ func (h *hub) Start(stop <-chan struct{}, other *hub, each func(func(int) bool))
 	go h.switchMode()
 	go h.rangeFunc(each)
 }
+`
+	result := runOnePedanticRule(t, "mutex-as-queue", input)
+	if len(result.Files) != 1 || len(result.Files[0].Diagnostics) != 0 {
+		t.Fatalf("mutex-as-queue negative result = %#v", result)
+	}
+}
+
+func TestMutexAsQueueFollowsStableIndexPaths(t *testing.T) {
+	t.Parallel()
+
+	input := `package sample
+
+import "sync"
+
+type item struct{ id int }
+
+func send([]item) {}
+
+type shard struct {
+	mu sync.Mutex
+	queue []item
+	drained int
+}
+
+type pool struct{ shards []shard }
+
+const first = 0
+
+func (p *pool) Put(value item) {
+	s := &p.shards[value.id%len(p.shards)]
+	s.mu.Lock()
+	s.queue = append(s.queue, value)
+	s.mu.Unlock()
+}
+
+// A literal and a named constant with the same value reach one shard.
+func (p *pool) runFirst() {
+	for {
+		p.shards[0].mu.Lock()
+		batch := p.shards[first].queue
+		p.shards[first].queue = nil
+		p.shards[0].mu.Unlock()
+		send(batch)
+	}
+}
+
+// The range variable is never reassigned, so it names one shard.
+func (p *pool) Start() {
+	for i := range p.shards {
+		go func() {
+			for {
+				p.shards[i].mu.Lock()
+				if len(p.shards[i].queue) == 0 {
+					p.shards[i].mu.Unlock()
+					continue
+				}
+				batch := p.shards[i].queue
+				p.shards[i].drained++
+				p.shards[i].queue = nil
+				p.shards[i].mu.Unlock()
+				send(batch)
+			}
+		}()
+	}
+	go p.runFirst()
+}
+`
+	result := runOnePedanticRule(t, "mutex-as-queue", input)
+	assertRuleRanges(
+		t,
+		input,
+		result,
+		"mutex-as-queue",
+		"mutex-as-queue",
+		[]string{"p.shards[first].queue = nil", "p.shards[i].queue = nil"},
+	)
+	start := strings.Index(input, "s.queue = append(s.queue, value)")
+	for index, diagnostic := range result.Files[0].Diagnostics {
+		if diagnostic.Message !=
+			"queue is a queue built from a lock: Put appends to it under mu and this drains it" ||
+			len(diagnostic.Related) != 1 ||
+			diagnostic.Related[0].Range.Start != start {
+			t.Fatalf("mutex-as-queue diagnostic[%d] = %#v", index, diagnostic)
+		}
+	}
+}
+
+func TestMutexAsQueueForgetsIndexPathsThatMayMove(t *testing.T) {
+	t.Parallel()
+
+	// Each drain would be reported if the index path it uses were known to
+	// reach the locked shard.
+	input := `package sample
+
+import (
+	"flag"
+	"sync"
+)
+
+type item struct{ id int }
+
+func send([]item) {}
 
 type shard struct {
 	mu sync.Mutex
 	queue []item
 }
 
-type pool struct{ shards []shard }
+type pool struct {
+	shards []shard
+	byName map[string]*shard
+}
 
 func (p *pool) Put(value item) {
-	s := &p.shards[0]
+	s := &p.shards[value.id%len(p.shards)]
 	s.mu.Lock()
 	s.queue = append(s.queue, value)
 	s.mu.Unlock()
 }
 
-// A mutex reached through an index expression is not tracked.
-func (p *pool) run() {
+func (p *pool) pick() int { return 0 }
+
+func (p *pool) resize() { p.shards = append(p.shards, shard{}) }
+
+// The index moves to the next shard between the lock and the drain.
+func (p *pool) advance(i int) {
 	for {
-		p.shards[0].mu.Lock()
-		batch := p.shards[0].queue
-		p.shards[0].queue = nil
-		p.shards[0].mu.Unlock()
+		p.shards[i].mu.Lock()
+		i = (i + 1) % len(p.shards)
+		batch := p.shards[i].queue
+		p.shards[i].queue = nil
 		send(batch)
 	}
 }
 
-func (p *pool) Start() { go p.run() }
+// The mutex and the queue belong to different shards.
+func (p *pool) cross(i, j int) {
+	for {
+		p.shards[i].mu.Lock()
+		batch := p.shards[j].queue
+		p.shards[j].queue = nil
+		p.shards[i].mu.Unlock()
+		send(batch)
+	}
+}
+
+// A map entry may be replaced between the lock and the drain.
+func (p *pool) named(name string) {
+	for {
+		p.byName[name].mu.Lock()
+		batch := p.byName[name].queue
+		p.byName[name].queue = nil
+		p.byName[name].mu.Unlock()
+		send(batch)
+	}
+}
+
+// Each call may pick another shard.
+func (p *pool) picked() {
+	for {
+		p.shards[p.pick()].mu.Lock()
+		batch := p.shards[p.pick()].queue
+		p.shards[p.pick()].queue = nil
+		p.shards[p.pick()].mu.Unlock()
+		send(batch)
+	}
+}
+
+// The slice is reassigned between the lock and the drain.
+func (p *pool) grow(i int) {
+	for {
+		p.shards[i].mu.Lock()
+		(*p).shards = append(p.shards, shard{})
+		batch := p.shards[i].queue
+		p.shards[i].queue = nil
+		p.shards[i].mu.Unlock()
+		send(batch)
+	}
+}
+
+// A call may reassign the slice.
+func (p *pool) called(i int) {
+	for {
+		p.shards[i].mu.Lock()
+		p.resize()
+		batch := p.shards[i].queue
+		p.shards[i].queue = nil
+		p.shards[i].mu.Unlock()
+		send(batch)
+	}
+}
+
+// Another element, which may be the locked one, is replaced.
+func (p *pool) replace(i, j int) {
+	for {
+		p.shards[i].mu.Lock()
+		p.shards[j] = shard{}
+		batch := p.shards[i].queue
+		p.shards[i].queue = nil
+		p.shards[i].mu.Unlock()
+		send(batch)
+	}
+}
+
+// The mutex is released through another path to the same shard.
+func (p *pool) alias(i int) {
+	for {
+		p.shards[i].mu.Lock()
+		s := &p.shards[i]
+		s.mu.Unlock()
+		batch := p.shards[i].queue
+		p.shards[i].queue = nil
+		send(batch)
+	}
+}
+
+// The mutex is released through a pointer to it.
+func (p *pool) pointer(i int) {
+	for {
+		p.shards[i].mu.Lock()
+		mu := &p.shards[i].mu
+		mu.Unlock()
+		batch := p.shards[i].queue
+		p.shards[i].queue = nil
+		send(batch)
+	}
+}
+
+// Only the first iteration holds the lock.
+func (p *pool) once(i int) {
+	p.shards[i].mu.Lock()
+	for {
+		batch := p.shards[i].queue
+		p.shards[i].queue = nil
+		p.shards[i].mu.Unlock()
+		send(batch)
+	}
+}
+
+// A write the walker cannot trace to a variable is assumed to move it.
+func (p *pool) untraced(i int) {
+	for {
+		p.shards[i].mu.Lock()
+		if i == 0 {
+			flag.Usage = nil
+		} else {
+			flag.CommandLine.Usage = nil
+		}
+		batch := p.shards[i].queue
+		p.shards[i].queue = nil
+		p.shards[i].mu.Unlock()
+		send(batch)
+	}
+}
+
+// The range moves the receiver to other pools.
+func (p *pool) each(i int, others []*pool) {
+	p.shards[i].mu.Lock()
+	for _, p = range others {
+		batch := p.shards[i].queue
+		p.shards[i].queue = nil
+		_ = batch
+	}
+}
+
+func (p *pool) Start(i, j int, name string, others []*pool) {
+	go p.advance(i)
+	go p.cross(i, j)
+	go p.named(name)
+	go p.picked()
+	go p.grow(i)
+	go p.called(i)
+	go p.replace(i, j)
+	go p.alias(i)
+	go p.pointer(i)
+	go p.each(i, others)
+	go p.untraced(i)
+	go p.once(i)
+}
 `
 	result := runOnePedanticRule(t, "mutex-as-queue", input)
 	if len(result.Files) != 1 || len(result.Files[0].Diagnostics) != 0 {
