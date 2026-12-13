@@ -253,11 +253,11 @@ func TestPartialPatternsFallBackWhereALoadOfSomeRootsCouldDiffer(t *testing.T) {
 				true,
 			},
 			{
-				"an enum rule, whose member order needs source columns",
+				"a rule that reads import source, tested invariant",
 				func(s *state) {
 					s.selection = selected("missing-enum-switch-case")
 				},
-				false,
+				true,
 			},
 			{
 				"a rule that reads dependency syntax, tested invariant",
