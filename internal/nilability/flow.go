@@ -2026,22 +2026,23 @@ func (f *flow) callResult(call *ssa.Call, index int, current *facts) Value {
 		Reason: result.Reason,
 		Pos: call.Pos(),
 	}
-	return withBesides(
-		call,
-		index,
-		callee.Summary.Besides,
-		f.instantiate(call, result, origin, current),
-	)
+	state := f.instantiate(call, result, origin, current)
+	if state.State == NilWithError {
+		state.Guards = withBesides(call, index, callee.Summary.Besides, state.Guards)
+	}
+	return state
 }
 
 // withBesides marks each guard of a call's nil-with-error result with the
 // sentinel errors it is not nil beside, so the guard passes for it where
-// the error is known to be one of them (DEVELOP-7123).
-func withBesides(call *ssa.Call, index int, besides []Beside, state Value) Value {
-	if state.State != NilWithError || len(besides) == 0 {
-		return state
+// the error is known to be one of them (DEVELOP-7123). The value's state
+// and its guard set, as callGuard gives it, carry the same marks, so a
+// merge compares them alike.
+func withBesides(call *ssa.Call, index int, besides []Beside, guards guardSet) guardSet {
+	if len(besides) == 0 {
+		return guards
 	}
-	guards := slices.Clone(state.Guards)
+	guards = slices.Clone(guards)
 	for _, beside := range besides {
 		if beside.Result != index {
 			continue
@@ -2056,8 +2057,7 @@ func withBesides(call *ssa.Call, index int, besides []Beside, state Value) Value
 			}
 		}
 	}
-	state.Guards = guards
-	return state
+	return guards
 }
 
 // sentinelCompared returns the error a condition finds to be a package
@@ -2344,7 +2344,7 @@ func (f *flow) callGuard(call *ssa.Call, index int) guardSet {
 		if !kept {
 			return nil
 		}
-		return guards
+		return withBesides(call, index, callee.Summary.Besides, guards)
 	case ResultFromParams:
 		var shared guardSet
 		for _, param := range paramIndexes(result.Params) {

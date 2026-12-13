@@ -16,7 +16,60 @@ func (rejected) Error() string { return "" }
 var ErrRejected error = rejected{}
 var ErrOther error = rejected{}
 
+var ready bool
+
 func mutate() (*T, error)
+func other() (*T, error)
+
+func silentPhiShared() int {
+	next, err := mutate()
+	if ready {
+		next = &T{}
+	}
+	if err != nil {
+		return 0
+	}
+	return next.f
+}
+
+func silentPhiMixed() int {
+	var next *T
+	var err error
+	if ready {
+		next, err = mutate()
+	} else {
+		next, err = other()
+	}
+	if err != nil {
+		return 0
+	}
+	return next.f
+}
+
+func silentPhiRetry() int {
+	next, err := mutate()
+	if err != nil && !errors.Is(err, ErrRejected) {
+		next, err = mutate()
+	}
+	if err != nil && !errors.Is(err, ErrRejected) {
+		return 0
+	}
+	return next.f
+}
+
+func reportedPhiMixedSentinel() int {
+	var next *T
+	var err error
+	if ready {
+		next, err = mutate()
+	} else {
+		next, err = other()
+	}
+	if err != nil && !errors.Is(err, ErrRejected) {
+		return 0
+	}
+	return next.f
+}
 
 func silentContinuesPastSentinel() int {
 	next, err := mutate()
@@ -77,6 +130,12 @@ func reportedUnchecked() int {
 				{Result: 0, Error: 1, Sentinel: "example.com/p.ErrRejected"},
 			},
 		},
+		"other": {
+			Results: []Result{
+				{State: ResultNilWithError, Guards: 1 << 1},
+				{State: ResultUnknown},
+			},
+		},
 	}
 	checked := 0
 	for name := range pkg.Members {
@@ -98,7 +157,7 @@ func reportedUnchecked() int {
 			}
 		}
 	}
-	if checked != 5 {
-		t.Errorf("checked %d probes, want 5", checked)
+	if checked != 9 {
+		t.Errorf("checked %d probes, want 9", checked)
 	}
 }

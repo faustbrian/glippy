@@ -14,7 +14,8 @@ import (
 )
 
 // TestNilFlowSentinelBesides checks a project contract that declares a
-// result non-nil beside a sentinel error (DEVELOP-7123): a caller that
+// result non-nil beside a sentinel error (DEVELOP-7123), on a function
+// whose returns alone do not show it: a caller that
 // continues past `errors.Is(err, ErrRejected)` reads the result without a
 // finding, in the declaring package and in another, while one that
 // continues past any other error is reported.
@@ -32,9 +33,13 @@ var ErrCorrupt = errors.New("corrupt")
 
 type State struct{ N int }
 
+func corrupt() error {
+	return ErrCorrupt
+}
+
 func Mutate(current *State, cost int) (*State, error) {
 	if current == nil {
-		return nil, ErrCorrupt
+		return nil, corrupt()
 	}
 	if cost > current.N {
 		return current, ErrRejected

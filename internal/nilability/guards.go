@@ -144,10 +144,20 @@ func (s guardSet) equal(other guardSet) bool {
 	return slices.Equal(s, other)
 }
 
-// subsetOf reports whether every literal of s is in other.
+// subsetOf reports whether every literal of s is in other, where a literal
+// of other may list fewer sentinels the value is not nil beside, as a
+// merge that keeps only those every operand allows (DEVELOP-7123).
 func (s guardSet) subsetOf(other guardSet) bool {
 	for _, literal := range s {
-		if !slices.Contains(other, literal) {
+		if !slices.ContainsFunc(
+			other,
+			func(candidate guardLiteral) bool {
+				return candidate.value == literal.value &&
+					candidate.inverted == literal.inverted &&
+					(candidate.besides == "" ||
+						coversSentinels(candidate.besides, literal.besides))
+			},
+		) {
 			return false
 		}
 	}
