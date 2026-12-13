@@ -33,6 +33,9 @@ func TestPartialRootInvariantRulesReportAsInAFullRun(t *testing.T) {
 			dep string
 			user func(int) string
 			contract string
+			// depEdit, when set, replaces dep after the user edit: a run
+			// must then analyze user again although user did not change.
+			depEdit string
 		}{
 			{
 				rule: "callee-drops-context",
@@ -64,20 +67,22 @@ func TestPartialRootInvariantRulesReportAsInAFullRun(t *testing.T) {
 			},
 			{
 				rule: "missing-enum-map-key",
-				dep: "package dep\n\n// Color is a color.\ntype Color int\n\n// Red, Green and Blue are colors.\nconst Red, Green, Blue Color = 0, 1, 2\n",
+				dep: "package dep\n\n// Color is a color.\ntype Color int\n\n// Red, Green and Blue are colors.\nconst Red, Green, Blue Color = 0, 1, 2\n\n// Mode is a mode.\n//\n//exhaustive:ignore\ntype Mode int\n\n// On and Off are modes.\nconst On, Off Mode = 0, 1\n\n// Size is a size.\ntype Size int\n\n// Small is small.\nconst Small Size = 0\n\n//exhaustive:ignore\nconst Large Size = 1\n",
+				depEdit: enumDepWithoutModeIgnore,
 				user: func(edit int) string {
-					return "package user\n\nimport \"example.com/invariant/dep\"\n\n// Names misses Green and Blue.\nvar Names = map[dep.Color]string{dep.Red: \"red\"}\n\nvar _ = " +
+					return "package user\n\nimport \"example.com/invariant/dep\"\n\n// Names misses Green and Blue.\nvar Names = map[dep.Color]string{dep.Red: \"red\"}\n\n// Modes is ignored.\nvar Modes = map[dep.Mode]string{dep.On: \"on\"}\n\n// Sizes ignores Large.\nvar Sizes = map[dep.Size]string{dep.Small: \"s\"}\n\nvar _ = " +
 						itoa(edit) +
 						"\n"
 				},
 			},
 			{
 				rule: "missing-enum-switch-case",
-				dep: "package dep\n\n// Color is a color.\ntype Color int\n\n// Red, Green and Blue are colors.\nconst Red, Green, Blue Color = 0, 1, 2\n",
+				dep: "package dep\n\n// Color is a color.\ntype Color int\n\n// Red, Green and Blue are colors.\nconst Red, Green, Blue Color = 0, 1, 2\n\n// Mode is a mode.\n//\n//exhaustive:ignore\ntype Mode int\n\n// On and Off are modes.\nconst On, Off Mode = 0, 1\n\n// Size is a size.\ntype Size int\n\n// Small is small.\nconst Small Size = 0\n\n//exhaustive:ignore\nconst Large Size = 1\n",
+				depEdit: enumDepWithoutModeIgnore,
 				user: func(edit int) string {
 					return "package user\n\nimport \"example.com/invariant/dep\"\n\n// Name misses Green and Blue.\nfunc Name(c dep.Color) string {\n\t_ = " +
 						itoa(edit) +
-						"\n\tswitch c {\n\tcase dep.Red:\n\t\treturn \"red\"\n\t}\n\treturn \"\"\n}\n"
+						"\n\tswitch c {\n\tcase dep.Red:\n\t\treturn \"red\"\n\t}\n\treturn \"\"\n}\n\n// Mode is ignored.\nfunc Mode(m dep.Mode) {\n\tswitch m {\n\tcase dep.On:\n\t}\n}\n\n// Size ignores Large.\nfunc Size(s dep.Size) {\n\tswitch s {\n\tcase dep.Small:\n\t}\n}\n"
 				},
 			},
 			{
@@ -101,11 +106,16 @@ func TestPartialRootInvariantRulesReportAsInAFullRun(t *testing.T) {
 					test.dep,
 					test.user,
 					test.contract,
+					test.depEdit,
 				)
 			},
 		)
 	}
 }
+
+// enumDepWithoutModeIgnore is the enum fixtures' dep with the directive
+// that ignores Mode removed, which only dep's source text shows.
+const enumDepWithoutModeIgnore = "package dep\n\n// Color is a color.\ntype Color int\n\n// Red, Green and Blue are colors.\nconst Red, Green, Blue Color = 0, 1, 2\n\n// Mode is a mode.\ntype Mode int\n\n// On and Off are modes.\nconst On, Off Mode = 0, 1\n\n// Size is a size.\ntype Size int\n\n// Small is small.\nconst Small Size = 0\n\n//exhaustive:ignore\nconst Large Size = 1\n"
 
 func itoa(value int) string {
 	return string(rune('0' + value))
@@ -115,7 +125,7 @@ func assertPartialInvariance(
 	t *testing.T,
 	rule, dep string,
 	user func(int) string,
-	contract string,
+	contract, depEdit string,
 ) {
 	t.Helper()
 	root := t.TempDir()
@@ -221,9 +231,35 @@ func assertPartialInvariance(
 	}
 	run(true)
 	write("user/user.go", user(2))
+	reported := assertPartialMatchesFull(t, rule, root, run, true)
+	if depEdit == "" {
+		return
+	}
+	// The directive edit leaves dep's types as they were, so only a key
+	// that covers dep's source makes user miss.
+	write("dep/dep.go", depEdit)
+	if again := assertPartialMatchesFull(t, rule, root, run, false); again == reported {
+		t.Fatalf(
+			"user still reports %d %s findings after dep's directive edit",
+			again,
+			rule,
+		)
+	}
+}
+
+// assertPartialMatchesFull runs the edited module with partial roots and
+// without a cache, requires the partial run to match the full run, and to
+// load less when loadsLess is set, and returns the full run's findings of the rule.
+func assertPartialMatchesFull(
+	t *testing.T,
+	rule, root string,
+	run func(bool) (analysis.PackageResult, analysis.StatisticsSnapshot),
+	loadsLess bool,
+) int {
+	t.Helper()
 	partial, statistics := run(true)
 	full, fullStatistics := run(false)
-	if statistics.Files >= fullStatistics.Files {
+	if loadsLess && statistics.Files >= fullStatistics.Files {
 		t.Fatalf(
 			"the edit loaded %d files, a run of every root %d",
 			statistics.Files,
@@ -254,6 +290,7 @@ func assertPartialInvariance(
 			full.Files,
 		)
 	}
+	return reported
 }
 
 // moduleSources returns the sources under the module root. With dependency
