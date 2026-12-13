@@ -215,9 +215,24 @@ Since a type can be written through either API, the `json` method list
 is now `MarshalJSON`, `MarshalJSONTo`, `MarshalText` and `AppendText`,
 matched on the type or its pointer as before. Two cases still write a
 number and are not reported, which is a missed case: a pointer method
-reached through the v1 API on a non-addressable struct, and
-`AppendText` in a build with `GOEXPERIMENT=nojsonv2`. The other tags
-keep their lists; this change does not verify `AppendText` for them.
+reached through the v1 API on a non-addressable struct, and the legacy
+v1 encoder in a build with `GOEXPERIMENT=nojsonv2`, which ignores
+`AppendText` and `MarshalJSONTo`. The other tags keep their lists; this
+change does not verify `AppendText` for them.
+
+This corrects the 2026-12-06 map-key entry, which says the
+`GOEXPERIMENT=nojsonv2` output matched the v1 column. A probe of
+`json.Marshal` on maps keyed by an `AppendText`-only type printed:
+
+| Key type | v1, default build | v1, `nojsonv2` |
+| --- | --- | --- |
+| `AppendText` on the value | `{"a":1}` | `{"1":1}` |
+| `AppendText` on the pointer | `{"1":1}` | `{"1":1}` |
+
+So the legacy v1 encoder writes an `AppendText`-only key as its number,
+and the default v1 API does the same for a pointer `AppendText`. Both
+are missed cases; the exemption is unchanged because v2 writes these
+keys as text.
 
 Fixtures. Near misses under a `json` tag: `AppendText` on the value and
 on the pointer, `MarshalJSONTo` on the value and, through a slice, on
