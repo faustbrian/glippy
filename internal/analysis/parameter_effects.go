@@ -290,12 +290,19 @@ func (a *parameterEffectAnalysis) summarizeParameter(
 		seen[current] = true
 		pathTerminated := false
 		for _, node := range current.block.Nodes[current.offset:] {
-			effect, guaranteed, partial, ambiguous := a.parameterNodeEffect(
-				info,
-				node,
-				parameter,
-				receiver,
-			)
+			var effect, guaranteed, partial rules.ParameterEffectKind
+			var ambiguous bool
+			if loop := rangeOperandLoop(current.block, node);
+				loop != nil && directEffectObject(info, loop.X) == parameter {
+				effect, guaranteed, ambiguous = a.rangeElementEffect(info, loop)
+			} else {
+				effect, guaranteed, partial, ambiguous = a.parameterNodeEffect(
+					info,
+					node,
+					parameter,
+					receiver,
+				)
+			}
 			kinds |= partial
 			if ambiguous {
 				known = false
@@ -339,6 +346,86 @@ func (a *parameterEffectAnalysis) summarizeParameter(
 			return guaranteedKinds
 		}(),
 	}
+}
+
+// rangeOperandLoop returns the range statement whose operand is node.
+// go/cfg adds only the operand, key and value of a range statement to the
+// block before the loop, so the statement is found through that block's
+// range-loop successor.
+func rangeOperandLoop(block *cfg.Block, node ast.Node) *ast.RangeStmt {
+	if len(block.Succs) != 1 || block.Succs[0].Kind != cfg.KindRangeLoop {
+		return nil
+	}
+	if loop, _ := block.Succs[0].Stmt.(*ast.RangeStmt); loop != nil && loop.X == node {
+		return loop
+	}
+	return nil
+}
+
+// rangeElementEffect summarizes a range over a slice or array parameter by
+// what the loop body does with each element. Every element is ended only
+// when every body path ends the element, the body cannot leave the loop
+// early and the element variable is never rebound; the element is
+// summarized in receiver mode, which makes rebinding, taking its address
+// and unknown method calls on it ambiguous. A body that never touches the
+// element borrows it, and anything else is ambiguous.
+func (a *parameterEffectAnalysis) rangeElementEffect(
+	info *types.Info,
+	loop *ast.RangeStmt,
+) (rules.ParameterEffectKind, rules.ParameterEffectKind, bool) {
+	switch info.TypeOf(loop.X).Underlying().(type) {
+	case *types.Slice, *types.Array:
+	default:
+		return 0, 0, true
+	}
+	if loop.Value == nil {
+		// Elements reached only through the index stay visible to the
+		// walk of the loop body as index expressions on the parameter.
+		return 0, 0, false
+	}
+	value, _ := loop.Value.(*ast.Ident)
+	if value != nil && value.Name == "_" {
+		return 0, 0, false
+	}
+	if loop.Tok != token.DEFINE {
+		return 0, 0, true
+	}
+	element, _ := info.Defs[value].(*types.Var)
+	summary := a.summarizeParameter(
+		a.noReturns.graphFor(loop, loop.Body, info),
+		info,
+		element,
+		true,
+	)
+	if !summary.Known {
+		return 0, 0, true
+	}
+	if summary.Kinds == 0 {
+		return 0, 0, false
+	}
+	if !summary.Always || loopBodyExits(loop.Body) {
+		return 0, 0, true
+	}
+	return summary.Kinds, summary.GuaranteedKinds, false
+}
+
+// loopBodyExits reports whether a loop body may skip later iterations or
+// the rest of its own iteration through a return or branch statement.
+func loopBodyExits(body *ast.BlockStmt) bool {
+	exits := false
+	ast.Inspect(
+		body,
+		func(node ast.Node) bool {
+			switch node.(type) {
+			case *ast.FuncLit:
+				return false
+			case *ast.ReturnStmt, *ast.BranchStmt:
+				exits = true
+			}
+			return !exits
+		},
+	)
+	return exits
 }
 
 func (a *parameterEffectAnalysis) parameterNodeEffect(
@@ -530,11 +617,6 @@ func (a *parameterEffectAnalysis) parameterNodeEffect(
 					return false
 				}
 			case *ast.SliceExpr:
-				if directEffectObject(info, current.X) == parameter {
-					ambiguous = true
-					return false
-				}
-			case *ast.RangeStmt:
 				if directEffectObject(info, current.X) == parameter {
 					ambiguous = true
 					return false
