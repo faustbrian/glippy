@@ -101,6 +101,23 @@ func sortedSometimes(m map[string]string) {
 		alias[0] = k[0]
 	}
 	_ = sha256.Sum256(viewedLater)
+	var declaredLater []byte
+	for k := range m {
+		declaredLater = append(declaredLater, k...)
+		var alias = declaredLater
+		slices.Sort(declaredLater)
+		alias[0] = k[0]
+	}
+	_ = sha256.Sum256(declaredLater)
+	var chained []byte
+	for k := range m {
+		chained = append(chained, k...)
+		first := chained
+		second := first
+		slices.Sort(chained)
+		second[0] = k[0]
+	}
+	_ = sha256.Sum256(chained)
 	var called []byte
 	for k := range m {
 		called = append(called, k...)
@@ -167,6 +184,8 @@ func TestMapOrderHashSkipsSortsInTheLoopAndClears(t *testing.T) {
 		resetEach("resetBuf"),
 		built("copiedSort"),
 		built("viewedLater"),
+		built("declaredLater"),
+		built("chained"),
 		built("called"),
 		built("copied"),
 		built("throughString"),

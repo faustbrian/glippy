@@ -800,8 +800,9 @@ a slice of the buffer, such as `tags[1:]`, a sort under a condition, a
 sort of what another function returns, and a write after the sort still
 report. The last statement is the last that names the buffer, a value
 that holds it, such as `s` for `s.log`, or a variable the body assigns
-from it, so a write through `alias := tags` after the sort still
-reports. A buffer reset for each entry and then sorted holds only the
+or declares from it, or from another such variable, so a write through
+`alias := tags`, `var alias = tags` or an alias of an alias after the
+sort still reports. A buffer reset for each entry and then sorted holds only the
 last entry, sorted, which depends on the order, so it is reported as
 before. A conversion is followed only from one slice type to another,
 so `[]byte(string(tags))`, which copies, is neither a sort nor a clear
@@ -825,8 +826,8 @@ loop. Positives: a sort of `part[1:]` in the loop, a sort under an
 `if`, a sort followed by a write, a sort after a `continue` guard, a
 sort of `view(viewed)`, a loop whose last mention of the buffer is not
 a sort, a `[]byte` and a `bytes.Buffer` reset for each entry and then
-sorted, a sort of `[]byte(string(b))` in the loop, a write through an
-alias after the sort, `clear(slices.Clone(copied))` and
+sorted, a sort of `[]byte(string(b))` in the loop, a write after the
+sort through an alias, a `var` alias and an alias of an alias, `clear(slices.Clone(copied))` and
 `clear([]byte(string(b)))`. Removing either change reports the near
 misses again.
 
