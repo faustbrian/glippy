@@ -48,3 +48,33 @@ func TestPackageImportPathsListsOnlyTheRequestedPath(t *testing.T) {
 		t.Fatalf("a path outside the closure = %v, %t", imports, listed)
 	}
 }
+
+// TestPackageImportFilesListsCompiledFiles covers the compiled-file lookup
+// rules read for imported packages: an answer is the caller's to keep, and
+// a path outside the closure is not listed.
+func TestPackageImportFilesListsCompiledFiles(t *testing.T) {
+	t.Parallel()
+
+	leaf := &packages.Package{
+		ID: "example.com/leaf",
+		PkgPath: "example.com/leaf",
+		CompiledGoFiles: []string{"/src/leaf/a.go", "/src/leaf/b.go"},
+	}
+	root := &packages.Package{
+		ID: "example.com/root",
+		PkgPath: "example.com/root",
+		Imports: map[string]*packages.Package{"example.com/leaf": leaf},
+	}
+	lookup := packageImportFiles(root)
+	files, listed := lookup("example.com/leaf")
+	if !listed || !slices.Equal(files, leaf.CompiledGoFiles) {
+		t.Fatalf("leaf's files = %v, %t", files, listed)
+	}
+	files[0] = "changed"
+	if leaf.CompiledGoFiles[0] != "/src/leaf/a.go" {
+		t.Fatalf("an answer shares storage with the package: %v", leaf.CompiledGoFiles)
+	}
+	if files, listed := lookup("example.com/elsewhere"); listed || files != nil {
+		t.Fatalf("a path outside the closure = %v, %t", files, listed)
+	}
+}

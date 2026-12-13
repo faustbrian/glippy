@@ -116,6 +116,7 @@ func runTypes(
 	}
 	packageSyntax := make(map[string]*rules.PackageSyntax, len(packages_))
 	importPathsByPackage := make(map[string]func(string) ([]string, bool))
+	importFilesByPackage := make(map[string]func(string) ([]string, bool))
 	for _, work := range files {
 		if err := ctx.Err(); err != nil {
 			return nil, nil, err
@@ -131,9 +132,12 @@ func runTypes(
 		}
 		ruleContexts := make(map[string]*rules.TypesContext)
 		importPaths := importPathsByPackage[pkg.ID]
+		importFiles := importFilesByPackage[pkg.ID]
 		if importPaths == nil {
 			importPaths = packageImportPaths(pkg)
 			importPathsByPackage[pkg.ID] = importPaths
+			importFiles = packageImportFiles(pkg)
+			importFilesByPackage[pkg.ID] = importFiles
 		}
 		var runErr error
 		ast.Inspect(
@@ -179,9 +183,9 @@ func runTypes(
 								pkg.Module.Path,
 							)
 						}
-						ruleContext = ruleContext.WithImportPaths(
-							importPaths,
-						)
+						ruleContext = ruleContext.
+							WithImportPaths(importPaths).
+							WithImportFiles(importFiles)
 						ruleContexts[active.metadata.ID] = ruleContext
 					}
 					ruleStarted := beginRuleMeasurement(statistics)
@@ -949,15 +953,14 @@ func preferTypedPackage(candidate, current *packages.Package) bool {
 	return candidate.ID < current.ID
 }
 
-// packageImportPaths returns a lookup of the direct imports, as the go
-// command lists them, of every package in pkg's import closure. Each path
-// names one package there, since a test variant's closure holds only its
-// own recompiled variants. The first lookup maps each path in the closure
-// to its package; a path's import list is built only when asked for.
-func packageImportPaths(pkg *packages.Package) func(path string) ([]string, bool) {
+// packageGraph returns a lookup of every package in pkg's import closure
+// by path. Each path names one package there, since a test variant's
+// closure holds only its own recompiled variants. The first lookup maps
+// each path in the closure to its package.
+func packageGraph(pkg *packages.Package) func(path string) (*packages.Package, bool) {
 	var once sync.Once
 	var byPath map[string]*packages.Package
-	return func(path string) ([]string, bool) {
+	return func(path string) (*packages.Package, bool) {
 		once.Do(
 			func() {
 				byPath = make(map[string]*packages.Package)
@@ -971,9 +974,33 @@ func packageImportPaths(pkg *packages.Package) func(path string) ([]string, bool
 			},
 		)
 		found, listed := byPath[path]
+		return found, listed
+	}
+}
+
+// packageImportPaths returns a lookup of the direct imports, as the go
+// command lists them, of every package in a closure; a path's import list
+// is built only when asked for.
+func packageImportPaths(pkg *packages.Package) func(path string) ([]string, bool) {
+	graph := packageGraph(pkg)
+	return func(path string) ([]string, bool) {
+		found, listed := graph(path)
 		if !listed {
 			return nil, false
 		}
 		return slices.Sorted(maps.Keys(found.Imports)), true
+	}
+}
+
+// packageImportFiles returns a lookup of the compiled Go files, as the go
+// command lists them, of every package in a closure.
+func packageImportFiles(pkg *packages.Package) func(path string) ([]string, bool) {
+	graph := packageGraph(pkg)
+	return func(path string) ([]string, bool) {
+		found, listed := graph(path)
+		if !listed {
+			return nil, false
+		}
+		return slices.Clone(found.CompiledGoFiles), true
 	}
 }
