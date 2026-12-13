@@ -146,6 +146,38 @@ func selected(ch chan int) ([]byte, error) {
 		return n.Output()
 	}
 }
+
+func freshBeside(t *exec.Cmd, values []exec.Cmd) ([]byte, error) {
+	t.Stdout = os.Stdout
+	local := exec.Command("git")
+	local.Stdout = nil
+	var copied exec.Cmd
+	copied.Stdout = nil
+	_ = len(values)
+	_ = []byte(t.Path)
+	t.Stderr = os.Stderr
+	_ = exec.Command("git").Path
+	var index int
+	for index = range values {
+	}
+	later := func() { os.Exit(1) }
+	_, _ = index, later
+	index++
+	_, _ = exec.LookPath("git")
+	_, _ = t.String(), t.Environ()
+	if index > 0 {
+		index = 0
+	}
+	for key := range map[string]int{} {
+		_ = key
+	}
+	var note = len(values) // a comment inside the statement
+	switch note {
+	case 0, len(values):
+	default:
+	}
+	return t.Output()
+}
 `
 	result := runOnePedanticRule(t, "exec-output-after-redirect", input)
 	assertRuleRanges(
@@ -172,6 +204,7 @@ func selected(ch chan int) ([]byte, error) {
 			"p.Output()",
 			"q.Output()",
 			"n.Output()",
+			"t.Output()",
 		},
 	)
 	diagnostics := result.Files[0].Diagnostics
@@ -500,6 +533,214 @@ func notCommand() ([]byte, error) {
 	value := fake{}
 	value.Stdout = os.Stdout
 	return value.Output()
+}
+
+func otherParameter(command, other *exec.Cmd) ([]byte, error) {
+	command.Stdout = os.Stdout
+	other.Stdout = nil
+	return command.Output()
+}
+
+func receiverField(r *runner, command *exec.Cmd) ([]byte, error) {
+	command.Stdout = os.Stdout
+	r.command.Stdout = nil
+	return command.Output()
+}
+
+func packageVariable(command *exec.Cmd) ([]byte, error) {
+	command.StdoutPipe()
+	*shared = exec.Cmd{}
+	return command.Output()
+}
+
+func calledBetween(command *exec.Cmd) ([]byte, error) {
+	command.Stdout = os.Stdout
+	quiet(shared)
+	return command.Output()
+}
+
+func silence(command *exec.Cmd) bool { command.Stdout = nil; return true }
+
+func first[T any](value T, _ error) T { return value }
+
+func calledInCondition(command *exec.Cmd) ([]byte, error) {
+	command.Stdout = os.Stdout
+	if silence(shared) {
+		return command.Output()
+	}
+	return nil, nil
+}
+
+func calledInTag(command *exec.Cmd) ([]byte, error) {
+	command.Stdout = os.Stdout
+	switch silence(shared) {
+	default:
+		return command.Output()
+	}
+}
+
+func calledInTypeSwitch(command *exec.Cmd, value func(bool) any) ([]byte, error) {
+	command.Stdout = os.Stdout
+	switch value(silence(shared)).(type) {
+	default:
+		return command.Output()
+	}
+}
+
+func calledInStatement(command *exec.Cmd) bool {
+	command.Stdout = os.Stdout
+	return silence(shared) && first(command.Output()) != nil
+}
+
+func calledInLoop(command *exec.Cmd, values []exec.Cmd) ([]byte, error) {
+	command.Stderr = os.Stderr
+	for range 2 {
+		clear(values)
+	}
+	return command.CombinedOutput()
+}
+
+func rangedValue(command *exec.Cmd, values []exec.Cmd, r *struct{ value exec.Cmd }) ([]byte, error) {
+	command.Stdout = os.Stdout
+	for _, r.value = range values {
+	}
+	return command.Output()
+}
+
+func addressedOther(command *exec.Cmd, other *exec.Cmd) ([]byte, error) {
+	command.Stdout = os.Stdout
+	writer := &other.Stdout
+	*writer = nil
+	return command.Output()
+}
+
+type holder struct{ exec.Cmd }
+
+func holderWrite(command *exec.Cmd, h *holder) ([]byte, error) {
+	command.Stdout = os.Stdout
+	*h = holder{}
+	return command.Output()
+}
+
+func arrayWrite(command *exec.Cmd, commands *[2]exec.Cmd) ([]byte, error) {
+	command.Stdout = os.Stdout
+	*commands = [2]exec.Cmd{}
+	return command.Output()
+}
+
+func iterated(command *exec.Cmd, seq func(func() bool)) ([]byte, error) {
+	command.Stdout = os.Stdout
+	for range seq {
+	}
+	return command.Output()
+}
+
+func sent(command *exec.Cmd, ch chan int) ([]byte, error) {
+	command.Stdout = os.Stdout
+	ch <- 1
+	return command.Output()
+}
+
+func received(command *exec.Cmd, ch chan int) ([]byte, error) {
+	command.Stdout = os.Stdout
+	<-ch
+	return command.Output()
+}
+
+func selectedChannel(command *exec.Cmd, ch chan int) ([]byte, error) {
+	command.Stdout = os.Stdout
+	select {
+	case <-ch:
+	default:
+	}
+	return command.Output()
+}
+
+func rangedChannel(command *exec.Cmd, ch chan int) ([]byte, error) {
+	command.Stdout = os.Stdout
+	for range ch {
+	}
+	return command.Output()
+}
+
+func ranOther(command, other *exec.Cmd) ([]byte, error) {
+	command.Stdout = os.Stdout
+	_ = other.Run()
+	return command.Output()
+}
+
+func waitedOther(command, other *exec.Cmd) ([]byte, error) {
+	command.Stdout = os.Stdout
+	_, _ = command.Output, other.Wait()
+	return command.Output()
+}
+
+func deferred(command *exec.Cmd) ([]byte, error) {
+	command.Stdout = os.Stdout
+	defer func() {}()
+	return command.Output()
+}
+
+func appended(command *exec.Cmd, commands []exec.Cmd) ([]byte, error) {
+	command.Stdout = os.Stdout
+	_ = append(commands[:0], exec.Cmd{})
+	return command.Output()
+}
+
+func closed(command *exec.Cmd, done chan struct{}) ([]byte, error) {
+	command.Stdout = os.Stdout
+	close(done)
+	return command.Output()
+}
+
+func earlierCase(command *exec.Cmd) ([]byte, error) {
+	command.Stdout = os.Stdout
+	switch {
+	case silence(shared):
+	case true:
+		return command.Output()
+	}
+	return nil, nil
+}
+
+func defaultFirst(command *exec.Cmd) ([]byte, error) {
+	command.Stdout = os.Stdout
+	switch {
+	default:
+		return command.Output()
+	case silence(shared):
+	}
+	return nil, nil
+}
+
+func pipedThenUsed(command *exec.Cmd, use func(io.ReadCloser, error)) ([]byte, error) {
+	use(command.StdoutPipe())
+	return command.Output()
+}
+
+func pairedReset(command, other *exec.Cmd) ([]byte, error) {
+	command.Stdout, other.Stdout = os.Stdout, nil
+	return command.Output()
+}
+
+func fellThrough(first bool) ([]byte, error) {
+	command := exec.Command("git", "status")
+	command.Stdout = os.Stdout
+	switch {
+	case first:
+		command.Stdout = nil
+		fallthrough
+	case true:
+		return command.Output()
+	}
+	return nil, nil
+}
+
+func escapedLocal(command *exec.Cmd, r runner) ([]byte, error) {
+	command.Stdout = os.Stdout
+	local := r.command
+	local.Stdout = nil
+	return command.Output()
 }
 `
 	result := runOnePedanticRule(t, "exec-output-after-redirect", input)
