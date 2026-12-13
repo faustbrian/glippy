@@ -7,6 +7,8 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+
+	glippyreport "github.com/faustbrian/glippy/internal/report"
 )
 
 // TestWorkspaceMemberOverridePathsUsePolicyRoot covers [[lint.overrides]]
@@ -15,14 +17,16 @@ import (
 // "x.go" does not. With a configuration in the member, or without go.work so
 // W/a is a single module below the configuration, they resolve from W/a. Check,
 // the language server, and config show agree on every case, and config show
-// finds the baseline beside the same root.
+// finds the baseline beside the same root and prints that root when it is not
+// the project root. An explicit --config keeps W/a as the root.
 func TestWorkspaceMemberOverridePathsUsePolicyRoot(t *testing.T) {
 	t.Parallel()
 
 	tests := []struct {
 		name string
-		// layout is "workspace", "member" (configuration in W/a), or
-		// "single" (no go.work, configuration in W).
+		// layout is "workspace", "member" (configuration in W/a), "single"
+		// (no go.work, configuration in W), or "explicit" (configuration in
+		// W given with --config).
 		layout string
 		pattern string
 		match bool
@@ -33,6 +37,8 @@ func TestWorkspaceMemberOverridePathsUsePolicyRoot(t *testing.T) {
 		{"member configuration ignores workspace path", "member", "a/**", false},
 		{"single module matches module path", "single", "x.go", true},
 		{"single module ignores parent path", "single", "a/**", false},
+		{"explicit configuration matches module path", "explicit", "x.go", true},
+		{"explicit configuration ignores workspace path", "explicit", "a/**", false},
 	}
 	for _, test := range tests {
 		t.Run(
@@ -43,6 +49,7 @@ func TestWorkspaceMemberOverridePathsUsePolicyRoot(t *testing.T) {
 				workspace, member := writeLSPWorkspace(t, false)
 				policyRoot, relative := workspace, "a/x.go"
 				configurationDirectory := workspace
+				explicitPath := ""
 				switch test.layout {
 				case "member":
 					policyRoot, relative = member, "x.go"
@@ -53,6 +60,9 @@ func TestWorkspaceMemberOverridePathsUsePolicyRoot(t *testing.T) {
 						err != nil {
 						t.Fatal(err)
 					}
+				case "explicit":
+					policyRoot, relative = member, "x.go"
+					explicitPath = filepath.Join(workspace, ".glippy.toml")
 				}
 				configurationPath := filepath.Join(
 					configurationDirectory,
@@ -66,7 +76,19 @@ func TestWorkspaceMemberOverridePathsUsePolicyRoot(t *testing.T) {
 
 				path := filepath.Join(member, "x.go")
 				for _, input := range []string{filepath.Join(member, "..."), path} {
-					exitCode, output := runWorkspaceLint(t, "", input)
+					var buffer bytes.Buffer
+					exitCode := runLintCheck(
+						context.Background(),
+						lintInvocation{
+							configPath: explicitPath,
+							paths: []string{input},
+							reporter: glippyreport.Text,
+						},
+						&buffer,
+						&buffer,
+						newLSPWorkspaceRegistry(t),
+					)
+					output := buffer.String()
 					found := strings.Contains(output, "self-assignment")
 					if found != test.match ||
 						(exitCode == ExitSuccess) == test.match {
@@ -83,7 +105,10 @@ func TestWorkspaceMemberOverridePathsUsePolicyRoot(t *testing.T) {
 				if err != nil {
 					t.Fatal(err)
 				}
-				backend := &lspBackend{registry: newLSPWorkspaceRegistry(t)}
+				backend := &lspBackend{
+					registry: newLSPWorkspaceRegistry(t),
+					invocation: lspInvocation{configPath: explicitPath},
+				}
 				diagnostics := analyzeLSPDocument(
 					t,
 					backend,
@@ -117,10 +142,19 @@ func TestWorkspaceMemberOverridePathsUsePolicyRoot(t *testing.T) {
 					configuration + "\n[lint.baseline]\npath = \"b.json\"\n",
 				)
 				writeChangedCLIFile(t, filepath.Join(policyRoot, "b.json"), "{}\n")
+				arguments := []string{"config", "show", path}
+				if explicitPath != "" {
+					arguments = []string{
+						"config",
+						"show",
+						"--config=" + explicitPath,
+						path,
+					}
+				}
 				var stdout, stderr bytes.Buffer
 				exitCode := RunContext(
 					context.Background(),
-					[]string{"config", "show", path},
+					arguments,
 					strings.NewReader(""),
 					&stdout,
 					&stderr,
@@ -132,6 +166,7 @@ func TestWorkspaceMemberOverridePathsUsePolicyRoot(t *testing.T) {
 							" path=" +
 							relative +
 							"\n",
+						"project root: " + member + "\n",
 						"baseline: b.json (present;",
 					} {
 					if exitCode != ExitSuccess ||
@@ -144,6 +179,15 @@ func TestWorkspaceMemberOverridePathsUsePolicyRoot(t *testing.T) {
 							stderr.String(),
 						)
 					}
+				}
+				// The policy root line appears only when it differs from the
+				// project root.
+				policyLine := "policy root: " + policyRoot + "\n"
+				if strings.Contains(stdout.String(), policyLine) !=
+					(policyRoot != member) ||
+					(policyRoot == member &&
+						strings.Contains(stdout.String(), "policy root:")) {
+					t.Fatalf("config show policy root:\n%s", stdout.String())
 				}
 			},
 		)

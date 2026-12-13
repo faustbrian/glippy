@@ -186,8 +186,8 @@ result.
 
 Each document resolves the configuration, baseline, and `[[lint.overrides]]`
 paths that `glippy check` uses for its path, including the go.work directory
-root of a [workspace member](command-reference.md#workspace-members). The server does not
-use the client's workspace folders for this.
+root of a [workspace member](command-reference.md#workspace-members). The
+server does not use the client's workspace folders for this.
 
 The server rediscovers configuration for each analysis or formatting request,
 so later requests observe a changed configuration without weakening an

@@ -349,6 +349,9 @@ func renderEffectiveConfiguration(
 		root = "unset"
 	}
 	fmt.Fprintf(&output, "project root: %s\n", root)
+	if policyRoot := selection.PolicyRoot(); policyRoot != selection.Root {
+		fmt.Fprintf(&output, "policy root: %s\n", policyRoot)
+	}
 	if selection.Path == "" {
 		output.WriteString("configuration: built-in defaults\n")
 	} else {
