@@ -353,6 +353,9 @@ type server struct {
 	backend Backend
 	documents map[string]Document
 	analyses map[string]Analysis
+	// published holds the documents the running cycle has published, with
+	// a result or an error.
+	published map[string]bool
 	requestMu sync.Mutex
 	requests map[string]context.CancelFunc
 	pendingCancellations map[string]struct{}
@@ -669,6 +672,14 @@ func (s *server) handle(message rpcMessage) (bool, error) {
 		if len(message.ID) == 0 {
 			return false, errors.New("code action requires a request ID")
 		}
+		// A document whose part of the running cycle already published,
+		// such as a Go document while a go.mod listing runs, is answered now.
+		var target codeActionParams
+		if s.analysisCancel != nil && decodeParams(message.Params, &target) == nil {
+			if s.published[target.TextDocument.URI] {
+				return false, s.handleCodeAction(message)
+			}
+		}
 		if s.analysisCancel != nil {
 			if len(s.pendingAnalysisRequests) >= maximumPendingAnalysisRequests {
 				return false, s.respondError(
@@ -785,6 +796,7 @@ func (s *server) applyWorkspaceChanges(changes WorkspaceFileChanges) error {
 		s.analysisCancel()
 	}
 	clear(s.analyses)
+	clear(s.published)
 	if active {
 		s.queueWorkspaceChanges(changes)
 		return nil
@@ -836,6 +848,7 @@ func (s *server) scheduleAnalysis(document Document, debounce bool) error {
 	}
 	backend, workspaceSupported := s.backend.(WorkspaceBackend)
 	clear(s.analyses)
+	clear(s.published)
 	documents := make([]Document, 0, len(s.documents))
 	for _, open := range s.documents {
 		documents = append(documents, cloneDocument(open))
@@ -990,7 +1003,10 @@ func (s *server) completeAnalysis(completion analysisCompletion) error {
 			!s.analysisSnapshotCurrent(completion.documents) {
 			return nil
 		}
-		return s.publishWorkspaceAnalysis(completion)
+		if err := s.publishWorkspaceAnalysis(completion); err != nil {
+			return err
+		}
+		return s.answerPublishedCodeActions(completion.analyzed)
 	}
 	if completion.err == nil && s.analysisPartErr != nil {
 		completion.err = s.analysisPartErr
@@ -1121,6 +1137,29 @@ func (s *server) rejectPendingAnalysisRequests() error {
 	return nil
 }
 
+// answerPublishedCodeActions answers the queued code actions for documents
+// whose part of the cycle just published, such as the Go documents while a
+// go.mod listing still runs, and keeps the others queued.
+func (s *server) answerPublishedCodeActions(published []Document) error {
+	uris := make(map[string]bool, len(published))
+	for _, document := range published {
+		uris[document.URI] = true
+	}
+	requests := s.pendingAnalysisRequests
+	s.pendingAnalysisRequests = nil
+	for _, message := range requests {
+		var params codeActionParams
+		if decodeParams(message.Params, &params) != nil || !uris[params.TextDocument.URI] {
+			s.pendingAnalysisRequests = append(s.pendingAnalysisRequests, message)
+			continue
+		}
+		if err := s.handleCodeAction(message); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
 func (s *server) finishAnalysisCycle() error {
 	requests := s.pendingAnalysisRequests
 	s.pendingAnalysisRequests = nil
@@ -1152,6 +1191,10 @@ func (s *server) publishAnalysis(document Document, analysis Analysis, err error
 	if contextErr := s.ctx.Err(); contextErr != nil {
 		return contextErr
 	}
+	if s.published == nil {
+		s.published = make(map[string]bool)
+	}
+	s.published[document.URI] = true
 	if err != nil {
 		delete(s.analyses, document.URI)
 		return s.publishError(document, err)

@@ -316,6 +316,12 @@ func (s Set) CanonicalBytes() []byte {
 	return slices.Clone(s.canonical)
 }
 
+// HasResolvedDeclarations reports whether the set declares any function or
+// struct field, which resolving against loaded packages can reject.
+func (s Set) HasResolvedDeclarations() bool {
+	return len(s.functions) > 0 || len(s.fields) > 0
+}
+
 // Empty reports whether the snapshot contains no declarations.
 func (s Set) Empty() bool {
 	return len(s.functions) == 0

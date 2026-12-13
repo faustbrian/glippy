@@ -52,6 +52,20 @@ func use() int { x, err := r(nil, 1); if err != nil { return 0 }; return x.f }
 func a(n int) *T { if n == 0 { return nil }; _ = b(nil, n-1); return nil }
 func b(p *T, n int) int { x := p; if n > 0 { x = a(n) }; return x.f }
 `,
+	`
+func refinedA(n int) (*T, bool) { if n == 0 { return nil, true }; if c { return &T{}, false }; v, ok := refinedB(n - 1); if v == nil { return v, ok }; return v, ok }
+func refinedB(n int) (*T, bool) { return refinedA(n) }
+func use() int { if v, ok := refinedA(1); !ok { return v.f }; return 0 }
+`,
+	`
+func spinA() (*T, bool) { v, ok := spinB(); if v == nil { return v, ok }; return v, ok }
+func spinB() (*T, bool) { return spinA() }
+`,
+	`
+type U struct{ f *int }
+func Store(p *U) *int { p.f = loop(p); return nil }
+func loop(p *U) *int { Store(p); return loop(p) }
+`,
 }
 
 func TestSummaryShapes(t *testing.T) {

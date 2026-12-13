@@ -31,6 +31,9 @@ const (
 	maximumPackageSessionBytes int64 = 128 << 20
 	packageSessionSourceFactor int64 = 16
 	packageSessionPackageWeight int64 = 64 << 10
+	// packageSessionFileWeight approximates one retained token.File apart
+	// from its line table: its name, base, size, lock and line cache.
+	packageSessionFileWeight int64 = 256
 )
 
 // PackageSessionStatistics reports how a persistent typed-analysis session
@@ -454,6 +457,13 @@ func newPackageSessionEntry(
 		return packageSessionEntry{}, false
 	}
 	accounted += int64(packageCount) * packageSessionPackageWeight
+	accounted, ok = packageSessionAccount(
+		accounted,
+		packageSessionFileSetBytes(variants, allRootFiles),
+	)
+	if !ok {
+		return packageSessionEntry{}, false
+	}
 	for path := range allRootFiles {
 		delete(dependencyFiles, path)
 		delete(mutableDependencyFiles, path)
@@ -624,10 +634,72 @@ func (entry packageSessionEntry) refreshed(
 		return packageSessionEntry{}, false
 	}
 	accounted += int64(packageCount) * packageSessionPackageWeight
+	accounted, ok = packageSessionAccount(
+		accounted,
+		packageSessionFileSetBytes(variants, entry.rootFiles),
+	)
+	if !ok {
+		return packageSessionEntry{}, false
+	}
 	entry.variants = variants
 	entry.effectFacts = cloneNativeEffectFacts(loaded.effectFacts)
 	entry.accountedBytes = accounted
 	return entry, true
+}
+
+// packageSessionAccount adds weight to the bytes an entry accounts for,
+// or reports false when the sum exceeds what a session retains.
+func packageSessionAccount(accounted, weight int64) (int64, bool) {
+	if weight > maximumPackageSessionBytes - accounted {
+		return accounted, false
+	}
+	return accounted + weight, true
+}
+
+// packageSessionFileSetBytes approximates what the file sets of an
+// entry's retained dependencies hold, which their positions resolve
+// against after a root is re-checked with a new file set: each file and
+// each distinct line table, counted once however many files share it, as
+// the files read from export data do. A root file is left out; its
+// source is accounted with packageSessionSourceFactor.
+func packageSessionFileSetBytes(
+	variants []packageSessionVariant,
+	rootFiles map[string]struct{},
+) int64 {
+	fileSets := make(map[*token.FileSet]struct{})
+	for index := range variants {
+		packages.Visit(
+			[]*packages.Package{&variants[index].root},
+			nil,
+			func(pkg *packages.Package) {
+				if pkg.Fset != nil {
+					fileSets[pkg.Fset] = struct{}{}
+				}
+			},
+		)
+	}
+	files := make(map[*token.File]struct{})
+	tables := make(map[*int]int)
+	for fileSet := range fileSets {
+		fileSet.Iterate(
+			func(file *token.File) bool {
+				if _, root := rootFiles[filepath.Clean(file.Name())]; root {
+					return true
+				}
+				files[file] = struct{}{}
+				lines := file.Lines()
+				if len(lines) > 0 && len(lines) > tables[&lines[0]] {
+					tables[&lines[0]] = len(lines)
+				}
+				return true
+			},
+		)
+	}
+	total := int64(len(files)) * packageSessionFileWeight
+	for _, lines := range tables {
+		total += int64(lines) * strconv.IntSize / 8
+	}
+	return total
 }
 
 func validPackageSessionRoot(root *packages.Package) bool {
@@ -835,7 +907,8 @@ func compactPackageSessionRoot(
 		copy_.TypeErrors = nil
 		copy_.Syntax = nil
 		copy_.TypesInfo = nil
-		copy_.Fset = nil
+		// The file set stays: the retained types' positions resolve
+		// against it after the root is re-checked with a new one.
 		copy_.Imports = make(map[string]*packages.Package, len(pkg.Imports))
 		cloned[pkg] = &copy_
 		mutable := packageSessionDependencyIsMutable(projectRoot, pkg)
@@ -1459,6 +1532,17 @@ func (entry packageSessionEntry) reload(
 		freshByID[root.ID] = root
 		packages_ = append(packages_, root)
 	}
+	// Declarations are checked against the loaded packages, which an edit
+	// to a root changes: a field gains an owning type, such as an alias,
+	// or a contracted function goes away. The reused facts never saw it,
+	// so they are checked again and a failure loads in full, where it
+	// fails as a cold run does (DEVELOP-7442).
+	if options.LoadEffectFacts && options.Contracts.HasResolvedDeclarations() {
+		if _, err := contracts.Resolve(options.Contracts, effectTypePackages(packages_));
+			err != nil {
+			return PackageLoadResult{}, false, nil
+		}
+	}
 	effectFacts := cloneNativeEffectFacts(entry.effectFacts)
 	// A newly imported package may be named by contracts and library
 	// models that the session's facts, resolved against its first import
@@ -2030,8 +2114,10 @@ func reloadPackageSessionDependencies(
 // session rebuild solves are the layers a cold load would load. A cold load
 // loads its layers without tests, so a local package recompiled for a
 // root's test, such as a helper an external test imports that imports the
-// root, is a layer only as its ordinary package; the session then loads the
-// facts as a cold load does instead.
+// root, is a layer only as its ordinary package; and it loads every package
+// under the roots' modules that they import, which the session refreshes
+// only when it can change. Otherwise the session loads the facts as a cold
+// load does.
 func freshLayersMatchColdLoad(
 	roots []*packages.Package,
 	freshByID map[string]*packages.Package,
@@ -2042,8 +2128,44 @@ func freshLayersMatchColdLoad(
 			isRoot[root.ID] = true
 		}
 	}
+	freshPaths := make(map[string]bool, len(freshByID))
 	for id, pkg := range freshByID {
 		if pkg != nil && !isRoot[id] && pkg.ForTest != "" {
+			return false
+		}
+		if pkg != nil {
+			freshPaths[pkg.PkgPath] = true
+		}
+	}
+	// A cold load's layers are every package under the roots' modules that
+	// they import, such as a versioned module nested under the main
+	// module's path; one the session never refreshed would drop out.
+	seen := make(map[string]struct{}, len(roots))
+	for _, root := range roots {
+		if root != nil {
+			seen[root.PkgPath] = struct{}{}
+		}
+	}
+	closure, err := localEffectClosure(roots, effectModulePrefixes(roots), seen)
+	if err != nil {
+		return false
+	}
+	inClosure := make(map[string]bool, len(closure))
+	for _, path := range closure {
+		if !freshPaths[path] {
+			return false
+		}
+		inClosure[path] = true
+	}
+	// Nor does a cold load solve a local package the roots reach only
+	// through a third-party one, such as a vendored package importing the
+	// main module, which the session refreshes anyway.
+	prefixes := effectModulePrefixes(roots)
+	for id, pkg := range freshByID {
+		if pkg != nil &&
+			!isRoot[id] &&
+			effectPathWithinModules(pkg.PkgPath, prefixes) &&
+			!inClosure[pkg.PkgPath] {
 			return false
 		}
 	}
@@ -2124,6 +2246,7 @@ func rebuildPackageSessionEffectFacts(
 		prefixes,
 		layers,
 		facts,
+		true,
 	);
 		err != nil {
 		return nil, err

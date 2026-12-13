@@ -4,6 +4,7 @@ import (
 	"context"
 	"go/token"
 	"go/types"
+	"os"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -417,5 +418,321 @@ func TestPersistedIotaEnumNeedsAPackageInAModule(t *testing.T) {
 	findings, err := rule.RunPackage(loose)
 	if err != nil || len(findings) != 0 {
 		t.Fatalf("RunPackage() = %#v, %v", findings, err)
+	}
+}
+
+const persistedIotaEnumKeyTypes = `package keys
+
+type Plain int
+
+const (
+	PlainA Plain = iota
+	PlainB
+)
+
+type Jsoned int
+
+const (
+	JsonedA Jsoned = iota
+	JsonedB
+)
+
+func (Jsoned) MarshalJSON() ([]byte, error) { return nil, nil }
+
+type Streamed int
+
+const (
+	StreamedA Streamed = iota
+	StreamedB
+)
+
+func (Streamed) MarshalJSONTo(any) error { return nil }
+
+type PointerTexted int
+
+const (
+	PointerTextedA PointerTexted = iota
+	PointerTextedB
+)
+
+func (*PointerTexted) MarshalText() ([]byte, error) { return nil, nil }
+
+type PointerAppended int
+
+const (
+	PointerAppendedA PointerAppended = iota
+	PointerAppendedB
+)
+
+func (*PointerAppended) AppendText(b []byte) ([]byte, error) { return b, nil }
+
+type Texted int
+
+const (
+	TextedA Texted = iota
+	TextedB
+)
+
+func (Texted) MarshalText() ([]byte, error) { return nil, nil }
+
+type Appended int
+
+const (
+	AppendedA Appended = iota
+	AppendedB
+)
+
+func (Appended) AppendText(b []byte) ([]byte, error) { return b, nil }
+`
+
+// persistedIotaEnumKeyPayload declares a struct whose map keys cover each
+// key method, in a package with the given imports and body.
+func persistedIotaEnumKeyPayload(name, imports, body string) string {
+	tag := func(key string) string {
+		return "`json:\"" + key + "\"`"
+	}
+	return "package " +
+		name +
+		"\n\nimport (\n" +
+		imports +
+		"\n\t\"example.com/keys\"\n)\n\ntype Payload struct {\n" +
+		"\tPlainKeys map[keys.Plain]int " +
+		tag("plain_keys") +
+		"\n" +
+		"\tJSONKeys map[keys.Jsoned]int " +
+		tag("json_keys") +
+		"\n" +
+		"\tStreamKeys map[keys.Streamed]int " +
+		tag("stream_keys") +
+		"\n" +
+		"\tPointerTextKeys map[keys.PointerTexted]int " +
+		tag("pointer_text_keys") +
+		"\n" +
+		"\tPointerAppendKeys map[keys.PointerAppended]int " +
+		tag("pointer_append_keys") +
+		"\n" +
+		"\tTextKeys map[keys.Texted]int " +
+		tag("text_keys") +
+		"\n" +
+		"\tAppendKeys map[keys.Appended]int " +
+		tag("append_keys") +
+		"\n" +
+		"}\n\n" +
+		body
+}
+
+// writePersistedIotaEnumKeyModule writes a module whose packages write
+// the same payload through encoding/json, encoding/json/v2 or neither.
+func writePersistedIotaEnumKeyModule(t *testing.T) string {
+	t.Helper()
+	root := t.TempDir()
+	writeFixture(t, filepath.Join(root, "go.mod"), "module example.com/keys\n\ngo 1.25.0\n")
+	writeFixture(t, filepath.Join(root, "keys.go"), persistedIotaEnumKeyTypes)
+	packages := []struct {
+		name, imports, body string
+	}{
+		{
+			"legacy",
+			"\t\"encoding/json\"",
+			"func Encode(p Payload) ([]byte, error) { return json.Marshal([1]Payload{p}) }\n",
+		},
+		{
+			"streaming",
+			"\t\"encoding/json\"\n\t\"io\"",
+			"func Encode(w io.Writer, p Payload) error { return json.NewEncoder(w).Encode(&p) }\n",
+		},
+		{
+			"indented",
+			"\t\"encoding/json\"",
+			"type inner struct {\n\tItems map[string][]*Payload\n\tNext *inner\n}\n\n" +
+				"type Envelope struct{ *inner }\n\n" +
+				"func Indent(e Envelope) ([]byte, error) { return json.MarshalIndent(e, \"\", \" \") }\n",
+		},
+		{
+			"mixed",
+			"\t\"encoding/json\"\n\tjsonv2 \"encoding/json/v2\"",
+			"func Old(p Payload) ([]byte, error) { return json.Marshal(p) }\n\n" +
+				"func New(p Payload) ([]byte, error) { return jsonv2.Marshal(p) }\n",
+		},
+		{
+			"unrelated",
+			"\t\"encoding/json\"\n\tjsonv2 \"encoding/json/v2\"",
+			"func Counts(c map[string]int) ([]byte, error) { return json.Marshal(c) }\n\n" +
+				"func New(p Payload) ([]byte, error) { return jsonv2.Marshal(p) }\n",
+		},
+		{
+			"hidden",
+			"\t\"encoding/json\"\n\t\"io\"",
+			"type Skipped struct {\n\tBody Payload `json:\"-\"`\n}\n\n" +
+				"type private struct{ body Payload }\n\n" +
+				"type Custom struct{ Body Payload }\n\n" +
+				"func (Custom) MarshalJSON() ([]byte, error) { return nil, nil }\n\n" +
+				"type byID map[string]Payload\n\n" +
+				"type Embedded struct{ byID }\n\n" +
+				"func Any(v any) ([]byte, error) { return json.Marshal(v) }\n\n" +
+				"type Tree map[string]Tree\n\ntype List []List\n\n" +
+				"type Ptr *Ptr\n\ntype Chain []*Chain\n\n" +
+				"type Legacy struct{}\n\n" +
+				"func (Legacy) MarshalJSON() ([]byte, error) { return nil, nil }\n\n" +
+				"type Base struct {\n\tShadowed map[keys.Jsoned]int `json:\"Counts\"`\n}\n\n" +
+				"type Wire struct {\n\tBase\n\tCounts map[string]int\n}\n\n" +
+				"type Box struct {\n\tClash map[keys.Jsoned]int `json:\"clash\"`\n}\n\n" +
+				"type Boxed struct {\n\tBox `json:\"box\"`\n\tOuter map[string]int `json:\"clash\"`\n}\n\n" +
+				"type First struct {\n\tWinner map[keys.Jsoned]int `json:\"Keys\"`\n}\n\n" +
+				"type Second struct {\n\tKeys map[keys.Streamed]int `json:\",omitempty\"`\n}\n\n" +
+				"type Left struct {\n\tTie map[keys.Jsoned]int `json:\"tie\"`\n}\n\n" +
+				"type Right struct {\n\tTie map[keys.Jsoned]int `json:\"tie\"`\n}\n\n" +
+				"type Shared struct {\n\tTwice map[keys.Jsoned]int `json:\"twice\"`\n}\n\n" +
+				"type ViaA struct{ Shared }\n\ntype ViaB struct{ Shared }\n\n" +
+				"type Loop struct {\n\t*Loop\n\tFirst\n\tSecond\n\tLeft\n\tRight\n\tViaA\n\tViaB\n}\n\n" +
+				"type Quirk struct {\n\tOdd map[keys.Jsoned]int `json:\"Odd\"`\n}\n\n" +
+				"type Quirky struct {\n\tQuirk\n\tOdd int `json:\"a'b\"`\n}\n\n" +
+				"type Pair struct {\n\ta, B map[keys.Plain]int `json:\"pair\"`\n}\n\n" +
+				"type quiet struct {\n\tcounts map[keys.Plain]int `json:\"counts\"`\n" +
+				"\tlevel keys.Plain `db:\"level\"`\n}\n\n" +
+				"func Write(w io.Writer) {\n" +
+				"\t_, _ = json.Marshal(Skipped{})\n" +
+				"\t_, _ = json.Marshal(private{})\n" +
+				"\t_, _ = json.Marshal(Custom{})\n" +
+				"\t_, _ = json.Marshal(Embedded{})\n" +
+				"\t_ = json.NewEncoder(w)\n" +
+				"\t_, _ = json.Marshal(Tree{})\n" +
+				"\t_, _ = json.Marshal(List{})\n" +
+				"\t_, _ = json.Marshal(Ptr(nil))\n" +
+				"\t_, _ = json.Marshal(Chain{})\n" +
+				"\t_, _ = json.Marshal(struct {\n\t\tLegacy\n" +
+				"\t\tPromoted map[keys.Jsoned]int `json:\"promoted\"`\n\t}{})\n" +
+				"\t_, _ = json.Marshal(Wire{})\n" +
+				"\t_, _ = json.Marshal(Boxed{})\n" +
+				"\t_, _ = json.Marshal(Loop{})\n" +
+				"\t_, _ = json.Marshal(quiet{})\n" +
+				"\t_, _ = json.Marshal(Quirky{})\n" +
+				"\t_, _ = Any(Payload{})\n" +
+				"\tfunc() {}()\n" +
+				"\tfunc(int) {}(1)\n" +
+				"\t_ = len(\"\")\n" +
+				"}\n",
+		},
+		{
+			"modern",
+			"\tjson \"encoding/json/v2\"",
+			"func Encode(p Payload) ([]byte, error) { return json.Marshal(p) }\n",
+		},
+		{
+			"decoded",
+			"\t\"encoding/json\"\n\t\"io\"",
+			"func Decode(b []byte, p *Payload) error { return json.Unmarshal(b, p) }\n\n" +
+				"func Read(r io.Reader, p *Payload) error { return json.NewDecoder(r).Decode(p) }\n",
+		},
+	}
+	for _, package_ := range packages {
+		writeFixture(
+			t,
+			filepath.Join(root, package_.name, package_.name + ".go"),
+			persistedIotaEnumKeyPayload(package_.name, package_.imports, package_.body),
+		)
+	}
+	return root
+}
+
+// runPersistedIotaEnumKeys returns the map-key fields reported in each
+// package of the key module.
+func runPersistedIotaEnumKeys(t *testing.T, patterns, env []string) map[string][]string {
+	t.Helper()
+	root := writePersistedIotaEnumKeyModule(t)
+	registry, err := rulecatalog.NewRegistry()
+	if err != nil {
+		t.Fatal(err)
+	}
+	result, err := runFixturePackages(
+		context.Background(),
+		registry,
+		analysis.RunOptions{
+			Presets: []rules.Preset{},
+			Overrides: map[string]rules.Severity{
+				"persisted-iota-enum": rules.SeverityWarn,
+			},
+			SourceGoVersion: "go1.25",
+		},
+		analysis.PackageLoadOptions{
+			Dir: root,
+			Patterns: patterns,
+			ModuleMode: analysis.ModuleReadonly,
+			Tests: true,
+			Env: env,
+		},
+	)
+	if err != nil {
+		t.Fatal(err)
+	}
+	reported := make(map[string][]string)
+	for _, file := range result.Files {
+		content, err := os.ReadFile(file.Path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, diagnostic := range file.Diagnostics {
+			field, _, _ := strings.Cut(
+				strings.TrimPrefix(diagnostic.Message, "field "),
+				" ",
+			)
+			if diagnostic.RuleID != "persisted-iota-enum" ||
+				!strings.Contains(
+					diagnostic.Message,
+					" map keys written as numbers, but ",
+				) ||
+				string(content[diagnostic.Range.Start:diagnostic.Range.End]) !=
+					field {
+				t.Fatalf("%s diagnostic = %#v", file.Path, diagnostic)
+			}
+			package_ := filepath.Base(filepath.Dir(file.Path))
+			reported[package_] = append(reported[package_], field)
+		}
+	}
+	return reported
+}
+
+func TestPersistedIotaEnumFollowsTheJSONAPIForMapKeys(t *testing.T) {
+	t.Parallel()
+
+	reported := runPersistedIotaEnumKeys(t, []string{"./..."}, nil)
+	v1 := []string{
+		"PlainKeys",
+		"JSONKeys",
+		"StreamKeys",
+		"PointerTextKeys",
+		"PointerAppendKeys",
+	}
+	want := map[string][]string{
+		"legacy": v1,
+		"streaming": v1,
+		"indented": v1,
+		"mixed": v1,
+		"unrelated": {"PlainKeys"},
+		"hidden": {"PlainKeys", "Clash", "Winner", "B"},
+		"modern": {"PlainKeys"},
+		"decoded": {"PlainKeys"},
+	}
+	if len(reported) != len(want) {
+		t.Fatalf("reported = %v", reported)
+	}
+	for package_, fields := range want {
+		if strings.Join(reported[package_], ",") != strings.Join(fields, ",") {
+			t.Fatalf("reported = %v, want %v", reported, want)
+		}
+	}
+}
+
+func TestPersistedIotaEnumReportsAppendTextKeysForTheLegacyEncoder(t *testing.T) {
+	t.Parallel()
+
+	reported := runPersistedIotaEnumKeys(
+		t,
+		[]string{"./legacy"},
+		append(os.Environ(), "GOEXPERIMENT=nojsonv2"),
+	)
+	want := "PlainKeys,JSONKeys,StreamKeys,PointerTextKeys,PointerAppendKeys,AppendKeys"
+	if len(reported) != 1 || strings.Join(reported["legacy"], ",") != want {
+		t.Fatalf("reported = %v", reported)
 	}
 }

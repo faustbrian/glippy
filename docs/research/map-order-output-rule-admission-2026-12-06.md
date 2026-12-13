@@ -392,3 +392,259 @@ literals for resets, searching them for digests, not searching `defer`
 arguments, counting the deferred call itself as a digest, and ignoring
 copies of a built sink or counting copies of a sink reset for each
 entry.
+
+## 2026-12-13: Pointer Hand-Offs, Truncate And Backward Gotos
+
+DEVELOP-7434 reported three shapes in which `map-order-hash` reported a
+buffer that the function rebuilds deterministically before the digest.
+
+### A pointer to the buffer may reset it
+
+```go
+var buf bytes.Buffer
+for k := range m {
+	buf.WriteString(k)
+}
+canonicalize(&buf)
+sum := sha256.Sum256(buf.Bytes())
+```
+
+`canonicalize` receives the buffer's address, so it may reset or
+rewrite it. The search after the loop now ends at any expression that
+passes on a pointer to the sink or to a value that holds it: `&buf`, a
+`*bytes.Buffer` variable used as a value, `&x` for a `[]byte`, a pointer
+to the struct whose field the sink is, as in `rebuild(h)` for `h.log`,
+or `alias := &buf`. A value that reaches the sink through a pointer
+field counts too: `finalize(s)` passes `s` by value, but when the sink
+is `s.log` of type `*bytes.Buffer` the copy shares the buffer. The
+arguments of a digest are searched first, so
+`sha256.Sum256(canonical(p))` for a `*bytes.Buffer` sink `p` is not a
+digest of the built order.
+
+A pointer taken before the loop and used after it, as in
+`w := &buf` and then `canonicalize(w)`, is not found by the search
+after the loop. A function that takes the address of the sink, or of a
+value that holds it, anywhere other than as the writer argument of a
+write function is therefore not reported at all. The whole outermost
+function declaration is searched, so `w := &buf` outside a function
+literal that holds the loop and calls `canonicalize(w)` counts too.
+
+A method call or field selection on the sink or on a value that holds
+it, as in `buf.Bytes()`, and a dereference, as in `*p`, do not pass a
+pointer on and are not resets. A call that takes the buffer by value,
+a `[]byte`, or only `buf.Bytes()` is not a reset either, but it can
+still rewrite or reorder the contents in place, because the copy shares
+the backing array: `slices.Sort(b)` before the digest makes it
+deterministic, but this change still reported it, as before. The
+in-place reorders section below stops that report. `fmt.Fprint`,
+`Fprintf`,
+`Fprintln`, `io.WriteString` and `binary.Write` with the sink as their
+writer only append to it, so a trailer written that way after the loop
+keeps the order and is still reported.
+
+### `Truncate(0)` is a reset
+
+`buf.Truncate(0)` on a `bytes.Buffer` empties it as `buf.Reset()` does.
+It now counts as a reset wherever `Reset` does: in the loop, as a reset
+for each entry, and after it, as the end of the search for a digest.
+This also applies to `map-order-output`. `Truncate` with a constant
+other than zero, or with an argument that is not constant, keeps part
+of the buffer and is not a reset.
+
+### A backward `goto` can rerun a reset
+
+```go
+pass := 0
+retry:
+if pass > 0 {
+	buf.Reset()
+	for _, k := range slices.Sorted(maps.Keys(m)) {
+		buf.WriteString(k)
+	}
+} else {
+	for k := range m {
+		buf.WriteString(k)
+	}
+}
+pass++
+if pass < 2 {
+	goto retry
+}
+sum := sha256.Sum256(buf.Bytes())
+```
+
+The search does not follow a `goto`, so it missed the reset that the
+jump reruns. A loop in a function that has a `goto` back to a label
+before the loop is no longer reported. This is coarse: it drops every
+candidate in that function, but gotos are rare and a reset they rerun
+cannot be ruled out without following the jump. A `goto` forward, or
+back to a label after the loop, does not drop the candidate, and the
+labels of function literals belong to their own function.
+
+A `goto` back to a label after the loop forms a cycle that the search
+does not follow either:
+
+```go
+done := false
+again:
+if done {
+	sum = sha256.Sum256(buf.Bytes())
+}
+if !done {
+	buf.Reset()
+	writeSorted(&buf, m)
+	done = true
+	goto again
+}
+```
+
+When the span from such a label to its `goto` holds the digest, the
+whole span is searched for resets before the digest counts. A span that
+does not hold the digest is not searched, because the search already
+passes through everything between the loop and the digest.
+
+### Missed cases and fixtures
+
+A pointer passed to a function that only reads it, such as
+`io.Copy(h, &buf)` or `json.NewEncoder(&buf)` used for a trailer, now
+hides a report. This change still reported a method call on a value
+that holds the sink, such as `h.rebuild()` for `h.log`, and an in-place
+reorder such as `slices.Sort(b)`. The in-place reorders section below
+stops both reports.
+
+Fixtures. Near misses: `canonicalize(&buf)`, a `*bytes.Buffer` passed
+on, a pointer alias passed on, taken after or before the loop, `&x` for
+a `[]byte`, a pointer to the struct that holds the sink, a struct passed
+by value whose sink field is a pointer, `sha256.Sum256(canonical(&buf))`
+and `sha256.Sum256(canonical(p))`,
+`io.WriteString(writerOf(&buf), ...)`, `Truncate(0)` after the loop and
+under a condition in it, `Truncate(0)` of a `*bytes.Buffer` variable,
+the backward `goto` above, in a function and in a function literal, and
+the cycle after the loop. A `map-order-output` near miss resets with
+`Truncate(0)` for each entry. Positives: the buffer passed by value,
+only `buf.Bytes()` passed, a dereferenced `*bytes.Buffer` passed by
+value, a `[]byte` passed by value, `Truncate(1)`,
+`Truncate(len(values))`, an `io.WriteString` trailer, a `goto` back to a
+label after the loop, a forward `goto`, a backward `goto` inside a
+function literal before the loop, a struct passed by value whose sink
+field is not a pointer, an `io.WriteString` header before the loop, an
+unconditional `Truncate(0)` before each entry's write, reported as
+holding the last entry, a cycle after the digest that resets, and a
+cycle in the `else` branch of the `if` that holds the loop.
+
+Each guard was reverted or narrowed in turn, and the fixtures failed
+every time: dropping `Truncate`, accepting any `Truncate` argument, not
+stopping at a pointer, stopping at any use, descending into a method
+receiver or a dereference, matching only the sink and not a value that
+holds it, dropping the writer exemption or applying it to any writer,
+not searching a digest's arguments first, ignoring backward gotos,
+counting gotos to labels after the loop or forward gotos, counting the
+gotos of nested function literals, and not searching a function literal
+that holds the loop. The review fixes held the same way: ignoring
+pointer fields on the path, ignoring addresses taken before the loop or
+exempting no writer, not searching a cycle that holds the digest,
+searching cycles that do not hold it, searching nodes that only overlap
+the cycle, and not setting the found digest aside while the cycle is
+searched.
+
+A read-only run of map-order-hash and map-order-output over the Golib
+modules and nine private application modules reports no finding, as on
+main.
+
+## 2026-12-13: In-Place Reorders And Pointer-Receiver Methods
+
+DEVELOP-7437 reported two shapes in which `map-order-hash` reported a
+buffer that becomes deterministic before the digest.
+
+### A sort in place fixes the order
+
+```go
+var tags []byte
+for k := range m {
+	tags = append(tags, k...)
+}
+slices.Sort(tags)
+sum := sha256.Sum256(tags)
+```
+
+The sort leaves the bytes in sorted order, whatever order the loop
+wrote them in. The search after the loop now ends at a call of
+`slices.Sort`, `SortFunc` or `SortStableFunc`, or of `sort.Slice`,
+`SliceStable`, `Sort`, `Stable`, `Strings`, `Ints` or `Float64s`, whose
+first argument shares the sink's backing array: the sink itself, a
+slice of it such as `tags[1:]`, `buf.Bytes()` for a `bytes.Buffer`, a
+conversion of one such as `byteOrder(buf.Bytes())`, or a variable that
+an assignment or declaration after the loop gives one of these, as in
+`view := buf.Bytes()` and then `slices.Sort(view)`. `sort.Strings`,
+`Ints` and `Float64s` cannot take a `[]byte`, so they never match one
+of today's sinks, but they are listed so that the set stays complete.
+
+A sort of only part of the buffer, such as `slices.Sort(tags[1:])`,
+ends the search too, although the rest keeps the iteration order. That
+trades a possible missed report for no false one. A sort of a copy,
+such as `c := slices.Clone(tags)` and then `slices.Sort(c)`, or
+`slices.Reverse(tags)`, which keeps an order that depends on the map,
+is still reported. A sort in the loop body itself is not followed. A
+variable that takes a view before the loop counts only where the search
+passes its assignment before the sort, as it does when it searches the
+whole body of an enclosing loop, or a deferred function literal, for
+resets. There it only ends the search, so it can hide a report but
+never add one; elsewhere a sort of it is not followed and the digest is
+still reported.
+
+`slices.Sort[[]byte](tags)` and `slices.SortFunc[[]byte, byte](...)`,
+with explicit type arguments, are recognized too, and so is a sort of
+`sort.Reverse(byteOrder(tags))`, which wraps its argument. A sort of
+another wrapper, such as a function that returns a `sort.Interface`, is
+not looked through and is still reported.
+
+### A pointer-receiver method can reset the sink
+
+```go
+for k := range m {
+	h.log.WriteString(k)
+}
+h.rebuild()
+sum := sha256.Sum256(h.log.Bytes())
+```
+
+`rebuild` has a pointer receiver, so it gets `&h` and may reset or
+rewrite `h.log`. A method with a pointer receiver selected from a value
+that holds the sink, but is not the sink itself, now counts as taking
+that value's address, like `&h`. A function that does so anywhere,
+before or after the loop, as a call or as a method value such as
+`again := h.rebuild`, is not reported. The value may be an addressable
+struct or a pointer to one, and a nested holder such as `w.inner` for
+the sink `w.inner.log` counts too. A method with a value receiver gets
+a copy and is not a reset, so `hv.peek()` is still reported, as is a
+method of the sink itself, such as `hv.log.Grow(1)`, other than `Reset`
+or `Truncate(0)`.
+
+### Fixtures
+
+Near misses: `slices.Sort`, `slices.SortFunc` over a slice of the sink,
+`slices.SortStableFunc`, `sort.Slice`, `sort.SliceStable`, `sort.Sort`
+over a conversion, `sort.Stable` over a conversion of a slice of
+`buf.Bytes()`, a sort of a `:=` view of `buf.Bytes()` and of a `var`
+view of a slice of it, `slices.Sort` and `slices.SortFunc` with explicit
+type arguments, `sort.Sort(sort.Reverse(...))`, and `rebuild` on a
+pointer holder, on a nested addressable holder, before the loop, and as
+a method value. Positives: a sort through a local wrapper function, a
+sort of `slices.Clone`, `slices.Reverse`, a sort before the loop, a sort
+of a conversion of `b.String()`, a value-receiver method and a pointer
+method of the sink itself, and a sort of an unrelated slice. The
+positive function also holds after-loop shapes that must not crash or
+match: a sort of a call result, a method `Sort` with no arguments,
+`error.Error`, multi-value assignments and declarations, a declaration
+without values, and a pointer method on an unrelated holder.
+
+Each guard was reverted or narrowed in turn, and the fixtures failed
+every time: not stopping at a sort, dropping each function from the
+list, dropping the argument count or function checks, not looking
+through an index expression, an index list expression, a slice, a
+conversion, `sort.Reverse` or `Bytes`, looking through any call,
+accepting any method in place of `Bytes`, not recording views from
+assignments or declarations, or not checking that values and names line
+up, not treating a pointer method as taking the address, accepting a
+value receiver, a selection that is not a method, a value that does not
+hold the sink, or the sink itself.

@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"go/types"
+	"os"
 	"path/filepath"
 	"reflect"
 	"strings"
@@ -845,4 +846,110 @@ func TestRunSSAOrdersThroughTestCopies(t *testing.T) {
 	if reported != 1 {
 		t.Errorf("use reports %d sinks for a nil result of a test helper, want 1", reported)
 	}
+}
+
+// TestRunSSAWithholdsBuildVariantFacts loads, for windows, dep as a root
+// and dep only as an import. The importer reads neither the nilability
+// nor the no-return fact of a dep function defined in dep_windows.go,
+// while a caller of an unexported one in that file keeps both, and dep's
+// unconstrained functions keep theirs everywhere.
+func TestRunSSAWithholdsBuildVariantFacts(t *testing.T) {
+	t.Parallel()
+
+	root := t.TempDir()
+	for path, contents := range
+		map[string]string{
+			"go.mod": "module example.com/project\n\ngo 1.26.0\n",
+			"dep/dep.go": "package dep\n\ntype T struct{ F int }\n\n" +
+				"func Shared() *T { return nil }\n\nfunc Stop() { panic(\"stop\") }\n",
+			"dep/dep_windows.go": "package dep\n\n" +
+				"func Get() *T { return nil }\n\nfunc Fail() { panic(\"fail\") }\n\n" +
+				"func get() *T { return nil }\n\nfunc fail() { panic(\"fail\") }\n\n" +
+				"func Local() int { return get().F }\n\nfunc Halt() { fail() }\n",
+			"project.go": "package project\n\nimport \"example.com/project/dep\"\n\n" +
+				"func shared() int { return dep.Shared().F }\n\n" +
+				"func variant() int { return dep.Get().F }\n\n" +
+				"func halt() { dep.Stop(); dep.Fail() }\n",
+		} {
+		writeTypesFixture(t, filepath.Join(root, path), contents)
+	}
+	for _, pattern := range []string{"./...", "."} {
+		depRoot := pattern == "./..."
+		sinks, noReturns := runBuildVariantNilability(t, root, pattern)
+		if sinks["shared"] != 1 || sinks["variant"] != 0 || depRoot && sinks["Local"] != 1 {
+			t.Errorf(
+				"%s: sinks = %v, want shared and, for a dep root, Local",
+				pattern,
+				sinks,
+			)
+		}
+		// Only the rule tier, which analyzes dep as a root, keeps the
+		// fact of fail inside dep.
+		want := map[string]bool{"Stop": true, "Fail": false, "fail": depRoot}
+		if !reflect.DeepEqual(noReturns, want) {
+			t.Errorf("%s: no-returns = %v, want %v", pattern, noReturns, want)
+		}
+	}
+}
+
+// runBuildVariantNilability runs an SSA rule over the packages pattern
+// selects and returns each function's sink count and whether dep's Stop,
+// Fail and fail never return.
+func runBuildVariantNilability(
+	t *testing.T,
+	root string,
+	pattern string,
+) (map[string]int, map[string]bool) {
+	t.Helper()
+	loaded, err := analysis.LoadPackages(
+		context.Background(),
+		analysis.PackageLoadOptions{
+			Dir: root,
+			Patterns: []string{pattern},
+			Requirement: rules.RequireSSA,
+			LoadEffectFacts: true,
+			LoadNilabilityFacts: true,
+			Env: append(os.Environ(), "GOOS=windows", "GOARCH=amd64", "CGO_ENABLED=0"),
+		},
+	)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var mutex sync.Mutex
+	sinks := make(map[string]int)
+	noReturns := make(map[string]bool)
+	metadata := ssaMetadata("build-variant-nilability")
+	metadata.RequiresEffectFacts = true
+	metadata.RequiresNilabilityFacts = true
+	rule := ssaRule{
+		metadata: metadata,
+		run: func(ctx *rules.SSAContext) ([]rules.Finding, error) {
+			mutex.Lock()
+			defer mutex.Unlock()
+			sinks[ctx.Function().Name()] += len(ctx.Nilability().Sinks())
+			scope := ctx.Package().Scope()
+			if ctx.Package().Name() != "dep" {
+				scope = ctx.Package().Imports()[0].Scope()
+			}
+			for _, function := range []string{"Stop", "Fail", "fail"} {
+				noReturns[function] = ctx.NoReturn(
+					scope.Lookup(function).(*types.Func),
+				)
+			}
+			return nil, nil
+		},
+	}
+	registry, err := rules.NewRegistry(rule)
+	if err != nil {
+		t.Fatal(err)
+	}
+	selection, err := registry.Resolve(rules.PresetCorrectness, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := analysis.RunSSA(context.Background(), loaded, registry, selection);
+		err != nil {
+		t.Fatal(err)
+	}
+	return sinks, noReturns
 }

@@ -10,6 +10,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/faustbrian/glippy/internal/contracts"
 	"github.com/faustbrian/glippy/internal/rules"
 	"golang.org/x/tools/go/packages"
 )
@@ -44,7 +45,24 @@ func assertDependencyEditRebuild(t *testing.T, recompiled bool) {
 	root := t.TempDir()
 	writeDependencyEditFixture(t, root, recompiled)
 	dependency := filepath.Join(root, "d", "d.go")
+	// d.Close's contract closes its file although its body does not, so w's
+	// forwarding Done closes it only when d's facts, contract first, are
+	// known before w is solved.
+	contractSet, err := contracts.ParseFiles(
+		[]contracts.File{
+			{
+				Path: "contracts.toml",
+				Bytes: []byte(
+					"version = 1\n[[functions]]\nsymbol = \"example.com/m/d.Close\"\ncloses = [0]\n",
+				),
+			},
+		},
+	)
+	if err != nil {
+		t.Fatal(err)
+	}
 	options := PackageLoadOptions{
+		Contracts: contractSet,
 		Dir: root,
 		Patterns: []string{"file=" + filepath.Join(root, "r", "r.go")},
 		Requirement: rules.RequireControlFlow,
@@ -69,7 +87,7 @@ func assertDependencyEditRebuild(t *testing.T, recompiled bool) {
 	writePackageSessionFixture(
 		t,
 		dependency,
-		"package d\n\nimport \"log\"\n\nvar Default = new(int)\n\nvar Other = new(int)\n\nfunc GetOther() *int { return Other }\n\n// Die stops.\nfunc Die() { log.Fatal(\"die\") }\n",
+		"package d\n\nimport (\n\t\"log\"\n\t\"os\"\n)\n\nvar Default = new(int)\n\nvar Other = new(int)\n\nfunc GetOther() *int { return Other }\n\nfunc Close(f *os.File) { _ = f }\n\n// Die stops.\nfunc Die() { log.Fatal(\"die\") }\n",
 	)
 	rebuilt, err := session.load(context.Background(), "1.26", options)
 	if err != nil {
@@ -147,12 +165,13 @@ func writeDependencyEditFixture(t *testing.T, root string, recompiled bool) {
 	writePackageSessionFixture(
 		t,
 		dependency,
-		"package d\n\nimport \"log\"\n\nvar Default = new(int)\n\nvar Other = new(int)\n\nfunc GetOther() *int { return Other }\n\nfunc Die() { log.Fatal(\"die\") }\n",
+		"package d\n\nimport (\n\t\"log\"\n\t\"os\"\n)\n\nvar Default = new(int)\n\nvar Other = new(int)\n\nfunc GetOther() *int { return Other }\n\nfunc Close(f *os.File) { _ = f }\n\nfunc Die() { log.Fatal(\"die\") }\n",
 	)
 	writePackageSessionFixture(
 		t,
 		filepath.Join(root, "w", "w.go"),
-		"package w\n\nimport \"example.com/m/d\"\n\nfunc init() { d.Default = nil }\n",
+		"package w\n\nimport (\n\t\"os\"\n\n\t\"example.com/m/d\"\n)\n\nfunc init() { d.Default = nil }\n\n" +
+			"// Done forwards to d.Close, whose contract closes its file.\nfunc Done(f *os.File) { d.Close(f) }\n",
 	)
 	writePackageSessionFixture(
 		t,
@@ -209,5 +228,370 @@ func TestFreshLayersMatchColdLoad(t *testing.T) {
 		map[string]*packages.Package{recompiled.ID: recompiled},
 	) {
 		t.Error("a recompiled fresh package matches a cold load")
+	}
+	// The root imports a versioned module nested under its own module's
+	// path, which the session never refreshes.
+	nested := &packages.Package{ID: "example.com/m/sub/x", PkgPath: "example.com/m/sub/x"}
+	importer := &packages.Package{
+		ID: "example.com/m/r",
+		PkgPath: "example.com/m/r",
+		Module: &packages.Module{Path: "example.com/m", Main: true},
+		Imports: map[string]*packages.Package{nested.PkgPath: nested},
+	}
+	if freshLayersMatchColdLoad([]*packages.Package{importer}, map[string]*packages.Package{}) {
+		t.Error("a layer the session never refreshed matches a cold load")
+	}
+	if !freshLayersMatchColdLoad(
+		[]*packages.Package{importer},
+		map[string]*packages.Package{nested.ID: nested},
+	) {
+		t.Error("a refreshed layer does not match a cold load")
+	}
+	// A fresh local package outside the roots' local closure is not a layer
+	// a cold load solves.
+	stray := &packages.Package{ID: "example.com/m/stray", PkgPath: "example.com/m/stray"}
+	if freshLayersMatchColdLoad(
+		[]*packages.Package{importer},
+		map[string]*packages.Package{nested.ID: nested, stray.ID: stray},
+	) {
+		t.Error("a fresh package outside the closure matches a cold load")
+	}
+}
+
+// TestSessionRebuildSkipsOnlyCoveredLayerResolution covers when the
+// rebuild skips a layer's own contract and model resolution: only when
+// the roots reach every package the layer does.
+func TestSessionRebuildSkipsOnlyCoveredLayerResolution(t *testing.T) {
+	t.Parallel()
+
+	shared := &packages.Package{ID: "example.com/m/shared", PkgPath: "example.com/m/shared"}
+	extra := &packages.Package{ID: "example.com/logger", PkgPath: "example.com/logger"}
+	layer := &packages.Package{
+		ID: "example.com/m/d",
+		PkgPath: "example.com/m/d",
+		Imports: map[string]*packages.Package{shared.PkgPath: shared},
+	}
+	root := &packages.Package{
+		ID: "example.com/m/r",
+		PkgPath: "example.com/m/r",
+		Imports: map[string]*packages.Package{layer.PkgPath: layer},
+	}
+	reached := reachedPackagePaths([]*packages.Package{root})
+	if !pathsCovered(reachedPackagePaths([]*packages.Package{layer}), reached) {
+		t.Error("a layer the roots reach entirely is not covered")
+	}
+	wider := &packages.Package{
+		ID: layer.ID,
+		PkgPath: layer.PkgPath,
+		Imports: map[string]*packages.Package{shared.PkgPath: shared, extra.PkgPath: extra},
+	}
+	if pathsCovered(reachedPackagePaths([]*packages.Package{wider}), reached) {
+		t.Error("a layer importing a package the roots do not reach is covered")
+	}
+}
+
+// TestPackageSessionRebuildSolvesNilabilityInOneProgram counts the SSA
+// programs a dependency-edit rebuild builds for nilability: its fresh
+// packages d and w sit at two heights, and one program solves both. It
+// counts the rebuilt facts' own programs.
+func TestPackageSessionRebuildSolvesNilabilityInOneProgram(t *testing.T) {
+	t.Parallel()
+
+	root := t.TempDir()
+	writeDependencyEditFixture(t, root, false)
+	dependency := filepath.Join(root, "d", "d.go")
+	consumer := filepath.Join(root, "r", "r.go")
+	text, err := os.ReadFile(consumer)
+	if err != nil {
+		t.Fatal(err)
+	}
+	options := PackageLoadOptions{
+		Dir: root,
+		Patterns: []string{"file=" + consumer},
+		Requirement: rules.RequireControlFlow,
+		Tests: true,
+		LoadEffectFacts: true,
+		LoadNilabilityFacts: true,
+		ModuleMode: ModuleReadonly,
+		Overlay: map[string][]byte{consumer: text},
+	}
+	session := NewPackageSession()
+	if _, err := session.load(context.Background(), "1.26", options); err != nil {
+		t.Fatal(err)
+	}
+	original, err := os.ReadFile(dependency)
+	if err != nil {
+		t.Fatal(err)
+	}
+	writePackageSessionFixture(t, dependency, string(original) + "\n// edited\n")
+	rebuilt, err := session.load(context.Background(), "1.26", options)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if statistics := session.Statistics(); statistics.IncrementalLoads != 1 {
+		t.Fatalf("session statistics = %#v, want an incremental rebuild", statistics)
+	}
+	if builds := rebuilt.effectFacts.nilabilityPrograms; builds != 1 {
+		t.Fatalf("the rebuild built %d nilability programs, want 1", builds)
+	}
+}
+
+// TestPackageSessionRechecksFieldDeclarationsOnARootEdit edits a root so a
+// type becomes a copy of another whose field a contract declares
+// differently. A cold run rejects the contract; the session reusing its
+// facts must too.
+func TestPackageSessionRechecksFieldDeclarationsOnARootEdit(t *testing.T) {
+	t.Parallel()
+
+	root := t.TempDir()
+	if err := os.MkdirAll(filepath.Join(root, "config"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	writePackageSessionFixture(
+		t,
+		filepath.Join(root, "go.mod"),
+		"module example.com/project\n\ngo 1.26.0\n",
+	)
+	configPath := filepath.Join(root, "config", "config.go")
+	configText := "package config\n\n// Config is a link.\ntype Config struct{ Next *Config }\n\n" +
+		"// Alias is another link.\ntype Alias struct{ Next *Config }\n"
+	writePackageSessionFixture(t, configPath, configText)
+	set, err := contracts.ParseFiles(
+		[]contracts.File{
+			{
+				Path: "contracts.toml",
+				Bytes: []byte(
+					"version = 1\n[[fields]]\nsymbol = \"example.com/project/config.Config.Next\"\nstate = \"nilable\"\n" +
+						"[[fields]]\nsymbol = \"example.com/project/config.Alias.Next\"\nstate = \"non-nil\"\n",
+				),
+			},
+		},
+	)
+	if err != nil {
+		t.Fatal(err)
+	}
+	options := PackageLoadOptions{
+		Dir: root,
+		Patterns: []string{"file=" + configPath},
+		Requirement: rules.RequireControlFlow,
+		Tests: true,
+		LoadEffectFacts: true,
+		LoadNilabilityFacts: true,
+		ModuleMode: ModuleReadonly,
+		Contracts: set,
+		Overlay: map[string][]byte{configPath: []byte(configText)},
+	}
+	session := NewPackageSession()
+	if _, err := session.load(context.Background(), "1.26", options); err != nil {
+		t.Fatal(err)
+	}
+	options.Overlay = map[string][]byte{
+		configPath: []byte(
+			"package config\n\n// Config is a link.\ntype Config struct{ Next *Config }\n\n" +
+				"// Alias renames Config.\ntype Alias Config\n",
+		),
+	}
+	_, sessionErr := session.load(context.Background(), "1.26", options)
+	_, coldErr := LoadPackages(context.Background(), options)
+	if coldErr == nil {
+		t.Fatal("a cold load accepted conflicting field declarations")
+	}
+	if sessionErr == nil || sessionErr.Error() != coldErr.Error() {
+		t.Fatalf("session load error %v, a cold load's %v", sessionErr, coldErr)
+	}
+}
+
+// TestPackageSessionRechecksAMissingFieldOnARootEdit removes a field a
+// contract declares; a cold run rejects the contract, and so must the
+// session reusing its facts.
+func TestPackageSessionRechecksAMissingFieldOnARootEdit(t *testing.T) {
+	t.Parallel()
+
+	root := t.TempDir()
+	if err := os.MkdirAll(filepath.Join(root, "config"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	writePackageSessionFixture(
+		t,
+		filepath.Join(root, "go.mod"),
+		"module example.com/project\n\ngo 1.26.0\n",
+	)
+	configPath := filepath.Join(root, "config", "config.go")
+	configText := "package config\n\n// Config is a link.\ntype Config struct{ Next *Config }\n"
+	writePackageSessionFixture(t, configPath, configText)
+	set, err := contracts.ParseFiles(
+		[]contracts.File{
+			{
+				Path: "contracts.toml",
+				Bytes: []byte(
+					"version = 1\n[[fields]]\nsymbol = \"example.com/project/config.Config.Next\"\nstate = \"nilable\"\n",
+				),
+			},
+		},
+	)
+	if err != nil {
+		t.Fatal(err)
+	}
+	options := PackageLoadOptions{
+		Dir: root,
+		Patterns: []string{"file=" + configPath},
+		Requirement: rules.RequireControlFlow,
+		Tests: true,
+		LoadEffectFacts: true,
+		LoadNilabilityFacts: true,
+		ModuleMode: ModuleReadonly,
+		Contracts: set,
+		Overlay: map[string][]byte{configPath: []byte(configText)},
+	}
+	session := NewPackageSession()
+	if _, err := session.load(context.Background(), "1.26", options); err != nil {
+		t.Fatal(err)
+	}
+	options.Overlay = map[string][]byte{
+		configPath: []byte(
+			"package config\n\n// Config is a link.\ntype Config struct{ Prev *Config }\n",
+		),
+	}
+	_, sessionErr := session.load(context.Background(), "1.26", options)
+	_, coldErr := LoadPackages(context.Background(), options)
+	if coldErr == nil {
+		t.Fatal("a cold load accepted a declaration of a missing field")
+	}
+	if sessionErr == nil || sessionErr.Error() != coldErr.Error() {
+		t.Fatalf("session load error %v, a cold load's %v", sessionErr, coldErr)
+	}
+}
+
+// assertSessionRejectsLikeAColdLoad loads a session over p's config.go,
+// then edits it to edited, and requires the session's error to equal a
+// cold load's.
+func assertSessionRejectsLikeAColdLoad(
+	t *testing.T,
+	root string,
+	contract string,
+	original string,
+	edited string,
+) PackageSessionStatistics {
+	t.Helper()
+	set, err := contracts.ParseFiles(
+		[]contracts.File{{Path: "contracts.toml", Bytes: []byte(contract)}},
+	)
+	if err != nil {
+		t.Fatal(err)
+	}
+	configPath := filepath.Join(root, "p", "config.go")
+	options := PackageLoadOptions{
+		Dir: root,
+		Patterns: []string{"file=" + configPath},
+		Requirement: rules.RequireControlFlow,
+		Tests: true,
+		LoadEffectFacts: true,
+		LoadNilabilityFacts: true,
+		ModuleMode: ModuleReadonly,
+		Contracts: set,
+		Overlay: map[string][]byte{configPath: []byte(original)},
+	}
+	session := NewPackageSession()
+	if _, err := session.load(context.Background(), "1.26", options); err != nil {
+		t.Fatal(err)
+	}
+	options.Overlay = map[string][]byte{configPath: []byte(edited)}
+	_, sessionErr := session.load(context.Background(), "1.26", options)
+	_, coldErr := LoadPackages(context.Background(), options)
+	if coldErr == nil {
+		t.Fatal("a cold load accepted the edited contract target")
+	}
+	if sessionErr == nil || sessionErr.Error() != coldErr.Error() {
+		t.Fatalf("session load error %v, a cold load's %v", sessionErr, coldErr)
+	}
+	return session.Statistics()
+}
+
+// writeRecheckProject writes package p with an internal test file and an
+// external test importing helper, which imports p without reading its
+// fields, so the session retains helper recompiled for p's test.
+func writeRecheckProject(t *testing.T, root, config string, helper bool) {
+	t.Helper()
+	for _, directory := range []string{"p", "helper"} {
+		if err := os.MkdirAll(filepath.Join(root, directory), 0o755); err != nil {
+			t.Fatal(err)
+		}
+	}
+	writePackageSessionFixture(
+		t,
+		filepath.Join(root, "go.mod"),
+		"module example.com/project\n\ngo 1.26.0\n",
+	)
+	writePackageSessionFixture(t, filepath.Join(root, "p", "config.go"), config)
+	writePackageSessionFixture(
+		t,
+		filepath.Join(root, "p", "p_internal_test.go"),
+		"package p\n\nvar _ Config\n",
+	)
+	if !helper {
+		return
+	}
+	writePackageSessionFixture(
+		t,
+		filepath.Join(root, "p", "p_test.go"),
+		"package p_test\n\nimport _ \"example.com/project/helper\"\n",
+	)
+	writePackageSessionFixture(
+		t,
+		filepath.Join(root, "helper", "helper.go"),
+		"package helper\n\nimport \"example.com/project/p\"\n\nvar _ p.Config\n",
+	)
+}
+
+// TestPackageSessionRechecksFieldsPastARetainedRootCopy removes a declared
+// field from a root whose test recompiles a helper, which would still hold
+// the old copy of the root. Such a session loads in full today, so this
+// guards a future incremental path (DEVELOP-7454); the error must match a
+// cold load's either way.
+func TestPackageSessionRechecksFieldsPastARetainedRootCopy(t *testing.T) {
+	t.Parallel()
+
+	root := t.TempDir()
+	original := "package p\n\n// Config is a link.\ntype Config struct{ Next *Config }\n\nfunc F() {}\n"
+	writeRecheckProject(t, root, original, true)
+	statistics := assertSessionRejectsLikeAColdLoad(
+		t,
+		root,
+		"version = 1\n[[fields]]\nsymbol = \"example.com/project/p.Config.Next\"\nstate = \"nilable\"\n",
+		original,
+		"package p\n\n// Config is a link.\ntype Config struct{ Prev *Config }\n\nfunc F() {}\n",
+	)
+	if statistics.IncrementalLoads != 0 {
+		t.Fatalf(
+			"session statistics = %#v: a root edit with a retained test-recompiled helper " +
+				"now reloads incrementally, so the contract re-check must leave out the " +
+				"helper's old root copy (DEVELOP-7454)",
+			statistics,
+		)
+	}
+}
+
+// TestPackageSessionRechecksFunctionContractsOnARootEdit removes a function
+// a contract declares, with no field declared; the session reusing its
+// facts must reject the contract as a cold load does.
+func TestPackageSessionRechecksFunctionContractsOnARootEdit(t *testing.T) {
+	t.Parallel()
+
+	root := t.TempDir()
+	original := "package p\n\n// Config is a link.\ntype Config struct{ Next *Config }\n\nfunc F() {}\n"
+	writeRecheckProject(t, root, original, false)
+	statistics := assertSessionRejectsLikeAColdLoad(
+		t,
+		root,
+		"version = 1\n[[functions]]\nsymbol = \"example.com/project/p.F\"\nnoreturn = true\n",
+		original,
+		"package p\n\n// Config is a link.\ntype Config struct{ Next *Config }\n",
+	)
+	// The edit took the reuse path's re-check, which loaded in full.
+	if statistics.FullLoads != 2 || statistics.IncrementalLoads != 0 {
+		t.Fatalf(
+			"session statistics = %#v, want a full reload after the re-check",
+			statistics,
+		)
 	}
 }
