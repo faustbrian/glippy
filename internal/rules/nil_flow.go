@@ -23,7 +23,7 @@ func (nilFlowRule) Metadata() Metadata {
 	return Metadata{
 		ID: "nil-flow",
 		Summary: "detects values that may be nil reaching an operation that panics on nil",
-		Documentation: "Follows where a value may be nil: a nil literal, a map read, a failed type assertion, a result used after its error was discarded or not checked, or a function whose summary says it may return nil. It reports the operation that panics when the value is nil: a dereference, a field access, a method call through an interface or a value-receiver method called through a pointer, a call of a function value, a write into a map, closing a channel, an argument to a parameter that the callee dereferences, or a collection whose elements may be nil passed to a parameter whose elements the callee dereferences without checking them. Elements of slices, arrays, maps and channels are followed: a nil stored into a collection makes reads of its elements may-nil within the function, a returned collection carries that to its callers, and a package-level collection joins what the package stores into it. Each finding explains the steps from where the nil comes from to where it panics. When the only nil comes from an error or ok result discarded with _ in the same function, the finding stands whatever invariant the code relies on and asks for that invariant: if the call, map read or assertion cannot fail, suppress the finding with the reason. Function summaries cross packages, and library models and project contracts declare what the summaries cannot infer. A dereference of a value proven nil is left to the nilness rule.",
+		Documentation: "Follows where a value may be nil: a nil literal, a map read, a failed type assertion, a result used after its error was discarded or not checked, or a function whose summary says it may return nil. It reports the operation that panics when the value is nil: a dereference, a field access, a method call through an interface or, through a pointer, a value-receiver method or a method promoted from an embedded field, a call of a function value, a write into a map, closing a channel, an argument to a parameter that the callee dereferences, or a collection whose elements may be nil passed to a parameter whose elements the callee dereferences without checking them. Elements of slices, arrays, maps and channels are followed: a nil stored into a collection makes reads of its elements may-nil within the function, a returned collection carries that to its callers, and a package-level collection joins what the package stores into it. Each finding explains the steps from where the nil comes from to where it panics. When the only nil comes from an error or ok result discarded with _ in the same function, the finding stands whatever invariant the code relies on and asks for that invariant: if the call, map read or assertion cannot fail, suppress the finding with the reason. Function summaries cross packages, and library models and project contracts declare what the summaries cannot infer. A dereference of a value proven nil is left to the nilness rule.",
 		DefaultSeverity: SeverityWarn,
 		Presets: []Preset{PresetNursery},
 		MinimumGoVersion: "1.25",
@@ -52,7 +52,7 @@ func (nilFlowRule) Metadata() Metadata {
 			"A function literal that dereferences a parameter it captures, which nothing writes again, nothing compares with nil and no predicate or callee with conditions on it is given, demands the parameter non-nil where the literal is made, unless the enclosing function only calls the literal directly; a dereference inside a literal nested in that one is not followed.",
 			"A function value or interface method whose implementation is not known statically is assumed to return a value that is not nil, unless it follows the error or comma-ok convention.",
 			"Functions over 20,000 SSA instructions, and call-graph components that do not settle in 64 passes, are not analyzed, and the other functions of such a component keep summaries made without package variable states.",
-			"A dereference the compiler inserts with no position of its own, other than a value-receiver method call or method value through a pointer and a range over a function, is not reported.",
+			"A dereference the compiler inserts with no position of its own, other than a value-receiver or promoted method call or method value through a pointer and a range over a function, is not reported.",
 			"A dereference that nilness reports as proven nil is left to nilness, so nil-flow alone does not report it.",
 			"Generated files and packages with type errors are excluded.",
 		},
@@ -162,8 +162,9 @@ func (nilFlowRule) RunSSA(ctx *SSAContext) ([]Finding, error) {
 
 // nilFlowSite returns where a sink panics and its class. A sink the
 // compiler inserted has no position of its own and is placed at the
-// syntax that caused it: a value-receiver method called or bound through
-// a pointer loads the receiver at the call or the method value, and ranging
+// syntax that caused it: a value-receiver or promoted method called or
+// bound through a pointer loads the receiver at the call or the method
+// value, and ranging
 // over a function calls it at the range expression. It returns no position
 // for a sink that has none of these.
 func nilFlowSite(ctx *SSAContext, sink nilability.Sink) (token.Pos, nilability.Class, error) {
@@ -177,8 +178,8 @@ func nilFlowSite(ctx *SSAContext, sink nilability.Sink) (token.Pos, nilability.C
 	if sink.Kind == nilability.SinkDemandedParam && sink.Callee != nil {
 		class = demandedClass(ctx, sink)
 	}
-	// A pointer dereferenced to call its value-receiver method through an
-	// interface panics at the method call.
+	// A pointer dereferenced to call its value-receiver or promoted method
+	// through an interface panics at the method call.
 	if call, isCall := sink.Instr.(ssa.CallInstruction);
 		isCall && sink.Kind == nilability.SinkLoad && call.Common().IsInvoke() {
 		class = nilability.MethodCall

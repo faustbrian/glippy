@@ -1,6 +1,7 @@
 package models
 
 import (
+	"slices"
 	"go/types"
 	"sort"
 	"strings"
@@ -94,6 +95,37 @@ func (r Resolved) Global(variable *types.Var) (Global, bool) {
 // nilability facts can honor them (DEVELOP-7069).
 func (r Resolved) NoReturnFunctions() []*types.Func {
 	return r.noReturns
+}
+
+// Merge returns the entries of r and other together, as resolved against
+// two loads of overlapping package graphs. Entries are keyed by symbol, so
+// one in both is the same model entry and r's is kept; r's statistics
+// stay (DEVELOP-7388).
+func (r Resolved) Merge(other Resolved) Resolved {
+	merged := Resolved{
+		functions: make(
+			map[string]contracts.Function,
+			len(r.functions) + len(other.functions),
+		),
+		globals: make(map[string]Global, len(r.globals) + len(other.globals)),
+		statistics: r.statistics,
+	}
+	for _, source := range []Resolved{other, r} {
+		for symbol, function := range source.functions {
+			merged.functions[symbol] = function
+		}
+		for symbol, global := range source.globals {
+			merged.globals[symbol] = global
+		}
+	}
+	seen := make(map[string]bool, len(r.noReturns) + len(other.noReturns))
+	for _, function := range slices.Concat(r.noReturns, other.noReturns) {
+		if symbol := FunctionSymbol(function); !seen[symbol] {
+			seen[symbol] = true
+			merged.noReturns = append(merged.noReturns, function)
+		}
+	}
+	return merged
 }
 
 // Len returns the number of resolved function and global entries.
