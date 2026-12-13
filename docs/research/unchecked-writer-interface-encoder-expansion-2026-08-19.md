@@ -96,3 +96,43 @@ method-value acquisition only when the exact concrete encoder identity can be
 proven without broadening interface dispatch. Do not add a fix until one
 rewrite preserves ordinary, deferred, asynchronous, and surrounding error
 contracts.
+
+## 2026-12-13: Helper Acquisitions And Rebound Interface Receivers
+
+The rule now follows the two shapes this record deferred. An interface
+`Close` or `Flush` call reports when the receiver is an inline
+acquisition, or a local variable whose every declaration and assignment
+in the file binds a checked writer. A checked writer is an exact
+`NewEncoder` result, a concrete checked writer type, or a call to a
+same-package function whose every return statement yields one. When the
+bindings differ, the message names each finalizer, joined by "or".
+
+Concrete `bufio`, `compress/gzip`, `text/tabwriter`, and `archive/tar`
+bindings stay excluded, because their in-memory and redundant-close
+exclusions track only concrete receivers. A gzip helper over a
+`bytes.Buffer` therefore stays silent.
+
+The proof is conservative. A zero-value or nil binding, a tuple or range
+assignment, an address escape, a parameter, a field, or a package
+variable leaves the receiver unproven. So do a method helper, a
+recursive helper, and a helper with a bare or nil return. Package
+variables were previously accepted when the current file did not
+reassign them. They are now excluded, because another file or package
+can rebind them. Every binding in the function counts, wherever it
+appears, so a rebinding later in a loop also excludes the call. A tuple
+assignment to the receiver no longer slips past the stability check.
+
+The regression fixture failed before the change, reporting only the
+package variable. It now reports helper, nested-helper, and rebound
+receivers, including one passed by value, and stays silent on every
+unproven shape above, an in-memory gzip helper, and a one-branch
+rebinding to an unknown closer. Removing any guard named above failed
+the fixture.
+
+Named-result helpers are rejected outright, because a deferred closure
+can rebind the result after the `return`.
+
+Read-only corpus runs over 248 Golib modules and nine private
+application modules found the same 967 findings before and after the
+change: 957 from resource-not-closed, 9 from unchecked-writer-error, and
+1 from writer-not-finalized.

@@ -5,6 +5,7 @@ import (
 	"go/ast"
 	"go/token"
 	"go/types"
+	"slices"
 	"sort"
 	"strings"
 
@@ -18,6 +19,7 @@ type writerFinalizerSpec struct {
 	typeName string
 	methodName string
 	constructor string
+	label string
 }
 
 var writerFinalizerSpecs = []writerFinalizerSpec{
@@ -56,7 +58,7 @@ func (uncheckedWriterErrorRule) Metadata() Metadata {
 	return Metadata{
 		ID: "unchecked-writer-error",
 		Summary: "detects discarded errors from buffered writer finalization",
-		Documentation: "Buffered, compressed, archive, multipart, and encoded writers can report their first failed output or emit required trailers only from Flush or Close. Discarding that result can report success while leaving output truncated or structurally incomplete. The rule targets exact standard-library finalizers whose documented contract writes pending data or required framing, including direct stable values returned by the streaming encoder constructors. Finalizers are excluded when a stable bufio or tabwriter chain terminates at an exact bytes.Buffer, strings.Builder, or selected-module writer whose exact Write error result is proven nil; gzip additionally requires an unmodified default header. A deferred archive/tar Close is also excluded when a later straight-line Close on the same stable writer passes its error to a consumer and no later writer use remains, because subsequent Close calls are no-ops. Exact test recovery guards that fail when an immediately following finalizer is the function body's terminal action and does not panic are treated as expected-panic assertions rather than successful error discards.",
+		Documentation: "Buffered, compressed, archive, multipart, and encoded writers can report their first failed output or emit required trailers only from Flush or Close. Discarding that result can report success while leaving output truncated or structurally incomplete. The rule targets exact standard-library finalizers whose documented contract writes pending data or required framing, including direct stable values returned by the streaming encoder constructors and local interface receivers whose every binding is proven to be one of these writers. Finalizers are excluded when a stable bufio or tabwriter chain terminates at an exact bytes.Buffer, strings.Builder, or selected-module writer whose exact Write error result is proven nil; gzip additionally requires an unmodified default header. A deferred archive/tar Close is also excluded when a later straight-line Close on the same stable writer passes its error to a consumer and no later writer use remains, because subsequent Close calls are no-ops. Exact test recovery guards that fail when an immediately following finalizer is the function body's terminal action and does not panic are treated as expected-panic assertions rather than successful error discards.",
 		DefaultSeverity: SeverityWarn,
 		Presets: []Preset{PresetCorrectness},
 		MinimumGoVersion: "1.25",
@@ -70,7 +72,7 @@ func (uncheckedWriterErrorRule) Metadata() Metadata {
 			"Stable in-memory fmt consumers accept basic values and exact time.Time and io/fs.FileMode values; user-defined formatting callbacks remain conservative because they can capture and rebind the writer.",
 			"The redundant deferred archive/tar exclusion requires a writer declared directly in the same block, a later same-block Close whose error is passed to another call, no intervening return or branch, and no later or escaping receiver use.",
 			"Expected-panic suppression requires an immediately preceding unconditional recovery defer in a _test.go file whose exact recovered == nil branch calls a testing failure method and whose finalizer is the function body's terminal action; nested blocks, conditional guards, intervening statements, lookalike recovery, asynchronous calls, and non-test files remain diagnostics.",
-			"Streaming encoder coverage requires a direct constructor result or a direct identifier initialized by encoding/ascii85, encoding/base32, or encoding/base64 NewEncoder and not reassigned before Close.",
+			"Interface-dispatched finalizers report only when the receiver is an inline acquisition or a local variable whose every declaration and assignment is an exact encoding/ascii85, encoding/base32, or encoding/base64 NewEncoder result, a concrete checked writer other than bufio, compress/gzip, text/tabwriter, or archive/tar, or a same-package function call whose every return yields such a value. Zero-value, nil, tuple, range, address-escaped, parameter, field, package-variable, method, and recursive bindings remain unproven.",
 			"encoding/csv.Writer.Flush returns no error; unchecked-csv-writer-error owns its separate Flush then Error observation protocol.",
 			"No fix is offered because correct propagation from a deferred, asynchronous, or ordinary call depends on the surrounding function contract.",
 		},
@@ -3753,6 +3755,9 @@ func discardedCall(node ast.Node) (*ast.CallExpr, bool) {
 }
 
 func (s writerFinalizerSpec) target() string {
+	if s.label != "" {
+		return s.label
+	}
 	if s.constructor != "" {
 		return fmt.Sprintf("%s.%s result %s", s.packagePath, s.constructor, s.methodName)
 	}
@@ -3787,109 +3792,209 @@ func writerFinalizer(ctx *TypesContext, call *ast.CallExpr) (writerFinalizerSpec
 			return spec, true
 		}
 	}
-	if spec, matched := acquiredEncoderFinalizer(info, ctx.Syntax(), call, selector); matched {
+	if spec, matched := acquiredInterfaceWriterFinalizer(ctx, call, selector, selection);
+		matched {
 		return spec, true
 	}
 	return writerFinalizerSpec{}, false
 }
 
-func acquiredEncoderFinalizer(
-	info *types.Info,
-	syntax *ast.File,
+// acquiredInterfaceWriterFinalizer matches an interface-dispatched finalizer
+// only when every binding its receiver can hold is an exact checked writer.
+func acquiredInterfaceWriterFinalizer(
+	ctx *TypesContext,
 	call *ast.CallExpr,
 	selector *ast.SelectorExpr,
+	selection *types.Selection,
 ) (writerFinalizerSpec, bool) {
-	if info == nil || syntax == nil || call == nil || selector == nil || len(call.Args) != 0 {
-		return writerFinalizerSpec{}, false
-	}
-	selection := info.Selections[selector]
-	if selection == nil {
-		return writerFinalizerSpec{}, false
-	}
 	method, _ := selection.Obj().(*types.Func)
-	if method == nil || method.Name() != "Close" {
+	if len(call.Args) != 0 || method == nil || !types.IsInterface(selection.Recv()) {
 		return writerFinalizerSpec{}, false
 	}
-	if constructor, _ := ast.Unparen(selector.X).(*ast.CallExpr); constructor != nil {
-		return writerEncoderConstructor(info, constructor)
+	var (
+		specs []writerFinalizerSpec
+		matched bool
+	)
+	if acquisition, inline := ast.Unparen(selector.X).(*ast.CallExpr); inline {
+		specs, matched = checkedWriterBinding(ctx, acquisition, method.Name(), nil)
+	} else {
+		specs, matched = stableInterfaceWriterBindings(
+			ctx,
+			directObject(ctx.Info(), selector.X),
+			method.Name(),
+		)
 	}
-	receiver := directObject(info, selector.X)
-	if receiver == nil {
+	if !matched {
 		return writerFinalizerSpec{}, false
 	}
-	return stableWriterEncoderAcquisition(info, syntax, receiver, call)
+	if len(specs) == 1 {
+		return specs[0], true
+	}
+	targets := make([]string, 0, len(specs))
+	for _, spec := range specs {
+		targets = append(targets, spec.target())
+	}
+	return writerFinalizerSpec{
+		methodName: method.Name(),
+		label: strings.Join(targets, " or "),
+	}, true
 }
 
-func stableWriterEncoderAcquisition(
-	info *types.Info,
-	syntax *ast.File,
+// stableInterfaceWriterBindings proves the complete binding set of a local
+// interface variable. Every declaration and assignment anywhere in its
+// function must be a checked writer; zero values, tuples, ranges, address
+// escapes, parameters, fields, and package variables remain unproven.
+func stableInterfaceWriterBindings(
+	ctx *TypesContext,
 	receiver types.Object,
-	finalizer ast.Node,
-) (writerFinalizerSpec, bool) {
-	var spec writerFinalizerSpec
-	acquired := false
+	method string,
+) ([]writerFinalizerSpec, bool) {
+	variable, _ := receiver.(*types.Var)
+	if variable == nil || variable.IsField() || packageScopeObject(variable) {
+		return nil, false
+	}
+	info := ctx.Info()
+	var specs []writerFinalizerSpec
+	defined := false
 	stable := true
+	bind := func(expression ast.Expr) {
+		current, matched := checkedWriterBinding(ctx, expression, method, nil)
+		specs = appendUniqueWriterSpecs(specs, current)
+		stable = matched
+	}
 	ast.Inspect(
-		syntax,
+		ctx.Syntax(),
 		func(node ast.Node) bool {
-			if node == nil || !stable || node.Pos() >= finalizer.Pos() {
-				return stable
-			}
 			switch node := node.(type) {
 			case *ast.AssignStmt:
-				if len(node.Lhs) != len(node.Rhs) {
-					return true
-				}
 				for index, left := range node.Lhs {
-					if directObject(info, left) != receiver {
+					if !stable || directObject(info, left) != receiver {
 						continue
 					}
-					identifier, _ := left.(*ast.Ident)
-					constructor, _ := ast.Unparen(
-						node.Rhs[index],
-					).(*ast.CallExpr)
-					candidate, matched := writerEncoderConstructor(
-						info,
-						constructor,
-					)
-					if !acquired &&
-						identifier != nil &&
-						info.Defs[identifier] == receiver &&
-						matched {
-						spec = candidate
-						acquired = true
+					if len(node.Lhs) != len(node.Rhs) {
+						stable = false
 						continue
 					}
-					stable = false
-					return false
+					identifier, _ := ast.Unparen(left).(*ast.Ident)
+					defined = defined || info.Defs[identifier] == receiver
+					bind(node.Rhs[index])
 				}
 			case *ast.ValueSpec:
-				if len(node.Names) != len(node.Values) {
-					return true
-				}
 				for index, name := range node.Names {
-					if info.Defs[name] != receiver {
+					if !stable ||
+						info.Defs[name] != receiver ||
+						len(node.Values) != len(node.Names) {
 						continue
 					}
-					constructor, _ := ast.Unparen(
-						node.Values[index],
-					).(*ast.CallExpr)
-					candidate, matched := writerEncoderConstructor(
-						info,
-						constructor,
-					)
-					if acquired || !matched {
-						stable = false
-						return false
-					}
-					spec = candidate
-					acquired = true
+					defined = true
+					bind(node.Values[index])
+				}
+			case *ast.UnaryExpr:
+				if node.Op == token.AND && directObject(info, node.X) == receiver {
+					stable = false
+				}
+			case *ast.RangeStmt:
+				if directObject(info, node.Key) == receiver ||
+					directObject(info, node.Value) == receiver {
+					stable = false
 				}
 			}
-			return true
+			return stable
 		},
 	)
-	return spec, acquired && stable
+	return specs, stable && defined
+}
+
+// checkedWriterBinding classifies one value bound to an interface finalizer
+// receiver. It accepts exact streaming encoder constructors, concrete checked
+// writer types without in-memory exclusions, and same-package functions whose
+// every return statement yields such a value.
+func checkedWriterBinding(
+	ctx *TypesContext,
+	expression ast.Expr,
+	method string,
+	visiting map[*types.Func]struct{},
+) ([]writerFinalizerSpec, bool) {
+	info := ctx.Info()
+	expression = ast.Unparen(expression)
+	if spec, matched := concreteCheckedWriter(info.TypeOf(expression), method); matched {
+		return []writerFinalizerSpec{spec}, true
+	}
+	call, _ := expression.(*ast.CallExpr)
+	if call == nil {
+		return nil, false
+	}
+	if spec, matched := writerEncoderConstructor(info, call); matched {
+		return []writerFinalizerSpec{spec}, method == spec.methodName
+	}
+	function := typeutil.StaticCallee(info, call)
+	if function == nil {
+		return nil, false
+	}
+	function = function.Origin()
+	declaration := packageFunctionDeclaration(ctx, function)
+	if _, recursive := visiting[function];
+		recursive ||
+			declaration == nil ||
+			declaration.Recv != nil ||
+			function.Signature().Results().Len() != 1 ||
+			len(declaration.Type.Results.List[0].Names) != 0 {
+		return nil, false
+	}
+	if visiting == nil {
+		visiting = make(map[*types.Func]struct{})
+	}
+	visiting[function] = struct{}{}
+	defer delete(visiting, function)
+	var specs []writerFinalizerSpec
+	returns := 0
+	matched := true
+	ast.Inspect(
+		declaration.Body,
+		func(node ast.Node) bool {
+			switch node := node.(type) {
+			case *ast.FuncLit:
+				return false
+			case *ast.ReturnStmt:
+				if !matched {
+					return false
+				}
+				returns++
+				current, ok := checkedWriterBinding(
+					ctx,
+					node.Results[0],
+					method,
+					visiting,
+				)
+				specs = appendUniqueWriterSpecs(specs, current)
+				matched = ok
+			}
+			return matched
+		},
+	)
+	return specs, matched && returns > 0
+}
+
+func concreteCheckedWriter(type_ types.Type, method string) (writerFinalizerSpec, bool) {
+	if type_ == nil || types.IsInterface(type_) {
+		return writerFinalizerSpec{}, false
+	}
+	object, _, _ := types.LookupFieldOrMethod(type_, true, nil, method)
+	function, _ := object.(*types.Func)
+	spec, matched := standardWriterFinalizer(function)
+	return spec, matched && !infallibleSinkFinalizer(spec) && spec.packagePath != "archive/tar"
+}
+
+func appendUniqueWriterSpecs(
+	specs []writerFinalizerSpec,
+	additional []writerFinalizerSpec,
+) []writerFinalizerSpec {
+	for _, spec := range additional {
+		if !slices.Contains(specs, spec) {
+			specs = append(specs, spec)
+		}
+	}
+	return specs
 }
 
 func writerEncoderConstructor(info *types.Info, call *ast.CallExpr) (writerFinalizerSpec, bool) {
