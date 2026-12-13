@@ -466,8 +466,9 @@ func logAndReturnSwitchBreaks(statement ast.Stmt, breakable bool) map[*ast.Branc
 // variable, which any function may assign, a variable whose address is
 // taken anywhere in the file, which a callee may write through, or a
 // variable that a function literal of the file assigns, which a call may
-// run. A log of such a variable, in the same list or in a branch, is not
-// followed.
+// run. A log of such a variable in a branch is not followed; in the same
+// list it is dropped when a call runs between the log and the return or
+// the variable is a named result.
 func logAndReturnOutOfSight(ctx *TypesContext, object types.Object) bool {
 	if object.Pkg() != nil && object.Parent() == object.Pkg().Scope() {
 		return true

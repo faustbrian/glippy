@@ -652,6 +652,17 @@ func serve(conn net.Conn) (err error) {
 	return err
 }
 
+func serveKind(kind int, conn net.Conn) (err error) {
+	defer ignoreClosed(&err)
+	_, err = io.Copy(io.Discard, conn)
+	switch kind {
+	case 1:
+		log.Print(err)
+		break
+	}
+	return err
+}
+
 var lastErr error
 
 func reset() { lastErr = nil }
