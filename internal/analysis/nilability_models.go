@@ -13,25 +13,12 @@ import (
 	"github.com/faustbrian/glippy/internal/nilability/models"
 )
 
-// resolveNilabilityModels binds the embedded library models to the loaded
-// packages: the standard-library file against the go command's version,
-// and each third-party file against the version of its module that is
-// loaded. A file whose range does not cover that version is skipped, so its
-// entries fall back to the convention and Unknown.
-func resolveNilabilityModels(
-	ctx context.Context,
-	options PackageLoadOptions,
-	roots []*packages.Package,
-) (models.Resolved, error) {
-	goVersion, err := goCommandVersion(ctx, options)
-	if err != nil {
-		return models.Resolved{}, err
-	}
-	return resolveNilabilityModelsFor(goVersion, roots)
-}
-
 // resolveNilabilityModelsFor binds the embedded library models to the
-// packages reachable from roots, with goVersion as the go command's version.
+// packages reachable from roots: the standard-library file against goVersion,
+// the go command's version, and each third-party file against the version
+// of its module that is loaded. A file whose range does not cover that
+// version is skipped, so its entries fall back to the convention and
+// Unknown.
 func resolveNilabilityModelsFor(
 	goVersion string,
 	roots []*packages.Package,

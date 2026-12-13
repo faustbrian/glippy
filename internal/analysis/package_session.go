@@ -1480,6 +1480,7 @@ func (entry packageSessionEntry) reload(
 				ctx,
 				options,
 				packages_,
+				sources,
 				freshByID,
 			)
 		}
@@ -2014,6 +2015,7 @@ func rebuildPackageSessionEffectFacts(
 	ctx context.Context,
 	options PackageLoadOptions,
 	roots []*packages.Package,
+	rootSources PackageSourceSet,
 	freshByID map[string]*packages.Package,
 ) (*nativeEffectFacts, error) {
 	facts := newNativeEffectFacts()
@@ -2022,7 +2024,11 @@ func rebuildPackageSessionEffectFacts(
 		return nil, fmt.Errorf("resolve incremental project semantic contracts: %w", err)
 	}
 	facts.addContracts(resolved)
-	modelSet, err := resolveNilabilityModels(ctx, options, roots)
+	goVersion, err := goCommandVersion(ctx, options)
+	if err != nil {
+		return nil, err
+	}
+	modelSet, err := resolveNilabilityModelsFor(goVersion, roots)
 	if err != nil {
 		return nil, err
 	}
@@ -2062,56 +2068,25 @@ func rebuildPackageSessionEffectFacts(
 			return strings.Compare(left.ID, right.ID)
 		},
 	)
-	if len(selected) == 0 {
-		return facts, nil
+	// The fresh local packages are the layers a cold load would load, so
+	// they are solved the same way: each layer's own contracts and models,
+	// the layers' digest and nilability marks, test variants and writes to
+	// other packages' variables (DEVELOP-7425).
+	var layers [][]*packages.Package
+	if len(selected) > 0 {
+		layers = [][]*packages.Package{selected}
 	}
-	noReturns := newNoReturnAnalysis(ctx, selected, facts)
-	noReturns.buildAll()
-	if err := ctx.Err(); err != nil {
+	if err := solveNativeEffectLayers(
+		ctx,
+		options,
+		goVersion,
+		roots,
+		rootSources,
+		layers,
+		facts,
+	);
+		err != nil {
 		return nil, err
-	}
-	facts.addNoReturns(noReturns)
-	parameterEffects := newParameterEffectAnalysis(ctx, selected, facts, noReturns)
-	parameterEffects.buildAll()
-	if err := ctx.Err(); err != nil {
-		return nil, err
-	}
-	facts.addParameterEffects(parameterEffects)
-	writerBorrows := newWriterBorrowAnalysis(ctx, selected, facts)
-	writerBorrows.buildAll()
-	if err := ctx.Err(); err != nil {
-		return nil, err
-	}
-	facts.addWriterBorrows(writerBorrows)
-	managedResults := newManagedResultAnalysis(ctx, selected, facts, noReturns)
-	managedResults.buildAll()
-	if err := ctx.Err(); err != nil {
-		return nil, err
-	}
-	facts.addCleanupManagedResults(managedResults)
-	httpBodies := newHTTPBodyAnalysis(ctx, selected, facts, noReturns)
-	httpBodies.buildAll()
-	facts.addHTTPBodies(httpBodies)
-	httpResponses := newHTTPResponseResultAnalysis(ctx, selected, facts, noReturns)
-	httpResponses.buildAll()
-	facts.addHTTPResponseResults(httpResponses)
-	returnStates := newReturnStateAnalysis(ctx, selected, facts, noReturns)
-	returnStates.buildAll()
-	if err := ctx.Err(); err != nil {
-		return nil, err
-	}
-	facts.addReturnStates(returnStates)
-	facts.addResultStates(returnStates)
-	if options.LoadPurityFacts {
-		if err := addPurityFacts(ctx, selected, facts, true); err != nil {
-			return nil, err
-		}
-	}
-	if options.LoadNilabilityFacts {
-		if err := addNilabilityFacts(ctx, selected, facts, recordedNoReturn(facts));
-			err != nil {
-			return nil, err
-		}
 	}
 	return facts, nil
 }
