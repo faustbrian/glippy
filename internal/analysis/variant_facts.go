@@ -1,0 +1,266 @@
+package analysis
+
+import (
+	"fmt"
+	"go/ast"
+	"go/build/constraint"
+	"go/types"
+	"maps"
+	"strings"
+
+	"github.com/faustbrian/glippy/internal/rules"
+	"golang.org/x/tools/go/packages"
+)
+
+// VariantFacts holds the effect facts one target derives for the functions
+// its loaded packages define in build-variant and cgo files, which the
+// target's own facts withhold. IntersectVariantFacts merges several
+// targets' records into the facts every target agrees on.
+type VariantFacts struct {
+	functions map[string]*variantFunction
+	// packages holds the path of every package the target analyzed, so
+	// a function missing from functions is known not to be defined there
+	// only when its package is listed.
+	packages map[string]bool
+}
+
+// variantFunction records one variant function: the identity its target
+// gives it, whether every file defining it selects only by GOOS, GOARCH
+// and cgo, and the facts of each analysis that observed it.
+type variantFunction struct {
+	identity string
+	packagePath string
+	eligible bool
+	families map[variantFamily]map[variantAtom]struct{}
+}
+
+// variantFamily names the analysis an atom comes from. Each analysis
+// observes a definition once, so a family it never observed holds no fact.
+type variantFamily uint8
+
+const (
+	variantNoReturnFamily variantFamily = iota
+	variantParameterFamily
+	variantHTTPBodyFamily
+	variantHTTPResponseFamily
+)
+
+// variantAtomKind is one kind of effect fact.
+type variantAtomKind uint8
+
+const (
+	variantNoReturn variantAtomKind = iota
+	variantTestingSkip
+	variantTestingFailure
+	variantParameter
+	variantReceiver
+	variantHTTPBody
+	variantHTTPResponse
+)
+
+// variantAtom is one fact: a kind, the parameter or result it is about,
+// and its value.
+type variantAtom struct {
+	kind variantAtomKind
+	index int
+	parameter rules.ParameterEffectSummary
+	body rules.HTTPBodyEffect
+}
+
+func newVariantFacts() *VariantFacts {
+	return &VariantFacts{
+		functions: make(map[string]*variantFunction),
+		packages: make(map[string]bool),
+	}
+}
+
+// IntersectVariantFacts returns the facts of each variant function that
+// every given target defining it derives. A target that analyzed the
+// function's package without defining it cannot call it, so it adds no
+// constraint; a target that did not analyze the package might define it
+// with other facts, so the function keeps none. A function whose signature
+// differs between targets, or that some target defines in a file selected
+// by any other build term, keeps no facts either.
+func IntersectVariantFacts(targets ...*VariantFacts) (*VariantFacts, error) {
+	merged := newVariantFacts()
+	for index, target := range targets {
+		if target == nil {
+			return nil, fmt.Errorf(
+				"variant facts of target %d were not collected",
+				index,
+			)
+		}
+		for key, function := range target.functions {
+			existing := merged.functions[key]
+			if existing == nil {
+				merged.functions[key] = function.clone()
+				continue
+			}
+			existing.eligible = existing.eligible &&
+				function.eligible &&
+				existing.identity == function.identity
+			for family, atoms := range existing.families {
+				observed := function.families[family]
+				maps.DeleteFunc(
+					atoms,
+					func(atom variantAtom, _ struct{}) bool {
+						_, found := observed[atom]
+						return !found
+					},
+				)
+			}
+		}
+	}
+	if len(targets) > 0 {
+		merged.packages = maps.Clone(targets[0].packages)
+	}
+	for _, target := range targets {
+		maps.DeleteFunc(
+			merged.packages,
+			func(path string, _ bool) bool {
+				return !target.packages[path]
+			},
+		)
+	}
+	maps.DeleteFunc(
+		merged.functions,
+		func(_ string, function *variantFunction) bool {
+			return !function.eligible || !merged.packages[function.packagePath]
+		},
+	)
+	return merged, nil
+}
+
+func (f *variantFunction) clone() *variantFunction {
+	cloned := &variantFunction{
+		identity: f.identity,
+		packagePath: f.packagePath,
+		eligible: f.eligible,
+		families: make(map[variantFamily]map[variantAtom]struct{}, len(f.families)),
+	}
+	for family, atoms := range f.families {
+		cloned.families[family] = maps.Clone(atoms)
+	}
+	return cloned
+}
+
+// noteLayer records every function the packages define in a build-variant
+// or cgo file, so a target that defines one but derives no fact for it
+// still takes part in the intersection.
+func (v *VariantFacts) noteLayer(packages_ []*packages.Package) {
+	for _, pkg := range packages_ {
+		if pkg == nil || pkg.TypesInfo == nil {
+			continue
+		}
+		v.packages[pkg.PkgPath] = true
+		for _, file := range pkg.Syntax {
+			variant, known := sourceVariant(pkg, file)
+			if known && variant == "" {
+				continue
+			}
+			eligible := known && variantEligible(variant)
+			for _, declaration := range file.Decls {
+				function, _ := declaration.(*ast.FuncDecl)
+				if function == nil {
+					continue
+				}
+				if object, _ := pkg.TypesInfo.Defs[function.Name].(*types.Func);
+					object != nil {
+					v.note(object, eligible)
+				}
+			}
+		}
+	}
+}
+
+func (v *VariantFacts) note(function *types.Func, eligible bool) {
+	key := variantFunctionKey(function)
+	identity := stableFunctionIdentity(function)
+	if existing := v.functions[key]; existing != nil {
+		existing.eligible = existing.eligible && eligible && existing.identity == identity
+		return
+	}
+	v.functions[key] = &variantFunction{
+		identity: identity,
+		packagePath: function.Pkg().Path(),
+		eligible: eligible,
+		families: make(map[variantFamily]map[variantAtom]struct{}),
+	}
+}
+
+// observe records the facts one analysis derived for a definition, which
+// noteLayer has noted. Package variants of one target, such as a package
+// and its test variant, define the function more than once; only the
+// facts every definition derives remain.
+func (v *VariantFacts) observe(function *types.Func, family variantFamily, atoms ...variantAtom) {
+	noted := v.functions[variantFunctionKey(function)]
+	observed := make(map[variantAtom]struct{}, len(atoms))
+	for _, atom := range atoms {
+		observed[atom] = struct{}{}
+	}
+	existing, found := noted.families[family]
+	if !found {
+		noted.families[family] = observed
+		return
+	}
+	maps.DeleteFunc(
+		existing,
+		func(atom variantAtom, _ struct{}) bool {
+			_, kept := observed[atom]
+			return !kept
+		},
+	)
+}
+
+// variantFunctionKey names a function by its package path, receiver type
+// name and name, which a sibling on another target shares even when its
+// signature differs.
+func variantFunctionKey(function *types.Func) string {
+	key := function.Pkg().Path() + "." + function.Name()
+	if receiver := function.Signature().Recv(); receiver != nil {
+		named := types.Unalias(receiver.Type())
+		if pointer, ok := named.(*types.Pointer); ok {
+			named = types.Unalias(pointer.Elem())
+		}
+		if typed, ok := named.(*types.Named); ok {
+			key = function.Pkg().Path() +
+				"." +
+				typed.Obj().Name() +
+				"." +
+				function.Name()
+		}
+	}
+	return key
+}
+
+// variantEligible reports whether a file's selection, as sourceVariant
+// returns it, depends only on what a configured target enumerates: GOOS,
+// GOARCH and cgo. Any other build term, such as a custom tag or a release
+// tag, keeps the file's facts withheld.
+func variantEligible(variant string) bool {
+	for _, part := range strings.Split(variant, "\n") {
+		if !constraint.IsGoBuild(part) && !constraint.IsPlusBuild(part) {
+			// A cgo header or a file-name suffix.
+			continue
+		}
+		expression, err := constraint.Parse(part)
+		if err != nil {
+			return false
+		}
+		eligible := true
+		expression.Eval(
+			func(tag string) bool {
+				eligible = eligible &&
+					(knownBuildOS[tag] ||
+						knownBuildArch[tag] ||
+						tag == "cgo" ||
+						tag == "unix")
+				return true
+			},
+		)
+		if !eligible {
+			return false
+		}
+	}
+	return true
+}
