@@ -18,6 +18,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/faustbrian/glippy/internal/gittest"
 )
 
 func TestBuildProducesReproducibleVersionedArtifacts(t *testing.T) {
@@ -196,32 +198,17 @@ func TestBuildRemovesOwnedOutputAfterBuildFailure(t *testing.T) {
 	if err := os.Remove(filepath.Join(root, "cmd", "glippy", "main.go")); err != nil {
 		t.Fatal(err)
 	}
-	runFixtureGit(t, root, "add", ".")
-	runFixtureGit(
-		t,
-		root,
-		"-c",
-		"user.name=Glippy Release Test",
-		"-c",
-		"user.email=glippy-release-test@example.invalid",
-		"commit",
-		"--quiet",
-		"-m",
-		"remove product command",
-	)
-	revisionCommand := exec.Command("git", "-C", root, "rev-parse", "HEAD")
-	revisionOutput, err := revisionCommand.Output()
-	if err != nil {
-		t.Fatal(err)
-	}
+	gittest.Run(t, root, "add", ".")
+	gittest.Run(t, root, "commit", "--quiet", "-m", "remove product command")
+	revisionOutput := gittest.Run(t, root, "rev-parse", "HEAD")
 	output := filepath.Join(t.TempDir(), "release")
-	_, err = Build(
+	_, err := Build(
 		context.Background(),
 		Options{
 			Root: root,
 			Output: output,
 			Version: "v0.0.0-test",
-			SourceRevision: strings.TrimSpace(string(revisionOutput)),
+			SourceRevision: strings.TrimSpace(revisionOutput),
 			Targets: []Target{{GOOS: "darwin", GOARCH: "arm64"}},
 		},
 	)
@@ -237,25 +224,10 @@ func TestBuildRejectsSourceWithoutThirdPartyNotices(t *testing.T) {
 	root, revision := committedFixture(t, filepath.Clean(filepath.Join("..", "..")))
 	notices := filepath.Join(root, "THIRD_PARTY_LICENSES.txt")
 	if err := os.Remove(notices); err == nil {
-		runFixtureGit(t, root, "add", "THIRD_PARTY_LICENSES.txt")
-		runFixtureGit(
-			t,
-			root,
-			"-c",
-			"user.name=Glippy Release Test",
-			"-c",
-			"user.email=glippy-release-test@example.invalid",
-			"commit",
-			"--quiet",
-			"-m",
-			"remove third-party notices",
-		)
-		revisionCommand := exec.Command("git", "-C", root, "rev-parse", "HEAD")
-		revisionOutput, revisionErr := revisionCommand.Output()
-		if revisionErr != nil {
-			t.Fatal(revisionErr)
-		}
-		revision = strings.TrimSpace(string(revisionOutput))
+		gittest.Run(t, root, "add", "THIRD_PARTY_LICENSES.txt")
+		gittest.Run(t, root, "commit", "--quiet", "-m", "remove third-party notices")
+		revisionOutput := gittest.Run(t, root, "rev-parse", "HEAD")
+		revision = strings.TrimSpace(revisionOutput)
 	} else if !os.IsNotExist(err) {
 		t.Fatal(err)
 	}
@@ -283,25 +255,10 @@ func TestBuildRejectsSourceWithoutProjectLicense(t *testing.T) {
 	root, revision := committedFixture(t, filepath.Clean(filepath.Join("..", "..")))
 	license := filepath.Join(root, projectLicenseName)
 	if err := os.Remove(license); err == nil {
-		runFixtureGit(t, root, "add", projectLicenseName)
-		runFixtureGit(
-			t,
-			root,
-			"-c",
-			"user.name=Glippy Release Test",
-			"-c",
-			"user.email=glippy-release-test@example.invalid",
-			"commit",
-			"--quiet",
-			"-m",
-			"remove project license",
-		)
-		revisionCommand := exec.Command("git", "-C", root, "rev-parse", "HEAD")
-		revisionOutput, revisionErr := revisionCommand.Output()
-		if revisionErr != nil {
-			t.Fatal(revisionErr)
-		}
-		revision = strings.TrimSpace(string(revisionOutput))
+		gittest.Run(t, root, "add", projectLicenseName)
+		gittest.Run(t, root, "commit", "--quiet", "-m", "remove project license")
+		revisionOutput := gittest.Run(t, root, "rev-parse", "HEAD")
+		revision = strings.TrimSpace(revisionOutput)
 	} else if !os.IsNotExist(err) {
 		t.Fatal(err)
 	}
@@ -335,25 +292,10 @@ func TestBuildRejectsDirtyOrMismatchedSourceBeforeCreatingOutput(t *testing.T) {
 		err != nil {
 		t.Fatal(err)
 	}
-	runFixtureGit(t, root, "add", ".gitignore")
-	runFixtureGit(
-		t,
-		root,
-		"-c",
-		"user.name=Glippy Release Test",
-		"-c",
-		"user.email=glippy-release-test@example.invalid",
-		"commit",
-		"--quiet",
-		"-m",
-		"add release ignore fixture",
-	)
-	revisionCommand := exec.Command("git", "-C", root, "rev-parse", "HEAD")
-	revisionOutput, err := revisionCommand.Output()
-	if err != nil {
-		t.Fatal(err)
-	}
-	revision := strings.TrimSpace(string(revisionOutput))
+	gittest.Run(t, root, "add", ".gitignore")
+	gittest.Run(t, root, "commit", "--quiet", "-m", "add release ignore fixture")
+	revisionOutput := gittest.Run(t, root, "rev-parse", "HEAD")
+	revision := strings.TrimSpace(revisionOutput)
 	for _, test := range
 		[]struct {
 			name string
@@ -622,6 +564,9 @@ func committedFixture(t *testing.T, root string) (string, string) {
 	if err := os.Mkdir(fixture, 0o755); err != nil {
 		t.Fatal(err)
 	}
+	// This lists the real source checkout, not a fixture, so it keeps the
+	// user's git config: isolating it would drop the global excludes and
+	// change which files get copied into the fixture.
 	listed := exec.Command(
 		"git",
 		"-C",
@@ -662,36 +607,10 @@ func committedFixture(t *testing.T, root string) (string, string) {
 			t.Fatal(err)
 		}
 	}
-	runFixtureGit(t, fixture, "init", "--quiet")
-	runFixtureGit(t, fixture, "add", ".")
-	runFixtureGit(
-		t,
-		fixture,
-		"-c",
-		"user.name=Glippy Release Test",
-		"-c",
-		"user.email=glippy-release-test@example.invalid",
-		"commit",
-		"--quiet",
-		"-m",
-		"test fixture",
-	)
-	revision := exec.Command("git", "-C", fixture, "rev-parse", "HEAD")
-	revisionOutput, err := revision.Output()
-	if err != nil {
-		t.Fatal(err)
-	}
-	return fixture, strings.TrimSpace(string(revisionOutput))
-}
-
-func runFixtureGit(t *testing.T, root string, arguments ...string) {
-	t.Helper()
-
-	arguments = append([]string{"-C", root}, arguments...)
-	command := exec.Command("git", arguments...)
-	if output, err := command.CombinedOutput(); err != nil {
-		t.Fatalf("git %v: %v: %s", arguments, err, output)
-	}
+	gittest.Run(t, fixture, "init", "--quiet")
+	gittest.Run(t, fixture, "add", ".")
+	gittest.Run(t, fixture, "commit", "--quiet", "-m", "test fixture")
+	return fixture, strings.TrimSpace(gittest.Run(t, fixture, "rev-parse", "HEAD"))
 }
 
 func verifyChecksums(t *testing.T, output string) {

@@ -53,8 +53,19 @@ func TestCompareAllRejectsEmptyRoots(t *testing.T) {
 	t.Parallel()
 
 	apps := t.TempDir()
-	if output, err := exec.Command("git", "-C", apps, "init", "-q").CombinedOutput();
-		err != nil {
+	command := exec.Command("git", "-C", apps, "init", "-q")
+	// Keep the machine's git config and GIT_* variables out of the fixture.
+	for _, entry := range os.Environ() {
+		if !strings.HasPrefix(entry, "GIT_") {
+			command.Env = append(command.Env, entry)
+		}
+	}
+	command.Env = append(
+		command.Env,
+		"GIT_CONFIG_GLOBAL=" + os.DevNull,
+		"GIT_CONFIG_NOSYSTEM=1",
+	)
+	if output, err := command.CombinedOutput(); err != nil {
 		t.Fatalf("git init: %v: %s", err, output)
 	}
 	code, output := runCompareAll(t, apps, t.TempDir())
