@@ -254,7 +254,7 @@ func TestPackageSessionReloadsRootImportedThroughTestHelper(t *testing.T) {
 	// a reload of p alone does not replace, so the reload stops on
 	// "package analysis graph has conflicting package ID
 	// \"example.com/m/p [example.com/m/p.test]\"".
-	t.Skip("a root-only reload leaves the test helper on the old test variant")
+	t.Skip("DEVELOP-7454: a root-only reload leaves the test helper on the old test variant")
 
 	const config = "package p\n\ntype T struct{ F int }\n\n" +
 		maybe +
