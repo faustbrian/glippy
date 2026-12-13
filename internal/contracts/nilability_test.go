@@ -1728,6 +1728,13 @@ func TestFieldDeclarationsRejectInstancesOverTheirOwnTypeParameters(t *testing.T
 			)
 			continue
 		}
+		if err != nil && !strings.Contains(err.Error(), path + ".G.Next") {
+			t.Errorf(
+				"%s: Resolve() error = %v, want it to name G.Next",
+				definition,
+				err,
+			)
+		}
 		if err == nil {
 			if _, declared := resolved.Field(structField(packages[0], "A", "Next"));
 				!declared {
@@ -1816,9 +1823,10 @@ func TestMentionsTypeParameterFollowsEveryTypeForm(t *testing.T) {
 			{
 				"example.com/project/config",
 				"package config\ntype G[T any] struct{ Next *T }\ntype N int\n" +
-					"type H[T comparable] struct{ a *T; b []T; c [2]T; d chan T; e map[T]int; f map[int]T; g G[T]; " +
+					"type L[T any] = *T\ntype M = int\n" +
+					"type H[T comparable] struct{ a *T; aa L[T]; ab []L[T]; b []T; c [2]T; d chan T; e map[T]int; f map[int]T; g G[T]; " +
 					"h func(T); i func() T; j struct{ x T }; k interface{ M(T) }; l int; m G[int]; n N; " +
-					"o func(); p struct{ x int }; q interface{ M() } }\n",
+					"o func(); p struct{ x int }; q interface{ M() }; r L[int]; s M }\n",
 			},
 		},
 	)

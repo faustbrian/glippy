@@ -1472,8 +1472,9 @@ func resolveField(declaration Field, packages []*types.Package) ([]*types.Var, e
 				mentionsTypeParameter(field.Type()) {
 				return nil, sourceError(
 					declaration.Source,
-					"field symbol %q names a field of an instance over its type parameters; declare it on the generic type whose field it is",
+					"field symbol %q names a field of an instance over its type parameters; declare %q instead",
 					declaration.Symbol,
+					genericFieldSymbol(field.Origin()),
 				)
 			}
 			fields = append(fields, field)
@@ -2176,6 +2177,13 @@ func mentionsTypeParameter(type_ types.Type) bool {
 				return true
 			}
 		}
+	case *types.Alias:
+		for index := range type_.TypeArgs().Len() {
+			if mentionsTypeParameter(type_.TypeArgs().At(index)) {
+				return true
+			}
+		}
+		return mentionsTypeParameter(type_.Rhs())
 	case *types.Signature:
 		for _, tuple := range []*types.Tuple{type_.Params(), type_.Results()} {
 			for index := range tuple.Len() {
@@ -2198,4 +2206,11 @@ func mentionsTypeParameter(type_ types.Type) bool {
 		}
 	}
 	return false
+}
+
+// genericFieldSymbol names a generic type's field as a declaration does,
+// through the first type of its package that owns it.
+func genericFieldSymbol(field *types.Var) string {
+	owners := fieldOwners(field.Pkg(), field)
+	return field.Pkg().Path() + "." + owners[0] + "." + field.Name()
 }
