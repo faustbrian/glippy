@@ -1161,6 +1161,7 @@ type EffectFacts interface {
 	ReturnAliasesArgument(*types.Func, int, int) bool
 	CleanupManagedResult(*types.Func, int) bool
 	OwnedHTTPResponseResult(*types.Func, int) bool
+	NewExecCommandResult(*types.Func) bool
 	HTTPBodyEffect(*types.Func, int) HTTPBodyEffect
 	Pure(*types.Func) bool
 	Typedness(*types.Func) (TypednessSummary, bool)

@@ -137,3 +137,30 @@ control-flow tier has cross-package effect facts, such as
 needs a new fact kind in the analysis layer and its cache records.
 Recursion and helper chains are not followed, because a helper that
 returns another helper's result is treated like any other call.
+
+## Helpers In Other Packages, 2026-12-13
+
+The boundary above is closed (DEVELOP-7405). The analysis layer
+exports a new-command fact for each function that always returns a new
+command, decided exactly as for a same-package helper, and the rule
+follows a call to an imported helper that carries it. The fact is
+withheld when any package variant defines the function differently and
+for every function in a build-constrained, GOOS/GOARCH-suffixed or cgo
+file, because a sibling file of another build may return a stored
+command. It does not take part in a target matrix's variant facts, so
+such a helper stays unfollowed even when every target agrees.
+
+The rule now requires effect facts. Run alone over this repository
+(2,070 Go files, cold, `GOMAXPROCS=4`) it went from 1.9 s and
+1,105 MiB to 2.5 s and 1,220 MiB, the cost of loading the effect
+layers. Presets that already select a rule requiring effect facts pay
+nothing extra.
+
+`internal/rulecatalog/exec_helper_facts_test.go` reports `Start` on
+commands from an imported function and method, with the helper package
+loaded as a root and as a dependency, and keeps a helper that returns
+a stored command and one in a `//go:build` file as near misses.
+`internal/analysis/exec_command_results_test.go` covers the fact's
+package-variant intersection, its removal by a later layer, ill-typed
+packages, clones and the cache digest, and every build-variant and cgo
+file shape.

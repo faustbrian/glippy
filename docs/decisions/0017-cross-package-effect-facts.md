@@ -354,11 +354,23 @@ value off as well as when it closes it, since a managed result only
 hides `resource-not-closed` reports. The active schema becomes 37 and
 the cache component `native-effects-v37`.
 
+The 2026-12-13 new-command refinement advances the active schema to 38
+and the cache component to `native-effects-v38`. A new fact records
+each function whose one unnamed `*exec.Cmd` result every return
+statement builds with `exec.Command` or `exec.CommandContext` and
+hands back unchanged, so `exec-start-not-waited` and
+`exec-output-after-redirect` follow such a helper in another package.
+It is kept only when every package variant proves it, and a function
+defined in a build-constrained, GOOS/GOARCH-suffixed or cgo file
+exports none outside a configured target, as below. `exec-output-after-redirect` moves from the types tier
+to the control-flow tier to read it, and both rules now require
+effect facts.
+
 On 2026-12-13 the build-variant guard is lifted for each target of a
 configured `[[analysis.targets]]` matrix for the no-return,
 testing-skip, testing-failure, parameter, receiver, HTTP response, HTTP
-body and nilability facts, custom-tag files included. Purity, typedness
-and return states stay withheld there too. A matrix finding carries the
+body, new-command and nilability facts, custom-tag files included.
+Purity, typedness and return states stay withheld there too. A matrix finding carries the
 targets that reported it, but an accurate tag does not make advice such
 as "remove the call" or "this condition is always true" safe for a
 target that did not report it. So every control-flow and SSA rule, the
@@ -376,6 +388,7 @@ marker, so neither restores the other's results. Intersecting the
 variant facts across targets before the runs was built first; it gave
 the same findings on eleven golib modules at about half again the cold
 cost and twice the warm cost, so per-target facts replace it.
+||||||| f7c875e1
 
 ## Alternatives
 

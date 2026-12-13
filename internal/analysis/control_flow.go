@@ -88,6 +88,7 @@ func RunControlFlow(
 		httpResponses := newHTTPResponseResultAnalysis(ctx, packages_, effects, noReturns)
 		httpResponses.buildAll()
 		effects.addHTTPResponseResults(httpResponses)
+		effects.addExecCommandResults(packages_)
 		returnStates := newReturnStateAnalysis(ctx, packages_, effects, noReturns)
 		returnStates.buildResultStates()
 		if err := ctx.Err(); err != nil {
