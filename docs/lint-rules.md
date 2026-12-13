@@ -12685,8 +12685,8 @@ None.
   transfers ownership only when the destination parameter itself has Close() error or the body is
   the request body of the net/http Post function, the Client Post method, NewRequest or
   NewRequestWithContext; passing Body as another io.Reader does not discharge the obligation. A body
-  passed into a variadic parameter is judged by its element type alone, because a summary does not
-  follow the slice's elements.
+  passed into a variadic parameter is judged by its element type alone, because the strict body
+  summary does not follow the slice's elements.
 - Passing the response to a statically resolved selected-module function completes the obligation
   when the strict body summary of its *http.Response parameter ends the body on every normally
   returning path, and leaves it open when the helper only reads Body, through Read or the exact io
