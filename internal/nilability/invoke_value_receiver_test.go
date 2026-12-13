@@ -6,8 +6,9 @@ import (
 )
 
 // TestInvokeValueReceiver covers a method called through an interface that
-// holds a pointer: a value-receiver method dereferences the pointer, so a
-// nil one is reported, while a pointer-receiver method receives it as is.
+// holds a pointer: a value-receiver method, or any method promoted from an
+// embedded field, dereferences the pointer, so a nil one is reported, while
+// a pointer-receiver method declared on the pointee receives it as is.
 func TestInvokeValueReceiver(t *testing.T) {
 	solved, pkg := solveTest(
 		t,
@@ -97,6 +98,34 @@ func reportedPromotedThroughEmbeddedPointer() string {
 	return err.Error()
 }
 
+type outerIface struct{ error }
+
+func reportedPromotedFromInterface() string {
+	var p *outerIface
+	var err error = p
+	return err.Error()
+}
+
+type deeper struct{ outerPointer }
+
+func reportedPromotedTwoLevels() string {
+	var p *deeper
+	var err error = p
+	return err.Error()
+}
+
+func reportedOncePromoted() string {
+	var p *outer
+	var err error = p
+	_ = err.Error()
+	return err.Error()
+}
+
+func parameterDemandPromoted(p *outer) string {
+	var err error = p
+	return err.Error()
+}
+
 func silentPromotedNonNil() string {
 	var err error = &outer{}
 	return err.Error()
@@ -138,7 +167,7 @@ func silentValueInInterface() string {
 			if len(sinks) != 2 {
 				t.Errorf("%s: %v, want two findings", name, sinkLabels(sinks))
 			}
-		case name == "reportedOnce":
+		case name == "reportedOnce" || name == "reportedOncePromoted":
 			checked++
 			if len(sinks) != 1 {
 				t.Errorf("%s: %v, want one finding", name, sinkLabels(sinks))
@@ -155,8 +184,13 @@ func silentValueInInterface() string {
 			}
 		}
 	}
-	if checked != 14 {
-		t.Errorf("checked %d probes, want 14", checked)
+	if checked != 17 {
+		t.Errorf("checked %d probes, want 17", checked)
+	}
+	if !summaryOf(t, solved, pkg, "parameterDemandPromoted").Params[0].Demands.Has(SinkLoad) {
+		t.Error(
+			"a parameter whose promoted method is called through an interface gets no demand",
+		)
 	}
 	if !summaryOf(t, solved, pkg, "parameterDemand").Params[0].Demands.Has(SinkLoad) {
 		t.Error("a parameter dereferenced through an interface call gets no demand")
