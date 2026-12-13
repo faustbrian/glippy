@@ -2103,7 +2103,81 @@ func (f *flow) callResult(call *ssa.Call, index int, current *facts) Value {
 		Reason: result.Reason,
 		Pos: call.Pos(),
 	}
-	return f.instantiate(call, result, origin, current)
+	state := f.instantiate(call, result, origin, current)
+	if state.State == NilWithError {
+		state.Guards = withBesides(call, index, callee.Summary.Besides, state.Guards)
+	}
+	return state
+}
+
+// withBesides marks each guard of a call's nil-with-error result with the
+// sentinel errors it is not nil beside, so the guard passes for it where
+// the error is known to be one of them (DEVELOP-7123). The value's state
+// and its guard set, as callGuard gives it, carry the same marks, so a
+// merge compares them alike.
+func withBesides(call *ssa.Call, index int, besides []Beside, guards guardSet) guardSet {
+	if len(besides) == 0 {
+		return guards
+	}
+	guards = slices.Clone(guards)
+	for _, beside := range besides {
+		if beside.Result != index {
+			continue
+		}
+		guard := extractOf(call, beside.Error)
+		for position := range guards {
+			if guards[position].value == guard && !guards[position].inverted {
+				guards[position].besides = unionSentinels(
+					guards[position].besides,
+					beside.Sentinel,
+				)
+			}
+		}
+	}
+	return guards
+}
+
+// sentinelCompared returns the error a condition finds to be a package
+// variable of error type, and that variable as package/path.Name: the
+// first argument of `errors.Is(err, Sentinel)` or the other operand of
+// `err == Sentinel`.
+func sentinelCompared(cond ssa.Value) (ssa.Value, string) {
+	sentinel := func(value ssa.Value) string {
+		load, isLoad := stripConversions(value).(*ssa.UnOp)
+		if !isLoad || load.Op != token.MUL {
+			return ""
+		}
+		global, isGlobal := load.X.(*ssa.Global)
+		if !isGlobal || global.Pkg == nil {
+			return ""
+		}
+		return global.Pkg.Pkg.Path() + "." + global.Name()
+	}
+	switch cond := cond.(type) {
+	case *ssa.Call:
+		callee := cond.Call.StaticCallee()
+		if callee == nil ||
+			callee.Pkg == nil ||
+			callee.Pkg.Pkg.Path() != "errors" ||
+			callee.Name() != "Is" ||
+			len(cond.Call.Args) != 2 {
+			return nil, ""
+		}
+		if name := sentinel(cond.Call.Args[1]); name != "" {
+			return stripConversions(cond.Call.Args[0]), name
+		}
+	case *ssa.BinOp:
+		if cond.Op != token.EQL && cond.Op != token.NEQ {
+			return nil, ""
+		}
+		if name := sentinel(cond.Y); name != "" {
+			return stripConversions(cond.X), name
+		}
+		if name := sentinel(cond.X); name != "" {
+			return stripConversions(cond.Y), name
+		}
+	}
+	return nil, ""
 }
 
 // instantiate gives a callee's result summary, or a shape entry of one,
@@ -2347,7 +2421,7 @@ func (f *flow) callGuard(call *ssa.Call, index int) guardSet {
 		if !kept {
 			return nil
 		}
-		return guards
+		return withBesides(call, index, callee.Summary.Besides, guards)
 	case ResultFromParams:
 		var shared guardSet
 		for _, param := range paramIndexes(result.Params) {
@@ -2405,6 +2479,17 @@ func conditionPos(cond ssa.Value) token.Pos {
 
 // refineCondition applies what the branch on cond being truth teaches.
 func (f *flow) refineCondition(cond ssa.Value, truth bool, current *facts, pos token.Pos) {
+	// An error found to be a sentinel passes the guards of the values not
+	// nil beside it (DEVELOP-7123).
+	if err, sentinel := sentinelCompared(cond); err != nil {
+		holds := truth
+		if binary, isBinary := cond.(*ssa.BinOp); isBinary && binary.Op == token.NEQ {
+			holds = !truth
+		}
+		if holds {
+			current.isSentinel(err, sentinel)
+		}
+	}
 	switch cond := cond.(type) {
 	case *ssa.BinOp:
 		if cond.Op != token.EQL && cond.Op != token.NEQ {
@@ -2790,6 +2875,26 @@ func commaOkGuard(extract *ssa.Extract) ssa.Value {
 // A Phi with no guarded edge may still be guarded by an error Phi beside its
 // nil operands.
 func (f *flow) phiGuard(phi *ssa.Phi) guardSet {
+	guards := f.markedPhiGuard(phi)
+	// A sentinel mark holds only for the declaring call's own result: a
+	// nil that reaches the merge another way is nil beside any error.
+	seen := make(map[*ssa.BasicBlock]int)
+	for index, edge := range phi.Edges {
+		pred := phi.Block().Preds[index]
+		occurrence := seen[pred]
+		seen[pred]++
+		if f.nthEdgeFacts(pred, phi.Block(), occurrence) != nil &&
+			f.guards[edge] == nil &&
+			isNilConst(stripConversions(edge)) {
+			return guards.withoutBesides()
+		}
+	}
+	return guards
+}
+
+// markedPhiGuard returns a Phi's guards as its edges' guards give them,
+// sentinel marks included.
+func (f *flow) markedPhiGuard(phi *ssa.Phi) guardSet {
 	edges := make(map[int]guardSet)
 	var shared guardSet
 	sharedByAll := true
@@ -2931,7 +3036,10 @@ func (f *flow) joinPhiOver(phi *ssa.Phi, feasible []bool) Value {
 			// `err = ErrFull` on a path that leaves the value nil, is nil
 			// only when that guard fails.
 			if guards != nil && f.someGuardFailsOn(expected, edgeFacts) {
+				// The nil arrives beside the failing guard, not as the
+				// declaring call's result, so no sentinel mark holds.
 				guarded = true
+				guards = guards.withoutBesides()
 				state.State, state.Guards = NilWithError, guards
 			} else {
 				mayNil = true

@@ -29,6 +29,8 @@ type Declared struct {
 	TrueOnlyIf []Condition
 	NilErrorOnlyIf []Condition
 	AssumesOnlyIf []Condition
+	// Besides lists results not nil beside a named sentinel error.
+	Besides []Beside
 }
 
 // apply replaces the entries the declaration names in base.
@@ -44,6 +46,7 @@ func (d Declared) apply(base Summary) Summary {
 		FalseOnlyIf: base.FalseOnlyIf,
 		NilErrorOnlyIf: append(base.NilErrorOnlyIf, d.NilErrorOnlyIf...),
 		AssumesOnlyIf: append(base.AssumesOnlyIf, d.AssumesOnlyIf...),
+		Besides: mergeBesides(base.Besides, d.Besides),
 	}
 	if base.Shapes != nil {
 		summary.Shapes = append([]Shape(nil), base.Shapes...)
