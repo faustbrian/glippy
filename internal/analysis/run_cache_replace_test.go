@@ -1,6 +1,7 @@
 package analysis_test
 
 import (
+	"fmt"
 	"bytes"
 	"context"
 	"encoding/hex"
@@ -24,6 +25,21 @@ import (
 func TestRunPackagesReplacesWholeRunAndRootEntriesThatFailToRestore(t *testing.T) {
 	t.Parallel()
 
+	for _, partial := range []bool{false, true} {
+		t.Run(
+			fmt.Sprintf("partial roots %t", partial),
+			func(t *testing.T) {
+				t.Parallel()
+				assertReplacesUnrestorableEntries(t, partial)
+			},
+		)
+	}
+}
+
+// assertReplacesUnrestorableEntries runs the replacement case with partial
+// roots on or off.
+func assertReplacesUnrestorableEntries(t *testing.T, partial bool) {
+	t.Helper()
 	const module = "example.com/replaceruns"
 	root := t.TempDir()
 	write := func(path, contents string) {
@@ -37,9 +53,13 @@ func TestRunPackagesReplacesWholeRunAndRootEntriesThatFailToRestore(t *testing.T
 	backdate(t, root)
 	var mu sync.Mutex
 	ran := map[string]bool{}
+	// The rule reads effect facts, without which an SSA rule's run loads
+	// every root.
+	metadata := ssaMetadata("replace-runs")
+	metadata.RequiresEffectFacts = true
 	unscoped, err := rules.NewRegistry(
 		ssaRule{
-			metadata: ssaMetadata("replace-runs"),
+			metadata: metadata,
 			run: func(ctx *rules.SSAContext) ([]rules.Finding, error) {
 				mu.Lock()
 				ran[ctx.Package().Path()] = true
@@ -70,6 +90,7 @@ func TestRunPackagesReplacesWholeRunAndRootEntriesThatFailToRestore(t *testing.T
 		},
 	)
 	var loads uint64
+	var files int
 	lint := func() []string {
 		t.Helper()
 		mu.Lock()
@@ -77,7 +98,9 @@ func TestRunPackagesReplacesWholeRunAndRootEntriesThatFailToRestore(t *testing.T
 		mu.Unlock()
 		statistics := analysis.NewStatistics()
 		defer func() {
-			loads = statistics.Snapshot().PackageLoads.Calls
+			snapshot := statistics.Snapshot()
+			loads = snapshot.PackageLoads.Calls
+			files = snapshot.Files
 		}()
 		if _, err := analysis.RunPackages(
 			context.Background(),
@@ -93,6 +116,7 @@ func TestRunPackagesReplacesWholeRunAndRootEntriesThatFailToRestore(t *testing.T
 					Configuration: cache.DigestOf([]byte("configuration")),
 					FormatterMode: "glippy-v1",
 					WholeRun: true,
+					PartialRoots: partial,
 				},
 			},
 			analysis.PackageLoadOptions{
@@ -236,6 +260,11 @@ func TestRunPackagesReplacesWholeRunAndRootEntriesThatFailToRestore(t *testing.T
 	backdate(t, root)
 	if got := lint(); !slices.Equal(got, []string{module + "/c"}) {
 		t.Fatalf("an edit of c after the replace analyzed %v, want only c", got)
+	}
+	// With partial roots on, that run loaded only c, one of the four roots'
+	// files.
+	if partial && files != 1 {
+		t.Fatalf("an edit of c with partial roots loaded %d files, want only c's", files)
 	}
 	write("d/d.go", "package d\nfunc F() { _ = 2 }\n")
 	backdate(t, root)

@@ -894,6 +894,20 @@ func (c *packageRunCache) rejectedGroups(rejected []rejectedRootEntry) ([]packag
 	return result, nil
 }
 
+// partialRootInvariant names the rules that read their imports' source or
+// dependency syntax and still report the same in a partial load: with
+// dependency syntax the unchanged roots load as dependencies with their
+// syntax, and each rule's root-set invariance is tested in
+// internal/rulecatalog/partial_invariance_test.go. Any other such rule
+// loads every root.
+var partialRootInvariant = map[string]bool{
+	"callee-drops-context": true,
+	"deprecated-identifier-use": true,
+	"missing-enum-map-key": true,
+	"missing-enum-switch-case": true,
+	"odd-pair-argument": true,
+}
+
 // partialPatterns returns the directory patterns that load only the roots
 // a run must analyze again, when the run may leave the others unloaded:
 // what those roots report must then not depend on which roots load. It
@@ -904,8 +918,6 @@ func (c *packageRunCache) rejectedGroups(rejected []rejectedRootEntry) ([]packag
 //     that compile it;
 //   - a package outside the run's source imports one inside it, which the
 //     effect layers reach only through a root that imports it directly;
-//   - project contracts are configured, since they skip symbols of packages
-//     that did not load;
 //   - a root is built with cgo, whose load reports a cgo boundary that no
 //     root group stores;
 //   - every root is reused, so there is no root to load;
@@ -913,9 +925,10 @@ func (c *packageRunCache) rejectedGroups(rejected []rejectedRootEntry) ([]packag
 //     GOPATH package, whose facts the effect layers reach only as a root;
 //   - the run has an overlay, which makes the load parse every dependency
 //     from source, so its sources follow which roots load;
-//   - a selected rule reads its imports' source or dependency syntax, which
-//     an unchanged root loaded as a dependency no longer has, or the run
-//     loads nilability facts, whose models need complete types;
+//   - a selected rule reads its imports' source or dependency syntax and
+//     its findings are not tested to stay the same in a partial load
+//     (partialRootInvariant), or the run loads nilability facts, whose
+//     layers still bind only the roots' models and contracts;
 //   - a control-flow or SSA rule runs without effect facts, since a root
 //     then knows that an imported function never returns only when its
 //     package loads with it;
@@ -935,8 +948,7 @@ func (c *packageRunCache) partialPatterns(
 		c.roots.cgo ||
 		c.roots.unmeasured ||
 		c.roots.outsideModules ||
-		len(options.Overlay) > 0 ||
-		!options.Contracts.Empty() {
+		len(options.Overlay) > 0 {
 		return nil, false
 	}
 	for _, pattern := range options.Patterns {
@@ -944,15 +956,15 @@ func (c *packageRunCache) partialPatterns(
 			return nil, false
 		}
 	}
-	// Nilability models resolve against the loaded packages' types, which
-	// a package that only an unchanged root imports lacks in a partial
-	// load.
-	if options.LoadDependencySyntax || options.LoadNilabilityFacts {
+	// Layer nilability still binds only the roots' models and contracts
+	// (DEVELOP-7388), so nilability facts load every root.
+	if options.LoadNilabilityFacts {
 		return nil, false
 	}
 	for _, selected := range selection {
 		metadata, _ := registry.Metadata(selected.ID)
-		if metadata.ReadsImportSource || metadata.RequiresDependencySyntax {
+		if (metadata.ReadsImportSource || metadata.RequiresDependencySyntax) &&
+			!partialRootInvariant[selected.ID] {
 			return nil, false
 		}
 		if !options.LoadEffectFacts &&
@@ -984,4 +996,11 @@ func (c *packageRunCache) partialPatterns(
 	}
 	slices.Sort(patterns)
 	return slices.Compact(patterns), true
+}
+
+// PartialRootInvariant reports whether a rule that reads its imports'
+// source or dependency syntax is tested to report the same in a partial
+// load, so it does not keep a run from loading only some roots.
+func PartialRootInvariant(id string) bool {
+	return partialRootInvariant[id]
 }
