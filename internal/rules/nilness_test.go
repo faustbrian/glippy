@@ -463,6 +463,72 @@ func Setup() (*Config, *Pool, *Resource, error) {
 	}
 }
 
+func TestNilnessDoesNotExportCgoVariantReturnStates(t *testing.T) {
+	t.Parallel()
+
+	root, path := writeNilnessModule(
+		t,
+		`package sample
+
+import "example.com/nilness/native"
+
+func inspect() error {
+	pool, err := native.Setup()
+	if err != nil {
+		return err
+	}
+	if pool != nil {
+		println(pool)
+	}
+	return nil
+}
+`,
+	)
+	nativeRoot := filepath.Join(root, "native")
+	if err := os.MkdirAll(nativeRoot, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	for name, source := range
+		map[string]string{
+			"native.go": "package native\n\nimport \"C\"\n\n" +
+				"type Pool struct{}\n\n" +
+				"func Setup() (*Pool, error) { return nil, nil }\n",
+			"native_stub.go": "//go:build !cgo\n\npackage native\n\n" +
+				"type Pool struct{}\n\n" +
+				"func Setup() (*Pool, error) { return &Pool{}, nil }\n",
+		} {
+		if err := os.WriteFile(filepath.Join(nativeRoot, name), []byte(source), 0o600);
+			err != nil {
+			t.Fatal(err)
+		}
+	}
+	registry, err := rules.NewDefaultRegistry()
+	if err != nil {
+		t.Fatal(err)
+	}
+	result, err := analysis.RunPackages(
+		context.Background(),
+		registry,
+		analysis.RunOptions{
+			Presets: []rules.Preset{},
+			Overrides: map[string]rules.Severity{"nilness": rules.SeverityWarn},
+		},
+		analysis.PackageLoadOptions{
+			Dir: root,
+			Patterns: []string{"."},
+			Env: append(os.Environ(), "CGO_ENABLED=1", "GOENV=off"),
+		},
+	)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(result.Files) != 1 ||
+		result.Files[0].Path != path ||
+		len(result.Files[0].Diagnostics) != 0 {
+		t.Fatalf("cgo-variant return-state diagnostics = %#v", result.Files)
+	}
+}
+
 func TestNilnessPreservesReturnStateAssertionsInTestFiles(t *testing.T) {
 	t.Parallel()
 
