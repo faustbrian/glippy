@@ -175,6 +175,7 @@ assumes-only-if = [{ param = 1, state = "non-nil" }]
 | Field | Contract |
 | --- | --- |
 | `nil-results` | One nil-capable result is `non-nil`, `may-nil`, `unknown`, `from-params`: nil only when one of the listed nil-capable `params` is nil, or `from-all-params`: nil only when every listed parameter is nil, each element of a variadic one counted |
+| `non-nil-beside` | Each entry `{ result = r, error = e, sentinel = "package/path.Name" }` states that nil-capable result `r` is not nil whenever `error` result `e` is the package variable `sentinel`, as for a function that returns its current state beside a rejection error. The sentinel MUST be a package variable of an `error` type; one whose package is loaded but which does not resolve fails strict loading, and one whose package is not loaded stays deferred. The result and error indexes MUST differ, and a relation MUST NOT repeat. Until a rule reads it, the field is validated and bound into the contract identity but changes no finding |
 | `requires-non-nil` | Each listed nil-capable parameter must not be nil |
 | `receiver-requires-non-nil` | The method's receiver must not be nil when `true` |
 | `returns-only-if` | The call returns normally only when each listed condition holds |
