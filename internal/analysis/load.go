@@ -61,6 +61,11 @@ type PackageLoadOptions struct {
 	// LoadNilabilityFacts also derives nilability summaries for the
 	// selected-module dependencies. It requires LoadEffectFacts.
 	LoadNilabilityFacts bool
+	// CollectVariantFacts also records the effect facts of the functions
+	// that build-variant files define, which the load's own facts
+	// withhold, for a target matrix to intersect. It requires
+	// LoadEffectFacts.
+	CollectVariantFacts bool
 	BuildTags []string
 	ModuleMode ModuleMode
 	Env []string
@@ -346,6 +351,13 @@ func LoadPackages(ctx context.Context, options PackageLoadOptions) (PackageLoadR
 	if options.LoadNilabilityFacts && !options.LoadEffectFacts {
 		return PackageLoadResult{}, fmt.Errorf("nilability facts require effect facts")
 	}
+	// A session leaves the roots to the tiers, so their variant functions
+	// would be missing from the record without a trace.
+	if options.CollectVariantFacts && (!options.LoadEffectFacts || !options.rootEffectLayer) {
+		return PackageLoadResult{}, fmt.Errorf(
+			"variant facts require the roots' effect facts",
+		)
+	}
 	patterns, limits, buildFlags, err := preparePackageLoadRequest(options)
 	if err != nil {
 		return PackageLoadResult{}, err
@@ -430,6 +442,15 @@ func LoadPackages(ctx context.Context, options PackageLoadOptions) (PackageLoadR
 		builds: newPackageBuildMemo(),
 		overlay: cloneOverlay(options.Overlay),
 	}, nil
+}
+
+// VariantFacts returns the variant facts the load collected, or nil when
+// it did not collect them.
+func (r PackageLoadResult) VariantFacts() *VariantFacts {
+	if r.effectFacts == nil {
+		return nil
+	}
+	return r.effectFacts.variants
 }
 
 // loadsEveryTestVariant reports whether a load includes the in-package and

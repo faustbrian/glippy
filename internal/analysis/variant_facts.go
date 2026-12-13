@@ -264,3 +264,85 @@ func variantEligible(variant string) bool {
 	}
 	return true
 }
+
+func (v *VariantFacts) observeNoReturn(function *types.Func, definition *noReturnDefinition) {
+	atoms := make([]variantAtom, 0, 3)
+	for kind, holds := range
+		map[variantAtomKind]bool{
+			variantNoReturn: definition.noReturn,
+			variantTestingSkip: definition.testingSkip,
+			variantTestingFailure: definition.testingFailure,
+		} {
+		if holds {
+			atoms = append(atoms, variantAtom{kind: kind})
+		}
+	}
+	v.observe(function, variantNoReturnFamily, atoms...)
+}
+
+// observeParameterEffects builds and records the parameter and receiver
+// summaries of the analysis's variant definitions.
+func (v *VariantFacts) observeParameterEffects(analysis *parameterEffectAnalysis) {
+	for function, definition := range analysis.definitions {
+		if !definition.variant || definition.signature == nil {
+			continue
+		}
+		atoms := make([]variantAtom, 0)
+		if definition.signature.Recv() != nil {
+			if summary := analysis.buildReceiver(definition); summary.Known {
+				atoms = append(
+					atoms,
+					variantAtom{kind: variantReceiver, parameter: summary},
+				)
+			}
+		}
+		for index := range definition.signature.Params().Len() {
+			if summary := analysis.build(definition, index); summary.Known {
+				atoms = append(
+					atoms,
+					variantAtom{
+						kind: variantParameter,
+						index: index,
+						parameter: summary,
+					},
+				)
+			}
+		}
+		v.observe(function, variantParameterFamily, atoms...)
+	}
+}
+
+// observeHTTPBodies builds and records the body effects of the analysis's
+// variant definitions.
+func (v *VariantFacts) observeHTTPBodies(analysis *httpBodyAnalysis) {
+	for function, definition := range analysis.variants {
+		atoms := make([]variantAtom, 0)
+		for index := range function.Signature().Params().Len() {
+			if effect := analysis.build(function, definition, index);
+				effect != rules.HTTPBodyUnknown {
+				atoms = append(
+					atoms,
+					variantAtom{
+						kind: variantHTTPBody,
+						index: index,
+						body: effect,
+					},
+				)
+			}
+		}
+		v.observe(function, variantHTTPBodyFamily, atoms...)
+	}
+}
+
+// observeHTTPResponseResults builds and records the owned response results
+// of the analysis's variant definitions.
+func (v *VariantFacts) observeHTTPResponseResults(analysis *httpResponseResultAnalysis) {
+	for index := range analysis.variants {
+		definition := &analysis.variants[index]
+		atoms := make([]variantAtom, 0)
+		for result := range analysis.buildDefinition(definition) {
+			atoms = append(atoms, variantAtom{kind: variantHTTPResponse, index: result})
+		}
+		v.observe(definition.function, variantHTTPResponseFamily, atoms...)
+	}
+}
