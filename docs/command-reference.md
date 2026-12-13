@@ -52,14 +52,6 @@ files, directories, and recursive filesystem patterns whose final component is
 `...`, such as `./...`. Commands that accept paths use the current directory
 when their contract documents a default; `lint` and `check` default to `.`.
 
-The project root of an input is the nearest directory above it that holds
-`go.work`, `go.mod`, or `.git`. A module that the nearest enclosing `go.work`
-lists in a `use` directive belongs to that workspace's root instead, so
-`glippy check` run from the workspace or from inside member `a`, and the
-language server, key the member's baseline entries alike, as `a/x.go`. A
-`.glippy.toml` inside the member, below the workspace directory, keeps the
-member module as its own root.
-
 Typed lint and check selections must resolve to one project root and one
 configuration. A heterogeneous typed selection fails instead of silently
 analyzing only part of the request. Package loading includes test variants and
@@ -76,6 +68,26 @@ generation analyze every target, deduplicate identical findings, and label
 target-specific output. Syntax-only lint and the LSP continue using their
 single file or base-analysis policy. Fix and fix-preview modes reject a target
 matrix.
+
+### Workspace Members
+
+The project root of an input is the nearest directory above it that holds
+`go.work`, `go.mod`, or `.git`. Package loading, file discovery, and source
+writes use that root. The baseline path, baseline entry keys, and relative
+`contract-files` paths use the go.work directory instead when all of these
+hold, so `glippy check` run from the workspace, from inside the member, and
+the language server key the member's entries alike, as `a/x.go`:
+
+- the project root holds `go.mod` and no `go.work`;
+- the nearest `go.work` above the module, or the file `GOWORK` names, lists
+  the module in a `use` directive, and `GOWORK` is not `off`;
+- no `.glippy.toml`, legacy `.gox.toml`, or `.git` exists in the module or in
+  a directory between it and the go.work directory;
+- `--config` was not given.
+
+Otherwise the module directory is used. A `go.work` that cannot be parsed is a
+source error. Baseline generation rejects a selection whose files resolve to
+different baseline roots.
 
 ## Format
 

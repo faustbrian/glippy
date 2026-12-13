@@ -1,10 +1,10 @@
 package config
 
 import (
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
-	"strings"
 
 	"golang.org/x/mod/modfile"
 )
@@ -14,7 +14,23 @@ type Selection struct {
 	Root string
 	Path string
 	Explicit bool
+	// BaselineRoot anchors the configured baseline path, its entry keys, and
+	// relative contract-files paths. It is Root, or the go.work directory of
+	// a workspace member module that has no configuration of its own.
+	BaselineRoot string
 }
+
+// PolicyRoot returns the directory that baseline and contract-files paths
+// are relative to.
+func (s Selection) PolicyRoot() string {
+	if s.BaselineRoot != "" {
+		return s.BaselineRoot
+	}
+	return s.Root
+}
+
+// ErrWorkspace marks a go.work file that cannot be parsed.
+var ErrWorkspace = errors.New("malformed workspace")
 
 // Discover selects one project configuration for an input path.
 func Discover(inputPath, explicitPath string) (Selection, error) {
@@ -69,7 +85,12 @@ func discover(inputPath, explicitPath string, requireInput bool) (Selection, err
 				absoluteConfiguration,
 			)
 		}
-		return Selection{Root: root, Path: absoluteConfiguration, Explicit: true}, nil
+		return Selection{
+			Root: root,
+			Path: absoluteConfiguration,
+			Explicit: true,
+			BaselineRoot: root,
+		}, nil
 	}
 	if root == "" {
 		return Selection{}, nil
@@ -78,20 +99,100 @@ func discover(inputPath, explicitPath string, requireInput bool) (Selection, err
 	if err != nil {
 		return Selection{}, err
 	}
-	return Selection{Root: root, Path: configurationPath}, nil
+	baselineRoot, err := workspaceBaselineRoot(root)
+	if err != nil {
+		return Selection{}, err
+	}
+	return Selection{Root: root, Path: configurationPath, BaselineRoot: baselineRoot}, nil
 }
 
-// findProjectRoot returns the nearest directory holding go.work, go.mod or
-// .git. A module that the nearest enclosing go.work uses belongs to that
-// workspace's root, so check and the editor key baselines alike, unless a
-// Glippy configuration below the workspace root scopes the module on its own.
+// inspectWorkspacePath inspects the markers that keep a module its own
+// baseline root; tests replace it to inject inspection failures.
+var inspectWorkspacePath = os.Lstat
+
+// workspaceBaselineRoot returns the go.work directory for a module root that
+// the selected go.work uses, and root otherwise. The go.work directory is used
+// only when GOWORK is not off, and when no Glippy configuration or .git lies
+// in the module or a directory between it and the go.work directory.
+func workspaceBaselineRoot(root string) (string, error) {
+	for _, marker := range []string{"go.work", "go.mod"} {
+		_, err := os.Lstat(filepath.Join(root, marker))
+		if (err == nil) != (marker == "go.mod") {
+			return root, nil
+		}
+	}
+	selected := os.Getenv("GOWORK")
+	if selected == "off" {
+		return root, nil
+	}
+	if selected != "" && !filepath.IsAbs(selected) {
+		return "", fmt.Errorf("GOWORK %q is not an absolute path", selected)
+	}
+	for directory := root; ; {
+		for _, marker := range []string{Filename, LegacyFilename, ".git"} {
+			_, err := inspectWorkspacePath(filepath.Join(directory, marker))
+			switch {
+			case err == nil:
+				return root, nil
+			case !os.IsNotExist(err):
+				return "", fmt.Errorf(
+					"inspect %q: %w",
+					filepath.Join(directory, marker),
+					err,
+				)
+			}
+		}
+		parent := filepath.Dir(directory)
+		if parent == directory {
+			return root, nil
+		}
+		directory = parent
+		workspacePath := filepath.Join(directory, "go.work")
+		if selected != "" {
+			if directory != filepath.Dir(selected) {
+				continue
+			}
+			workspacePath = selected
+		}
+		contents, err := os.ReadFile(workspacePath)
+		switch {
+		case err == nil:
+			return usedWorkspaceRoot(root, directory, workspacePath, contents)
+		case selected != "" || !os.IsNotExist(err):
+			return "", fmt.Errorf("read workspace %q: %w", workspacePath, err)
+		}
+	}
+}
+
+// usedWorkspaceRoot returns workspace when its go.work uses module, and
+// module otherwise.
+func usedWorkspaceRoot(module, workspace, workspacePath string, contents []byte) (string, error) {
+	parsed, err := modfile.ParseWork(workspacePath, contents, nil)
+	if err != nil {
+		return "", fmt.Errorf(
+			"%w: parse workspace %q: %w",
+			ErrWorkspace,
+			workspacePath,
+			err,
+		)
+	}
+	for _, use := range parsed.Use {
+		path := filepath.FromSlash(use.Path)
+		if !filepath.IsAbs(path) {
+			path = filepath.Join(workspace, path)
+		}
+		if filepath.Clean(path) == module {
+			return workspace, nil
+		}
+	}
+	return module, nil
+}
+
 func findProjectRoot(start string) (string, error) {
 	for directory := start; ; directory = filepath.Dir(directory) {
 		for _, marker := range []string{"go.work", "go.mod", ".git"} {
 			_, err := os.Lstat(filepath.Join(directory, marker))
 			switch {
-			case err == nil && marker == "go.mod":
-				return workspaceRoot(directory)
 			case err == nil:
 				return directory, nil
 			case !os.IsNotExist(err):
@@ -107,58 +208,6 @@ func findProjectRoot(start string) (string, error) {
 			return "", nil
 		}
 	}
-}
-
-// workspaceRoot returns the directory of the nearest go.work above module
-// when that workspace uses module, and module otherwise.
-func workspaceRoot(module string) (string, error) {
-	for directory := module; ; {
-		parent := filepath.Dir(directory)
-		if parent == directory {
-			return module, nil
-		}
-		directory = parent
-		workspacePath := filepath.Join(directory, "go.work")
-		contents, err := os.ReadFile(workspacePath)
-		switch {
-		case err == nil:
-			return usedWorkspaceRoot(module, directory, workspacePath, contents)
-		case !os.IsNotExist(err):
-			return "", fmt.Errorf("read workspace %q: %w", workspacePath, err)
-		}
-	}
-}
-
-// usedWorkspaceRoot returns workspace when its go.work uses module and no
-// Glippy configuration below workspace scopes module on its own, and module
-// otherwise.
-func usedWorkspaceRoot(module, workspace, workspacePath string, contents []byte) (string, error) {
-	parsed, err := modfile.ParseWork(workspacePath, contents, nil)
-	if err != nil {
-		return "", fmt.Errorf("parse workspace %q: %w", workspacePath, err)
-	}
-	used := false
-	for _, use := range parsed.Use {
-		path := filepath.FromSlash(use.Path)
-		if !filepath.IsAbs(path) {
-			path = filepath.Join(workspace, path)
-		}
-		used = used || filepath.Clean(path) == module
-	}
-	if !used {
-		return module, nil
-	}
-	configurationPath, err := findConfiguration(module)
-	if err != nil {
-		return "", err
-	}
-	if strings.HasPrefix(
-		filepath.Dir(configurationPath),
-		workspace + string(filepath.Separator),
-	) {
-		return module, nil
-	}
-	return workspace, nil
 }
 
 func findConfiguration(root string) (string, error) {
