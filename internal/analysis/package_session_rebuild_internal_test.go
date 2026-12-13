@@ -554,13 +554,21 @@ func TestPackageSessionRechecksFieldsPastARetainedRootCopy(t *testing.T) {
 	root := t.TempDir()
 	original := "package p\n\n// Config is a link.\ntype Config struct{ Next *Config }\n\nfunc F() {}\n"
 	writeRecheckProject(t, root, original, true)
-	assertSessionRejectsLikeAColdLoad(
+	statistics := assertSessionRejectsLikeAColdLoad(
 		t,
 		root,
 		"version = 1\n[[fields]]\nsymbol = \"example.com/project/p.Config.Next\"\nstate = \"nilable\"\n",
 		original,
 		"package p\n\n// Config is a link.\ntype Config struct{ Prev *Config }\n\nfunc F() {}\n",
 	)
+	if statistics.IncrementalLoads != 0 {
+		t.Fatalf(
+			"session statistics = %#v: a root edit with a retained test-recompiled helper " +
+				"now reloads incrementally, so the contract re-check must leave out the " +
+				"helper's old root copy (DEVELOP-7454)",
+			statistics,
+		)
+	}
 }
 
 // TestPackageSessionRechecksFunctionContractsOnARootEdit removes a function
