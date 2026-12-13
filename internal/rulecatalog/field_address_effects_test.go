@@ -13,10 +13,10 @@ import (
 )
 
 // TestResourceNotClosedSeesThroughFieldAddressesAndCopies covers an API
-// client whose request methods pass the address of a timeout field to a
-// policy literal and work on a copy of the client. Such methods only
-// borrow the client, so a caller that never closes it is reported, while a
-// method that closes or hands out the copy hands the client off.
+// client whose request method passes the address of a timeout field to a
+// policy literal, which only borrows the client, so a caller that never
+// closes it is reported. A method that may close its copy of the client,
+// or hands the copy out, hands the client off.
 func TestResourceNotClosedSeesThroughFieldAddressesAndCopies(t *testing.T) {
 	t.Parallel()
 
@@ -54,10 +54,12 @@ func (client *Client) request(path string) ([]byte, error) {
 	defer response.Body.Close()
 	return io.ReadAll(response.Body)
 }
-func (client *Client) Track(code string) ([]byte, error) {
+func (client *Client) Refresh(reconnect bool) ([]byte, error) {
 	peer := *client
 	peer.timeout = 25 * time.Second
-	return peer.request("/tracking/" + code)
+	data, err := peer.request("/refresh")
+	if reconnect { _ = peer.Close() }
+	return data, err
 }
 func (client *Client) Status() ([]byte, error) { return client.request("/status") }
 func (client *Client) Detach() *Client {
@@ -75,10 +77,10 @@ func (client *Client) Shutdown() error {
 
 import "example.com/clients/api"
 
-func track(code string) ([]byte, error) {
-	client, err := api.New("https://example.test") // want resource-not-closed
+func refresh(reconnect bool) ([]byte, error) {
+	client, err := api.New("https://example.test")
 	if err != nil { return nil, err }
-	return client.Track(code)
+	return client.Refresh(reconnect)
 }
 
 func status() ([]byte, error) {

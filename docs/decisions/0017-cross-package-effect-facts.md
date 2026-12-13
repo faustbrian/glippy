@@ -370,15 +370,20 @@ facts, so a helper in a build-variant file stays unfollowed.
 On 2026-12-13 the parameter and receiver summaries look through two
 forms. A composite literal that holds only the address of one of the
 value's fields, as in `policy{timeout: &c.timeout}`, no longer hands the
-value off, because a field address cannot end it; a field whose type
-has a Close method, or that is the value itself, still does. A copy
-made with `copy := *value` shares what the value holds, so it is
-summarized like a receiver: the value is borrowed when the copy is a
-borrow, and handed off otherwise, including when the copy is closed,
-returned through its address or stored. Before, the copy was invisible,
-so a method that closed or returned the copy was read as a borrow. A
-borrow can add `resource-not-closed` reports to callers that never
-close the value. The active schema becomes 39 and the cache component
+value off when the field is pointer-free, built only from basic values,
+arrays and structs of them, and has no Close method, because nothing
+reachable through it can be another resource. Any other field, such as
+an interface, pointer, slice, map, channel, function, type parameter or
+`unsafe.Pointer`, still hands the value off. A copy made with
+`copy := *value`, `var copy = *value` or `copy = *value`, alone or in a
+tuple, shares what the value holds, so it is summarized like a receiver:
+the value is borrowed when the copy is a borrow, and handed off
+otherwise, including when the copy is closed on any path, returned
+through its address, captured or stored, or when the copy goes straight
+into a field or a package variable. Before, the copy was invisible, so a
+method that closed or returned the copy was read as a borrow. A borrow
+can add `resource-not-closed` reports to callers that never close the
+value. The active schema becomes 39 and the cache component
 `native-effects-v39`.
 
 ## Alternatives
