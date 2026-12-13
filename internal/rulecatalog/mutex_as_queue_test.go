@@ -842,6 +842,55 @@ func (p *pool) Start() {
 	}
 }
 
+func TestMutexAsQueueSharesRangeVariablesBeforeGo122(t *testing.T) {
+	t.Parallel()
+
+	// Before Go 1.22 every iteration assigns the one range variable, so the
+	// goroutine may see another shard's index by the time it drains.
+	input := `//go:build go1.21
+
+package sample
+
+import "sync"
+
+type item struct{ id int }
+
+func send([]item) {}
+
+type shard struct {
+	mu sync.Mutex
+	queue []item
+}
+
+type pool struct{ shards []shard }
+
+func (p *pool) Put(value item) {
+	s := &p.shards[value.id%len(p.shards)]
+	s.mu.Lock()
+	s.queue = append(s.queue, value)
+	s.mu.Unlock()
+}
+
+func (p *pool) Start() {
+	for i := range p.shards {
+		go func() {
+			for {
+				p.shards[i].mu.Lock()
+				batch := p.shards[i].queue
+				p.shards[i].queue = nil
+				p.shards[i].mu.Unlock()
+				send(batch)
+			}
+		}()
+	}
+}
+`
+	result := runOnePedanticRule(t, "mutex-as-queue", input)
+	if len(result.Files) != 1 || len(result.Files[0].Diagnostics) != 0 {
+		t.Fatalf("go1.21 mutex-as-queue result = %#v", result)
+	}
+}
+
 func TestMutexAsQueueForgetsIndexPathsThatMayMove(t *testing.T) {
 	t.Parallel()
 
@@ -983,6 +1032,89 @@ func (p *pool) pointer(i int) {
 	}
 }
 
+// Appending to a prefix overwrites the locked shard in place.
+func (p *pool) prefix(i int) {
+	for {
+		p.shards[i].mu.Lock()
+		_ = append(p.shards[:i], shard{})
+		batch := p.shards[i].queue
+		p.shards[i].queue = nil
+		p.shards[i].mu.Unlock()
+		send(batch)
+	}
+}
+
+// The index's address is taken, so it may change through the pointer.
+func (p *pool) addressed(i int, bump func(*int)) {
+	go bump(&i)
+	for {
+		p.shards[i].mu.Lock()
+		batch := p.shards[i].queue
+		p.shards[i].queue = nil
+		p.shards[i].mu.Unlock()
+		send(batch)
+	}
+}
+
+// A goroutine reassigns the index.
+func (p *pool) captured(i int) {
+	go func() { i = 0 }()
+	for {
+		p.shards[i].mu.Lock()
+		batch := p.shards[i].queue
+		p.shards[i].queue = nil
+		p.shards[i].mu.Unlock()
+		send(batch)
+	}
+}
+
+// The index is incremented between the lock and the drain.
+func (p *pool) incremented(i int) {
+	for {
+		p.shards[i].mu.Lock()
+		i++
+		batch := p.shards[i].queue
+		p.shards[i].queue = nil
+		send(batch)
+	}
+}
+
+// copy overwrites the shards in place.
+func (p *pool) copied(i int, other []shard) {
+	for {
+		p.shards[i].mu.Lock()
+		copy(p.shards, other)
+		batch := p.shards[i].queue
+		p.shards[i].queue = nil
+		p.shards[i].mu.Unlock()
+		send(batch)
+	}
+}
+
+// clear zeroes the shards, mutexes included.
+func (p *pool) cleared(i int) {
+	for {
+		p.shards[i].mu.Lock()
+		clear(p.shards)
+		batch := p.shards[i].queue
+		p.shards[i].queue = nil
+		send(batch)
+	}
+}
+
+// A local alias of the slice replaces the locked shard.
+func (p *pool) aliased(i int) {
+	for {
+		p.shards[i].mu.Lock()
+		s := p.shards
+		s[i] = shard{}
+		batch := p.shards[i].queue
+		p.shards[i].queue = nil
+		p.shards[i].mu.Unlock()
+		send(batch)
+	}
+}
+
 // Only the first iteration holds the lock.
 func (p *pool) once(i int) {
 	p.shards[i].mu.Lock()
@@ -1033,6 +1165,13 @@ func (p *pool) Start(i, j int, name string, others []*pool) {
 	go p.each(i, others)
 	go p.untraced(i)
 	go p.once(i)
+	go p.prefix(i)
+	go p.addressed(i, nil)
+	go p.captured(i)
+	go p.incremented(i)
+	go p.copied(i, nil)
+	go p.cleared(i)
+	go p.aliased(i)
 }
 `
 	result := runOnePedanticRule(t, "mutex-as-queue", input)

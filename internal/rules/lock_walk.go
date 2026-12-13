@@ -5,6 +5,7 @@ import (
 	"go/ast"
 	"go/token"
 	"go/types"
+	"go/version"
 	"strings"
 )
 
@@ -70,7 +71,9 @@ type lockIndexes struct {
 // newLockIndexes finds the local variables of the files that are only
 // assigned where they are declared. Taking a variable's address or
 // selecting from it, which may call a pointer method, counts as an
-// assignment.
+// assignment. Before Go 1.22, or when a file's version is unknown, a
+// variable a range statement declares is one variable that every
+// iteration assigns, so a goroutine started in the loop sees it change.
 func newLockIndexes(info *types.Info, files []PackageFile) *lockIndexes {
 	declared := make(map[*types.Var]bool)
 	written := make(map[types.Object]bool)
@@ -80,6 +83,7 @@ func newLockIndexes(info *types.Info, files []PackageFile) *lockIndexes {
 		}
 	}
 	for _, file := range files {
+		shared := version.Compare(info.FileVersions[file.Syntax()], "go1.22") < 0
 		ast.Inspect(
 			file.Syntax(),
 			func(node ast.Node) bool {
@@ -98,8 +102,14 @@ func newLockIndexes(info *types.Info, files []PackageFile) *lockIndexes {
 				case *ast.IncDecStmt:
 					write(value.X)
 				case *ast.RangeStmt:
-					write(value.Key)
-					write(value.Value)
+					for _, variable := range
+						[]ast.Expr{value.Key, value.Value} {
+						write(variable)
+						if identifier, ok := variable.(*ast.Ident);
+							ok && shared {
+							written[info.Defs[identifier]] = true
+						}
+					}
 				case *ast.UnaryExpr:
 					if value.Op == token.AND {
 						write(value.X)
@@ -209,20 +219,11 @@ func keepHeld(held []heldLock, keep func(heldLock) bool) []heldLock {
 }
 
 // lockWalkPure reports whether a call is a builtin that writes nothing.
+// append is not one: it writes into the backing array of its first
+// argument, which may hold the locked element, as append(s[:i], v) does.
 func lockWalkPure(info *types.Info, call *ast.CallExpr) bool {
 	for _, name := range
-		[]string{
-			"append",
-			"cap",
-			"complex",
-			"imag",
-			"len",
-			"make",
-			"max",
-			"min",
-			"new",
-			"real",
-		} {
+		[]string{"cap", "complex", "imag", "len", "make", "max", "min", "new", "real"} {
 		if builtinNamed(info, call.Fun, name) {
 			return true
 		}

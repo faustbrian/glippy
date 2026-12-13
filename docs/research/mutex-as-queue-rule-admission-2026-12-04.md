@@ -226,52 +226,70 @@ assignment; the shape is rare in queue code and is left documented.
 
 DEVELOP-7413 restores the sharded queue that the branch-aware walker
 stopped reporting, without the old text match. The old version keyed
-`p.shards[i].mu` by its source text, so a lock on `p.shards[i]`
-matched a drain of `p.shards[i]` after `i` or `p.shards` had changed.
+`p.shards[i].mu` by its source text, so a lock on `p.shards[i]` matched
+a drain of `p.shards[i]` after `i` or `p.shards` had changed.
 
 A new opt-in walker mode, `indexes`, lets a lock chain run through an
 index expression on a slice or an array. The index must be a constant,
 keyed by its value so `p.shards[0]` and `p.shards[first]` agree, or a
 local variable that the package never assigns after declaring it and
 never takes the address of. Selecting from the variable counts as an
-assignment, because it may call a pointer method. The step is that
-variable, so `p.shards[i]` and `p.shards[j]` are different elements
-even when `i` and `j` are equal at run time, which only misses
-reports. Map indexes, pointers to arrays, and any other index, such as
-a call, keep the chain untracked.
+assignment, because it may call a pointer method. Before Go 1.22 a
+`range` statement declares one variable that every iteration assigns, so
+a goroutine started in the loop can see it change; a range variable is
+stable only when its file's version in `types.Info.FileVersions`, which
+a `//go:build go1.21` line lowers, is Go 1.22 or later.
 
-The walker forgets a mutex reached through an index wherever its
-element may change between the lock and the use:
+An index variable is its own step, so `p.shards[i]` and
+`p.shards[j]` are different elements even when `i` and `j` are equal
+at run time, which only misses reports. Map indexes, pointers to
+arrays, and any other index, such as a call, keep the chain untracked.
+
+The walker forgets a mutex reached through an index wherever its element
+may change between the lock and the use:
 
 - at any call other than a builtin that writes nothing, because the
-  callee may reassign the slice;
-- at a write, including a `range` assignment, to the variable the
-  chain starts from, to anything but a field of the locked element
-  itself, or to such a field whose type holds a struct, an array, or a
-  type parameter; and
+  callee may reassign the slice; `append` writes into its first
+  argument's backing array, so `append(p.shards[:i], v)` overwrites the
+  locked shard, and `copy` and `clear` write in place;
+- at a write, including a `range` assignment, to the variable the chain
+  starts from, to anything but a field of the locked element itself, or
+  to such a field whose type holds a struct, an array, or a type
+  parameter; and
 - at an unlock of the same field through another path, as in
   `s := &p.shards[i]; s.mu.Unlock()`, or of a mutex variable, which may
   point at the same mutex.
 
 The same index variable must then reach the queue field, as in
-`p.shards[i].queue`. Only `mutex-as-queue` enables the mode, so the
-other lock rules keep their results; a `reentrant-lock` fixture that
-locks `children[i].mu` twice pins that.
+`p.shards[i].queue`. The walker credits a fill or a drain before it
+walks the calls inside that same statement, so
+`p.shards[i].queue = make([]item, 0, p.resize())` still counts as a
+drain under the lock although the call may move the element. Only
+`mutex-as-queue` enables the mode, so the other lock rules keep their
+results; a `reentrant-lock` fixture that locks `children[i].mu` twice
+pins that.
 
-The shard fixture is a positive again: a goroutine per shard that
-drains `p.shards[i].queue` under `p.shards[i].mu`, with an early
-unlock and `continue`, and a drain of `p.shards[0]` named once by a
-literal and once by a constant. Near misses cover a reassigned index,
-different indexes for the mutex and the queue, a map index, an index
-from a call, the slice reassigned through a dereference, a call that
-may reassign it, another element replaced, an unlock through an alias
-and through a mutex pointer, a `range` that reassigns the receiver, a
-write to another package's variables, and a loop that releases an
-indexed lock taken before it. Removing the stability check, the index
-identity, the map exclusion, write forgetting, the root, selector or
-fallback write checks, call forgetting, either unlock check, the
-`indexes` copy in the quiet loop walk, or the mode itself makes a
-fixture fail; so does treating `len` as a writing call.
+The shard fixture is a positive again: a goroutine per shard that drains
+`p.shards[i].queue` under `p.shards[i].mu`, with an early unlock and
+`continue`, and a drain of `p.shards[0]` named once by a literal and
+once by a constant. Near misses cover a reassigned index, different
+indexes for the mutex and the queue, a map index, an index from a call,
+the slice reassigned through a dereference, a call that may reassign it,
+another element replaced, an unlock through an alias and through a mutex
+pointer, a `range` that reassigns the receiver, a write to another
+package's variables, a loop that releases an indexed lock taken before
+it, an `append` to a prefix of the slice, an index whose address is
+taken, an index a goroutine reassigns, an index incremented between the
+lock and the drain, `copy` and `clear` on the slice, a write through a
+local alias of the slice, and a range variable captured by a goroutine
+in a `//go:build go1.21` file.
+
+Removing the stability check, the index identity, the map exclusion,
+write forgetting, the root, selector or fallback write checks, call
+forgetting, either unlock check, the `indexes` copy in the quiet loop
+walk, or the mode itself makes a fixture fail; so does treating `len` as
+a writing call, or `append`, `copy` or `clear` as pure, or ignoring
+address-taken, incremented, closure-written or pre-1.22 range variables.
 
 Index paths stay out of the other documented limits: a mutex held
 through an alias, as in `s := &p.shards[i]; s.mu.Lock()`, is still
