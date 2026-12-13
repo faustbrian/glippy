@@ -583,6 +583,60 @@ func reassigned(m map[int]*int, c chan *int, cond bool) {
 	}
 }
 
+func receiveLoop(m map[int]*int, c chan *int, n int) {
+	c <- m[0]
+	v, ok := <-c
+	x := v
+	for i := 0; i < n; i++ {
+		x = new(int)
+	}
+	if ok {
+		_ = *x
+	}
+}
+
+func receiveNested(m map[int]*int, c chan *int, cond, other bool) {
+	c <- m[0]
+	v, ok := <-c
+	x := v
+	if cond {
+		x = new(int)
+	}
+	if other {
+		x = new(int)
+	}
+	if ok {
+		_ = *x
+	}
+}
+
+func returnedMerged(m map[int]*int, n map[int]*int, cond bool) *int {
+	n[1] = m[0]
+	v, ok := n[1]
+	x := v
+	if cond {
+		x = new(int)
+	}
+	if ok {
+		return x
+	}
+	return new(int)
+}
+
+func reassignedOnEdge(m map[int]*int, c chan *int, cond bool) {
+	c <- m[0]
+	v, ok := <-c
+	x := v
+	if cond {
+		ok = len(c) > 0
+	} else {
+		x = new(int)
+	}
+	if ok {
+		_ = *x
+	}
+}
+
 func noteOk(bool) {}
 
 func nilEdge(m map[int]*int, c chan *int, cond bool) {
@@ -599,7 +653,12 @@ func nilEdge(m map[int]*int, c chan *int, cond bool) {
 `
 	pkg := buildTestPackage(t, testPrelude + body)
 	for name, origin := range
-		map[string]OriginKind{"receiveMerged": ClosedChannel, "lookupMerged": MapMiss} {
+		map[string]OriginKind{
+			"receiveMerged": ClosedChannel,
+			"lookupMerged": MapMiss,
+			"receiveLoop": ClosedChannel,
+			"receiveNested": ClosedChannel,
+		} {
 		sinks := Analyze(pkg.Func(name), deepResolver).Sinks()
 		if len(sinks) != 1 {
 			t.Errorf("%s: %v, want one finding", name, sinkLabels(sinks))
@@ -614,7 +673,7 @@ func nilEdge(m map[int]*int, c chan *int, cond bool) {
 		}
 	}
 	// An ok that is not the read's own still leaves the closed channel.
-	for _, name := range []string{"otherRead", "reassigned"} {
+	for _, name := range []string{"otherRead", "reassigned", "reassignedOnEdge"} {
 		sinks := Analyze(pkg.Func(name), deepResolver).Sinks()
 		if len(sinks) != 1 || !sinkHasOrigin(sinks[0], ClosedChannel) {
 			t.Errorf("%s: %v, want the closed channel's nil", name, sinkLabels(sinks))
@@ -626,5 +685,14 @@ func nilEdge(m map[int]*int, c chan *int, cond bool) {
 		!sinkHasOrigin(sinks[0], LiteralNil) ||
 		sinkHasOrigin(sinks[0], ClosedChannel) {
 		t.Errorf("nilEdge: %v, want the literal nil alone", sinkLabels(sinks))
+	}
+	// A merged read returned past ok gives the map read's reason.
+	solved, solvedPkg := solveTest(t, body, Config{})
+	summary := summaryOf(t, solved, solvedPkg, "returnedMerged")
+	if summary.Results[0].Reason != ReturnsMapRead {
+		t.Errorf(
+			"returnedMerged: reason %v, want the map read's",
+			summary.Results[0].Reason,
+		)
 	}
 }

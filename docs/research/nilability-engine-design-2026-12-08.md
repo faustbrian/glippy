@@ -122,8 +122,8 @@ least upper bound:
   forwarded from a store, field or element elsewhere is looked up plainly.
   An edge whose constant flag contradicts an observed value is skipped.
   Each operand keeps its own guards, so this needs no guard `Phi`; it
-  decides when it shows the value is not nilable or may be nil, but not
-  when it is nil only with an error (see 2026-12-13). It looks through at
+  decides when it shows the value is not nilable, or may be nil where the
+  plain join may be nil too (see 2026-12-13). It looks through at
   most three `Phis` of at most 16 edges, and each use has a budget of 256,
   one per observed bool scanned and per edge whose facts are copied; past
   any of these the plain join answers. So
@@ -938,6 +938,10 @@ used only when it showed the value not nilable, so the plain join with
 the closed-channel origin answered (DEVELOP-7417). A correlated join
 that may be nil now answers too, so the merged value keeps only what
 was written into the collection; a nil on the other edge still
-reports. A join that is nil only with an error still yields to the
-plain state, so no finding changes its kind; an ok of another read, or
-one reassigned before the check, does not reach the read's edge.
+reports. Where the plain join is nil only with an error, it stays:
+the correlated join takes raw operands, so for a failing-guard join,
+such as a switch that sets either the error or the value, used under a
+dominating flag, it would be may-nil and lose the error, and a caller
+that checks the error would be reported. An ok of another read, or one
+reassigned before the check or on the read's own edge, does not reach
+that edge.
