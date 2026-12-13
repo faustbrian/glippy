@@ -1,6 +1,9 @@
 package nilability
 
-import "testing"
+import (
+	"go/types"
+	"testing"
+)
 
 // TestPassthroughKeepsCalleeResults covers returning a callee's results
 // directly: a result the callee may return nil beside a passing guard stays
@@ -1010,4 +1013,47 @@ func loop(p *U) *int { Store(p); return loop(p) }
 		t.Errorf("Export: %v", err)
 	}
 	checkFixedPoint(t, 0, solved)
+}
+
+// TestDeclaredNeverReturningKeepsFixedPoint covers a declared function in
+// a cycle that never returns: the declaration keeps the results it does
+// not name unreached, so the cycle stays a fixed point, and a result it
+// names is the declaration's (DEVELOP-7446).
+func TestDeclaredNeverReturningKeepsFixedPoint(t *testing.T) {
+	declare := func(results map[int]Result) Config {
+		return Config{
+			Declared: func(function *types.Func) (Declared, bool) {
+				if function.Name() != "spinD" {
+					return Declared{}, false
+				}
+				return Declared{Results: results, WritesNothing: true}, true
+			},
+		}
+	}
+	body := `
+func spinA() (*int, bool) {
+	v, ok := spinD()
+	if v == nil {
+		return v, ok
+	}
+	return v, ok
+}
+func spinD() (*int, bool) { return spinA() }
+`
+	solved, pkg := solveTest(t, body, declare(nil))
+	checkFixedPoint(t, 0, solved)
+	summary, _ := solved.Summary(pkg.Func("spinD").Object().(*types.Func))
+	// The bool result is never Bottom, so only v is unreached.
+	if summary.unreached != 1 {
+		t.Errorf("spinD unreached = %b, want 1", summary.unreached)
+	}
+	solved, pkg = solveTest(t, body, declare(map[int]Result{0: {State: ResultMayNil}}))
+	checkFixedPoint(t, 1, solved)
+	summary, _ = solved.Summary(pkg.Func("spinD").Object().(*types.Func))
+	if summary.unreached != 0 {
+		t.Errorf("spinD unreached = %b, want 0", summary.unreached)
+	}
+	if state := summaryOf(t, solved, pkg, "spinA").Results[0].State; state != ResultMayNil {
+		t.Errorf("spinA result 0 = %v, want may-nil through the declared result", state)
+	}
 }
