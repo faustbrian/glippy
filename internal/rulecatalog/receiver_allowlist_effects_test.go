@@ -42,6 +42,15 @@ func (*Resource) Close() error { return nil }
 func (value *Resource) Read() (int, error) { return value.count, nil }
 func (value *Resource) Shutdown() error { return value.Close() }
 func (value *Resource) Count() int { return value.count }
+func (value *Resource) Owns(active *Resource) bool {
+	switch active {
+	case value:
+		return true
+	}
+	return false
+}
+func (*Resource) check() error { return nil }
+func (value *Resource) Validate(run func(func() error) error) error { return run(value.check) }
 func (value *Resource) ShutdownViaMethodValue() error {
 	closeIt := value.Close
 	return closeIt()
@@ -112,6 +121,18 @@ func shutdown() error {
 	value, err := helper.Open()
 	if err != nil { return err }
 	return value.Shutdown()
+}
+
+func owned() bool {
+	value, err := helper.Open() // want resource-not-closed
+	if err != nil { return false }
+	return value.Owns(nil)
+}
+
+func validated(run func(func() error) error) error {
+	value, err := helper.Open() // want resource-not-closed
+	if err != nil { return err }
+	return value.Validate(run)
 }
 
 func counted() int {

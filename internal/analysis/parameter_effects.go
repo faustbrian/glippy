@@ -255,7 +255,7 @@ func (a *parameterEffectAnalysis) buildReceiver(
 		receiver,
 		true,
 	)
-	followed, rebinds := receiverUses(definition.info, definition.body, receiver)
+	followed, rebinds := a.receiverUses(definition, receiver)
 	if !followed && (rebinds || !definition.receiver.GuaranteesAny(receiverEndingEffects)) {
 		definition.receiver = handOffSummary()
 	}
@@ -281,15 +281,20 @@ func handOffSummary() rules.ParameterEffectSummary {
 
 // receiverUses reports whether every use of a receiver is one the summary
 // follows, and whether any use may rebind it.
-func receiverUses(info *types.Info, body *ast.BlockStmt, receiver types.Object) (bool, bool) {
+func (a *parameterEffectAnalysis) receiverUses(
+	definition *parameterEffectDefinition,
+	receiver types.Object,
+) (bool, bool) {
+	info := definition.info
 	followed, rebinds := true, false
 	ast.PreorderStack(
-		body,
+		definition.body,
 		nil,
 		func(node ast.Node, stack []ast.Node) bool {
 			if identifier, ok := node.(*ast.Ident);
 				ok && info.Uses[identifier] == receiver {
-				followed = receiverUseFollowed(info, identifier, stack) && followed
+				followed = a.receiverUseFollowed(definition, identifier, stack) &&
+					followed
 				rebinds = rebinds || receiverUseRebinds(info, identifier, stack)
 			}
 			return true
@@ -322,8 +327,15 @@ func receiverUseRebinds(info *types.Info, identifier *ast.Ident, stack []ast.Nod
 // receiverUseFollowed accepts a field read, a method call that cannot take
 // the receiver's address, an argument of a statically resolved call, a
 // comparison, a return, a send, a composite element, a range operand and
-// a discard.
-func receiverUseFollowed(info *types.Info, identifier *ast.Ident, stack []ast.Node) bool {
+// a discard. It also accepts a switch tag or case, which is only compared,
+// and a method value of a method that only borrows its receiver and that
+// no rule treats as ending it, since calling it cannot end the receiver.
+func (a *parameterEffectAnalysis) receiverUseFollowed(
+	definition *parameterEffectDefinition,
+	identifier *ast.Ident,
+	stack []ast.Node,
+) bool {
+	info := definition.info
 	child, parent, outer := unparenthesizedParent(identifier, stack)
 	switch parent := parent.(type) {
 	case *ast.SelectorExpr:
@@ -331,18 +343,23 @@ func receiverUseFollowed(info *types.Info, identifier *ast.Ident, stack []ast.No
 		if selection.Kind() == types.FieldVal {
 			return true
 		}
+		if !isPointer(info.TypeOf(identifier)) && pointerReceiverMethod(selection.Obj()) {
+			return false
+		}
 		_, enclosing, _ := unparenthesizedParent(parent, outer)
 		call, _ := enclosing.(*ast.CallExpr)
-		return call != nil &&
-			ast.Unparen(call.Fun) == parent &&
-			(isPointer(info.TypeOf(identifier)) ||
-				!pointerReceiverMethod(selection.Obj()))
+		method := selection.Obj().(*types.Func)
+		return call != nil && ast.Unparen(call.Fun) == parent ||
+			!slices.Contains(endingMethodNames, method.Name()) &&
+				borrows(a.receiverSummary(method))
 	case *ast.CallExpr:
 		return child == parent.Fun || typeutil.StaticCallee(info, parent) != nil
 	case *ast.BinaryExpr:
 		return parent.Op == token.EQL || parent.Op == token.NEQ
 	case *ast.RangeStmt:
 		return child == parent.X
+	case *ast.SwitchStmt, *ast.CaseClause:
+		return true
 	case *ast.AssignStmt:
 		// A bare receiver on the right always has its own target.
 		index := slices.Index(parent.Rhs, child)
@@ -355,6 +372,25 @@ func receiverUseFollowed(info *types.Info, identifier *ast.Ident, stack []ast.No
 		return true
 	}
 	return false
+}
+
+// endingMethodNames are methods that rules treat as ending a value when
+// called, whatever their own summary says, so a method value of one is
+// never a borrow.
+var endingMethodNames = []string{
+	"Close",
+	"Commit",
+	"Rollback",
+	"Release",
+	"Hijack",
+	"End",
+	"Flush",
+	"Stop",
+}
+
+// borrows reports whether a summary proves that a value is only borrowed.
+func borrows(summary rules.ParameterEffectSummary) bool {
+	return summary.Known && summary.Kinds == 0
 }
 
 // unparenthesizedParent returns the outermost parenthesized form of node,

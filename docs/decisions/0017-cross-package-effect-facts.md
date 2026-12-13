@@ -331,7 +331,9 @@ contracts and library models still apply.
 On 2026-12-13 a receiver summary follows only an allowlist of uses: a
 field read, a method call that cannot take the receiver's address, an
 argument of a statically resolved call, `==` and `!=`, a return, a send,
-a composite element, a range operand and a discard. Any other use, such
+a composite element, a range operand, a discard, a switch tag or case,
+and a method value of a method that borrows its receiver and is not a
+conventional ending method such as Close. Any other use, such
 as a method value, a copy into an interface or another variable, a
 conversion, a dereference, an increment or the receiver's address, may
 end the receiver under another name, so the summary becomes a transfer.

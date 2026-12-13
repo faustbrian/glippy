@@ -44,6 +44,19 @@ func (value *resource) ShutdownDiscarding() error {
 	_ = value
 	return value.Close()
 }
+func (value *resource) Switched(other *resource) int {
+	switch value {
+	case other:
+		return 1
+	}
+	switch other {
+	case value:
+		return 2
+	}
+	return 0
+}
+func (*resource) check() error { return nil }
+func (value *resource) Checked() error { return run(value.check) }
 func (value *resource) Observe(other *resource) int {
 	if value == nil || value != other { return 0 }
 	_ = value.count
@@ -192,6 +205,8 @@ func inspect(
 	value.ShutdownDiscarding()
 	number.ShutdownValue()
 	value.Observe(nil)
+	value.Switched(nil)
+	value.Checked()
 	value.Hand(nil)
 	value.Return()
 	value.ViaMethodValue()
@@ -305,7 +320,9 @@ func inspect(
 			t.Errorf("%s summary = %#v, want a close or a hand-off", name, summary)
 		}
 	}
-	if summary := summaries["Observe"]; !summary.Known || summary.Kinds != 0 {
-		t.Errorf("Observe summary = %#v, want a borrow", summary)
+	for _, name := range []string{"Observe", "Switched", "Checked"} {
+		if summary := summaries[name]; !summary.Known || summary.Kinds != 0 {
+			t.Errorf("%s summary = %#v, want a borrow", name, summary)
+		}
 	}
 }
