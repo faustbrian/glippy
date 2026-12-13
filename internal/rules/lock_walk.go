@@ -40,7 +40,10 @@ type lockWalker struct {
 	mustHold bool
 	// loopBackEdges enters a loop body with only the mutexes that are also
 	// held where the body loops back, at its end or at a continue, instead
-	// of all those held before the loop.
+	// of all those held before the loop, runs a for statement's post
+	// statement with the mutexes held at every such point, and keeps a
+	// mutex at a join only when every path holds it through the same
+	// variable, not merely the same field of another value.
 	loopBackEdges bool
 }
 
@@ -115,20 +118,44 @@ func (w lockWalker) loopEntry(
 	}
 	leave := quiet.enter(label, true)
 	after, terminated := quiet.block(body.List, cloneHeld(held))
-	back := leave().continued
+	sets := [][]heldLock{held}
+	for _, state := range backEdges(leave(), after, terminated) {
+		state, _ = quiet.stmt(post, state)
+		sets = append(sets, state)
+	}
+	return quiet.intersect(sets)
+}
+
+// backEdges returns the held sets where a loop body loops back: at each
+// continue that targets the loop and at the end of the body when it falls
+// out.
+func backEdges(target lockBreakTarget, after []heldLock, terminated bool) [][]heldLock {
+	back := target.continued
 	if !terminated {
 		back = append(back, after)
 	}
-	sets := [][]heldLock{held}
-	for _, state := range back {
-		state, _ = quiet.stmt(post, state)
-		sets = append(sets, state)
+	return back
+}
+
+// intersect keeps the mutexes held in every one of the sets: those with
+// the same identity or, with loopBackEdges, also reached through the same
+// variable.
+func (w lockWalker) intersect(sets [][]heldLock) []heldLock {
+	if w.loopBackEdges {
+		return intersectHeldBy(sets, true)
 	}
 	return intersectHeld(sets)
 }
 
 // intersectHeld keeps the mutexes held in every one of the sets.
 func intersectHeld(sets [][]heldLock) []heldLock {
+	return intersectHeldBy(sets, false)
+}
+
+// intersectHeldBy keeps the mutexes held in every one of the sets, matched
+// by identity and, when sameRoot is set, by the variable they are reached
+// through.
+func intersectHeldBy(sets [][]heldLock, sameRoot bool) []heldLock {
 	if len(sets) == 0 {
 		return nil
 	}
@@ -138,7 +165,9 @@ func intersectHeld(sets [][]heldLock) []heldLock {
 		for _, other := range sets[1:] {
 			found := false
 			for _, candidate := range other {
-				found = found || candidate.key == lock.key
+				found = found ||
+					candidate.key == lock.key &&
+						(!sameRoot || candidate.root == lock.root)
 			}
 			everywhere = everywhere && found
 		}
@@ -189,7 +218,7 @@ func (w lockWalker) labeled(statement ast.Stmt, held []heldLock, label string) (
 		case elseTerminated:
 			return then, false
 		case w.mustHold:
-			return intersectHeld([][]heldLock{then, otherwise}), false
+			return w.intersect([][]heldLock{then, otherwise}), false
 		case value.Else == nil:
 			return then, false
 		}
@@ -209,9 +238,14 @@ func (w lockWalker) labeled(statement ast.Stmt, held []heldLock, label string) (
 		held = w.expressions(held, value.Cond)
 		saved := w.loopEntry(cloneHeld(held), label, value.Body, value.Post)
 		leave := w.enter(label, true)
-		after, _ := w.block(value.Body.List, cloneHeld(saved))
-		w.stmt(value.Post, after)
-		exits := leave().held
+		after, terminated := w.block(value.Body.List, cloneHeld(saved))
+		target := leave()
+		if !w.loopBackEdges {
+			w.stmt(value.Post, after)
+		} else if back := backEdges(target, after, terminated); len(back) != 0 {
+			w.stmt(value.Post, w.intersect(back))
+		}
+		exits := target.held
 		if value.Cond != nil {
 			exits = append(exits, saved)
 		}
@@ -219,13 +253,13 @@ func (w lockWalker) labeled(statement ast.Stmt, held []heldLock, label string) (
 			// An endless loop without a break never falls out.
 			return saved, true
 		}
-		return intersectHeld(exits), false
+		return w.intersect(exits), false
 	case *ast.RangeStmt:
 		held = w.expressions(held, value.X)
 		saved := w.loopEntry(cloneHeld(held), label, value.Body, nil)
 		leave := w.enter(label, true)
 		w.block(value.Body.List, cloneHeld(saved))
-		return intersectHeld(append(leave().held, saved)), false
+		return w.intersect(append(leave().held, saved)), false
 	case *ast.DeferStmt:
 		return held, false
 	case *ast.GoStmt:
@@ -315,7 +349,7 @@ func (w lockWalker) clauses(
 	if len(exits) == 0 {
 		return saved, true
 	}
-	return intersectHeld(exits), false
+	return w.intersect(exits), false
 }
 
 // expressions visits the calls in expressions in source order, without

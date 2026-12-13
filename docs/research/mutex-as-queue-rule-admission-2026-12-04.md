@@ -167,16 +167,24 @@ only when every path that falls out of it holds it, and a branch that
 returns, panics, breaks, or continues does not join the code after it.
 A new opt-in walker mode, `loopBackEdges`, enters a loop body with only
 the mutexes also held at the end of the body and at each `continue`
-that targets it. One quiet pass reaches the fixed point, because a lock
-only adds and an unlock only removes a mutex. Only this rule enables
-it, so the other lock rules keep their results.
+that targets it, and runs a `for` post statement with the mutexes held
+at every one of those points. One quiet pass reaches the fixed point,
+because a lock only adds and an unlock only removes a mutex. Each loop
+entered holding a mutex gets its own pass, so loops nested `d` deep,
+all entered holding one, walk the innermost body up to `2^d` times;
+loops entered with nothing held cost nothing extra. The mode also keeps
+a mutex at a join only when every path holds it through the same
+variable, so `a.mu` locked on one branch and `b.mu`, the same field of
+another value, on the other do not count as held. Only this rule
+enables the mode, so the other lock rules keep their results.
 
 The walker does not follow `goto` or `fallthrough`, so a function that
 uses either is skipped; both are rare in the code this rule targets.
 The walker identifies a mutex by its field chain from a variable, so a
 mutex or queue reached through an index expression or a call, as in
-`p.shards[i].mu`, is no longer tracked, and when two values of one type
-are locked at once only the first counts. Both only miss reports.
+`p.shards[i].mu`, is no longer tracked. When two values of one type
+are locked at once, only the one locked first counts, because the
+walker keeps one entry per field identity. Both only miss reports.
 
 SSA or a control-flow tier does not fit this rule. Package rules run
 only in the types tier: the types runner rejects any other requirement
@@ -190,8 +198,14 @@ returns before a drain under a second mutex, and a queue in a nested
 struct are reported. A drain after a `select` case that locks and
 returns, a loop that releases a mutex taken before it, an unlock before
 `continue`, a lock taken in one branch only, a `goto`, a
-`fallthrough`, and a mutex reached through an index are not. Turning
-off `mustHold`, `loopBackEdges`, continue recording, or the
+`fallthrough`, a mutex reached through an index, branches or loop
+iterations that lock the same field of different values, a post
+statement reached by a `continue` after an unlock, an inner loop that
+unlocks and continues the outer one, nested loops entered holding the
+mutex, a `switch` without a default that locks in one case, and a range
+over a function are not. Turning off `mustHold`, `loopBackEdges`, the
+same-variable join, the post-statement join, continue recording, the
+range entry state, the `switch` fall-out without a default, or the
 `goto`/`fallthrough` skip each makes a negative fixture report.
 
 A read-only run over 248 Golib modules and nine private application

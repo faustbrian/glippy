@@ -700,6 +700,184 @@ func (p *pool) run() {
 }
 
 func (p *pool) Start() { go p.run() }
+
+type pair struct {
+	mu sync.Mutex
+	first bool
+	items []item
+	spare []item
+}
+
+func (p *pair) Put(value item) {
+	p.mu.Lock()
+	p.items = append(p.items, value)
+	p.spare = append(p.spare, value)
+	p.mu.Unlock()
+}
+
+// Each branch locks the mutex of a different value.
+func (p *pair) run(other *pair) {
+	for {
+		if p.first {
+			p.mu.Lock()
+		} else {
+			other.mu.Lock()
+		}
+		batch := p.items
+		p.items = nil
+		send(batch)
+		if p.first {
+			p.mu.Unlock()
+		} else {
+			other.mu.Unlock()
+		}
+	}
+}
+
+// After the first iteration only the other value's mutex is held.
+func (p *pair) loop(other *pair) {
+	p.mu.Lock()
+	for {
+		batch := p.spare
+		p.spare = nil
+		send(batch)
+		p.mu.Unlock()
+		other.mu.Lock()
+	}
+}
+
+func (p *pair) Start(other *pair) {
+	go p.run(other)
+	go p.loop(other)
+}
+
+type poster struct {
+	mu sync.Mutex
+	idle bool
+	queue []item
+}
+
+func (p *poster) Put(value item) {
+	p.mu.Lock()
+	p.queue = append(p.queue, value)
+	p.mu.Unlock()
+}
+
+// The continue reaches the post statement after the unlock.
+func (p *poster) run() {
+	for ; ; p.queue = nil {
+		p.mu.Lock()
+		if p.idle {
+			p.mu.Unlock()
+			continue
+		}
+		send(p.queue)
+	}
+}
+
+func (p *poster) Start() { go p.run() }
+
+type nester struct {
+	mu sync.Mutex
+	idle bool
+	locked bool
+	items []item
+	more []item
+}
+
+func (n *nester) Put(value item) {
+	n.mu.Lock()
+	n.items = append(n.items, value)
+	n.more = append(n.more, value)
+	n.mu.Unlock()
+}
+
+// The continue of the inner loop reaches the outer loop unlocked.
+func (n *nester) run() {
+	n.mu.Lock()
+outer:
+	for {
+		batch := n.items
+		n.items = nil
+		send(batch)
+		for n.idle {
+			n.mu.Unlock()
+			continue outer
+		}
+	}
+}
+
+// Only the first pass of the outer loop holds the lock in the inner one.
+func (n *nester) loop() {
+	n.mu.Lock()
+	n.locked = true
+	for {
+		for range 2 {
+			batch := n.more
+			n.more = nil
+			send(batch)
+		}
+		if n.locked {
+			n.mu.Unlock()
+			n.locked = false
+		}
+	}
+}
+
+func (n *nester) Start() {
+	go n.run()
+	go n.loop()
+}
+
+type switcher struct {
+	mu sync.Mutex
+	mode int
+	items []item
+	pending []item
+}
+
+func (s *switcher) Put(value item) {
+	s.mu.Lock()
+	s.items = append(s.items, value)
+	s.pending = append(s.pending, value)
+	s.mu.Unlock()
+}
+
+// A switch without a default may lock in none of its cases.
+func (s *switcher) run() {
+	for {
+		switch s.mode {
+		case 1:
+			s.mu.Lock()
+		}
+		batch := s.items
+		s.items = nil
+		send(batch)
+		if s.mode == 1 {
+			s.mu.Unlock()
+		}
+	}
+}
+
+// Only the first call of the range function's body holds the lock.
+func (s *switcher) loop(each func(func(int) bool)) {
+	s.mu.Lock()
+	locked := true
+	for range each {
+		batch := s.pending
+		s.pending = nil
+		send(batch)
+		if locked {
+			s.mu.Unlock()
+			locked = false
+		}
+	}
+}
+
+func (s *switcher) Start(each func(func(int) bool)) {
+	go s.run()
+	go s.loop(each)
+}
 `
 	result := runOnePedanticRule(t, "mutex-as-queue", input)
 	if len(result.Files) != 1 || len(result.Files[0].Diagnostics) != 0 {
