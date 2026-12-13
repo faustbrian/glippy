@@ -101,10 +101,10 @@ func newParameterEffectAnalysis(
 	return analysis
 }
 
-// markReboundVariables records each variable that body assigns, ranges into
-// or takes the address of, explicitly or through a method selection, along
-// with newly declared ones. Increments are left out because they apply only
-// to numbers, never to a ranged slice or array.
+// markReboundVariables records each variable that body assigns,
+// increments, ranges into or takes the address of, explicitly or through a
+// method selection that takes it implicitly, along with newly declared
+// ones.
 func markReboundVariables(info *types.Info, body *ast.BlockStmt, rebound map[types.Object]bool) {
 	mark := func(expressions ...ast.Expr) {
 		for _, expression := range expressions {
@@ -119,8 +119,16 @@ func markReboundVariables(info *types.Info, body *ast.BlockStmt, rebound map[typ
 			switch node := node.(type) {
 			case *ast.AssignStmt:
 				// A short declaration may redeclare a parameter, so its
-				// targets count too; marking a new variable is harmless.
-				mark(node.Lhs...)
+				// targets count too; marking a new variable is harmless. A
+				// target that takes its own value back keeps it.
+				for index, target := range node.Lhs {
+					if len(node.Lhs) != len(node.Rhs) ||
+						!sameVariable(info, target, node.Rhs[index]) {
+						mark(target)
+					}
+				}
+			case *ast.IncDecStmt:
+				mark(node.X)
 			case *ast.RangeStmt:
 				mark(node.Key, node.Value)
 			case *ast.UnaryExpr:
@@ -128,16 +136,35 @@ func markReboundVariables(info *types.Info, body *ast.BlockStmt, rebound map[typ
 					mark(node.X)
 				}
 			case *ast.SelectorExpr:
-				// A pointer-receiver method takes the address implicitly,
-				// so any method selection counts as a possible rebind.
+				// A pointer-receiver method selected on a variable that is
+				// not itself a pointer takes its address implicitly.
 				if selection := info.Selections[node];
-					selection != nil && selection.Kind() == types.MethodVal {
+					selection != nil &&
+						selection.Kind() == types.MethodVal &&
+						pointerReceiverMethod(selection.Obj()) &&
+						!isPointer(info.TypeOf(node.X)) {
 					mark(node.X)
 				}
 			}
 			return true
 		},
 	)
+}
+
+// sameVariable reports whether two expressions name one variable.
+func sameVariable(info *types.Info, target ast.Expr, value ast.Expr) bool {
+	identifier, named := ast.Unparen(target).(*ast.Ident)
+	other, otherNamed := ast.Unparen(value).(*ast.Ident)
+	return named && otherNamed && info.ObjectOf(identifier) == info.ObjectOf(other)
+}
+
+func pointerReceiverMethod(method types.Object) bool {
+	return isPointer(method.(*types.Func).Signature().Recv().Type())
+}
+
+func isPointer(type_ types.Type) bool {
+	_, pointer := type_.Underlying().(*types.Pointer)
+	return pointer
 }
 
 func conventionalCloseMethod(function *types.Func, signature *types.Signature) bool {
@@ -286,12 +313,18 @@ func (a *parameterEffectAnalysis) build(
 	definition.started[index] = true
 	defer delete(definition.started, index)
 
-	summary := a.summarizeParameter(
-		a.graphFor(definition),
-		definition.info,
-		definition.signature.Params().At(index),
-		false,
-	)
+	// A rebound parameter may hold another value than the caller passed
+	// when the function ends it.
+	parameter := definition.signature.Params().At(index)
+	summary := rules.ParameterEffectSummary{}
+	if !a.rebound[parameter] {
+		summary = a.summarizeParameter(
+			a.graphFor(definition),
+			definition.info,
+			parameter,
+			false,
+		)
+	}
 	definition.summaries[index] = summary
 	return summary
 }

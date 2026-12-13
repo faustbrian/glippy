@@ -328,6 +328,16 @@ helper ended, and `http-response-body-not-closed` may report a value
 passed to a helper in a build-variant file that closes it. Declared
 contracts and library models still apply.
 
+On 2026-12-13 a function parameter that the function reassigns,
+increments, ranges into or takes the address of anywhere, including in
+its function literals, gets an unknown summary, because the value it
+ends may not be the one the caller passed. A short declaration that
+redeclares the parameter counts as an assignment. A method selection
+counts only when it takes the address implicitly: a pointer-receiver
+method selected on a variable that is not itself a pointer. The ranged-
+parameter guard uses the same rule. The active schema becomes 37 and the
+cache component `native-effects-v37`.
+
 ## Alternatives
 
 - Load the complete dependency syntax closure with `packages.NeedDeps`:
