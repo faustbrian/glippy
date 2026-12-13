@@ -238,3 +238,35 @@ func TestFreshLayersMatchColdLoad(t *testing.T) {
 		t.Error("a fresh package outside the closure matches a cold load")
 	}
 }
+
+// TestSessionRebuildSkipsOnlyCoveredLayerResolution covers when the
+// rebuild skips a layer's own contract and model resolution: only when
+// the roots reach every package the layer does.
+func TestSessionRebuildSkipsOnlyCoveredLayerResolution(t *testing.T) {
+	t.Parallel()
+
+	shared := &packages.Package{ID: "example.com/m/shared", PkgPath: "example.com/m/shared"}
+	extra := &packages.Package{ID: "example.com/logger", PkgPath: "example.com/logger"}
+	layer := &packages.Package{
+		ID: "example.com/m/d",
+		PkgPath: "example.com/m/d",
+		Imports: map[string]*packages.Package{shared.PkgPath: shared},
+	}
+	root := &packages.Package{
+		ID: "example.com/m/r",
+		PkgPath: "example.com/m/r",
+		Imports: map[string]*packages.Package{layer.PkgPath: layer},
+	}
+	reached := reachedPackagePaths([]*packages.Package{root})
+	if !pathsCovered(reachedPackagePaths([]*packages.Package{layer}), reached) {
+		t.Error("a layer the roots reach entirely is not covered")
+	}
+	wider := &packages.Package{
+		ID: layer.ID,
+		PkgPath: layer.PkgPath,
+		Imports: map[string]*packages.Package{shared.PkgPath: shared, extra.PkgPath: extra},
+	}
+	if pathsCovered(reachedPackagePaths([]*packages.Package{wider}), reached) {
+		t.Error("a layer importing a package the roots do not reach is covered")
+	}
+}

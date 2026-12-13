@@ -1544,6 +1544,7 @@ func loadNativeEffectFacts(
 		prefixes,
 		layers,
 		facts,
+		false,
 	);
 		err != nil {
 		return nil, err
@@ -1564,6 +1565,7 @@ func solveNativeEffectLayers(
 	prefixes []string,
 	layers [][]*packages.Package,
 	facts *nativeEffectFacts,
+	rootsCoverLayers bool,
 ) error {
 	// The roots' types reach only what their imports' export data names, so
 	// a package that only an effect layer's source uses, such as a
@@ -1571,7 +1573,16 @@ func solveNativeEffectLayers(
 	// bound to its contracts and models through the layer's own load.
 	// Otherwise what an effect layer's functions are known to do would
 	// depend on which packages are roots.
+	var reached map[string]bool
+	if rootsCoverLayers {
+		reached = reachedPackagePaths(roots)
+	}
 	for _, layer := range layers {
+		// A layer whose imports the roots already reach binds nothing the
+		// roots' resolution did not, which a session rebuild skips.
+		if rootsCoverLayers && pathsCovered(reachedPackagePaths(layer), reached) {
+			continue
+		}
 		layerContracts, err := contracts.Resolve(
 			options.Contracts,
 			effectTypePackages(layer),
@@ -1644,6 +1655,30 @@ func solveNativeEffectLayers(
 		}
 	}
 	return nil
+}
+
+// reachedPackagePaths returns the paths of every package reachable from
+// packages_, themselves included.
+func reachedPackagePaths(packages_ []*packages.Package) map[string]bool {
+	result := make(map[string]bool)
+	packages.Visit(
+		packages_,
+		nil,
+		func(pkg *packages.Package) {
+			result[pkg.PkgPath] = true
+		},
+	)
+	return result
+}
+
+// pathsCovered reports whether every path in paths is in covering.
+func pathsCovered(paths, covering map[string]bool) bool {
+	for path := range paths {
+		if !covering[path] {
+			return false
+		}
+	}
+	return true
 }
 
 // nilabilityLayerPackages selects the packages whose nilability the effect
