@@ -53,6 +53,11 @@ type limits struct {
 	count int
 	tags [2]string
 }
+type handle int
+
+func (handle) Close() error { return nil }
+
+type wrapped struct{ handle handle }
 type embedded struct{}
 
 func (*embedded) Close() error { return nil }
@@ -66,6 +71,8 @@ type client struct {
 	reader io.Reader
 	limits limits
 	raw unsafe.Pointer
+	wrapped wrapped
+	address uintptr
 }
 
 type addresses struct {
@@ -74,6 +81,8 @@ type addresses struct {
 	limits *limits
 	embedded *embedded
 	raw *unsafe.Pointer
+	wrapped *wrapped
+	address *uintptr
 }
 type box struct{ client client }
 
@@ -113,6 +122,24 @@ func (current *client) Indexed(table map[*client]*client) options {
 func (current *client) State() addresses { return addresses{state: &current.state} }
 func (current *client) Reader() addresses { return addresses{reader: &current.reader} }
 func (current *client) Raw() addresses { return addresses{raw: &current.raw} }
+func (current *client) Wrapped() addresses { return addresses{wrapped: &current.wrapped} }
+func (current *client) Address() addresses { return addresses{address: &current.address} }
+func (current *client) CopyAndClose() error {
+	peer, err := *current, current.Close()
+	_ = peer
+	return err
+}
+func (current *client) CopyAndRebind(next *client) error {
+	var old client
+	old, current = *current, next
+	_ = old
+	return current.Close()
+}
+func (current *client) CopyTwice() error {
+	first, second := *current, *current
+	_ = second
+	return first.Close()
+}
 func (current *client) Limits() addresses { return addresses{limits: &current.limits} }
 func (current *client) Embedded() addresses {
 	return addresses{embedded: &current.embedded}
@@ -193,6 +220,11 @@ func inspect(value *client) {
 	value.Reader()
 	value.Limits()
 	value.Raw()
+	value.Wrapped()
+	value.Address()
+	value.CopyAndClose()
+	value.CopyAndRebind(nil)
+	value.CopyTwice()
 	value.Embedded()
 	value.CopyDeclared()
 	value.CopyAssigned()
@@ -284,6 +316,10 @@ func inspect(value *client) {
 			"State",
 			"Reader",
 			"Raw",
+			"Wrapped",
+			"Address",
+			"CopyAndClose",
+			"CopyTwice",
 			"Embedded",
 			"CopyDeclaredClose",
 			"CopyPairedClose",
@@ -300,7 +336,9 @@ func inspect(value *client) {
 			t.Errorf("%s summary = %#v, want a hand-off", name, summary)
 		}
 	}
-	if summary := summaries["Adopt"]; summary.GuaranteesAny(rules.ParameterEffectClose) {
-		t.Errorf("Adopt summary = %#v, want no guaranteed close", summary)
+	for _, name := range []string{"Adopt", "CopyAndRebind"} {
+		if summary := summaries[name]; summary.GuaranteesAny(rules.ParameterEffectClose) {
+			t.Errorf("%s summary = %#v, want no guaranteed close", name, summary)
+		}
 	}
 }

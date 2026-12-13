@@ -390,13 +390,23 @@ func (a *parameterEffectAnalysis) summarizeParameter(
 			if loop := rangeOperandLoop(current.block, node);
 				loop != nil && directEffectObject(info, loop.X) == parameter {
 				effect, guaranteed, ambiguous = a.rangeElementEffect(info, loop)
-			} else if local, copied := valueCopy(info, node, parameter); copied {
+			} else if locals, copied := valueCopy(info, node, parameter); copied {
 				// A copy shares what the value holds, so the value is
-				// borrowed only when the copy is a local borrow.
+				// borrowed only when every copy is a local borrow.
 				outer := a.copying
 				a.copying = node
-				borrowed := local != nil &&
-					borrows(a.summarizeParameter(graph, info, local, true))
+				borrowed := locals != nil
+				for _, local := range locals {
+					borrowed = borrowed &&
+						borrows(
+							a.summarizeParameter(
+								graph,
+								info,
+								local,
+								true,
+							),
+						)
+				}
 				a.copying = outer
 				if !borrowed {
 					effect, guaranteed = rules.ParameterEffectTransfer, rules.ParameterEffectTransfer
@@ -754,9 +764,10 @@ func (a *parameterEffectAnalysis) parameterNodeEffect(
 
 // valueCopy reports whether node copies the value parameter points to, as
 // in copy := *parameter, var copy = *parameter or copy = *parameter, and
-// returns the local variable that receives the copy. A copy into anything
-// else, such as a field or a package variable, has no such local.
-func valueCopy(info *types.Info, node ast.Node, parameter types.Object) (*types.Var, bool) {
+// returns every local variable that receives a copy. A copy into anything
+// else, such as a field or a package variable, or a statement that also
+// uses the parameter elsewhere, returns no locals.
+func valueCopy(info *types.Info, node ast.Node, parameter types.Object) ([]*types.Var, bool) {
 	var targets []ast.Expr
 	var values []ast.Expr
 	switch node := node.(type) {
@@ -771,18 +782,26 @@ func valueCopy(info *types.Info, node ast.Node, parameter types.Object) (*types.
 		}
 		values = node.Values
 	}
+	var locals []*types.Var
+	other := false
 	for index, value := range values {
 		star, _ := ast.Unparen(value).(*ast.StarExpr)
 		if star == nil || directEffectObject(info, star.X) != parameter {
+			other = other ||
+				expressionUsesObjectForEffects(info, value, parameter) ||
+				expressionUsesObjectForEffects(info, targets[index], parameter)
 			continue
 		}
 		local, _ := directEffectObject(info, targets[index]).(*types.Var)
 		if local == nil || local.Parent() == nil || local.Parent() == local.Pkg().Scope() {
-			return nil, true
+			other = true
 		}
-		return local, true
+		locals = append(locals, local)
 	}
-	return nil, false
+	if other && locals != nil {
+		return nil, true
+	}
+	return locals, locals != nil
 }
 
 // compositeHoldsObject reports whether a composite literal holds object. The
@@ -800,8 +819,7 @@ func compositeHoldsObject(info *types.Info, literal *ast.CompositeLit, object ty
 				field, _ := ast.Unparen(address.X).(*ast.SelectorExpr)
 				if field != nil &&
 					directEffectObject(info, field.X) == object &&
-					pointerFree(info.TypeOf(field)) &&
-					!hasCloseMethod(info.TypeOf(field)) {
+					pointerFree(info.TypeOf(field)) {
 					return false
 				}
 			}
@@ -813,12 +831,16 @@ func compositeHoldsObject(info *types.Info, literal *ast.CompositeLit, object ty
 	return held
 }
 
-// pointerFree reports whether a type is built only from basic values, so
-// that nothing reachable through it can be another resource.
+// pointerFree reports whether a type is built only from basic values other
+// than pointers held as integers, none of them with a Close method, so that
+// nothing reachable through it can be another resource.
 func pointerFree(type_ types.Type) bool {
+	if hasCloseMethod(type_) {
+		return false
+	}
 	switch type_ := type_.Underlying().(type) {
 	case *types.Basic:
-		return type_.Kind() != types.UnsafePointer
+		return type_.Kind() != types.UnsafePointer && type_.Kind() != types.Uintptr
 	case *types.Array:
 		return pointerFree(type_.Elem())
 	case *types.Struct:
