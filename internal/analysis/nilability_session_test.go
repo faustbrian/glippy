@@ -200,8 +200,8 @@ func TestPackageSessionSolvesSummariesAfterRootGlobalWrites(t *testing.T) {
 // reports (DEVELOP-7439). A variable only main's test sets still reports,
 // since a test's write leaves what production readers see alone
 // (DEVELOP-7174). The tree is linted cold from main alone and from every
-// package, and in a session that adds main's write by an edit, which must
-// match a cold run of the same tree.
+// package, and in a session that adds main's write by an edit and removes
+// it again, each of which must match a cold run of the same tree.
 func TestNilabilitySummariesSeeWritesIntoOwnPackageVariables(t *testing.T) {
 	t.Parallel()
 
@@ -226,9 +226,11 @@ func TestNilabilitySummariesSeeWritesIntoOwnPackageVariables(t *testing.T) {
 		t.Fatal(err)
 	}
 	// tree writes the module, with main's test when withTest is set, and
-	// returns a run that lints it with main's source overlaid and lists
-	// the reported lines of main and the dependency.
-	tree := func(withTest bool) func(*analysis.PackageSession, []string, string) []string {
+	// returns a run that lints it with main's and the dependency's sources
+	// overlaid and lists the reported lines of main and the dependency.
+	tree := func(
+		withTest bool,
+	) func(*analysis.PackageSession, []string, string, string) []string {
 		t.Helper()
 		root := t.TempDir()
 		files := map[string]string{
@@ -254,6 +256,7 @@ func TestNilabilitySummariesSeeWritesIntoOwnPackageVariables(t *testing.T) {
 			session *analysis.PackageSession,
 			patterns []string,
 			mainSource string,
+			dependencySource string,
 		) []string {
 			t.Helper()
 			for index, pattern := range patterns {
@@ -275,13 +278,19 @@ func TestNilabilitySummariesSeeWritesIntoOwnPackageVariables(t *testing.T) {
 					Patterns: patterns,
 					Tests: true,
 					ModuleMode: analysis.ModuleReadonly,
-					Overlay: map[string][]byte{mainPath: []byte(mainSource)},
+					Overlay: map[string][]byte{
+						mainPath: []byte(mainSource),
+						depPath: []byte(dependencySource),
+					},
 				},
 			)
 			if err != nil {
 				t.Fatal(err)
 			}
-			sources := map[string]string{mainPath: mainSource, depPath: depSource}
+			sources := map[string]string{
+				mainPath: mainSource,
+				depPath: dependencySource,
+			}
 			reported := make([]string, 0)
 			for _, file := range result.Files {
 				content, known := sources[file.Path]
@@ -335,26 +344,95 @@ func TestNilabilitySummariesSeeWritesIntoOwnPackageVariables(t *testing.T) {
 				},
 			},
 		} {
-		if got := cold(nil, test.patterns, test.mainSource); !slices.Equal(got, test.want) {
+		if got := cold(nil, test.patterns, test.mainSource, depSource);
+			!slices.Equal(got, test.want) {
 			t.Errorf("cold run of %s reported %q, want %q", test.name, got, test.want)
 		}
 	}
 	// A session over a main package with a test file fails to load, so the
-	// session's tree has no test file.
-	run := tree(false)
-	session := analysis.NewPackageSession()
-	before := run(session, []string{"file=$main"}, original)
-	if want := []string{"_ = dep.Get().F", "_ = dep.Other().F"}; !slices.Equal(before, want) {
-		t.Fatalf("before the edit, session reported %q, want %q", before, want)
-	}
-	after := run(session, []string{"file=$main"}, edited)
-	if statistics := session.Statistics(); statistics.IncrementalLoads != 1 {
-		t.Fatalf("session statistics = %#v, want an incremental reload", statistics)
-	}
-	if want := []string{"_ = dep.Other().F"}; !slices.Equal(after, want) {
-		t.Errorf("after the edit, session reported %q, want %q", after, want)
-	}
-	if cold := run(nil, []string{"file=$main"}, edited); !slices.Equal(after, cold) {
-		t.Errorf("session reported %q, cold run %q, want equal", after, cold)
+	// session's tree has no test file. The edit runs once on main alone and
+	// once with the dependency edited too, which solves the reloaded
+	// dependency again in the session. Restoring both afterwards removes
+	// the write, and both of main's dereferences report again.
+	for _, test := range
+		[]struct {
+			name string
+			dependency string
+		}{{"root only", depSource}, {"root and dependency", depSource + "\n// Edited.\n"}} {
+		t.Run(
+			test.name,
+			func(t *testing.T) {
+				t.Parallel()
+
+				run := tree(false)
+				session := analysis.NewPackageSession()
+				before := run(session, []string{"file=$main"}, original, depSource)
+				if want := []string{"_ = dep.Get().F", "_ = dep.Other().F"};
+					!slices.Equal(before, want) {
+					t.Fatalf(
+						"before the edit, session reported %q, want %q",
+						before,
+						want,
+					)
+				}
+				after := run(
+					session,
+					[]string{"file=$main"},
+					edited,
+					test.dependency,
+				)
+				if statistics := session.Statistics();
+					statistics.IncrementalLoads != 1 {
+					t.Fatalf(
+						"session statistics = %#v, want an incremental reload",
+						statistics,
+					)
+				}
+				if want := []string{"_ = dep.Other().F"};
+					!slices.Equal(after, want) {
+					t.Errorf(
+						"after the edit, session reported %q, want %q",
+						after,
+						want,
+					)
+				}
+				if cold := run(
+					nil,
+					[]string{"file=$main"},
+					edited,
+					test.dependency,
+				);
+					!slices.Equal(after, cold) {
+					t.Errorf(
+						"session reported %q, cold run %q, want equal",
+						after,
+						cold,
+					)
+				}
+				again := run(session, []string{"file=$main"}, original, depSource)
+				if statistics := session.Statistics();
+					statistics.IncrementalLoads != 2 {
+					t.Fatalf(
+						"session statistics = %#v, want two incremental reloads",
+						statistics,
+					)
+				}
+				if !slices.Equal(again, before) {
+					t.Errorf(
+						"after the restore, session reported %q, want %q",
+						again,
+						before,
+					)
+				}
+				if cold := run(nil, []string{"file=$main"}, original, depSource);
+					!slices.Equal(again, cold) {
+					t.Errorf(
+						"restored session reported %q, cold run %q, want equal",
+						again,
+						cold,
+					)
+				}
+			},
+		)
 	}
 }

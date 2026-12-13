@@ -92,8 +92,10 @@ func rootGlobalWrites(roots []*packages.Package, prefixes []string) []string {
 }
 
 // localGlobalIdentities keys, sorted and once each, the variables of the
-// local packages within prefixes, which the layers solve. Test variants'
-// variables are left out.
+// local packages within prefixes. A test variant's variables are kept,
+// keyed by the variant: the variant's own summaries read them as Unknown
+// only while a write exists, so a session that adds or removes such a
+// write must load its facts again (DEVELOP-7439).
 func (f *nativeEffectFacts) localGlobalIdentities(
 	variables []*types.Var,
 	prefixes []string,
@@ -101,10 +103,7 @@ func (f *nativeEffectFacts) localGlobalIdentities(
 	encoder := new(objectpath.Encoder)
 	identities := make([]string, 0, len(variables))
 	for _, variable := range variables {
-		// A test variant's variables are solved only inside that test
-		// build, never by the layers.
-		if !effectPathWithinModules(variable.Pkg().Path(), prefixes) ||
-			f.variantPrefix(variable.Pkg()) != "" {
+		if !effectPathWithinModules(variable.Pkg().Path(), prefixes) {
 			continue
 		}
 		if identity, named := f.variantIdentity(variable, encoder); named {
