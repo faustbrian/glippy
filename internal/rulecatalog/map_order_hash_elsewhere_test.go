@@ -152,6 +152,20 @@ func calledDigests(m map[string]string) {
 	_ = sha256.Sum256(passed.Bytes())
 }
 
+func digestInGotoSpan(m map[string]string) {
+	var looped bytes.Buffer
+	hash := func() { _ = sha256.Sum256(looped.Bytes()) }
+	for k := range m {
+		looped.WriteString(k)
+	}
+again:
+	hash()
+	if looped.Len() > 3 {
+		looped.Reset()
+		goto again
+	}
+}
+
 func blankLiteral(m map[string]string) {
 	var blank bytes.Buffer
 	_ = func() { blank.Reset() }

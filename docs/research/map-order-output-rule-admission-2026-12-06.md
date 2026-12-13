@@ -878,14 +878,18 @@ own declaration, so it cannot name the variable and call itself, and
 the search cannot recurse; a parameter, named result or variable
 assigned again, which can hold a literal that calls it, is not
 followed. A literal that is written but never called or passed on, before
-or after the loop, does not count.
+or after the loop, does not count. A digest found inside a called literal is placed at
+the call, so a backward goto whose span holds the call still searches
+the span for resets.
 
 ### Fixtures
 
 Near misses: a loop writing `other.Buf`, a local literal resetting the
 buffer and called after the loop, the same declared with `var`, a
 deferred call of one, a literal called directly that assigns `nil`,
-and a literal passed to another function that resets the buffer. Positives: a field of a local `other.Holder`, a literal
+a literal passed to another function that resets the buffer, and a
+called literal that digests the buffer inside a backward-goto span
+that resets it. Positives: a field of a local `other.Holder`, a literal
 that resets the buffer but is never called after the loop, a variable
 holding such a literal and then reassigned, a called literal that only
 reads the buffer, called twice, a literal called in place that digests

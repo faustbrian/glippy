@@ -1029,6 +1029,9 @@ type digestSearch struct {
 	// searched holds the literals already searched, by whether the search
 	// looked for digests too.
 	searched map[searchedLiteral]bool
+	// callPos is the position of the outermost call whose literal the
+	// search is inside, or NoPos.
+	callPos token.Pos
 }
 
 func (s *digestSearch) done() bool {
@@ -1180,13 +1183,13 @@ func (s *digestSearch) visitor(digests, deferred bool) func(ast.Node) bool {
 			// (DEVELOP-7459). The variable is declared by the assignment of
 			// its literal, which therefore cannot call it, so the search
 			// cannot recurse.
-			s.searchCalled(s.calledLiteral(child.Fun), digests, deferred)
+			s.searchCalled(s.calledLiteral(child.Fun), digests, deferred, child.Pos())
 			// A literal passed to another function may be called by it, so
 			// its body is searched as if it were called here.
 			for _, argument := range child.Args {
 				if literal, isLiteral := ast.Unparen(argument).(*ast.FuncLit);
 					isLiteral {
-					s.searchCalled(literal, digests, deferred)
+					s.searchCalled(literal, digests, deferred, child.Pos())
 				}
 			}
 			if s.writesTo(child) {
@@ -1215,6 +1218,10 @@ func (s *digestSearch) visitor(digests, deferred bool) func(ast.Node) bool {
 				if !s.stopped {
 					s.digest = name
 					s.digestPos = child.Pos()
+					// A digest inside a called literal runs at the call.
+					if s.callPos.IsValid() {
+						s.digestPos = s.callPos
+					}
 				}
 				return false
 			}
@@ -1564,7 +1571,7 @@ func (s *digestSearch) inspectLater(call *ast.CallExpr, digests bool) {
 	}
 	// A deferred or started call of a literal that a variable holds runs
 	// its body, as a literal written in place does.
-	s.searchCalled(s.literals[referencedObject(s.info, call.Fun)], false, true)
+	s.searchCalled(s.literals[referencedObject(s.info, call.Fun)], false, true, call.Pos())
 }
 
 // digestCallName names a call that digests or signs its arguments, or
@@ -1712,11 +1719,16 @@ type searchedLiteral struct {
 
 // searchCalled searches the body of a literal that is called, or passed
 // on, where the search is, once for each mode.
-func (s *digestSearch) searchCalled(literal *ast.FuncLit, digests, deferred bool) {
+func (s *digestSearch) searchCalled(literal *ast.FuncLit, digests, deferred bool, call token.Pos) {
 	key := searchedLiteral{literal: literal, digests: digests}
 	if literal == nil || s.searched[key] {
 		return
 	}
 	s.searched[key] = true
+	outer := s.callPos
+	if !outer.IsValid() {
+		s.callPos = call
+	}
 	ast.Inspect(literal.Body, s.visitor(digests, deferred))
+	s.callPos = outer
 }
