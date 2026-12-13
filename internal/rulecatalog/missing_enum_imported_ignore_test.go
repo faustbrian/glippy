@@ -202,21 +202,16 @@ func TestMissingEnumRulesHonorImportedDeclarationDirectives(t *testing.T) {
 	switches := []string{
 		"use/more.go:9: " + cases + "dep.Mode: dep.ModeB, dep.ModeC",
 		"use/more.go:11: " + cases + "dep.Block: dep.BlockA",
+		"use/more.go:19: " + cases + "deep.Kept: deep.KeptA",
 		"use/use.go:18: " + cases + "dep.Neighbor: dep.NeighborA",
 		"use/use.go:23: " + cases + "dep.Members: dep.MembersA",
 		"use/use.go:25: " + cases + "dep.Trailing: dep.TrailingA",
 		"use/use.go:27: " + cases + "dep.Detached: dep.DetachedA",
 		"use/use.go:29: " + cases + "off.Mode: off.ModeA",
 	}
-	// Only a root load gives deep's whole scope; through mid's export data
-	// deep.KeptA is unknown, so deep.Kept is not an enum there
-	// (DEVELOP-7412). With deep's members known, the ignored deep.Deep
-	// stays unreported.
-	rootSwitches := slices.Insert(
-		slices.Clone(switches),
-		2,
-		"use/more.go:19: " + cases + "deep.Kept: deep.KeptA",
-	)
+	// deep's members come from its sources whether or not it is a root,
+	// so deep.Kept is checked through mid's export data too, while the
+	// ignored deep.Deep stays unreported (DEVELOP-7412).
 	maps := []string{
 		"use/use.go:35: missing-keys: missing keys in map of key type dep.Neighbor: dep.NeighborA",
 		"use/use.go:37: missing-keys: missing keys in map of key type off.Mode: off.ModeA",
@@ -228,7 +223,7 @@ func TestMissingEnumRulesHonorImportedDeclarationDirectives(t *testing.T) {
 			want []string
 		}{
 			{switchCase, "./use", switches},
-			{switchCase, "./...", rootSwitches},
+			{switchCase, "./...", switches},
 			{mapKey, "./use", maps},
 			{mapKey, "./...", maps},
 		} {
@@ -285,9 +280,9 @@ func TestMissingEnumSwitchCaseCachesImportedDirectives(t *testing.T) {
 		if run == 0 {
 			first = got
 		}
-		wantCount := 7
+		wantCount := 8
 		if run == 2 {
-			wantCount = 8
+			wantCount = 9
 		}
 		if slices.Contains(got, finding) != (run == 2) ||
 			len(got) != wantCount ||

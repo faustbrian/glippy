@@ -7,6 +7,7 @@ import (
 	"go/parser"
 	"go/token"
 	"go/types"
+	"slices"
 	"strings"
 	"testing"
 )
@@ -153,4 +154,181 @@ type packageImporter struct {
 
 func (i packageImporter) Import(string) (*types.Package, error) {
 	return i.Package, nil
+}
+
+// partialDep declares Mode's members in sources that disagree with the
+// partial scope on ModeA, so its value must come from the scope.
+const partialDep = `package dep
+
+import (
+	"example.com/far"
+	named "example.com/far"
+	"example.com/empty"
+	"unsafe"
+)
+
+type Mode int
+
+type Plain int
+
+type Hidden int
+
+type Holder struct{}
+
+const (
+	ModeA Mode = 5
+	ModeB Mode = far.Base
+	ModeC Mode = named.Base + 1
+	ModeD Mode = Mode(unsafe.Sizeof(Holder{}))
+	ModeE Mode = len(table)
+	modeF Mode = 9
+	HiddenA Hidden = 0
+)
+
+var table [3]int
+
+func local() {}
+`
+
+// partialDepPackage stands for dep as another package's export data
+// gives it: an incomplete package with Mode, Plain and ModeA only.
+func partialDepPackage() *types.Package {
+	dep := types.NewPackage("example.com/dep", "dep")
+	for _, name := range []string{"Mode", "Plain"} {
+		named := types.NewNamed(
+			types.NewTypeName(token.NoPos, dep, name, nil),
+			types.Typ[types.Int],
+			nil,
+		)
+		dep.Scope().Insert(named.Obj())
+	}
+	mode := dep.Scope().Lookup("Mode").Type()
+	dep.Scope().Insert(types.NewConst(token.NoPos, dep, "ModeA", mode, constant.MakeInt64(0)))
+	return dep
+}
+
+// partialSources lists dep, far and an empty package, replacing any
+// path's sources with those in overrides.
+func partialSources(
+	overrides map[string][]ImportSource,
+	failures map[string]error,
+) func(string) ([]ImportSource, bool, error) {
+	files := map[string][]ImportSource{
+		"example.com/dep": {{Path: "dep.go", Contents: []byte(partialDep)}},
+		"example.com/far": {
+			{Path: "far.go", Contents: []byte("package far\n\nconst Base = 2\n")},
+		},
+		"example.com/empty": {},
+	}
+	for path, sources := range overrides {
+		files[path] = sources
+	}
+	return func(path string) ([]ImportSource, bool, error) {
+		if err := failures[path]; err != nil {
+			return nil, true, err
+		}
+		sources, listed := files[path]
+		return sources, listed, nil
+	}
+}
+
+// TestImportedEnumMembersOfAPartialScopeComeFromSource derives the members
+// of an enum whose package the analyzed package reaches only through
+// export data from the package's sources: ModeA keeps the scope's value,
+// constants of imported packages resolve, and members whose values need
+// left-out declarations, unexported members and types the scope lacks
+// drop out.
+func TestImportedEnumMembersOfAPartialScopeComeFromSource(t *testing.T) {
+	t.Parallel()
+
+	ctx, _, _ := enumImportContext(t, partialSources(nil, nil))
+	dep := partialDepPackage()
+	members, found := enumMembersOf(ctx, dep.Scope().Lookup("Mode").(*types.TypeName))
+	var got []string
+	for _, member := range members {
+		got = append(got, member.name + "=" + member.value)
+	}
+	slices.Sort(got)
+	if want := []string{"ModeA=0", "ModeB=2", "ModeC=3"};
+		!found || !slices.Equal(got, want) || importedEnumError(ctx) != nil {
+		t.Fatalf("Mode = %q, %t, %v; want %q", got, found, importedEnumError(ctx), want)
+	}
+	if _, found := enumMembersOf(ctx, dep.Scope().Lookup("Plain").(*types.TypeName)); found {
+		t.Fatal("Plain has members")
+	}
+	shape := types.NewNamed(
+		types.NewTypeName(token.NoPos, dep, "Shape", nil),
+		types.NewStruct(nil, nil),
+		nil,
+	)
+	reads := 0
+	unread, _, _ := enumImportContext(
+		t,
+		func(string) ([]ImportSource, bool, error) {
+			reads++
+			return nil, false, nil
+		},
+	)
+	if _, found := enumMembersOf(unread, shape.Obj()); found || reads != 0 {
+		t.Fatalf("Shape is an enum after %d reads", reads)
+	}
+	checker := importedEnumSetsOf(ctx).sources
+	first, err := checker.Import("example.com/far")
+	second, _ := checker.Import("example.com/far")
+	if err != nil || first == nil || first != second {
+		t.Fatalf("far imports = %v, %v, %v", first, second, err)
+	}
+}
+
+// TestImportedEnumMembersFailWhenAPartialScopeSourceCannotBeRead records
+// an error, which fails both rules, when the sources of a partially known
+// enum's package, or of a package its constants use, are not listed,
+// cannot be read or do not parse.
+func TestImportedEnumMembersFailWhenAPartialScopeSourceCannotBeRead(t *testing.T) {
+	t.Parallel()
+
+	broken := []ImportSource{{Path: "broken.go", Contents: []byte("package far\n\nconst (")}}
+	unreadable := errors.New("unreadable")
+	unlisted := partialSources(nil, nil)
+	for message, lookup := range
+		map[string]func(
+			string,
+		) (
+			[]ImportSource,
+			bool,
+			error,
+		){
+			"sources of example.com/dep are not listed": func(
+				path string,
+			) ([]ImportSource, bool, error) {
+				if path == "example.com/dep" {
+					return nil, false, nil
+				}
+				return unlisted(path)
+			},
+			"read enum constants of example.com/dep": partialSources(
+				nil,
+				map[string]error{"example.com/dep": unreadable},
+			),
+			"parse enum constants of example.com/dep": partialSources(
+				map[string][]ImportSource{"example.com/dep": broken},
+				nil,
+			),
+			"read enum constants of example.com/far": partialSources(
+				nil,
+				map[string]error{"example.com/far": unreadable},
+			),
+			"parse enum constants of example.com/far": partialSources(
+				map[string][]ImportSource{"example.com/far": broken},
+				nil,
+			),
+		} {
+		ctx, _, _ := enumImportContext(t, lookup)
+		mode := partialDepPackage().Scope().Lookup("Mode").(*types.TypeName)
+		enumMembersOf(ctx, mode)
+		if err := importedEnumError(ctx);
+			err == nil || !strings.Contains(err.Error(), message) {
+			t.Errorf("error = %v, want %q", err, message)
+		}
+	}
 }
