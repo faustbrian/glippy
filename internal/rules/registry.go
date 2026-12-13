@@ -629,6 +629,12 @@ func validateTargetMatrixMerge(merge TargetMatrixMerge) error {
 	if len(merge.PackageMessageKeys) != 0 && !merge.Intersect {
 		return fmt.Errorf("target matrix package message keys require intersection")
 	}
+	if len(merge.UnionMessageKeys) != 0 && strings.TrimSpace(merge.UnionSafe) == "" {
+		return fmt.Errorf("target matrix union message keys require a union-safe reason")
+	}
+	if merge.UnionSafe != "" && len(merge.UnionMessageKeys) == 0 && merge.Intersect {
+		return fmt.Errorf("a union-safe target matrix merge cannot intersect")
+	}
 	seen := make(map[string]struct{}, len(merge.PackageMessageKeys))
 	for _, key := range merge.PackageMessageKeys {
 		if strings.TrimSpace(key) == "" {
@@ -773,6 +779,14 @@ func validateMetadata(metadata Metadata, packageWide bool) error {
 	}
 	if err := validateTargetMatrixMerge(metadata.TargetMatrix); err != nil {
 		return fmt.Errorf("%s: %w", metadata.ID, err)
+	}
+	// Only control-flow and SSA contexts expose effect facts, which is why
+	// their rules intersect by default (EffectiveTargetMatrix).
+	if metadata.TargetMatrix.UnionSafe != "" && metadata.Requirement < RequireControlFlow {
+		return fmt.Errorf(
+			"%s: only a control-flow or SSA rule can be union-safe",
+			metadata.ID,
+		)
 	}
 	fixNames := make(map[string]struct{}, len(metadata.Fixes))
 	for _, fix := range metadata.Fixes {

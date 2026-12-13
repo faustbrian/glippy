@@ -335,8 +335,7 @@ discards the error of a withheld `Open() (*T, error)` and dereferences
 the pointer. Declared contracts and library models still apply.
 Package variable states can still carry one variant's contract, which
 predates this guard and is tracked in DEVELOP-7462.
-Merging nilability facts per target, as DEVELOP-7438 does for the other
-families, is DEVELOP-7453.
+A configured target's run reads nilability facts per target, as below.
 
 On 2026-12-13 a function parameter that the function reassigns,
 increments, ranges into or takes the address of anywhere, including in
@@ -362,10 +361,32 @@ hands back unchanged, so `exec-start-not-waited` and
 `exec-output-after-redirect` follow such a helper in another package.
 It is kept only when every package variant proves it, and a function
 defined in a build-constrained, GOOS/GOARCH-suffixed or cgo file
-exports none. `exec-output-after-redirect` moves from the types tier
+exports none outside a configured target, as below. `exec-output-after-redirect` moves from the types tier
 to the control-flow tier to read it, and both rules now require
-effect facts. The fact takes no part in a target matrix's variant
-facts, so a helper in a build-variant file stays unfollowed.
+effect facts.
+
+On 2026-12-13 the build-variant guard is lifted for each target of a
+configured `[[analysis.targets]]` matrix for the no-return,
+testing-skip, testing-failure, parameter, receiver, HTTP response, HTTP
+body, new-command and nilability facts, custom-tag files included.
+Purity, typedness and return states stay withheld there too. A matrix finding carries the
+targets that reported it, but an accurate tag does not make advice such
+as "remove the call" or "this condition is always true" safe for a
+target that did not report it. So every control-flow and SSA rule, the
+only ones whose contexts expose effect facts, keeps a finding only when
+every target that compiled its file reported it, unless its metadata
+marks it union-safe with a reason (`TargetMatrixMerge.UnionSafe`,
+optionally limited to message keys). A rule left unmarked loses a
+target-only finding rather than give wrong advice. `nilness` keeps nil
+dereferences as a union and intersects its impossible and tautological
+conditions; `http-response-body-not-closed` is a union, since closing a
+body is right on every target. The default run, the LSP and package
+sessions keep the guard. A configured target's facts digest differently
+from a guarded run's, and its whole-run and root keys carry a target
+marker, so neither restores the other's results. Intersecting the
+variant facts across targets before the runs was built first; it gave
+the same findings on eleven golib modules at about half again the cold
+cost and twice the warm cost, so per-target facts replace it.
 
 ## Alternatives
 

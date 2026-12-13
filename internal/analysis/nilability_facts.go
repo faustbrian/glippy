@@ -544,7 +544,7 @@ func recordedNoReturn(facts *nativeEffectFacts) func(*types.Func) bool {
 // noteBuildVariants classifies the functions packages_ define in
 // build-variant or cgo files. A function withheld in any run stays so.
 func (f *nativeEffectFacts) noteBuildVariants(packages_ []*packages.Package) {
-	for function, use := range buildVariantUses(packages_) {
+	for function, use := range f.variantUses(packages_) {
 		f.buildVariants[function] = max(f.buildVariants[function], use)
 	}
 }
