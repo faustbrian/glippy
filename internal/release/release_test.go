@@ -9,6 +9,8 @@ import (
 	"debug/buildinfo"
 	"encoding/hex"
 	"encoding/json"
+	"errors"
+	"fmt"
 	"io"
 	"os"
 	"os/exec"
@@ -16,6 +18,7 @@ import (
 	"reflect"
 	"runtime"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -35,7 +38,13 @@ func TestBuildProducesReproducibleVersionedArtifacts(t *testing.T) {
 	}
 
 	parent := t.TempDir()
-	root, revision := committedFixture(t, filepath.Clean(filepath.Join("..", "..")))
+	root, revision := committedFixture(t)
+	// The reproducibility build gets its own copy of the same commit, so
+	// the two builds share no working tree or index while they run.
+	rebuildRoot, rebuildRevision := committedFixture(t)
+	if rebuildRevision != revision {
+		t.Fatalf("fixture copies disagree on revision: %s != %s", rebuildRevision, revision)
+	}
 	t.Setenv("GIT_DIR", filepath.Join(t.TempDir(), "wrong-git-dir"))
 	t.Setenv("GIT_WORK_TREE", t.TempDir())
 	t.Setenv("GIT_INDEX_FILE", filepath.Join(t.TempDir(), "wrong-index"))
@@ -43,25 +52,35 @@ func TestBuildProducesReproducibleVersionedArtifacts(t *testing.T) {
 	// full cold compile. The first build covers every default target; a
 	// second cold build of the host target alone proves the release steps,
 	// which are the same for every target, are reproducible. The other
-	// targets rely on the Go toolchain's own reproducibility.
+	// targets rely on the Go toolchain's own reproducibility. The two
+	// builds are independent, each with its own source copy, cache and
+	// output, so they run at the same time to keep the test's wall time
+	// near one build of every target.
 	host := Target{GOOS: runtime.GOOS, GOARCH: runtime.GOARCH}
 	outputs := []string{filepath.Join(parent, "first"), filepath.Join(parent, "second")}
-	manifests := make([]Manifest, len(outputs))
-	for index, output := range outputs {
-		options := Options{
-			Root: root,
-			Output: output,
+	builds := []Options{
+		{Root: root, Output: outputs[0], Version: "v0.0.0-test", SourceRevision: revision},
+		{
+			Root: rebuildRoot,
+			Output: outputs[1],
 			Version: "v0.0.0-test",
 			SourceRevision: revision,
-		}
-		if index == 1 {
-			options.Targets = []Target{host}
-		}
-		manifest, err := Build(context.Background(), options)
-		if err != nil {
-			t.Fatal(err)
-		}
-		manifests[index] = manifest
+			Targets: []Target{host},
+		},
+	}
+	manifests := make([]Manifest, len(builds))
+	errs := make([]error, len(builds))
+	var group sync.WaitGroup
+	for index, options := range builds {
+		group.Go(
+			func() {
+				manifests[index], errs[index] = Build(context.Background(), options)
+			},
+		)
+	}
+	group.Wait()
+	if err := errors.Join(errs...); err != nil {
+		t.Fatal(err)
 	}
 	if len(manifests[0].Artifacts) != len(DefaultTargets()) {
 		t.Fatalf("manifest artifacts = %#v", manifests[0].Artifacts)
@@ -169,6 +188,8 @@ func TestBuildProducesReproducibleVersionedArtifacts(t *testing.T) {
 }
 
 func TestBuildRejectsExistingOutputWithoutMutation(t *testing.T) {
+	t.Parallel()
+
 	output := t.TempDir()
 	sentinel := filepath.Join(output, "owned")
 	if err := os.WriteFile(sentinel, []byte("keep"), 0o600); err != nil {
@@ -194,7 +215,9 @@ func TestBuildRejectsExistingOutputWithoutMutation(t *testing.T) {
 }
 
 func TestBuildRemovesOwnedOutputAfterBuildFailure(t *testing.T) {
-	root, _ := committedFixture(t, filepath.Clean(filepath.Join("..", "..")))
+	t.Parallel()
+
+	root, _ := committedFixture(t)
 	if err := os.Remove(filepath.Join(root, "cmd", "glippy", "main.go")); err != nil {
 		t.Fatal(err)
 	}
@@ -221,7 +244,9 @@ func TestBuildRemovesOwnedOutputAfterBuildFailure(t *testing.T) {
 }
 
 func TestBuildRejectsSourceWithoutThirdPartyNotices(t *testing.T) {
-	root, revision := committedFixture(t, filepath.Clean(filepath.Join("..", "..")))
+	t.Parallel()
+
+	root, revision := committedFixture(t)
 	notices := filepath.Join(root, "THIRD_PARTY_LICENSES.txt")
 	if err := os.Remove(notices); err == nil {
 		gittest.Run(t, root, "add", "THIRD_PARTY_LICENSES.txt")
@@ -252,7 +277,9 @@ func TestBuildRejectsSourceWithoutThirdPartyNotices(t *testing.T) {
 }
 
 func TestBuildRejectsSourceWithoutProjectLicense(t *testing.T) {
-	root, revision := committedFixture(t, filepath.Clean(filepath.Join("..", "..")))
+	t.Parallel()
+
+	root, revision := committedFixture(t)
 	license := filepath.Join(root, projectLicenseName)
 	if err := os.Remove(license); err == nil {
 		gittest.Run(t, root, "add", projectLicenseName)
@@ -283,7 +310,9 @@ func TestBuildRejectsSourceWithoutProjectLicense(t *testing.T) {
 }
 
 func TestBuildRejectsDirtyOrMismatchedSourceBeforeCreatingOutput(t *testing.T) {
-	root, _ := committedFixture(t, filepath.Clean(filepath.Join("..", "..")))
+	t.Parallel()
+
+	root, _ := committedFixture(t)
 	if err := os.WriteFile(
 		filepath.Join(root, ".gitignore"),
 		[]byte(".release-ignored\n"),
@@ -400,7 +429,9 @@ func TestVerifyModuleBoundaryRejectsExternalLocalReplacement(t *testing.T) {
 }
 
 func TestExportSourcePinsCommittedBytes(t *testing.T) {
-	root, revision := committedFixture(t, filepath.Clean(filepath.Join("..", "..")))
+	t.Parallel()
+
+	root, revision := committedFixture(t)
 	snapshot, err := exportSource(
 		context.Background(),
 		Options{Root: root, SourceRevision: revision, GitBinary: "git"},
@@ -434,6 +465,8 @@ func TestExportSourcePinsCommittedBytes(t *testing.T) {
 }
 
 func TestOwnedOutputPinsWritesAndRefusesReplacement(t *testing.T) {
+	t.Parallel()
+
 	parent := t.TempDir()
 	output := filepath.Join(parent, "release")
 	owned, err := createOwnedOutput(output)
@@ -474,6 +507,8 @@ func TestOwnedOutputPinsWritesAndRefusesReplacement(t *testing.T) {
 }
 
 func TestOwnedOutputPublishesWithoutReplacingExistingPath(t *testing.T) {
+	t.Parallel()
+
 	output := filepath.Join(t.TempDir(), "release")
 	owned, err := createOwnedOutput(output)
 	if err != nil {
@@ -506,6 +541,8 @@ func TestOwnedOutputPublishesWithoutReplacingExistingPath(t *testing.T) {
 }
 
 func TestOwnedOutputCleansPrivateDirectoryAfterClose(t *testing.T) {
+	t.Parallel()
+
 	output := filepath.Join(t.TempDir(), "release")
 	owned, err := createOwnedOutput(output)
 	if err != nil {
@@ -557,10 +594,107 @@ func TestBuildEnvironmentPinsBuildAffectingSettings(t *testing.T) {
 	}
 }
 
-func committedFixture(t *testing.T, root string) (string, string) {
+// preparedFixture is one committed copy of the source checkout, built on
+// first use and shared by every test through committedFixture. Copying it
+// is much cheaper than listing, copying and committing the checkout again.
+var preparedFixture struct {
+	once sync.Once
+	parent string
+	root string
+	revision string
+}
+
+func TestMain(m *testing.M) {
+	code := m.Run()
+	if preparedFixture.parent != "" {
+		if err := os.RemoveAll(preparedFixture.parent); err != nil {
+			fmt.Fprintf(os.Stderr, "remove prepared release fixture: %v\n", err)
+			code = 1
+		}
+	}
+	os.Exit(code)
+}
+
+// committedFixture returns a private copy of the prepared fixture
+// repository, with its commit, and that commit's revision. Each caller may
+// change its copy freely.
+func committedFixture(t *testing.T) (string, string) {
 	t.Helper()
 
+	preparedFixture.once.Do(
+		func() {
+			prepareFixture(t)
+		},
+	)
+	if preparedFixture.revision == "" {
+		t.Fatal("the prepared release fixture could not be built")
+	}
 	fixture := filepath.Join(t.TempDir(), "repository")
+	if err := copyTree(preparedFixture.root, fixture); err != nil {
+		t.Fatal(err)
+	}
+	return fixture, preparedFixture.revision
+}
+
+// copyTree copies the regular files and directories under source to the
+// new path destination, keeping modes and modification times so git's
+// index still matches the copied files.
+func copyTree(source, destination string) error {
+	return filepath.WalkDir(
+		source,
+		func(path string, entry os.DirEntry, err error) error {
+			if err != nil {
+				return err
+			}
+			relative, err := filepath.Rel(source, path)
+			if err != nil {
+				return err
+			}
+			target := filepath.Join(destination, relative)
+			information, err := entry.Info()
+			if err != nil {
+				return err
+			}
+			switch {
+			case entry.IsDir():
+				return os.Mkdir(target, information.Mode().Perm())
+			case information.Mode().IsRegular():
+				contents, err := os.ReadFile(path)
+				if err != nil {
+					return err
+				}
+				if err := os.WriteFile(target, contents, information.Mode().Perm());
+					err != nil {
+					return err
+				}
+				return os.Chtimes(
+					target,
+					information.ModTime(),
+					information.ModTime(),
+				)
+			default:
+				return fmt.Errorf(
+					"copy fixture: %s is not a regular file or directory",
+					path,
+				)
+			}
+		},
+	)
+}
+
+// prepareFixture commits a copy of the source checkout's tracked and
+// unignored files into a fresh repository that outlives the test that
+// built it; TestMain removes it.
+func prepareFixture(t *testing.T) {
+	t.Helper()
+
+	root := filepath.Clean(filepath.Join("..", ".."))
+	parent, err := os.MkdirTemp("", "glippy-release-fixture-")
+	if err != nil {
+		t.Fatal(err)
+	}
+	preparedFixture.parent = parent
+	fixture := filepath.Join(parent, "repository")
 	if err := os.Mkdir(fixture, 0o755); err != nil {
 		t.Fatal(err)
 	}
@@ -610,7 +744,8 @@ func committedFixture(t *testing.T, root string) (string, string) {
 	gittest.Run(t, fixture, "init", "--quiet")
 	gittest.Run(t, fixture, "add", ".")
 	gittest.Run(t, fixture, "commit", "--quiet", "-m", "test fixture")
-	return fixture, strings.TrimSpace(gittest.Run(t, fixture, "rev-parse", "HEAD"))
+	preparedFixture.root = fixture
+	preparedFixture.revision = strings.TrimSpace(gittest.Run(t, fixture, "rev-parse", "HEAD"))
 }
 
 func verifyChecksums(t *testing.T, output string) {
