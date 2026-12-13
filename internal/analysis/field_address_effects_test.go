@@ -319,6 +319,7 @@ func inspect(value *client) {
 			"Wrapped",
 			"Address",
 			"CopyAndClose",
+			"CopyAndRebind",
 			"CopyTwice",
 			"Embedded",
 			"CopyDeclaredClose",
