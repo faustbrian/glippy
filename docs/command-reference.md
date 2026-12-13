@@ -73,10 +73,12 @@ matrix.
 
 The project root of an input is the nearest directory above it that holds
 `go.work`, `go.mod`, or `.git`. Package loading, file discovery, and source
-writes use that root. The baseline path, baseline entry keys, and relative
-`contract-files` paths use the go.work directory instead when all of these
-hold, so `glippy check` run from the workspace, from inside the member, and
-the language server key the member's entries alike, as `a/x.go`:
+writes use that root. The baseline path, baseline entry keys, relative
+`contract-files` paths, and `[[lint.overrides]]` paths use the go.work
+directory instead when all of these hold, so `glippy check` run from the
+workspace, from inside the member, `glippy config show`, and the language
+server key the member's entries alike, as `a/x.go`, and an override for
+`a/**` matches the member's files:
 
 - the project root holds `go.mod` and no `go.work`;
 - the nearest `go.work` on disk above the module lists the module in a `use`
@@ -181,7 +183,9 @@ but lets only `error` diagnostics fail the run, the advisory model used by the
 organization policy rules. The legacy singular `lint.preset` remains
 accepted for v0.1 configuration compatibility but cannot be combined with
 `lint.presets`. Ordered `[[lint.overrides]]` entries apply exact rule
-severities to matching project-relative paths before command-line lint levels:
+severities to matching project-relative paths before command-line lint levels;
+for a [workspace member](#workspace-members) without its own configuration the
+paths are relative to the go.work directory:
 
 ```toml
 [[lint.overrides]]

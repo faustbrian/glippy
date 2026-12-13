@@ -739,7 +739,7 @@ func effectiveConfigurationForInput(
 			err,
 		)
 	}
-	root := selection.Root
+	root := selection.PolicyRoot()
 	if root == "" && selection.Path != "" {
 		root = filepath.Dir(selection.Path)
 	}
@@ -823,7 +823,7 @@ func baselineDescription(
 	if policy.Path == "" {
 		return "unset"
 	}
-	root := selection.Root
+	root := selection.PolicyRoot()
 	if root == "" {
 		absoluteInput, err := filepath.Abs(inputPath)
 		if err != nil {
