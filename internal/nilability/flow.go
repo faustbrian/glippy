@@ -2142,17 +2142,7 @@ func withBesides(call *ssa.Call, index int, besides []Beside, guards guardSet) g
 // first argument of `errors.Is(err, Sentinel)` or the other operand of
 // `err == Sentinel`.
 func sentinelCompared(cond ssa.Value) (ssa.Value, string) {
-	sentinel := func(value ssa.Value) string {
-		load, isLoad := stripConversions(value).(*ssa.UnOp)
-		if !isLoad || load.Op != token.MUL {
-			return ""
-		}
-		global, isGlobal := load.X.(*ssa.Global)
-		if !isGlobal || global.Pkg == nil {
-			return ""
-		}
-		return global.Pkg.Pkg.Path() + "." + global.Name()
-	}
+	sentinel := sentinelOf
 	switch cond := cond.(type) {
 	case *ssa.Call:
 		callee := cond.Call.StaticCallee()

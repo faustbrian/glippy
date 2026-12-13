@@ -46,7 +46,7 @@ func (d Declared) apply(base Summary) Summary {
 		FalseOnlyIf: base.FalseOnlyIf,
 		NilErrorOnlyIf: append(base.NilErrorOnlyIf, d.NilErrorOnlyIf...),
 		AssumesOnlyIf: append(base.AssumesOnlyIf, d.AssumesOnlyIf...),
-		Besides: mergeBesides(base.Besides, d.Besides),
+		Besides: mergeBesides(d.Besides, base.Besides),
 	}
 	if base.Shapes != nil {
 		summary.Shapes = append([]Shape(nil), base.Shapes...)
@@ -131,6 +131,9 @@ type Package struct {
 	// skipped holds the functions over a limit, which are not analyzed.
 	skipped map[*ssa.Function]bool
 	statistics Statistics
+	// sentinels holds the package's distinct sentinel errors, computed on
+	// first use (DEVELOP-7123).
+	sentinels map[*ssa.Global]bool
 	// globals holds the state of each package variable of this package,
 	// computed after the summaries are solved (see globals.go).
 	globals map[*ssa.Global]Value
@@ -457,4 +460,13 @@ func (p *Package) zeroGlobalState(global *ssa.Global) Value {
 		return Value{State: Unknown}
 	}
 	return Value{State: MayNil}
+}
+
+// distinctSentinels returns the package variables that hold their own
+// errors.New value, computed once.
+func (p *Package) distinctSentinels() map[*ssa.Global]bool {
+	if p.sentinels == nil {
+		p.sentinels = distinctSentinels(p.pkg, p.functions)
+	}
+	return p.sentinels
 }
