@@ -835,7 +835,8 @@ func compactPackageSessionRoot(
 		copy_.TypeErrors = nil
 		copy_.Syntax = nil
 		copy_.TypesInfo = nil
-		copy_.Fset = nil
+		// The file set stays: the retained types' positions resolve
+		// against it after the root is re-checked with a new one.
 		copy_.Imports = make(map[string]*packages.Package, len(pkg.Imports))
 		cloned[pkg] = &copy_
 		mutable := packageSessionDependencyIsMutable(projectRoot, pkg)

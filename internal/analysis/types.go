@@ -6,6 +6,7 @@ import (
 	"go/ast"
 	"go/parser"
 	"go/token"
+	"go/types"
 	"maps"
 	"path/filepath"
 	"slices"
@@ -118,6 +119,7 @@ func runTypes(
 	importPathsByPackage := make(map[string]func(string) ([]string, bool))
 	importSourcesByPackage := make(map[string]func(string) ([]rules.ImportSource, bool, error))
 	importResolvers := make(map[string]func(string, string) (rules.ImportedPackage, bool))
+	declarationFileSets := make(map[string]func(*types.Package) (*token.FileSet, bool))
 	importSourceReader := newImportSourceReader(loaded)
 	for _, work := range files {
 		if err := ctx.Err(); err != nil {
@@ -142,6 +144,7 @@ func runTypes(
 			importSources = packageImportSources(graph, importSourceReader)
 			importSourcesByPackage[pkg.ID] = importSources
 			importResolvers[pkg.ID] = packageImportResolver(graph)
+			declarationFileSets[pkg.ID] = packageDeclarationFileSets(pkg)
 		}
 		var runErr error
 		ast.Inspect(
@@ -196,6 +199,9 @@ func runTypes(
 								WithImportResolution(
 									importResolvers[pkg.ID],
 									pkg.TypesSizes,
+								).
+								WithDeclarationFileSets(
+									declarationFileSets[pkg.ID],
 								)
 						}
 						ruleContexts[active.metadata.ID] = ruleContext
@@ -987,6 +993,35 @@ func packageGraph(pkg *packages.Package) func(path string) (*packages.Package, b
 		)
 		found, listed := byPath[path]
 		return found, listed
+	}
+}
+
+// packageDeclarationFileSets returns a lookup of the file set that holds
+// the positions of each package in a closure, found by its type-checked
+// package. An editor session re-checks a package with a new file set and
+// keeps its dependencies, with their positions in an earlier load's file
+// set, so a dependency's positions resolve against its own; the lookup
+// is built only when asked for.
+func packageDeclarationFileSets(pkg *packages.Package) func(*types.Package) (*token.FileSet, bool) {
+	var once sync.Once
+	var byTypes map[*types.Package]*token.FileSet
+	return func(declared *types.Package) (*token.FileSet, bool) {
+		once.Do(
+			func() {
+				byTypes = make(map[*types.Package]*token.FileSet)
+				packages.Visit(
+					[]*packages.Package{pkg},
+					nil,
+					func(visited *packages.Package) {
+						if visited.Fset != nil {
+							byTypes[visited.Types] = visited.Fset
+						}
+					},
+				)
+			},
+		)
+		fileSet, listed := byTypes[declared]
+		return fileSet, listed
 	}
 }
 

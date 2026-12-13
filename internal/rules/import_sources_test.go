@@ -2,6 +2,7 @@ package rules_test
 
 import (
 	"errors"
+	"go/token"
 	"go/types"
 	"reflect"
 	"testing"
@@ -117,5 +118,51 @@ func TestTypesContextImportResolution(t *testing.T) {
 	if imported, bound := ctx.ResolveImport("p", "example.com/dep");
 		!bound || imported != want || ctx.Sizes() != sizes {
 		t.Fatalf("ResolveImport = %v, %t, sizes %v", imported, bound, ctx.Sizes())
+	}
+}
+
+// TestTypesContextDeclarationFileSet answers DeclarationFileSet from the
+// load's file set of a listed package, from the analyzed package's for
+// any other package or without a lookup, and keeps the lookup across the
+// context's other copies (DEVELOP-7418).
+func TestTypesContextDeclarationFileSet(t *testing.T) {
+	t.Parallel()
+
+	var missing *rules.TypesContext
+	if missing.DeclarationFileSet(nil) != nil || missing.WithDeclarationFileSets(nil) != nil {
+		t.Fatal("a nil context has a declaration file set")
+	}
+	own, retained := token.NewFileSet(), token.NewFileSet()
+	listed := types.NewPackage("example.com/listed", "listed")
+	other := types.NewPackage("example.com/other", "other")
+	base := rules.NewTypesContext(
+		nil,
+		nil,
+		own,
+		"sample",
+		nil,
+		nil,
+		false,
+		rules.OptionSet{},
+		nil,
+	)
+	if base.DeclarationFileSet(listed) != own {
+		t.Fatal("a context without a lookup does not use the package's file set")
+	}
+	ctx := base.
+		WithDeclarationFileSets(
+			func(pkg *types.Package) (*token.FileSet, bool) {
+				return retained, pkg == listed
+			},
+		).
+		WithModulePath("example.com/sample").
+		WithImportPaths(nil).
+		WithImportSources(nil).
+		WithImportResolution(nil, nil)
+	if ctx.DeclarationFileSet(listed) != retained {
+		t.Fatal("a listed package does not use the load's file set")
+	}
+	if ctx.DeclarationFileSet(other) != own {
+		t.Fatal("an unlisted package does not use the package's file set")
 	}
 }
