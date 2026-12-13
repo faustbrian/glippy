@@ -638,17 +638,15 @@ func (s *server) handle(message rpcMessage) (bool, error) {
 			backend.SetWorkspaceFolders(slices.Clone(s.workspaceFolders))
 		}
 		// Which open go.mod files glippy check reaches follows the folders,
-		// so they are analyzed again as if they had changed.
-		var moduleFiles []string
+		// which the backend reads on each analysis, so an open go.mod only
+		// needs analyzing again; no file changed.
 		for _, open := range s.documents {
 			if filepath.Base(open.Path) == "go.mod" {
-				moduleFiles = append(moduleFiles, open.Path)
+				next, _ := s.firstOpenDocument()
+				return false, s.scheduleAnalysis(next, true)
 			}
 		}
-		sort.Strings(moduleFiles)
-		return false, s.applyWorkspaceChanges(
-			WorkspaceFileChanges{Paths: slices.Compact(moduleFiles)},
-		)
+		return false, nil
 	case "workspace/didChangeWatchedFiles":
 		var params didChangeWatchedFilesParams
 		if err := decodeParams(message.Params, &params); err != nil {

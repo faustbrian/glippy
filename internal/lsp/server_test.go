@@ -2465,7 +2465,7 @@ func (b *foldersWatchedWorkspaceBackend) AnalyzeWorkspace(
 
 // TestServeReanalyzesOpenGoModAfterWorkspaceFoldersChange covers a folder
 // change: whether check reaches an open go.mod follows the folders, so the
-// server reports the open go.mod files as changed and analyzes again.
+// server analyzes again, without reporting a changed file.
 func TestServeReanalyzesOpenGoModAfterWorkspaceFoldersChange(t *testing.T) {
 	t.Parallel()
 
@@ -2523,17 +2523,13 @@ func TestServeReanalyzesOpenGoModAfterWorkspaceFoldersChange(t *testing.T) {
 			},
 		},
 	)
-	select {
-	case changes := <-backend.changes:
-		if changes.InvalidateAll ||
-			!slices.Equal(changes.Paths, []string{"/project/go.mod"}) {
-			t.Fatalf("folder change reported %#v", changes)
-		}
-	case <-ctx.Done():
-		t.Fatal("timed out waiting for the go.mod change")
-	}
 	if count := receiveVersion(t, backend.analyses); count != 2 {
 		t.Fatalf("workspace analysis after the folder change = %d, want 2", count)
+	}
+	// The folders decide only which go.mod files check reaches, so no
+	// file is reported as changed and the typed caches stay.
+	if len(backend.changes) != 0 {
+		t.Fatalf("folder change reported file changes %#v", <-backend.changes)
 	}
 	writeLSPMessages(
 		t,
