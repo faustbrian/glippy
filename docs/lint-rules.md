@@ -24599,8 +24599,11 @@ None.
 - A tag whose value for the key is exactly "-" excludes the field from that encoder and is not
   reported; "-," names the field "-" and is reported. An unexported field that is not embedded is
   not reported, because the standard library and the common encoders do not write it; one written by
-  a tool that does, such as tinylib/msgp with -unexported, is a missed case. Test files are not
-  checked.
+  a tool that does, such as tinylib/msgp with -unexported, is a missed case. Under a json tag an
+  embedded field with an unexported name, which is the name of its type or alias, also a generic
+  alias instance, is not reported either, for its value or its map keys: encoding/json v1 ignores it
+  when its type, after removing one pointer, is not a struct, and v2 refuses to marshal it. Other
+  tags still report it, because encoding/xml writes it. Test files are not checked.
 - No fix is offered: whether to freeze the current numbers or switch to names depends on what is
   already stored.
 

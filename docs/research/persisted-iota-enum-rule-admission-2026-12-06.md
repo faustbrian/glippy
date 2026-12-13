@@ -370,3 +370,51 @@ the first name each fail the fixtures.
 A read-only run of persisted-iota-enum over the Golib modules and nine
 private application modules found 14 findings, the same as main, with
 no new or dropped finding.
+
+## 2026-12-13: Unexported Embedded Fields
+
+DEVELOP-7451. `check` skipped a tagged field with no exported name only
+when the field had names, so `type S struct { level "json:\"level\"" }`,
+which embeds the unexported iota type `level`, was reported as a json
+tag stored as a number. Neither JSON API writes that field. The v1
+encoder's `typeFields` skips an embedded field whose name is unexported
+when its type, after removing one pointer, is not a struct. The v2
+encoder's `makeStructFields` refuses an unexported field unless it is
+an embedded struct, so `Marshal` fails instead of writing a number.
+`encoding/xml` skips only unexported fields that are not embedded, so
+it writes the field as its number.
+
+The rule now leaves such a field out under the json key only. An
+embedded field's name is the name of its type or alias, after removing
+one pointer, so the check reads the identifier in the field's type
+expression. A qualified type from another package is always exported.
+The struct condition needs no code: the rule asks only about defined
+integer types, which are never structs.
+
+A new fixture embeds `level` and `*level` under a json tag, and an
+unexported alias of the exported `Kind` under a json tag; none are
+reported. It reports `level` under a tag with both json and xml keys as
+an xml finding, the exported `Kind` and `*Kind` and the imported
+`model.Status` under json tags, and the named field `Level level` under
+a json tag.
+
+Counterfactuals, each failing the fixture: dropping the guard; applying
+it to every key, which loses the xml finding; dropping the exported
+check; not removing the pointer; treating a qualified type as
+unexported; and applying it to fields with names.
+
+Review follow-up. The map-key branch did not call the guard, so an
+embedded alias of a map, `keys` for `map[level]string`, or `*keys`, was
+still reported for its keys. A generic alias instance, such as
+`lvl[int]` for `type lvl[T any] = level` or `*vec[level]` for
+`type vec[T any] = []T`, is an index expression rather than an
+identifier, so the guard missed it. Go 1.27.5 accepts each of these
+embeddings; both JSON APIs write `{}` for them, while `encoding/xml`
+writes `lvl[int]` and `*vec[level]` as numbers. The guard now also
+covers map keys under the json key and strips the type arguments after
+the pointer. New fixtures leave out `keys`, `*keys`, `lvl[int]`,
+`*vec[level]` and `pair[level, string]`, and report the exported
+`*Vec[level]` and, for its keys, `Pair[level, string]`.
+
+Counterfactuals, each failing the fixture: dropping the map-key guard,
+and not stripping an index or an index-list expression.
