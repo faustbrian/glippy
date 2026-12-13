@@ -1,6 +1,7 @@
 package cli
 
 import (
+	"bufio"
 	"slices"
 	"time"
 	"sync"
@@ -938,10 +939,11 @@ func TestLSPGoModListingCacheFollowsTheTree(t *testing.T) {
 	list(8, false)
 }
 
-// TestLSPGoModFixtureUsesTheNearestProjectRoot opens a go.mod in a fixture
-// below a folder whose check fails; it is checked from the nearest project
-// root above the fixture before its own directory.
-func TestLSPGoModFixtureUsesTheNearestProjectRoot(t *testing.T) {
+// TestLSPGoModFixtureIsCheckedFromItsOwnDirectory opens a go.mod in a
+// fixture below a folder whose check fails. go list ./... from a directory
+// above never reaches a nested go.mod, so only the fixture's own directory
+// is listed.
+func TestLSPGoModFixtureIsCheckedFromItsOwnDirectory(t *testing.T) {
 	t.Parallel()
 
 	root := t.TempDir()
@@ -972,7 +974,7 @@ func TestLSPGoModFixtureUsesTheNearestProjectRoot(t *testing.T) {
 			options analysis.PackageLoadOptions,
 		) ([]string, error) {
 			asked = append(asked, options.Dir)
-			if options.Dir == project {
+			if options.Dir == fixture {
 				return []string{goModPath}, nil
 			}
 			return nil, errors.New("listing failed")
@@ -983,8 +985,13 @@ func TestLSPGoModFixtureUsesTheNearestProjectRoot(t *testing.T) {
 	if err != nil || !checked {
 		t.Fatalf("checkedModuleFile() = %v, %v after listing %q", checked, err, asked)
 	}
-	if !slices.Contains(asked, project) || slices.Contains(asked, fixture) {
-		t.Fatalf("listed %q, want the project root %q before the fixture", asked, project)
+	if slices.Contains(asked, project) || !slices.Contains(asked, fixture) {
+		t.Fatalf(
+			"listed %q, want the fixture %q and not the project root %q",
+			asked,
+			fixture,
+			project,
+		)
 	}
 }
 
@@ -1212,4 +1219,37 @@ func TestLSPGoModListingCacheFollowsBuildConstraints(t *testing.T) {
 	list(1)
 	writeChangedCLIFile(t, path, "//go:build ignore\n\npackage flip\n\nfunc F() {}\n")
 	list(2)
+}
+
+// TestLSPGoHeaderSelection covers what the kept listing reads of a Go
+// file: its constraint lines before the package clause, after a byte order
+// mark too, and whether it imports "C"; nothing after the first
+// declaration.
+func TestLSPGoHeaderSelection(t *testing.T) {
+	t.Parallel()
+
+	for _, test := range
+		[]struct {
+			source string
+			want string
+		}{
+			{"package p\n", ""},
+			{"//go:build linux\n\npackage p\n", "//go:build linux"},
+			{"\uFEFF//go:build ignore\npackage p\n", "//go:build ignore"},
+			{"// +build tools\r\n\r\npackage p\r\n", "// +build tools"},
+			{"/* doc */\n//go:build a\npackage p\n", "//go:build a"},
+			{"package p\n\nimport \"C\"\n", "|cgo"},
+			{"package p\n\nimport (\n\t\"C\"\n\t\"os\"\n)\n", "|cgo"},
+			{"package p\n\nfunc f() {}\n\n// import \"C\"\nimport \"C\"\n", ""},
+		} {
+		got := lspGoHeaderSelection(bufio.NewScanner(strings.NewReader(test.source)))
+		if got != test.want {
+			t.Errorf(
+				"lspGoHeaderSelection(%q) = %q, want %q",
+				test.source,
+				got,
+				test.want,
+			)
+		}
+	}
 }
