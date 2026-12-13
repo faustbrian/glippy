@@ -648,3 +648,125 @@ assignments or declarations, or not checking that values and names line
 up, not treating a pointer method as taking the address, accepting a
 value receiver, a selection that is not a method, a value that does not
 hold the sink, or the sink itself.
+
+## 2026-12-13: Package-Level Sinks Aliased Elsewhere
+
+DEVELOP-7443 reported that `map-order-hash` searched only the outermost
+function that holds the loop for an address of the sink. A package-level
+buffer can be aliased outside that function:
+
+```go
+var buf bytes.Buffer
+
+var w = &buf
+
+func build(m map[string]string) [32]byte {
+	for k := range m {
+		buf.WriteString(k)
+	}
+	normalize()
+	return sha256.Sum256(buf.Bytes())
+}
+```
+
+`normalize` can reset `buf` through `w` before the digest, and the same
+holds for `w = &buf` in any other function of the package. When the
+sink's root is a package-level variable, every file of the package is
+now searched for its address, or that of a value that holds it, such as
+`&held` for the sink `held.log`, in package-level initializers and in
+every function, with the same writer exemption as before:
+`fmt.Fprint(&buf, ...)` only appends. If any is found, the loop is not
+reported. A local variable can only be aliased in its own function, so
+for a local sink only the outermost function is searched, as before.
+
+A package-level buffer can also be reset by name, with no address at
+all:
+
+```go
+func normalize() {
+	buf.Reset()
+	writeSorted(&buf, m)
+}
+```
+
+Every top-level declaration of the package that mentions the sink's
+root is therefore also searched for a `Reset` or `Truncate(0)` of the
+sink, or an assignment to the sink, or to a value that holds it such as
+`whole = state{}` for the sink `whole.log`, of a value not built from
+it. A function that only appends, as in `buf.WriteString(...)` or
+`x = append(x, ...)`, is not a reset. The outermost function that holds
+the loop is skipped, because the search after the loop already follows
+its resets in order, so a `Reset` before the loop does not hide the
+report. Whether the loop's function calls the resetting function is not
+checked: any reset elsewhere drops the candidate, which trades a
+possible missed report for no false one.
+
+The address search is the one DEVELOP-7437 extended, so a method with a
+pointer receiver on a value that holds the sink, such as
+`method.rebuild()` for the sink `method.log`, in any function of the
+package also drops the candidate.
+
+The declarations that mention each package-level variable are indexed
+once per package and shared by every candidate in it, so the package is
+walked once rather than once per candidate. A variable of another
+package can be aliased or reset in that package, which is not searched.
+
+### Fixtures
+
+Near misses: a package-level `var w = &shared`, `pointer = &later` in a
+function in another file, `_ = &held` in another file for the sink
+`held.log`, `cleared.Reset()` in another function, an assignment of
+`bytes.Buffer{}` to `replaced` in another function, and an assignment of
+`state{}` to `whole` there for the sink `whole.log`, and
+`method.rebuild()` in another function for the sink `method.log`.
+Positives: a package-level buffer whose address is taken only as the
+writer of `fmt.Fprint` in another file, a buffer and a `[]byte` that
+another function only appends to, a package-level buffer reset before
+the loop in the loop's own function, and a local buffer whose name
+another function's local `&local` shares.
+
+Each guard was reverted or narrowed in turn, and the fixtures failed
+every time: not searching the package, searching only the first file or
+all but the first, not searching for addresses or for resets, dropping
+`Reset`, dropping assignments, accepting only assignments to the sink
+itself, counting assignments built from the sink, searching the loop's
+own function for resets, indexing objects that are not variables, and
+indexing only one variable per declaration. Two guards only save work
+and do not fail a fixture: indexing only package-level variables, since
+a local appears only in its own function, which the search already
+covers, and listing each declaration once per variable, since a repeat
+only repeats the same search.
+
+## 2026-12-13: Promoted Fields And Embedded Paths
+
+DEVELOP-7450. A sink's path was built from the selected field alone, so
+`h.log`, for a `log` promoted from an embedded `Inner`, and
+`h.Inner.log` were different sinks. `h.Inner.rebuild()` then did not
+hold `h.log`, and a reset, write, address or package-level change
+spelled one way missed a sink spelled the other way. Each miss kept a
+candidate the search should have dropped, a false positive.
+
+The path now expands each field selection through the embedded fields
+its index implies, with the helper `selectedFields` that
+test-failure-omits-value already uses, so both spellings give the same
+path. An embedded pointer field such as `*Inner` is now on the path, so
+passing the holder by value, as in `keep(l)` for the sink `l.log`,
+passes on a value that reaches the sink through a pointer and drops the
+candidate as it already did for a named pointer field.
+
+### Fixtures
+
+Near misses: a reset through `h.Inner.rebuild()` for the sink `h.log`,
+also on an instantiated generic holder; a hash written as
+`h.Inner.sum` and reset in the loop as `h.sum`; `h.log.Reset()` after
+the loop for the sink written as `h.Inner.log`; `p := &h.Inner` before
+the loop for the sink `h.log`; a holder with an embedded `*Inner`
+passed by value; and a package-level `held.Inner.log.Reset()` in
+another function for the sink `held.log`. Positives: a sink written as
+`h.Inner.log` and digested as `h.log`, which the old path also missed,
+and a sink `h.log` while only the separate field `h.other` is rebuilt
+and reset.
+
+Reverting the expansion reports all seven candidates and misses the
+positive digested under the other spelling. Keeping the expansion but
+not reversing it, so the fields run inner to outer, reports six.

@@ -257,6 +257,59 @@ func checkHTTPResponseVariants(
 	)
 }
 
+func TestNilabilityFactsSkipBuildVariantSources(t *testing.T) {
+	t.Parallel()
+
+	runBuildVariantHelpers(
+		t,
+		"package fixture\nfunc Shared() *int { return Variant() }\n",
+		"",
+		"func Variant() *int { return nil }\nfunc Local() *int { return nil }\n" +
+			"func local() *int { return nil }\n",
+		checkNilabilityVariants,
+	)
+}
+
+func checkNilabilityVariants(
+	t *testing.T,
+	fixture buildVariantHelper,
+	function func(string) *types.Func,
+	package_ *packages.Package,
+) {
+	if fixture.cgo {
+		// SSA builds cgo's output, which no longer imports C.
+		return
+	}
+	facts := newNativeEffectFacts()
+	err := addNilabilityFacts(context.Background(), []*packages.Package{package_}, facts, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	clone := cloneNativeEffectFacts(facts)
+	_, shared := facts.Nilability(function("Shared"))
+	_, variant := facts.Nilability(function("Variant"))
+	_, local := facts.Nilability(function("Local"))
+	isVariant, withheld := clone.BuildVariant(function("Variant"))
+	exportedVariant, exportedWithheld := clone.BuildVariant(function("Local"))
+	localVariant, localWithheld := clone.BuildVariant(function("local"))
+	nilVariant, _ := (*nativeEffectFacts)(nil).BuildVariant(nil)
+	checkBuildVariantProbes(
+		t,
+		map[string][2]bool{
+			"Shared fact": {shared, true},
+			"Variant fact": {variant, !fixture.variant},
+			"Local fact": {local, !fixture.variant},
+			"Variant variant": {isVariant, fixture.variant},
+			"Variant withheld": {withheld, fixture.variant},
+			"Local variant": {exportedVariant, fixture.variant},
+			"Local withheld": {exportedWithheld, fixture.variant},
+			"local variant": {localVariant, fixture.variant},
+			"local withheld": {localWithheld, false},
+			"nil facts variant": {nilVariant, false},
+		},
+	)
+}
+
 func TestBuildVariantUsesKeepSameVariantCallers(t *testing.T) {
 	t.Parallel()
 

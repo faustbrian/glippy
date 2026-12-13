@@ -384,8 +384,38 @@ type TypesContext struct {
 	// the package.
 	declarationFileSet func(*types.Package) (*token.FileSet, bool)
 	sizes types.Sizes
+	// loadScope holds what every analyzed package of the load shares.
+	loadScope *LoadScope
+	// identifyImport returns the identity of the package the load lists
+	// under a path in the analyzed package's import closure.
+	identifyImport func(path string) (any, bool)
 	memoLock sync.Mutex
 	memo map[string]any
+}
+
+// LoadScope holds values that every analyzed package of one load shares,
+// such as the reduced type check of an imported package's sources. A run
+// makes one per load, so nothing in it outlives the load.
+type LoadScope struct {
+	lock sync.Mutex
+	memo map[any]any
+}
+
+// NewLoadScope returns an empty scope for one load.
+func NewLoadScope() *LoadScope {
+	return &LoadScope{memo: make(map[any]any)}
+}
+
+// memoized returns the value stored under key, building it once.
+func (s *LoadScope) memoized(key any, build func() any) any {
+	s.lock.Lock()
+	defer s.lock.Unlock()
+	if value, found := s.memo[key]; found {
+		return value
+	}
+	value := build()
+	s.memo[key] = value
+	return value
 }
 
 // PackageSyntax is one immutable package-level syntax view shared by every
@@ -1128,11 +1158,16 @@ type EffectFacts interface {
 	ReturnAliasesArgument(*types.Func, int, int) bool
 	CleanupManagedResult(*types.Func, int) bool
 	OwnedHTTPResponseResult(*types.Func, int) bool
+	NewExecCommandResult(*types.Func) bool
 	HTTPBodyEffect(*types.Func, int) HTTPBodyEffect
 	Pure(*types.Func) bool
 	Typedness(*types.Func) (TypednessSummary, bool)
 	Nilability(*types.Func) (nilability.Summary, bool)
 	NilabilityDeclared(*types.Func) (nilability.Declared, bool)
+	// BuildVariant reports whether a function is defined in a
+	// build-variant or cgo file, and whether its nilability summary is
+	// withheld from its callers.
+	BuildVariant(*types.Func) (variant bool, withheld bool)
 }
 
 // SSAContext binds one source function or package initializer to its shared SSA
@@ -1241,6 +1276,7 @@ func (n *NilabilityPackages) Package(pkg *ssa.Package) *nilability.Package {
 			known {
 			config.DeclaredField = fields.NilabilityField
 		}
+		config.BuildVariant = n.effects.BuildVariant
 	}
 	solved := nilability.NewPackage(pkg, config)
 	n.packages[pkg] = solved
@@ -1917,6 +1953,8 @@ func (c *TypesContext) WithModulePath(path string) *TypesContext {
 		resolveImport: c.resolveImport,
 		declarationFileSet: c.declarationFileSet,
 		sizes: c.sizes,
+		loadScope: c.loadScope,
+		identifyImport: c.identifyImport,
 	}
 }
 
@@ -1942,6 +1980,8 @@ func (c *TypesContext) WithImportPaths(lookup func(path string) ([]string, bool)
 		resolveImport: c.resolveImport,
 		declarationFileSet: c.declarationFileSet,
 		sizes: c.sizes,
+		loadScope: c.loadScope,
+		identifyImport: c.identifyImport,
 	}
 }
 
@@ -1985,6 +2025,25 @@ func (c *TypesContext) WithImportResolution(
 	copied := c.WithImportPaths(c.importPaths)
 	copied.resolveImport = resolve
 	copied.sizes = sizes
+	return copied
+}
+
+// WithLoadScope returns a copy of the context that shares scope with the
+// load's other analyzed packages and identifies, through identify, the
+// package the load lists under a path in the analyzed package's import
+// closure. Two paths share a value in scope only when identify gives the
+// same identity, so a test variant, which the load lists under its
+// package's path, does not share the package's value.
+func (c *TypesContext) WithLoadScope(
+	scope *LoadScope,
+	identify func(path string) (any, bool),
+) *TypesContext {
+	if c == nil {
+		return nil
+	}
+	copied := c.WithImportPaths(c.importPaths)
+	copied.loadScope = scope
+	copied.identifyImport = identify
 	return copied
 }
 
