@@ -906,6 +906,35 @@ func TestLSPGoModListingCacheFollowsTheTree(t *testing.T) {
 	)
 	list(4, false)
 	list(4, false)
+	// A changed nested go.mod, such as a fixed module path, lists again.
+	writeChangedCLIFile(
+		t,
+		filepath.Join(root, "nested", "go.mod"),
+		"module example.com/fixed\n\ngo 1.26.0\n",
+	)
+	list(5, false)
+	// A canceled listing is not kept.
+	ctx, cancel := context.WithCancel(context.Background())
+	writeChangedCLIFile(t, filepath.Join(root, "third.go"), "package tree\n")
+	backend.runMainModuleDiscovery = func(
+		ctx context.Context,
+		_ analysis.PackageLoadOptions,
+	) ([]string, error) {
+		listings++
+		cancel()
+		return nil, ctx.Err()
+	}
+	if _, _, err := backend.checkedModuleFiles(ctx, root); err == nil {
+		t.Fatal("a canceled listing succeeded")
+	}
+	backend.runMainModuleDiscovery = func(
+		ctx context.Context,
+		options analysis.PackageLoadOptions,
+	) ([]string, error) {
+		listings++
+		return analysis.DiscoverMainModuleFiles(ctx, options)
+	}
+	list(7, false)
 }
 
 // TestLSPGoModFixtureUsesTheNearestProjectRoot opens a go.mod in a fixture
@@ -955,5 +984,107 @@ func TestLSPGoModFixtureUsesTheNearestProjectRoot(t *testing.T) {
 	}
 	if !slices.Contains(asked, project) || slices.Contains(asked, fixture) {
 		t.Fatalf("listed %q, want the project root %q before the fixture", asked, project)
+	}
+}
+
+// TestLSPGoModAtAFolderRootStaysInTheFolder opens the go.mod at a workspace
+// folder's root whose check fails; the fallback never lists from a project
+// root above the folder.
+func TestLSPGoModAtAFolderRootStaysInTheFolder(t *testing.T) {
+	t.Parallel()
+
+	outer := t.TempDir()
+	if err := os.MkdirAll(filepath.Join(outer, ".git"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	folder := filepath.Join(outer, "service")
+	if err := os.MkdirAll(folder, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	goModPath := filepath.Join(folder, "go.mod")
+	writeChangedCLIFile(t, goModPath, "module example.com/service\n\ngo 1.26.0\n")
+	registry, err := rulecatalog.NewRegistry()
+	if err != nil {
+		t.Fatal(err)
+	}
+	var asked []string
+	backend := &lspBackend{
+		registry: registry,
+		runMainModuleDiscovery: func(
+			_ context.Context,
+			options analysis.PackageLoadOptions,
+		) ([]string, error) {
+			asked = append(asked, options.Dir)
+			return nil, errors.New("listing failed")
+		},
+	}
+	backend.SetWorkspaceFolders([]string{folder})
+	if _, checked, _ := backend.checkedModuleFile(context.Background(), goModPath); checked {
+		t.Fatal("a go.mod whose check fails is checked")
+	}
+	if slices.Contains(asked, outer) {
+		t.Fatalf("listed %q, which reaches above the folder %q", asked, folder)
+	}
+}
+
+// TestLSPPackageGroupKeyFollowsTheBaselineRoot adds a .git marker to a
+// go.work member without changing go.work; the member's package result is
+// keyed on the member's own baseline root afterwards, not reused.
+func TestLSPPackageGroupKeyFollowsTheBaselineRoot(t *testing.T) {
+	t.Parallel()
+
+	root := t.TempDir()
+	member := filepath.Join(root, "member")
+	if err := os.MkdirAll(member, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	writeChangedCLIFile(t, filepath.Join(root, "go.work"), "go 1.26.0\n\nuse ./member\n")
+	writeChangedCLIFile(
+		t,
+		filepath.Join(member, "go.mod"),
+		"module example.com/member\n\ngo 1.26.0\n",
+	)
+	sourcePath := filepath.Join(member, "member.go")
+	sourceText := "package member\n\nfunc Value() int { return 1 }\n"
+	writeChangedCLIFile(t, sourcePath, sourceText)
+	registry, err := rulecatalog.NewRegistry()
+	if err != nil {
+		t.Fatal(err)
+	}
+	backend := &lspBackend{registry: registry}
+	document := lsp.Document{
+		URI: "file://" + filepath.ToSlash(sourcePath),
+		Path: sourcePath,
+		Version: 1,
+		Text: []byte(sourceText),
+	}
+	baselineRoots := func() []string {
+		t.Helper()
+		results, err := backend.AnalyzeWorkspace(
+			context.Background(),
+			[]lsp.Document{document},
+		)
+		if err != nil || results[0].Err != nil {
+			t.Fatalf("AnalyzeWorkspace() = %+v, %v", results, err)
+		}
+		var roots []string
+		for key := range backend.workspace.entries {
+			roots = append(roots, key.baselineRoot)
+		}
+		slices.Sort(roots)
+		return roots
+	}
+	before := baselineRoots()
+	if err := os.MkdirAll(filepath.Join(member, ".git"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	after := baselineRoots()
+	if slices.Equal(before, after) || !slices.Contains(after, member) {
+		t.Fatalf(
+			"baseline roots %q then %q, want the member %q after its marker",
+			before,
+			after,
+			member,
+		)
 	}
 }

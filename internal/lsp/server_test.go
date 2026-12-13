@@ -2852,8 +2852,80 @@ func TestServeAnswersGoCodeActionsBeforeASlowGoModAnalysis(t *testing.T) {
 			},
 		},
 	)
-	if !output.waitContains(ctx, []byte(`"id":7`)) {
+	if !output.waitContains(ctx, []byte(`"id":7,"result"`)) {
 		t.Fatalf("the Go code action waited for the go.mod analysis: %s", output.bytes())
+	}
+	close(backend.release)
+	writeLSPMessages(
+		t,
+		writer,
+		map[string]any{"jsonrpc": "2.0", "id": 2, "method": "shutdown"},
+		map[string]any{"jsonrpc": "2.0", "method": "exit"},
+	)
+	if err := writer.Close(); err != nil {
+		t.Fatal(err)
+	}
+	if err := <-serveDone; err != nil {
+		t.Fatal(err)
+	}
+}
+
+// TestServeAnswersQueuedGoCodeActionsWhenTheGoPartPublishes queues a Go
+// document's code action before any analysis finished; it is answered once
+// the Go part publishes, while the go.mod part still runs.
+func TestServeAnswersQueuedGoCodeActionsWhenTheGoPartPublishes(t *testing.T) {
+	t.Parallel()
+
+	backend := &slowModuleBackend{
+		moduleStarted: make(chan struct{}),
+		release: make(chan struct{}),
+	}
+	reader, writer := io.Pipe()
+	defer reader.Close()
+	output := newWaitBuffer()
+	serveDone := make(chan error, 1)
+	ctx, cancel := context.WithTimeout(context.Background(), 5 * time.Second)
+	defer cancel()
+	go func() {
+		serveDone <- lsp.Serve(ctx, reader, output, backend)
+	}()
+	open := func(uri, text string) map[string]any {
+		return map[string]any{
+			"jsonrpc": "2.0",
+			"method": "textDocument/didOpen",
+			"params": map[string]any{
+				"textDocument": map[string]any{
+					"uri": uri,
+					"version": 1,
+					"text": text,
+				},
+			},
+		}
+	}
+	writeLSPMessages(
+		t,
+		writer,
+		map[string]any{"jsonrpc": "2.0", "id": 1, "method": "initialize"},
+		open("file:///project/go.mod", "module example.com/project\n"),
+		open("file:///project/source.go", "package sample\n"),
+		map[string]any{
+			"jsonrpc": "2.0",
+			"id": 8,
+			"method": "textDocument/codeAction",
+			"params": map[string]any{
+				"textDocument": map[string]any{"uri": "file:///project/source.go"},
+				"range": map[string]any{
+					"start": map[string]any{"line": 0, "character": 0},
+					"end": map[string]any{"line": 0, "character": 0},
+				},
+			},
+		},
+	)
+	if !output.waitContains(ctx, []byte(`"id":8,"result"`)) {
+		t.Fatalf(
+			"the queued Go code action waited for the go.mod analysis: %s",
+			output.bytes(),
+		)
 	}
 	close(backend.release)
 	writeLSPMessages(

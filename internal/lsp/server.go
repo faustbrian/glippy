@@ -353,6 +353,9 @@ type server struct {
 	backend Backend
 	documents map[string]Document
 	analyses map[string]Analysis
+	// published holds the documents the running cycle has published, with
+	// a result or an error.
+	published map[string]bool
 	requestMu sync.Mutex
 	requests map[string]context.CancelFunc
 	pendingCancellations map[string]struct{}
@@ -673,7 +676,7 @@ func (s *server) handle(message rpcMessage) (bool, error) {
 		// such as a Go document while a go.mod listing runs, is answered now.
 		var target codeActionParams
 		if s.analysisCancel != nil && decodeParams(message.Params, &target) == nil {
-			if _, published := s.analyses[target.TextDocument.URI]; published {
+			if s.published[target.TextDocument.URI] {
 				return false, s.handleCodeAction(message)
 			}
 		}
@@ -793,6 +796,7 @@ func (s *server) applyWorkspaceChanges(changes WorkspaceFileChanges) error {
 		s.analysisCancel()
 	}
 	clear(s.analyses)
+	clear(s.published)
 	if active {
 		s.queueWorkspaceChanges(changes)
 		return nil
@@ -844,6 +848,7 @@ func (s *server) scheduleAnalysis(document Document, debounce bool) error {
 	}
 	backend, workspaceSupported := s.backend.(WorkspaceBackend)
 	clear(s.analyses)
+	clear(s.published)
 	documents := make([]Document, 0, len(s.documents))
 	for _, open := range s.documents {
 		documents = append(documents, cloneDocument(open))
@@ -1186,6 +1191,10 @@ func (s *server) publishAnalysis(document Document, analysis Analysis, err error
 	if contextErr := s.ctx.Err(); contextErr != nil {
 		return contextErr
 	}
+	if s.published == nil {
+		s.published = make(map[string]bool)
+	}
+	s.published[document.URI] = true
 	if err != nil {
 		delete(s.analyses, document.URI)
 		return s.publishError(document, err)
