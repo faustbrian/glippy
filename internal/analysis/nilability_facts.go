@@ -87,7 +87,8 @@ func rootGlobalWrites(roots []*packages.Package, prefixes []string) []string {
 }
 
 // localGlobalIdentities keys, sorted and once each, the variables of the
-// local packages within prefixes, which the layers solve.
+// local packages within prefixes, other than test variants', which the
+// layers solve.
 func (f *nativeEffectFacts) localGlobalIdentities(
 	variables []*types.Var,
 	prefixes []string,
@@ -95,7 +96,10 @@ func (f *nativeEffectFacts) localGlobalIdentities(
 	encoder := new(objectpath.Encoder)
 	identities := make([]string, 0, len(variables))
 	for _, variable := range variables {
-		if !effectPathWithinModules(variable.Pkg().Path(), prefixes) {
+		// A test variant's variables are solved only inside that test
+		// build, never by the layers.
+		if !effectPathWithinModules(variable.Pkg().Path(), prefixes) ||
+			f.variantPrefix(variable.Pkg()) != "" {
 			continue
 		}
 		if identity, named := f.variantIdentity(variable, encoder); named {
