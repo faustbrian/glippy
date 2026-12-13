@@ -1537,10 +1537,24 @@ func (entry packageSessionEntry) reload(
 	// or a contracted function goes away. The reused facts never saw it,
 	// so they are checked again and a failure loads in full, where it
 	// fails as a cold run does (DEVELOP-7442).
+	ownersChanged := false
 	if options.LoadEffectFacts && options.Contracts.HasResolvedDeclarations() {
-		if _, err := contracts.Resolve(options.Contracts, effectTypePackages(packages_));
-			err != nil {
+		resolved, err := contracts.Resolve(options.Contracts, effectTypePackages(packages_))
+		if err != nil {
 			return PackageLoadResult{}, false, nil
+		}
+		// An edit can give a declared field another owner, as turning
+		// Alias into a copy of Config does, so a declaration covers
+		// fields it did not. Every declaration still resolves, but the
+		// layers' summaries were solved against the old owners
+		// (DEVELOP-7452).
+		for index, root := range packages_ {
+			if !slices.Equal(
+				resolved.FieldStates(entry.variants[index].root.Types),
+				resolved.FieldStates(root.Types),
+			) {
+				ownersChanged = true
+			}
 		}
 	}
 	effectFacts := cloneNativeEffectFacts(entry.effectFacts)
@@ -1549,7 +1563,7 @@ func (entry packageSessionEntry) reload(
 	// graph, never bound, such as a model's noreturn for a logger's Fatal,
 	// and a newly imported local package has no facts yet, so the facts
 	// are loaded again as a cold run loads them (DEVELOP-7380).
-	fullEffects := len(dependencyImports) > 0 || len(missingSet) > 0
+	fullEffects := len(dependencyImports) > 0 || len(missingSet) > 0 || ownersChanged
 	// The imports' summaries were solved against the roots' writes into
 	// other packages' variables, so an edit that changes those writes
 	// solves them again. The retained imports keep no syntax to solve,

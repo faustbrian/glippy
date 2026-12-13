@@ -1310,6 +1310,39 @@ func (r Resolved) Field(field *types.Var) (FieldState, bool) {
 	return 0, false
 }
 
+// FieldStates lists, in order, each field of the package's named struct
+// types that a declaration covers, as "Owner.field=state". A declaration
+// covers every owner of its field, so an edit that gives a field another
+// owner, such as turning type Alias into a copy of Config, changes the
+// list even though every declaration still resolves.
+func (r Resolved) FieldStates(package_ *types.Package) []string {
+	if package_ == nil || !r.fieldPaths[package_.Path()] {
+		return nil
+	}
+	var states []string
+	scope := package_.Scope()
+	for _, name := range scope.Names() {
+		typeName, isType := scope.Lookup(name).(*types.TypeName)
+		if !isType {
+			continue
+		}
+		structure, isStruct := typeName.Type().Underlying().(*types.Struct)
+		if !isStruct {
+			continue
+		}
+		for index := range structure.NumFields() {
+			field := structure.Field(index)
+			if state, declared := r.Field(field); declared {
+				states = append(
+					states,
+					fmt.Sprintf("%s.%s=%d", name, field.Name(), state),
+				)
+			}
+		}
+	}
+	return states
+}
+
 // fieldOwners lists, in name order, the package's named struct types that
 // own field.
 func fieldOwners(package_ *types.Package, field *types.Var) []string {

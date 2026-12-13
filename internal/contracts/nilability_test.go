@@ -2,6 +2,8 @@ package contracts
 
 import (
 	"bytes"
+	"go/ast"
+	"go/parser"
 	"go/token"
 	"go/types"
 	"reflect"
@@ -1527,5 +1529,61 @@ func TestResolvedMergeKeepsFieldDeclarations(t *testing.T) {
 	}
 	if state, found := roots.Merge(layer).Field(next); !found || state != FieldNilable {
 		t.Errorf("merged Field(Next) = %v, %t, want nilable", state, found)
+	}
+}
+
+func TestFieldStatesFollowFieldOwners(t *testing.T) {
+	t.Parallel()
+
+	set, err := ParseFiles(
+		[]File{
+			{
+				Path: "c.toml",
+				Bytes: []byte(
+					"version = 1\n[[fields]]\nsymbol = \"example.com/project/config.Alias.Next\"\nstate = \"non-nil\"\n",
+				),
+			},
+		},
+	)
+	if err != nil {
+		t.Fatal(err)
+	}
+	check := func(source string) *types.Package {
+		t.Helper()
+		fileSet := token.NewFileSet()
+		file, err := parser.ParseFile(fileSet, "config.go", source, 0)
+		if err != nil {
+			t.Fatal(err)
+		}
+		checked, err := (&types.Config{}).Check(
+			"example.com/project/config",
+			fileSet,
+			[]*ast.File{file},
+			nil,
+		)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return checked
+	}
+	common := "package config\ntype Config struct{ Next *Config }\ntype ID int\nvar Default Config\n"
+	separate := check(common + "type Alias struct{ Next *Config }\n")
+	copied := check(common + "type Alias Config\n")
+	resolved, err := Resolve(set, []*types.Package{separate})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := resolved.FieldStates(separate);
+		len(got) != 1 || !strings.HasPrefix(got[0], "Alias.Next=") {
+		t.Errorf("separate owners = %v, want only Alias.Next", got)
+	}
+	// Alias now shares Config's struct, so the declaration covers both.
+	if got := resolved.FieldStates(copied);
+		len(got) != 2 || !strings.HasPrefix(got[1], "Config.Next=") {
+		t.Errorf("shared owners = %v, want Alias.Next and Config.Next", got)
+	}
+	if resolved.FieldStates(nil) != nil ||
+		resolved.FieldStates(types.NewPackage("example.com/other", "other")) != nil {
+		t.Error("a package without declarations lists field states")
 	}
 }
