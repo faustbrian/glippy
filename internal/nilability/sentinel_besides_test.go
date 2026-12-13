@@ -394,3 +394,32 @@ func TestInferredSentinelBesidesBound(t *testing.T) {
 		t.Errorf("NewFact: %v", err)
 	}
 }
+
+// TestDeclaredBesidesBound checks that a full list of declared relations
+// beside an inferred one keeps every declared relation and still makes a
+// fact (DEVELOP-7123).
+func TestDeclaredBesidesBound(t *testing.T) {
+	declared := make([]Beside, 0, maxFactBesides)
+	for index := range maxFactBesides {
+		declared = append(
+			declared,
+			Beside{
+				Result: 0,
+				Error: 1,
+				Sentinel: fmt.Sprintf("example.com/p.Err%02d", index),
+			},
+		)
+	}
+	inferred := Beside{Result: 0, Error: 1, Sentinel: "example.com/p.ErrAAA"}
+	base := Summary{
+		Results: []Result{{State: ResultNilWithError, Guards: 1 << 1}, {}},
+		Besides: []Beside{inferred},
+	}
+	summary := Declared{Besides: declared}.apply(base)
+	if !slices.Equal(summary.Besides, declared) {
+		t.Errorf("besides = %v, want the %d declared ones", summary.Besides, len(declared))
+	}
+	if _, err := NewFact(summary); err != nil {
+		t.Errorf("NewFact: %v", err)
+	}
+}
