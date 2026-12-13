@@ -1673,8 +1673,6 @@ None.
 - A replace or exclude directive does not change whether a module is required.
 - Only the go.mod file of a main module that owns an analyzed package is checked; go.work files are
   not.
-- glippy lsp checks every open go.mod file as its module's go.mod, including one that glippy check
-  would not reach.
 - Diagnostics offer no fixes.
 
 ### Example: Require the shared telemetry module
@@ -1744,8 +1742,6 @@ None.
 - A replace directive does not change which module a requirement names.
 - Only the go.mod file of a main module that owns an analyzed package is checked; go.work files are
   not.
-- glippy lsp checks every open go.mod file as its module's go.mod, including one that glippy check
-  would not reach.
 - Diagnostics offer no fixes.
 
 ### Example: Drop the requirement of a denied module

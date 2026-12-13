@@ -66,8 +66,6 @@ var nativeLimitations = []string{
 // properties of the go.mod source.
 var moduleFileLimitations = []string{
 	"Only the go.mod file of a main module that owns an analyzed package is checked; go.work files are not.",
-	"glippy lsp checks every open go.mod file as its module's go.mod, including one " +
-		"that glippy check would not reach.",
 	"Diagnostics offer no fixes.",
 }
 
