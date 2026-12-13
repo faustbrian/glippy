@@ -335,9 +335,15 @@ a composite element, a range operand and a discard. Any other use, such
 as a method value, a copy into an interface or another variable, a
 conversion, a dereference, an increment or the receiver's address, may
 end the receiver under another name, so the summary becomes a transfer.
-An unknown summary would not do, because the obligation rules read one
-as no effect and would still report a caller whose receiver is closed.
-A transfer only hides reports. The active schema becomes 37 and the
+It keeps a summary that ends the receiver itself on every path, as in
+`c.once.Do(c.cancel); return c.Close()`, unless a use may rebind the
+receiver first. An assignment or the explicit address already makes the
+walk ambiguous; a range or increment target and a pointer-receiver
+method selected on a value receiver count as rebinding. An unknown
+summary would not do, because the obligation rules read one as no
+effect. A cleanup callback now manages a value when it hands the value
+off as well as when it closes it, since a managed result only hides
+`resource-not-closed` reports. The active schema becomes 37 and the
 cache component `native-effects-v37`.
 
 ## Alternatives

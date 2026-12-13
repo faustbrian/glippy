@@ -990,15 +990,14 @@ func use(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(result.Files) != 1 || len(result.Files[0].Diagnostics) != 9 {
+	// A cleanup that closes the receiver in a goroutine, through an alias,
+	// after reassigning it or after taking its address hands it off, which
+	// manages it.
+	if len(result.Files) != 1 || len(result.Files[0].Diagnostics) != 5 {
 		t.Fatalf("receiver cleanup diagnostics = %#v", result)
 	}
 	want := map[int]string{
 		strings.Index(input, "conditional := conditionalUnmanaged"): "conditional",
-		strings.Index(input, "asynchronous := asynchronousUnmanaged"): "asynchronous",
-		strings.Index(input, "aliased := aliasedUnmanaged"): "aliased",
-		strings.Index(input, "reassigned := reassignedUnmanaged"): "reassigned",
-		strings.Index(input, "escaped := escapedUnmanaged"): "escaped",
 		strings.Index(input, "observed := observedUnmanaged"): "observed",
 		strings.Index(input, "earlyReturn := earlyReturnUnmanaged"): "earlyReturn",
 		strings.Index(input, "dynamic := dynamicUnmanaged"): "dynamic",

@@ -155,6 +155,13 @@ func closeReset(closers closerList) {
 	closers.reset()
 	for _, closer := range closers { _ = closer.Close() }
 }
+type naturalList []io.Closer
+
+func (list *naturalList) reset() { *list = nil }
+func closeNaturalReset(closers naturalList) {
+	closers.reset()
+	for _, closer := range closers { _ = closer.Close() }
+}
 func closeResetValue(closers closerList) {
 	reset := closers.reset
 	reset()
@@ -204,6 +211,7 @@ func inspect() {
 	rangeFunc(nil)
 	closeReset(nil)
 	closeResetValue(nil)
+	closeNaturalReset(nil)
 	closeOverwriting(nil, nil)
 	closeArrayWriting(nil, [2]io.Closer{})
 }
@@ -267,6 +275,12 @@ func inspect() {
 		if !summary.GuaranteesAny(kind) || summary.Kinds != kind {
 			t.Errorf("%s summary = %#v, want every element ended", name, summary)
 		}
+	}
+	// A reset that writes through its receiver hands the list off.
+	if summary := summaries["closeNaturalReset"];
+		!summary.GuaranteesAny(rules.ParameterEffectTransfer) ||
+			summary.Kinds != rules.ParameterEffectTransfer {
+		t.Errorf("closeNaturalReset summary = %#v, want a hand-off", summary)
 	}
 	for _, name := range []string{"readAll", "countAll"} {
 		if summary := summaries[name]; !summary.Known || summary.Kinds != 0 {

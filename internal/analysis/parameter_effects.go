@@ -243,44 +243,80 @@ func (a *parameterEffectAnalysis) buildReceiver(
 		definition.receiverStarted = false
 	}()
 
+	// A use off the allowlist may end the receiver under another name, so
+	// the receiver is handed off: callers read an unknown receiver summary
+	// as no effect at all. A summary that ends the receiver itself on every
+	// path stays true whatever other names it has, unless one of those
+	// uses may rebind it first.
 	receiver := definition.signature.Recv()
-	definition.receiver = rules.ParameterEffectSummary{
-		Known: true,
-		Always: true,
-		Kinds: rules.ParameterEffectTransfer,
-		GuaranteedKinds: rules.ParameterEffectTransfer,
-	}
-	if receiverUsesFollowed(definition.info, definition.body, receiver) {
-		definition.receiver = a.summarizeParameter(
-			a.graphFor(definition),
-			definition.info,
-			receiver,
-			true,
-		)
+	definition.receiver = a.summarizeParameter(
+		a.graphFor(definition),
+		definition.info,
+		receiver,
+		true,
+	)
+	followed, rebinds := receiverUses(definition.info, definition.body, receiver)
+	if !followed && (rebinds || !definition.receiver.GuaranteesAny(receiverEndingEffects)) {
+		definition.receiver = handOffSummary()
 	}
 	definition.receiverBuilt = true
 	return definition.receiver
 }
 
-// receiverUsesFollowed reports whether every use of a receiver is one the
-// summary follows. Any other use, such as a method value,
-// a copy into an interface or another variable, or its address, may end
-// the receiver under another name, so the receiver is handed off: callers
-// read an unknown receiver summary as no effect at all.
-func receiverUsesFollowed(info *types.Info, body *ast.BlockStmt, receiver types.Object) bool {
-	followed := true
+// receiverEndingEffects are the effects that end a receiver itself.
+const receiverEndingEffects = rules.ParameterEffectClose |
+	rules.ParameterEffectTransactionComplete |
+	rules.ParameterEffectCancelInvoke |
+	rules.ParameterEffectRelease
+
+// handOffSummary is the summary of a value handed off on every path.
+func handOffSummary() rules.ParameterEffectSummary {
+	return rules.ParameterEffectSummary{
+		Known: true,
+		Always: true,
+		Kinds: rules.ParameterEffectTransfer,
+		GuaranteedKinds: rules.ParameterEffectTransfer,
+	}
+}
+
+// receiverUses reports whether every use of a receiver is one the summary
+// follows, and whether any use may rebind it.
+func receiverUses(info *types.Info, body *ast.BlockStmt, receiver types.Object) (bool, bool) {
+	followed, rebinds := true, false
 	ast.PreorderStack(
 		body,
 		nil,
 		func(node ast.Node, stack []ast.Node) bool {
 			if identifier, ok := node.(*ast.Ident);
 				ok && info.Uses[identifier] == receiver {
-				followed = receiverUseFollowed(info, identifier, stack)
+				followed = receiverUseFollowed(info, identifier, stack) && followed
+				rebinds = rebinds || receiverUseRebinds(info, identifier, stack)
 			}
-			return followed
+			return true
 		},
 	)
-	return followed
+	return followed, rebinds
+}
+
+// receiverUseRebinds reports whether a use may give the receiver variable
+// another value where the receiver walk does not see it: as a range or
+// increment target, or through a pointer-receiver method that takes its
+// address implicitly. The walk already makes an assignment to the receiver
+// or its explicit address ambiguous on any path before the end.
+func receiverUseRebinds(info *types.Info, identifier *ast.Ident, stack []ast.Node) bool {
+	child, parent, _ := unparenthesizedParent(identifier, stack)
+	switch parent := parent.(type) {
+	case *ast.RangeStmt:
+		return child != parent.X
+	case *ast.IncDecStmt:
+		return true
+	case *ast.SelectorExpr:
+		selection := info.Selections[parent]
+		return selection.Kind() == types.MethodVal &&
+			!isPointer(info.TypeOf(identifier)) &&
+			pointerReceiverMethod(selection.Obj())
+	}
+	return false
 }
 
 // receiverUseFollowed accepts a field read, a method call that cannot take

@@ -29,7 +29,10 @@ func TestRunControlFlowHandsOffReceiversUsedOffTheAllowlist(t *testing.T) {
 		filepath.Join(root, "project.go"),
 		`package project
 
-import "io"
+import (
+	"io"
+	"sync"
+)
 
 type resource struct{ count int }
 
@@ -132,13 +135,47 @@ func (number counter) ShutdownReset() error {
 	number.reset()
 	return number.Close()
 }
+func (number counter) ShutdownAliased() error {
+	closeIt := number.Close
+	_ = closeIt
+	return number.Close()
+}
+
+type service struct{ stopOnce sync.Once }
+
+func (*service) cancel() {}
+func (*service) Close() error { return nil }
+
+// Stop hands its cancel method on, but still closes itself on every path.
+func (current *service) Stop() error {
+	current.stopOnce.Do(current.cancel)
+	return current.Close()
+}
+
+// StopRebound ranges into its receiver before closing it, so the value
+// closed may be another.
+func (current *service) StopRebound(others []*service) error {
+	current.stopOnce.Do(current.cancel)
+	for _, current = range others {}
+	return current.Close()
+}
+
 func (number counter) ShutdownNext() error {
 	number++
 	return number.Close()
 }
 func (number counter) ShutdownAdded() error { return (number + 1).Close() }
 
-func inspect(value *resource, number counter, list closers, invoke cancel) {
+func inspect(
+	value *resource,
+	number counter,
+	list closers,
+	invoke cancel,
+	current *service,
+) {
+	number.ShutdownAliased()
+	current.Stop()
+	current.StopRebound(nil)
 	value.ViaMethodArgument()
 	value.KeepReturned(false)
 	value.KeepSent(false, nil)
@@ -227,6 +264,8 @@ func inspect(value *resource, number counter, list closers, invoke cancel) {
 			"ShutdownParenthesized",
 			"ShutdownDiscarding",
 			"ShutdownValue",
+			"ShutdownAliased",
+			"Stop",
 			"ViaParenthesizedMethodValue",
 			"CloseAll",
 		},
@@ -251,6 +290,7 @@ func inspect(value *resource, number counter, list closers, invoke cancel) {
 			"ShutdownReset",
 			"ShutdownNext",
 			"ShutdownAdded",
+			"StopRebound",
 		},
 		rules.ParameterEffectTransfer,
 		"a hand-off",

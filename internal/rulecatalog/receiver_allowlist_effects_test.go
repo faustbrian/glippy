@@ -30,7 +30,10 @@ func TestResourceRulesFollowReceiversClosedUnderAnotherName(t *testing.T) {
 		filepath.Join(root, "helper", "helper.go"),
 		`package helper
 
-import "io"
+import (
+	"io"
+	"sync"
+)
 
 type Resource struct{ count int }
 
@@ -43,6 +46,22 @@ func (value *Resource) ShutdownViaMethodValue() error {
 	closeIt := value.Close
 	return closeIt()
 }
+var parked = make(chan *Resource, 1)
+
+// Park hands a resource to a pool that closes it later.
+func Park(resource *Resource) { parked <- resource }
+
+type Service struct{ stopOnce sync.Once }
+
+func NewService() (*Service, error) { return &Service{}, nil }
+func (*Service) cancel() {}
+func (*Service) Close() error { return nil }
+func (service *Service) Read() (int, error) { return 0, nil }
+func (service *Service) Stop() error {
+	service.stopOnce.Do(service.cancel)
+	return service.Close()
+}
+
 func (value *Resource) ShutdownViaInterface() error {
 	var closer io.Closer = value
 	return closer.Close()
@@ -52,7 +71,42 @@ func (value *Resource) ShutdownViaInterface() error {
 	path := filepath.Join(root, "sample.go")
 	sample := `package sample
 
-import "example.com/receivers/helper"
+import (
+	"testing"
+
+	"example.com/receivers/helper"
+)
+
+func startService(t *testing.T) *helper.Service {
+	service, _ := helper.NewService()
+	t.Cleanup(func() { _ = service.Stop() })
+	return service
+}
+
+func useService(t *testing.T) error {
+	service := startService(t)
+	_, err := service.Read()
+	return err
+}
+
+func openParked(t *testing.T) *helper.Resource {
+	resource, _ := helper.Open()
+	t.Cleanup(func() { helper.Park(resource) })
+	return resource
+}
+
+func useParked(t *testing.T) int {
+	resource := openParked(t)
+	return resource.Count()
+}
+
+func readAfterStop() error {
+	service, err := helper.NewService()
+	if err != nil { return err }
+	_ = service.Stop()
+	_, err = service.Read() // want resource-used-after-close
+	return err
+}
 
 func shutdown() error {
 	value, err := helper.Open()
