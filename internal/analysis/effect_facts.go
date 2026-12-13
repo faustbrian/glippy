@@ -1619,6 +1619,16 @@ func solveNativeEffectLayers(
 		groupRoots = roots
 	}
 	groups := effectHeightGroups(groupRoots, layers)
+	// A session rebuild solves a few fresh packages; one group, as the
+	// rebuild solved them before, builds one SSA program instead of one
+	// per height, and the analyses order their packages themselves.
+	if rootsCoverLayers && len(groups) > 1 {
+		var all []*packages.Package
+		for _, group := range groups {
+			all = append(all, group...)
+		}
+		groups = [][]*packages.Package{all}
+	}
 	var solveNilability map[*packages.Package]bool
 	if options.LoadNilabilityFacts {
 		var err error
