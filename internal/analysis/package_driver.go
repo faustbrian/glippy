@@ -37,6 +37,11 @@ type PackageResult struct {
 	DirectoryReads map[string]map[string]cache.Digest
 }
 
+// afterRunListingKey keys a hook that only tests set, which runs between a
+// run's listing and its package load, where a root can appear that the
+// listing did not see.
+type afterRunListingKey struct{}
+
 // RunPackages resolves a typed rule plan, loads its maximum prerequisite once,
 // and combines syntax, types, CFG, and SSA diagnostics before suppressing.
 func RunPackages(
@@ -236,6 +241,9 @@ func RunPackages(
 			loadOptions.effectPrefixes = slices.Clone(runCache.effectPrefixes)
 			partial = true
 		}
+	}
+	if hook, ok := ctx.Value(afterRunListingKey{}).(func()); ok {
+		hook()
 	}
 	statistics := statisticsFromContext(ctx)
 	loadStarted := beginStatisticsMeasurement(statistics)
