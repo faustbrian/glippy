@@ -1600,7 +1600,7 @@ func lintOptionsForSelection(
 	if len(targets) != 0 {
 		loaded.Analysis.Targets = slices.Clone(targets)
 	}
-	pathRoot := selection.Root
+	pathRoot := selection.PolicyRoot()
 	if pathRoot == "" && selection.Path != "" {
 		pathRoot = filepath.Dir(selection.Path)
 	}

@@ -3,8 +3,11 @@ package analysis_test
 import (
 	"context"
 	"go/ast"
+	"go/types"
+	"os"
 	"path/filepath"
 	"reflect"
+	"runtime"
 	"sort"
 	"strings"
 	"sync"
@@ -17,7 +20,7 @@ import (
 // TestRunTypesGivesImportSourcesToRulesThatReadThem runs two rules over a
 // module where q imports p and p's external test imports the p [p.test]
 // variant: only the rule that declares ReadsImportSource gets p's sources,
-// with the test variant's files, the captured or on-disk text, and an
+// import resolution and type sizes, with the test variant's files, the captured or on-disk text, and an
 // overlay's text in place of the disk's.
 func TestRunTypesGivesImportSourcesToRulesThatReadThem(t *testing.T) {
 	t.Parallel()
@@ -39,6 +42,7 @@ func TestRunTypesGivesImportSourcesToRulesThatReadThem(t *testing.T) {
 		[]struct {
 			pattern string
 			overlay map[string][]byte
+			goarch string
 			want map[string]string
 		}{
 			{
@@ -57,13 +61,19 @@ func TestRunTypesGivesImportSourcesToRulesThatReadThem(t *testing.T) {
 				overlay: map[string][]byte{p: []byte(overlaid)},
 				want: map[string]string{"example.com/m/q": "p.go: P is overlaid."},
 			},
+			{
+				pattern: "./q",
+				goarch: "386",
+				want: map[string]string{"example.com/m/q": "p.go: P is on disk."},
+			},
 		} {
-		got := importSourcesSeen(t, root, test.pattern, test.overlay)
+		got := importSourcesSeen(t, root, test.pattern, test.overlay, test.goarch)
 		if !reflect.DeepEqual(got, test.want) {
 			t.Errorf(
-				"%s with overlay %t: sources = %q, want %q",
+				"%s with overlay %t on %q: sources = %q, want %q",
 				test.pattern,
 				test.overlay != nil,
+				test.goarch,
 				got,
 				test.want,
 			)
@@ -73,23 +83,29 @@ func TestRunTypesGivesImportSourcesToRulesThatReadThem(t *testing.T) {
 
 // importSourcesSeen runs a rule that reads example.com/m/p's sources and one
 // that does not, and renders what the reader saw by analyzed package: the
-// file names, then p.go's doc comment.
+// file names, then p.go's doc comment. A goarch loads for linux on that
+// architecture. The reader also requires the analyzed package's import of
+// p to resolve to p and the target's int size.
 func importSourcesSeen(
 	t *testing.T,
 	root, pattern string,
 	overlay map[string][]byte,
+	goarch string,
 ) map[string]string {
 	t.Helper()
-	loaded, err := analysis.LoadPackages(
-		context.Background(),
-		analysis.PackageLoadOptions{
-			Dir: root,
-			Patterns: []string{pattern},
-			Requirement: rules.RequireTypes,
-			Tests: true,
-			Overlay: overlay,
-		},
-	)
+	options := analysis.PackageLoadOptions{
+		Dir: root,
+		Patterns: []string{pattern},
+		Requirement: rules.RequireTypes,
+		Tests: true,
+		Overlay: overlay,
+	}
+	intSize := types.SizesFor("gc", runtime.GOARCH).Sizeof(types.Typ[types.Int])
+	if goarch != "" {
+		options.Env = append(os.Environ(), "CGO_ENABLED=0")
+		options.GOOS, options.GOARCH, intSize = "linux", goarch, 4
+	}
+	loaded, err := analysis.LoadPackages(context.Background(), options)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -103,6 +119,24 @@ func importSourcesSeen(
 			sources, listed, err := ctx.ImportSources("example.com/m/p")
 			if err != nil || !listed || ctx.Package().Path() == "example.com/m/p" {
 				return nil, err
+			}
+			want := rules.ImportedPackage{Path: "example.com/m/p", Name: "p"}
+			imported, bound := ctx.ResolveImport(
+				ctx.Package().Path(),
+				"example.com/m/p",
+			)
+			if !bound ||
+				imported != want ||
+				ctx.Sizes() == nil ||
+				ctx.Sizes().Sizeof(types.Typ[types.Int]) != intSize {
+				t.Errorf(
+					"%s: ResolveImport = %v, %t, sizes %v, want int size %d",
+					ctx.PackageID(),
+					imported,
+					bound,
+					ctx.Sizes(),
+					intSize,
+				)
 			}
 			names := make([]string, 0, len(sources))
 			comment := ""
@@ -126,9 +160,11 @@ func importSourcesSeen(
 	other := typesRule{
 		metadata: typesMetadata("import-ignorer", rules.NodeFile),
 		run: func(ctx *rules.TypesContext, _ ast.Node) ([]rules.Finding, error) {
-			if _, listed, _ := ctx.ImportSources("example.com/m/p"); listed {
+			_, listed, _ := ctx.ImportSources("example.com/m/p")
+			_, bound := ctx.ResolveImport("example.com/m/q", "example.com/m/p")
+			if listed || bound || ctx.Sizes() != nil {
 				t.Errorf(
-					"%s: a rule without ReadsImportSource got import sources",
+					"%s: a rule without ReadsImportSource got import sources or resolution",
 					ctx.PackageID(),
 				)
 			}
