@@ -844,8 +844,8 @@ func TestLSPGoModListingDoesNotHoldTheWorkspaceLock(t *testing.T) {
 }
 
 // TestLSPGoModListingCacheFollowsTheTree covers the kept listing of a folder:
-// a failed listing is kept like a result, and a new Go file or a nested
-// go.mod lists again without a watched-file event.
+// a failed listing is not kept, and a new Go file or a nested go.mod lists
+// again without a watched-file event.
 func TestLSPGoModListingCacheFollowsTheTree(t *testing.T) {
 	t.Parallel()
 
@@ -889,30 +889,31 @@ func TestLSPGoModListingCacheFollowsTheTree(t *testing.T) {
 			)
 		}
 	}
+	// A failed listing is not kept, so the next cycle lists again.
 	list(1, true)
-	list(1, true)
+	list(2, true)
 	failing = false
 	writeChangedCLIFile(t, filepath.Join(root, "other.go"), "package tree\n")
-	list(2, false)
-	list(2, false)
+	list(3, false)
+	list(3, false)
 	if err := os.MkdirAll(filepath.Join(root, "nested"), 0o755); err != nil {
 		t.Fatal(err)
 	}
-	list(3, false)
+	list(4, false)
 	writeChangedCLIFile(
 		t,
 		filepath.Join(root, "nested", "go.mod"),
 		"module example.com/nested\n\ngo 1.26.0\n",
 	)
-	list(4, false)
-	list(4, false)
+	list(5, false)
+	list(5, false)
 	// A changed nested go.mod, such as a fixed module path, lists again.
 	writeChangedCLIFile(
 		t,
 		filepath.Join(root, "nested", "go.mod"),
 		"module example.com/fixed\n\ngo 1.26.0\n",
 	)
-	list(5, false)
+	list(6, false)
 	// A canceled listing is not kept.
 	ctx, cancel := context.WithCancel(context.Background())
 	writeChangedCLIFile(t, filepath.Join(root, "third.go"), "package tree\n")
@@ -934,7 +935,7 @@ func TestLSPGoModListingCacheFollowsTheTree(t *testing.T) {
 		listings++
 		return analysis.DiscoverMainModuleFiles(ctx, options)
 	}
-	list(7, false)
+	list(8, false)
 }
 
 // TestLSPGoModFixtureUsesTheNearestProjectRoot opens a go.mod in a fixture
@@ -1087,4 +1088,72 @@ func TestLSPPackageGroupKeyFollowsTheBaselineRoot(t *testing.T) {
 			member,
 		)
 	}
+}
+
+// TestLSPGoModListingCacheFollowsWorkspaceMembers adds a Go file inside a
+// go.work member; the kept listing of the workspace lists again.
+func TestLSPGoModListingCacheFollowsWorkspaceMembers(t *testing.T) {
+	t.Parallel()
+
+	root := t.TempDir()
+	tools := filepath.Join(root, "tools")
+	if err := os.MkdirAll(filepath.Join(tools, "cmd", "x"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	writeChangedCLIFile(
+		t,
+		filepath.Join(root, "go.mod"),
+		"module example.com/work\n\ngo 1.26.0\n",
+	)
+	writeChangedCLIFile(
+		t,
+		filepath.Join(root, "go.work"),
+		"go 1.26.0\n\nuse (\n\t.\n\t./tools\n)\n",
+	)
+	writeChangedCLIFile(t, filepath.Join(root, "work.go"), "package work\n")
+	writeChangedCLIFile(
+		t,
+		filepath.Join(tools, "go.mod"),
+		"module example.com/tools\n\ngo 1.26.0\n",
+	)
+	writeChangedCLIFile(
+		t,
+		filepath.Join(root, ".glippy.toml"),
+		lspModuleFileSelectionConfiguration,
+	)
+	registry, err := rulecatalog.NewRegistry()
+	if err != nil {
+		t.Fatal(err)
+	}
+	listings := 0
+	backend := &lspBackend{
+		registry: registry,
+		runMainModuleDiscovery: func(
+			ctx context.Context,
+			options analysis.PackageLoadOptions,
+		) ([]string, error) {
+			listings++
+			return analysis.DiscoverMainModuleFiles(ctx, options)
+		},
+	}
+	list := func(want int) {
+		t.Helper()
+		if _, _, err := backend.checkedModuleFiles(context.Background(), root);
+			err != nil || listings != want {
+			t.Fatalf(
+				"checkedModuleFiles() error %v after %d listings, want %d",
+				err,
+				listings,
+				want,
+			)
+		}
+	}
+	list(1)
+	list(1)
+	writeChangedCLIFile(
+		t,
+		filepath.Join(tools, "cmd", "x", "main.go"),
+		"package main\n\nfunc main() {}\n",
+	)
+	list(2)
 }

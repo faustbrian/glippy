@@ -133,9 +133,6 @@ type lspBackend struct {
 // go.mod and go.work files whose change ends its validity.
 type lspModuleFileSet struct {
 	moduleFiles []string
-	// err is the listing's failure, kept like a result so a folder whose
-	// check cannot run is not listed again on every cycle.
-	err error
 	controlFiles map[string]lspWorkspaceFileSnapshot
 	// directories digests the Go files, go.mod files and subdirectories of
 	// every directory the listing's ./... walks, so a new Go file or nested
@@ -1311,9 +1308,13 @@ func (b *lspBackend) checkedModuleFile(
 
 // lspModuleDirectories digests every directory under root that ./...
 // walks: not one whose name starts with "." or "_", testdata or vendor, and
-// not below a nested module, whose own directory is still digested so a
-// new or changed go.mod there shows.
-func lspModuleDirectories(ctx context.Context, root string) (map[string]cache.Digest, error) {
+// not below a nested module outside a go.work, whose own directory is still
+// digested so a new or changed go.mod there shows.
+func lspModuleDirectories(
+	ctx context.Context,
+	root string,
+	workspace bool,
+) (map[string]cache.Digest, error) {
 	resolved, err := filepath.EvalSymlinks(root)
 	if err != nil {
 		return nil, err
@@ -1344,7 +1345,9 @@ func lspModuleDirectories(ctx context.Context, root string) (map[string]cache.Di
 				return err
 			}
 			result[path] = digest
-			if nested && path != resolved {
+			// With a go.work in effect a nested module may be a member,
+			// whose packages ./... lists, so the walk goes on into it.
+			if nested && path != resolved && !workspace {
 				return filepath.SkipDir
 			}
 			return nil
@@ -1477,9 +1480,6 @@ func (b *lspBackend) checkedModuleFiles(
 			lspWorkspacePackageEntry{filesystemFiles: cached.controlFiles},
 		) &&
 		lspModuleDirectoriesCurrent(ctx, cached.directories) {
-		if cached.err != nil {
-			return nil, lintPackageTask{}, cached.err
-		}
 		return cached.moduleFiles, task, nil
 	}
 	discover := analysis.DiscoverMainModuleFiles
@@ -1488,10 +1488,20 @@ func (b *lspBackend) checkedModuleFiles(
 	}
 	// The tree is digested before the listing and checked after it, so a
 	// file created while go list runs is not kept as listed.
-	before, beforeErr := lspModuleDirectories(ctx, directory)
+	workspace := false
+	for _, path := range lspWorkspaceControlFiles(task) {
+		if filepath.Base(path) == "go.work" {
+			if information, err := os.Stat(path);
+				err == nil && information.Mode().IsRegular() {
+				workspace = true
+			}
+		}
+	}
+	before, beforeErr := lspModuleDirectories(ctx, directory, workspace)
 	moduleFiles, err := discover(ctx, options)
-	// A canceled listing says nothing about the folder.
-	if err != nil && ctx.Err() != nil {
+	// A failed listing is not kept: what fixes it, such as a package
+	// clause, may change no name or go.mod the cache follows.
+	if err != nil {
 		return nil, lintPackageTask{}, err
 	}
 	controlFiles := make(map[string]lspWorkspaceFileSnapshot)
@@ -1505,14 +1515,10 @@ func (b *lspBackend) checkedModuleFiles(
 		}
 		b.moduleFileSets[key] = lspModuleFileSet{
 			moduleFiles: moduleFiles,
-			err: err,
 			controlFiles: controlFiles,
 			directories: before,
 		}
 		b.moduleFileSetsMu.Unlock()
-	}
-	if err != nil {
-		return nil, lintPackageTask{}, err
 	}
 	return moduleFiles, task, nil
 }
