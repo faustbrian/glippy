@@ -131,10 +131,7 @@ func TestTargetFactsRejectMismatchedUse(t *testing.T) {
 	other.GOOS = "darwin"
 	var missing *TargetFacts
 	for name, use := range
-		map[string]func() (
-			PackageLoadOptions,
-			error,
-		){
+		map[string]func() (PackageLoadOptions, error){
 			"variants without target facts": func() (PackageLoadOptions, error) {
 				return missing.use(merged, linux.options)
 			},
@@ -143,6 +140,18 @@ func TestTargetFactsRejectMismatchedUse(t *testing.T) {
 			},
 			"another selection": func() (PackageLoadOptions, error) {
 				return linux.use(merged, other)
+			},
+			// A record from a load with other test coverage, or of only
+			// some roots, does not describe this run's load.
+			"other test coverage": func() (PackageLoadOptions, error) {
+				changed := clonePackageLoadOptions(linux.options)
+				changed.Tests = !changed.Tests
+				return linux.use(merged, changed)
+			},
+			"partial roots": func() (PackageLoadOptions, error) {
+				changed := clonePackageLoadOptions(linux.options)
+				changed.Patterns = []string{"./sub"}
+				return linux.use(merged, changed)
 			},
 		} {
 		if _, err := use(); err == nil {
@@ -299,5 +308,18 @@ func TestPackageRunLoadOptionsRejectsUnknownRules(t *testing.T) {
 	)
 	if err == nil {
 		t.Error("an unknown selected rule was accepted")
+	}
+}
+
+func TestLoadRejectsCollectingFromReusedFacts(t *testing.T) {
+	t.Parallel()
+
+	root := variantTargetModule(t)
+	linux := collectVariantTarget(t, root, "linux", "effect-cache")
+	options := clonePackageLoadOptions(linux.options)
+	options.effectFacts = linux.effects
+	options.CollectVariantFacts = true
+	if _, err := LoadPackages(context.Background(), options); err == nil {
+		t.Error("a load collected variant facts from reused effect facts")
 	}
 }

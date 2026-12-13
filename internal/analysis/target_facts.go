@@ -60,6 +60,10 @@ func IntersectTargetFacts(targets []*TargetFacts) *VariantFacts {
 }
 
 // use sets a run's load to read the target's facts with variants added.
+// The facts and their record come from one full load of the target, never
+// a partial or cache-restored run, so the run must ask for the same
+// packages, build and test coverage; a partial load inside the run reads
+// a subset of them.
 func (t *TargetFacts) use(
 	variants *VariantFacts,
 	options PackageLoadOptions,

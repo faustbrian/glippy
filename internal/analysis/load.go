@@ -356,6 +356,13 @@ func LoadPackages(ctx context.Context, options PackageLoadOptions) (PackageLoadR
 	}
 	// A session leaves the roots to the tiers, so their variant functions
 	// would be missing from the record without a trace.
+	// A record describes only the full load that derived it; facts read
+	// from an earlier load derive none.
+	if options.CollectVariantFacts && options.effectFacts != nil {
+		return PackageLoadResult{}, fmt.Errorf(
+			"variant facts require freshly derived effect facts",
+		)
+	}
 	if options.CollectVariantFacts && (!options.LoadEffectFacts || !options.rootEffectLayer) {
 		return PackageLoadResult{}, fmt.Errorf(
 			"variant facts require the roots' effect facts",
