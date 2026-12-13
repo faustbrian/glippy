@@ -4,14 +4,17 @@ import (
 	"context"
 	"fmt"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"reflect"
+	"runtime"
 	"slices"
 	"strings"
 	"testing"
 	"time"
 
 	"github.com/faustbrian/glippy/internal/analysis"
+	"github.com/faustbrian/glippy/internal/cache"
 	"github.com/faustbrian/glippy/internal/rulecatalog"
 	"github.com/faustbrian/glippy/internal/rules"
 )
@@ -181,13 +184,20 @@ func check(
 	switch mode {
 	}
 }
+
+var (
+	ignoredTable = map[dep.Ignored]int{0: 1}
+	neighborTable = map[dep.Neighbor]int{1: 1}
+	membersTable = map[dep.Members]int{dep.MembersA: 1}
+	modeTable = map[off.Mode]int{1: 1}
+)
 `,
 }
 
 func TestMissingEnumRulesHonorImportedDeclarationDirectives(t *testing.T) {
 	t.Parallel()
 
-	const switchCase = "missing-enum-switch-case"
+	const switchCase, mapKey = "missing-enum-switch-case", "missing-enum-map-key"
 	cases := "missing-cases: missing cases in switch of type "
 	switches := []string{
 		"use/more.go:9: " + cases + "dep.Mode: dep.ModeB, dep.ModeC",
@@ -207,12 +217,21 @@ func TestMissingEnumRulesHonorImportedDeclarationDirectives(t *testing.T) {
 		2,
 		"use/more.go:19: " + cases + "deep.Kept: deep.KeptA",
 	)
+	maps := []string{
+		"use/use.go:35: missing-keys: missing keys in map of key type dep.Neighbor: dep.NeighborA",
+		"use/use.go:37: missing-keys: missing keys in map of key type off.Mode: off.ModeA",
+	}
 	root := writeEnumModule(t, importedIgnoreFixture)
 	for _, test := range
 		[]struct {
 			rule, pattern string
 			want []string
-		}{{switchCase, "./use", switches}, {switchCase, "./...", rootSwitches}} {
+		}{
+			{switchCase, "./use", switches},
+			{switchCase, "./...", rootSwitches},
+			{mapKey, "./use", maps},
+			{mapKey, "./...", maps},
+		} {
 		var helps []string
 		got := runEnumRuleIn(t, root, test.rule, test.pattern, enumRun{helps: &helps})
 		if !reflect.DeepEqual(got, test.want) || strings.Join(helps, "") != "" {
@@ -224,6 +243,108 @@ func TestMissingEnumRulesHonorImportedDeclarationDirectives(t *testing.T) {
 				helps,
 			)
 		}
+	}
+}
+
+// TestMissingEnumSwitchCaseCachesImportedDirectives restores a run from the
+// cache without running the rule, then changes only the directive's text,
+// so every position and type stays the same and only dep's compiled file
+// differs, and back again; each change flips the finding.
+func TestMissingEnumSwitchCaseCachesImportedDirectives(t *testing.T) {
+	t.Parallel()
+
+	root := writeEnumModule(t, importedIgnoreFixture)
+	options := enumCacheOptions(t)
+	directive := "\t//exhaustive:ignore\n\tIgnored int"
+	finding := "use/use.go:16: missing-cases: missing cases in switch of type dep.Ignored: dep.IgnoredA"
+	var first []string
+	for run, replacement := range
+		[]string{directive, directive, "\t//exhaustive:keeps\n\tIgnored int", directive} {
+		if run > 1 {
+			writeFixture(
+				t,
+				filepath.Join(root, "dep", "dep.go"),
+				strings.Replace(
+					importedIgnoreFixture["dep/dep.go"],
+					directive,
+					replacement,
+					1,
+				),
+			)
+			backdateEnumModule(t, root, run)
+		}
+		statistics := analysis.NewStatistics()
+		got := runEnumRuleIn(
+			t,
+			root,
+			"missing-enum-switch-case",
+			"./use",
+			enumRun{cache: options, statistics: statistics},
+		)
+		snapshot := statistics.Snapshot()
+		if run == 0 {
+			first = got
+		}
+		wantCount := 7
+		if run == 2 {
+			wantCount = 8
+		}
+		if slices.Contains(got, finding) != (run == 2) ||
+			len(got) != wantCount ||
+			run == 1 &&
+				(!reflect.DeepEqual(got, first) ||
+					snapshot.Cache.Hits == 0 ||
+					snapshot.Cache.Hits != snapshot.Cache.Lookups ||
+					len(snapshot.Rules) != 0) {
+			t.Fatalf("run %d diagnostics = %q, snapshot = %#v", run, got, snapshot)
+		}
+	}
+}
+
+func TestMissingEnumSwitchCaseReadsTestVariantDirectives(t *testing.T) {
+	t.Parallel()
+
+	root := writeEnumModule(
+		t,
+		map[string]string{
+			"go.mod": "module example.com/enum\n\ngo 1.25.0\n",
+			"tv/tv.go": "package tv\n\ntype Plain int\n\nconst PlainA Plain = 0\n",
+			"tv/export_test.go": "package tv\n\n//exhaustive:ignore\ntype TestOnly int\n\nconst TestOnlyA TestOnly = 0\n",
+			"tv/tv_ext_test.go": "package tv_test\n\nimport \"example.com/enum/tv\"\n\nfunc check(only tv.TestOnly, plain tv.Plain) {\n\tswitch only {\n\t}\n\tswitch plain {\n\t}\n}\n",
+		},
+	)
+	got := runEnumRuleIn(t, root, "missing-enum-switch-case", "./tv", enumRun{tests: true})
+	if want := "tv/tv_ext_test.go:8: missing-cases: missing cases in switch of type tv.Plain: tv.PlainA";
+		!reflect.DeepEqual(got, []string{want}) {
+		t.Fatalf("test variant diagnostics = %q", got)
+	}
+}
+
+// TestMissingEnumSwitchCaseReadsDirectivesInACgoFile reads an ignore
+// from a file that imports "C", which the go command lists as a
+// cgo-processed compiled file.
+func TestMissingEnumSwitchCaseReadsDirectivesInACgoFile(t *testing.T) {
+	t.Parallel()
+
+	compiler, err := exec.Command("go", "env", "CC").Output()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := exec.LookPath(strings.TrimSpace(string(compiler))); err != nil {
+		t.Skip("cgo needs the go command's C compiler")
+	}
+	root := writeEnumModule(
+		t,
+		map[string]string{
+			"go.mod": "module example.com/enum\n\ngo 1.25.0\n",
+			"native/native.go": "package native\n\n// #include <stdlib.h>\nimport \"C\"\n\n//exhaustive:ignore\ntype Mode int\n\nconst ModeA Mode = 0\n\ntype Kept int\n\nconst KeptA Kept = 0\n",
+			"use/use.go": "package use\n\nimport \"example.com/enum/native\"\n\nfunc check(mode native.Mode, kept native.Kept) {\n\tswitch mode {\n\t}\n\tswitch kept {\n\t}\n}\n",
+		},
+	)
+	got := runEnumRuleIn(t, root, "missing-enum-switch-case", "./use", enumRun{})
+	if want := "use/use.go:8: missing-cases: missing cases in switch of type native.Kept: native.KeptA";
+		!reflect.DeepEqual(got, []string{want}) {
+		t.Fatalf("cgo diagnostics = %q", got)
 	}
 }
 
@@ -258,8 +379,34 @@ func backdateEnumModule(t *testing.T, root string, age int) {
 	}
 }
 
+func enumCacheOptions(t *testing.T) *analysis.PackageCacheOptions {
+	t.Helper()
+	store, err := cache.Open(filepath.Join(t.TempDir(), "cache"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(
+		func() {
+			if err := store.Close(); err != nil {
+				t.Error(err)
+			}
+		},
+	)
+	return &analysis.PackageCacheOptions{
+		Store: store,
+		ToolVersion: "v0.1.0",
+		BuildGoVersion: runtime.Version(),
+		SourceGoVersion: "1.25",
+		Configuration: cache.DigestOf([]byte("configuration")),
+		FormatterMode: "glippy-v1",
+	}
+}
+
 // enumRun holds the optional settings of one runEnumRuleIn analysis.
 type enumRun struct {
+	cache *analysis.PackageCacheOptions
+	statistics *analysis.Statistics
+	tests bool
 	helps *[]string
 }
 
@@ -281,6 +428,12 @@ func runEnumRuleIn(
 		Dir: root,
 		Patterns: []string{pattern},
 		ModuleMode: analysis.ModuleReadonly,
+		Tests: settings.tests,
+	}
+	if settings.cache != nil {
+		loadOptions.Env = append(os.Environ(), "CGO_ENABLED=0", "GOENV=off")
+		loadOptions.GOOS = runtime.GOOS
+		loadOptions.GOARCH = runtime.GOARCH
 	}
 	result, err := runFixturePackages(
 		context.Background(),
@@ -290,6 +443,8 @@ func runEnumRuleIn(
 			Overrides: map[string]rules.Severity{ruleID: rules.SeverityWarn},
 			RuleOptions: map[string]rules.OptionSet{ruleID: rules.NewOptionSet(nil)},
 			SourceGoVersion: "go1.25",
+			Cache: settings.cache,
+			Statistics: settings.statistics,
 		},
 		loadOptions,
 	)
