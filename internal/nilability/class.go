@@ -16,8 +16,8 @@ const (
 	// FieldAccess is a field read or write through a nil pointer.
 	FieldAccess Class = "nil-field-access"
 	// MethodCall is a method call on a nil receiver that panics: a method
-	// called through a nil interface value, or a value-receiver method called
-	// through a nil pointer.
+	// called through a nil interface value, or a value-receiver method or a
+	// method promoted from an embedded field called through a nil pointer.
 	MethodCall Class = "nil-method-call"
 	// SliceIndex is an index into a nil slice. Indexing, slicing or ranging
 	// over a nil pointer to an array is a Dereference.

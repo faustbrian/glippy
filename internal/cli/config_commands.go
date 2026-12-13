@@ -549,6 +549,18 @@ func contractEffectDescription(function contracts.Function) string {
 		}
 		effects = append(effects, "nil-error=" + strings.Join(values, ","))
 	}
+	if len(function.NonNilBeside) != 0 {
+		values := make([]string, len(function.NonNilBeside))
+		for index, relation := range function.NonNilBeside {
+			values[index] = fmt.Sprintf(
+				"%d/%d:%s",
+				relation.Result,
+				relation.Error,
+				relation.Sentinel,
+			)
+		}
+		effects = append(effects, "non-nil-beside=" + strings.Join(values, ","))
+	}
 	if len(function.ReturnsAlias) != 0 {
 		values := make([]string, len(function.ReturnsAlias))
 		for index, relation := range function.ReturnsAlias {

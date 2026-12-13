@@ -333,3 +333,18 @@ func TestEmbeddedModelsParse(t *testing.T) {
 		t.Fatalf("embedded library files = %+v, want the std file", library.Files())
 	}
 }
+
+// TestParseRejectsNonNilBeside checks that a library model cannot declare
+// non-nil-beside, whose sentinel only project contracts resolve
+// (DEVELOP-7123).
+func TestParseRejectsNonNilBeside(t *testing.T) {
+	t.Parallel()
+
+	model := "schema = 1\nmodule = \"example.com/lib\"\nversions = \">=1.0.0\"\n\n[[functions]]\n" +
+		"symbol = \"example.com/lib.Mutate\"\n" +
+		"non-nil-beside = [{ result = 0, error = 1, sentinel = \"example.com/lib.ErrRejected\" }]\n"
+	_, err := Parse([]contracts.File{{Path: "lib.toml", Bytes: []byte(model)}})
+	if err == nil || !strings.Contains(err.Error(), "non-nil-beside is not supported") {
+		t.Fatalf("Parse error %v, want non-nil-beside rejected", err)
+	}
+}
