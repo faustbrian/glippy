@@ -9,6 +9,7 @@ import (
 	"runtime"
 	"strings"
 	"testing"
+	"time"
 )
 
 // The machine's own git setup must not reach a fixture repository. A
@@ -129,6 +130,90 @@ func TestRunFailsTheTestWithGitStandardError(t *testing.T) {
 		!strings.Contains(recorder.message, "exit status") ||
 		!strings.Contains(recorder.message, "fatal:") {
 		t.Fatalf("failure message = %q", recorder.message)
+	}
+}
+
+// A fixture commit must not start git's automatic housekeeping. Git runs
+// it detached by default, so it keeps writing into the repository after
+// Run returns and races the test's temporary directory cleanup, which then
+// fails with "directory not empty". Here the repository already holds two
+// packs while its config allows one and runs housekeeping in the
+// foreground, so a commit that still started it would merge the packs.
+func TestRunDisablesAutomaticHousekeeping(t *testing.T) {
+	root := t.TempDir()
+	Run(t, root, "init", "--quiet")
+	commit := func(name string) {
+		t.Helper()
+		if err := os.WriteFile(filepath.Join(root, name), []byte(name), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		Run(t, root, "add", name)
+		Run(t, root, "commit", "--quiet", "-m", name)
+	}
+	for _, name := range []string{"first.txt", "second.txt"} {
+		commit(name)
+		Run(t, root, "repack", "-d", "-q")
+	}
+	for _, setting := range
+		[][]string{
+			{"gc.autoPackLimit", "1"},
+			{"gc.autoDetach", "false"},
+			{"maintenance.autoDetach", "false"},
+		} {
+		Run(t, root, "config", "--local", setting[0], setting[1])
+	}
+	commit("third.txt")
+	statistics := Run(t, root, "count-objects", "-v")
+	if !strings.Contains(statistics, "\npacks: 2\n") {
+		t.Fatalf("fixture commit ran housekeeping:\n%s", statistics)
+	}
+}
+
+// A git call that never finishes must fail the test against its own
+// budget, naming the command, instead of holding the package until the
+// go test deadline panics without saying which call hung. The fake git
+// also leaves a child holding standard error open, as a credential
+// helper or pager would, so killing git alone does not release Run.
+func TestRunFailsTheTestWhenGitExceedsItsTimeout(t *testing.T) {
+	fakes := t.TempDir()
+	script := "#!/bin/sh\nsleep 5 &\nexec sleep 5\n"
+	if err := os.WriteFile(filepath.Join(fakes, "git"), []byte(script), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("PATH", fakes + string(os.PathListSeparator) + os.Getenv("PATH"))
+	recorder := &fatalRecorder{TB: t}
+	done := make(chan struct{})
+	started := time.Now()
+	go func() {
+		defer close(done)
+		run(
+			recorder,
+			limits{command: 50 * time.Millisecond, wait: 50 * time.Millisecond},
+			t.TempDir(),
+			"status",
+			"--short",
+		)
+		recorder.returned = true
+	}()
+	<-done
+	if elapsed := time.Since(started); elapsed >= 4 * time.Second {
+		t.Fatalf("Run waited %s for a hung git", elapsed)
+	}
+	if recorder.returned {
+		t.Fatal("Run returned after git exceeded its timeout")
+	}
+	if !strings.Contains(recorder.message, "git status --short") ||
+		!strings.Contains(recorder.message, "timed out after 50ms") {
+		t.Fatalf("failure message = %q", recorder.message)
+	}
+}
+
+// Every Run call gets the documented two-minute budget.
+func TestRunUsesTheDefaultLimits(t *testing.T) {
+	t.Parallel()
+
+	if defaultLimits.command != 2 * time.Minute || defaultLimits.wait <= 0 {
+		t.Fatalf("default limits = %#v", defaultLimits)
 	}
 }
 
