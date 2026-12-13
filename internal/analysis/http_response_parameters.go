@@ -216,8 +216,8 @@ func (a *httpBodyAnalysis) useEffect(
 }
 
 // bodyEffect classifies a use of a body: Close ends it, Read and the exact
-// io reads borrow it, and a helper whose io.ReadCloser parameter ends or
-// borrows it does the same.
+// io reads borrow it, and a net/http request body or a helper whose
+// io.ReadCloser parameter ends or borrows it does the same.
 func (a *httpBodyAnalysis) bodyEffect(
 	info *types.Info,
 	body ast.Expr,
@@ -238,6 +238,8 @@ func (a *httpBodyAnalysis) bodyEffect(
 		switch {
 		case index >= 0 && rules.IOReaderArgument(info, parent) == index:
 			return rules.HTTPBodyBorrowed
+		case rules.HTTPRequestBodySink(info, parent, index):
+			return rules.HTTPBodyEnded
 		}
 		return a.argumentEffect(info, parent, body)
 	case *ast.BinaryExpr:
