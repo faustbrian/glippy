@@ -660,24 +660,37 @@ func TestPackageSessionResolvesLayerFieldsAgainstEditedOwners(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	options.Overlay = map[string][]byte{
-		configPath: []byte(
-			"package p\n\n// Config is a link.\ntype Config struct{ Next *Config }\n\n" +
-				"// Alias renames Config.\ntype Alias Config\n",
-		),
+	// edit reloads config.go as source; it returns the session's facts,
+	// a cold load's, and how many nilability programs the session built.
+	edit := func(source string) (*nativeEffectFacts, *nativeEffectFacts, int) {
+		t.Helper()
+		options.Overlay = map[string][]byte{configPath: []byte(source)}
+		rebuilt, err := session.load(context.Background(), "1.26", options)
+		if err != nil {
+			t.Fatal(err)
+		}
+		cold, err := LoadPackages(context.Background(), options)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return rebuilt.effectFacts, cold.effectFacts, rebuilt.effectFacts.nilabilityPrograms
 	}
-	rebuilt, err := session.load(context.Background(), "1.26", options)
-	if err != nil {
-		t.Fatal(err)
+	// An edit that keeps every owner reuses the facts.
+	reused, cold, programs := edit(original + "\nfunc F() {}\n")
+	if programs != 0 || reused.digest() != cold.digest() {
+		t.Fatalf(
+			"an owner-keeping edit solved %d programs, or its facts differ from a cold load's",
+			programs,
+		)
 	}
-	cold, err := LoadPackages(context.Background(), options)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if before.effectFacts.digest() == cold.effectFacts.digest() {
+	rebuilt, cold, programs := edit(
+		"package p\n\n// Config is a link.\ntype Config struct{ Next *Config }\n\n" +
+			"// Alias renames Config.\ntype Alias Config\n",
+	)
+	if before.effectFacts.digest() == cold.digest() {
 		t.Fatal("the edit does not change the helper's facts, so the test proves nothing")
 	}
-	if rebuilt.effectFacts.digest() != cold.effectFacts.digest() {
+	if programs == 0 || rebuilt.digest() != cold.digest() {
 		t.Errorf(
 			"session facts differ from a cold load's after an owner edit (statistics %#v)",
 			session.Statistics(),

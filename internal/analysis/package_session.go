@@ -56,6 +56,11 @@ type packageSessionVariant struct {
 	root packages.Package
 	availableImports map[string]*packages.Package
 	rootFiles map[string]struct{}
+	// fieldStates are the declared field states of the root's struct
+	// types when its facts were solved, which an edit that gives a field
+	// another owner changes (DEVELOP-7452). The compact root keeps no
+	// types to compute them from later.
+	fieldStates []string
 }
 
 type packageSessionEntry struct {
@@ -441,6 +446,7 @@ func newPackageSessionEntry(
 				root: compactRoot,
 				availableImports: availableImports,
 				rootFiles: variantFiles,
+				fieldStates: loaded.declaredFieldStates(root),
 			},
 		)
 		mergePackageSessionSet(dependencyFiles, variantDependencyFiles)
@@ -598,6 +604,7 @@ func (entry packageSessionEntry) refreshed(
 				root: compactRoot,
 				availableImports: availableImports,
 				rootFiles: rootFiles,
+				fieldStates: loaded.declaredFieldStates(root),
 			},
 		)
 		mergePackageSessionSet(dependencyFiles, variantDependencyFiles)
@@ -1546,14 +1553,16 @@ func (entry packageSessionEntry) reload(
 		// An edit can give a declared field another owner, as turning
 		// Alias into a copy of Config does, so a declaration covers
 		// fields it did not. Every declaration still resolves, but the
-		// layers' summaries were solved against the old owners
-		// (DEVELOP-7452).
+		// layers' nilability summaries were solved against the old
+		// owners (DEVELOP-7452).
 		for index, root := range packages_ {
-			if !slices.Equal(
-				resolved.FieldStates(entry.variants[index].root.Types),
-				resolved.FieldStates(root.Types),
-			) {
+			if options.LoadNilabilityFacts &&
+				!slices.Equal(
+					entry.variants[index].fieldStates,
+					resolved.FieldStates(root.Types),
+				) {
 				ownersChanged = true
+				break
 			}
 		}
 	}
@@ -2775,4 +2784,14 @@ func packageSessionPathWithin(root, path string) bool {
 	return err == nil &&
 		relative != ".." &&
 		!strings.HasPrefix(relative, ".." + string(filepath.Separator))
+}
+
+// declaredFieldStates returns the declared field states of root's struct
+// types under the contracts the load's nilability facts were solved with,
+// or nil when it solved none.
+func (r PackageLoadResult) declaredFieldStates(root *packages.Package) []string {
+	if r.effectFacts == nil {
+		return nil
+	}
+	return r.effectFacts.contracts.FieldStates(root.Types)
 }
