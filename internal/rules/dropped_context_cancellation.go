@@ -29,12 +29,12 @@ func (droppedContextCancellationRule) Metadata() Metadata {
 		NodeInterests: []NodeKind{NodeFuncDecl, NodeFuncLit},
 		Categories: []Category{CategoryCorrectness, CategorySuspicious},
 		KnownLimitations: []string{
-			"Only the operation's context counts: a context.Context parameter of the function, the Context of an *http.Request parameter, or a local variable assigned once from context.WithCancel, WithCancelCause or WithValue applied to one of those. A context with its own deadline from WithTimeout or WithDeadline does not count, because a function may rightly report the expiry of its own budget as its own timeout, and neither does a then branch whose condition has X.Err() == nil for the operation's context as any operand of its && chain. Aliases that are not derived with a context.With function, such as ctx := r.Context() or ctx := parent, are not recognised, and a context parameter that the function reassigns still counts as the operation's context. A context from WithCancel counts even when the function cancels it itself, so a function that stops its own work that way and returns a package error is reported. A component's own lifetime context, such as a struct field, does not, because when it is done the component is closed and returning a package error such as ErrClosed is right.",
+			"Only the operation's context counts: a context.Context parameter of the function, the Context of an *http.Request parameter the function neither reassigns nor overwrites through *X of type http.Request or a Request field, or a variable declared in the function and assigned once from one of those, from an alias of one, or from context.WithCancel, WithCancelCause or WithValue applied to one, so c := ctx, ctx := r.Context() and chains of such aliases count. A parameter the function reassigns counts only when every reassignment that may run before the read derives it with one of those functions from itself or another operation context, as in ctx = context.WithValue(ctx, k, v); one reassigned to anything else, such as context.Background() when it is nil or a WithTimeout budget, does not. A reassignment may run before a read when it comes earlier in the function, when a for or range loop encloses both, or when the function uses goto, so a check before ctx, span := startSpan(ctx) still counts. A callee that overwrites *r is out of reach, so such a request still counts. A captured or package-level variable does not count, because it may be read before the function assigns it. A variable assigned more than once or whose address is taken does not count, even when every value it holds is the operation's, and neither does an alias whose chain passes through such a variable. A context with its own deadline from WithTimeout, WithDeadline, WithTimeoutCause or WithDeadlineCause does not count, nor does an alias of one: when it is done, either its own budget ran out or the caller gave up, its Err() cannot tell which, and a function may rightly report the expiry of its own budget as its own timeout; a condition that also checks the operation's context, as in budget.Err() != nil && ctx.Err() != nil, tells them apart and counts. Neither does a then branch whose condition has X.Err() == nil for any context.Context X as an operand of its && chain, as in errors.Is(err, context.DeadlineExceeded) && budget.Err() == nil. A context from WithCancel counts even when the function cancels it itself, so a function that stops its own work that way and returns a package error is reported. A component's own lifetime context, such as a struct field or the result of a method other than (*http.Request).Context, does not, because when it is done the component is closed and returning a package error such as ErrClosed is right.",
 			"A path counts as cancelled only inside the body of a select case that receives from the Done method of context.Context, or inside the then branch of an if whose condition, or one operand of && in it, is X.Err() != nil for a context.Context X, a comparison with context.Canceled or context.DeadlineExceeded, errors.Is with one of them as the target (unless the error tested is Err() of a context other than the operation's), or v != nil where the if's init statement assigns v from X.Err(). errors.Is(err, context.DeadlineExceeded) and err == context.DeadlineExceeded on an error variable count whatever context produced the error, so a check after a call that ran under the function's own WithTimeout budget is reported; such a function is worth a suppression or a check of budget.Err() instead, which the rule recognises as a foreign context. Code after such a statement, and branches of || conditions, are not treated as cancelled.",
 			"Only the last result of a return in a function whose last result is error is checked, and only when it is a new error: a call to errors.New, a call to fmt.Errorf that wraps nothing with %w, or a package-level error variable other than context.Canceled and context.DeadlineExceeded. nil, local variables, other calls and composite literals are not reported, because they may carry the cause.",
 			"Test files are not checked, because fakes there return made-up errors on purpose.",
 			"Public boundaries that map every failure to a package-owned error, such as an HTTP handler returning ErrUnavailable, drop the cause on purpose; that is why the rule is opt-in, and such a boundary is worth a suppression that says so.",
-			"Function literals are checked as functions of their own; a return inside one is not on the enclosing function's cancelled path, and the context a closure captures from the enclosing function is not its operation's context.",
+			"Function literals are checked as functions of their own; a return inside one is not on the enclosing function's cancelled path, and the context a closure captures from the enclosing function, or an alias of it taken inside the closure, is not its operation's context.",
 			"No fix is offered: whether to return ctx.Err(), context.Cause(ctx) or a wrapped error is a design decision.",
 		},
 		Examples: []Example{
@@ -303,6 +303,17 @@ func (w *cancellationWalker) foreignContextErr(expression ast.Expr) bool {
 		return false
 	}
 	selector, ok := ast.Unparen(call.Fun).(*ast.SelectorExpr)
+	return ok && w.isContextErr(call) && !w.isOperationContext(selector.X, 0)
+}
+
+// isContextErr reports whether an expression is X.Err() for any
+// context.Context X.
+func (w *cancellationWalker) isContextErr(expression ast.Expr) bool {
+	call, ok := ast.Unparen(expression).(*ast.CallExpr)
+	if !ok || len(call.Args) != 0 {
+		return false
+	}
+	selector, ok := ast.Unparen(call.Fun).(*ast.SelectorExpr)
 	if !ok {
 		return false
 	}
@@ -310,20 +321,19 @@ func (w *cancellationWalker) foreignContextErr(expression ast.Expr) bool {
 	return ok &&
 		method.Pkg() != nil &&
 		method.Pkg().Path() == "context" &&
-		method.Name() == "Err" &&
-		!w.isOperationContext(selector.X, 0)
+		method.Name() == "Err"
 }
 
-// contextLive reports whether a condition is X.Err() == nil for the
-// operation's context.
+// contextLive reports whether a condition is X.Err() == nil for any
+// context.Context X. A live budget or reassigned parameter means the
+// operation's own cancellation did not end this path either.
 func (w *cancellationWalker) contextLive(condition ast.Expr) bool {
 	comparison, ok := ast.Unparen(condition).(*ast.BinaryExpr)
 	if !ok || comparison.Op != token.EQL {
 		return false
 	}
-	return isNilIdentifier(w.info, comparison.Y) &&
-		w.isContextMethodCall(comparison.X, "Err") ||
-		isNilIdentifier(w.info, comparison.X) && w.isContextMethodCall(comparison.Y, "Err")
+	return isNilIdentifier(w.info, comparison.Y) && w.isContextErr(comparison.X) ||
+		isNilIdentifier(w.info, comparison.X) && w.isContextErr(comparison.Y)
 }
 
 // assignedFromContextErr reports whether an if's init statement assigns the
@@ -376,49 +386,132 @@ var derivesCancellation = map[string]bool{
 
 // isOperationContext reports whether an expression is the context of the
 // operation: a parameter of the function, the Context of an *http.Request
-// parameter, or a local variable whose only assignment derives it from one
-// of those with a context.With function. A component's own lifetime context,
-// such as a struct field, is not: when it is done, the component is closed,
-// and returning a package error such as ErrClosed is right.
+// parameter, or a local variable whose only assignment is one of those, an
+// alias of one, or derived from one with a context.With function that
+// keeps its parent's cancellation. A parameter the function reassigns
+// counts only when every reassignment derives it that way from itself or
+// another such context. A component's own lifetime context, such as a
+// struct field, is not: when it is done, the component is closed, and
+// returning a package error such as ErrClosed is right.
 func (w *cancellationWalker) isOperationContext(expression ast.Expr, depth int) bool {
 	if depth > 8 {
 		return false
 	}
 	switch expression := ast.Unparen(expression).(type) {
 	case *ast.Ident:
-		object := w.info.Uses[expression]
-		if w.parameters[object] {
-			return true
-		}
-		// A context.Context identifier that is not a parameter is a
-		// variable; its single assignment decides whether it derives from
-		// one.
-		variable, _ := object.(*types.Var)
-		source := singleAssignedValue(w.info, w.body, variable)
-		call, ok := ast.Unparen(source).(*ast.CallExpr)
-		if !ok || len(call.Args) == 0 {
+		// A context.Context identifier is a parameter or a variable; its
+		// assignments in the body decide whether it holds the operation's
+		// context.
+		variable, _ := w.info.Uses[expression].(*types.Var)
+		assignments, ok := assignedValues(w.info, w.body, variable)
+		if !ok {
 			return false
 		}
-		function, ok := referencedObject(w.info, call.Fun).(*types.Func)
-		return ok &&
-			function.Pkg() != nil &&
-			function.Pkg().Path() == "context" &&
-			derivesCancellation[function.Name()] &&
-			w.isOperationContext(call.Args[0], depth + 1)
+		if w.parameters[variable] {
+			// A reassignment that cannot run before this read leaves the
+			// parameter as the caller passed it here.
+			for _, assignment := range assignments {
+				if w.mayRunBefore(assignment.at, expression.Pos()) &&
+					!w.carriesOperation(assignment.value, variable, depth + 1) {
+					return false
+				}
+			}
+			return true
+		}
+		// A captured or package-level variable may be read before its one
+		// assignment in this body runs.
+		return variable != nil &&
+			w.body.Pos() <= variable.Pos() &&
+			variable.Pos() < w.body.End() &&
+			len(assignments) == 1 &&
+			w.carriesOperation(assignments[0].value, nil, depth + 1)
 	case *ast.CallExpr:
 		selector, ok := ast.Unparen(expression.Fun).(*ast.SelectorExpr)
 		if !ok || len(expression.Args) != 0 || selector.Sel.Name != "Context" {
 			return false
 		}
-		method, ok := w.info.Uses[selector.Sel].(*types.Func)
 		identifier, isIdentifier := ast.Unparen(selector.X).(*ast.Ident)
-		return ok &&
-			isIdentifier &&
-			method.Pkg() != nil &&
-			method.Pkg().Path() == "net/http" &&
-			w.parameters[w.info.Uses[identifier]]
+		if !isIdentifier || !isRequestPointer(w.info.TypeOf(identifier)) {
+			return false
+		}
+		// A request the function reassigns, or overwrites through a
+		// pointer or a Request field, may carry another context.
+		request, _ := w.info.Uses[identifier].(*types.Var)
+		assignments, unaliased := assignedValues(w.info, w.body, request)
+		return w.parameters[request] &&
+			unaliased &&
+			len(assignments) == 0 &&
+			!w.overwritesRequest()
 	}
 	return false
+}
+
+// isRequestPointer reports whether a type is exactly *http.Request.
+func isRequestPointer(typ types.Type) bool {
+	pointer, ok := types.Unalias(typ).(*types.Pointer)
+	return ok && isRequest(pointer.Elem())
+}
+
+func isRequest(typ types.Type) bool {
+	named, ok := types.Unalias(typ).(*types.Named)
+	return ok &&
+		named.Obj().Pkg() != nil &&
+		named.Obj().Pkg().Path() == "net/http" &&
+		named.Obj().Name() == "Request"
+}
+
+// overwritesRequest reports whether the body assigns to *X of type
+// http.Request or to a Request field, in an assignment or as a range
+// key or value, either of which may replace the context a request
+// parameter carries.
+func (w *cancellationWalker) overwritesRequest() bool {
+	overwrites := false
+	check := func(targets ...ast.Expr) {
+		for _, target := range targets {
+			switch target := ast.Unparen(target).(type) {
+			case *ast.StarExpr:
+				overwrites = overwrites || isRequest(w.info.TypeOf(target))
+			case *ast.SelectorExpr:
+				overwrites = overwrites || target.Sel.Name == "Request"
+			}
+		}
+	}
+	ast.Inspect(
+		w.body,
+		func(node ast.Node) bool {
+			switch node := node.(type) {
+			case *ast.AssignStmt:
+				check(node.Lhs...)
+			case *ast.RangeStmt:
+				check(node.Key, node.Value)
+			}
+			return !overwrites
+		},
+	)
+	return overwrites
+}
+
+// carriesOperation reports whether a value assigned to a context variable
+// is the operation's context, an alias of it, or derived from it with a
+// context.With function that keeps its parent's cancellation. A reference
+// to self, the parameter being reassigned, counts as the operation's.
+func (w *cancellationWalker) carriesOperation(value ast.Expr, self *types.Var, depth int) bool {
+	value = ast.Unparen(value)
+	if identifier, ok := value.(*ast.Ident);
+		ok && self != nil && w.info.Uses[identifier] == self {
+		return true
+	}
+	call, ok := value.(*ast.CallExpr)
+	if !ok {
+		return w.isOperationContext(value, depth)
+	}
+	function, ok := referencedObject(w.info, call.Fun).(*types.Func)
+	if !ok || function.Pkg() == nil || function.Pkg().Path() != "context" {
+		return w.isOperationContext(call, depth)
+	}
+	return derivesCancellation[function.Name()] &&
+		len(call.Args) > 0 &&
+		w.carriesOperation(call.Args[0], self, depth + 1)
 }
 
 func (w *cancellationWalker) isContextSentinelExpression(expression ast.Expr) bool {
@@ -453,28 +546,63 @@ func isContextSentinel(variable *types.Var) bool {
 		(variable.Name() == "Canceled" || variable.Name() == "DeadlineExceeded")
 }
 
-// singleAssignedValue returns the expression a local variable is assigned
-// when exactly one assignment or declaration in the body assigns it, taking
-// the single call of a multi-value assignment such as
-// ctx, cancel := context.WithCancel(parent). It returns nil otherwise.
-func singleAssignedValue(info *types.Info, body *ast.BlockStmt, variable *types.Var) ast.Expr {
-	var source ast.Expr
-	count := 0
-	record := func(names []ast.Expr, values []ast.Expr) {
+// assignment is one value a variable is given, at the position of the
+// name it is assigned through.
+type assignment struct {
+	at token.Pos
+	value ast.Expr
+}
+
+// mayRunBefore reports whether an assignment may run before a read at use:
+// it comes earlier in the function, a for or range loop encloses both, or
+// the function jumps with goto.
+func (w *cancellationWalker) mayRunBefore(at token.Pos, use token.Pos) bool {
+	if at < use {
+		return true
+	}
+	repeats := false
+	ast.Inspect(
+		w.body,
+		func(node ast.Node) bool {
+			switch node := node.(type) {
+			case *ast.ForStmt, *ast.RangeStmt:
+				repeats = repeats || node.Pos() <= use && at < node.End()
+			case *ast.BranchStmt:
+				repeats = repeats || node.Tok == token.GOTO
+			}
+			return !repeats
+		},
+	)
+	return repeats
+}
+
+// assignedValues returns the expressions that assignments and
+// declarations in the body give a variable, taking the single call of a
+// multi-value assignment such as ctx, cancel := context.WithCancel(parent)
+// and nil for a declaration without a value or a range variable. It
+// reports false when the body takes the variable's address, since writes
+// through the pointer are not visible.
+func assignedValues(
+	info *types.Info,
+	body *ast.BlockStmt,
+	variable *types.Var,
+) ([]assignment, bool) {
+	values := make([]assignment, 0, 1)
+	addressed := false
+	record := func(names []ast.Expr, sources []ast.Expr) {
 		for index, name := range names {
 			identifier, ok := ast.Unparen(name).(*ast.Ident)
 			if !ok || info.ObjectOf(identifier) != variable {
 				continue
 			}
-			count++
+			var source ast.Expr
 			switch {
-			case len(values) == len(names):
-				source = values[index]
-			case len(values) == 1:
-				source = values[0]
-			default:
-				source = nil
+			case len(sources) == len(names):
+				source = sources[index]
+			case len(sources) == 1:
+				source = sources[0]
 			}
+			values = append(values, assignment{at: identifier.Pos(), value: source})
 		}
 	}
 	ast.Inspect(
@@ -496,14 +624,11 @@ func singleAssignedValue(info *types.Info, body *ast.BlockStmt, variable *types.
 				if ok &&
 					node.Op == token.AND &&
 					info.ObjectOf(identifier) == variable {
-					count += 2
+					addressed = true
 				}
 			}
 			return true
 		},
 	)
-	if count != 1 {
-		return nil
-	}
-	return source
+	return values, !addressed
 }
