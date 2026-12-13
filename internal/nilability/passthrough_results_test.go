@@ -170,9 +170,14 @@ func silentGuardedPassthrough() int {
 		}
 	}
 	// A passthrough whose guard is known false keeps the plain mapping.
-	if state := summaryOf(t, solved, pkg, "passKnownFalse").Results[0].State;
-		state != ResultNilWithError {
-		t.Errorf("passKnownFalse result 0 = %v, want nil-with-error", state)
+	if result := summaryOf(t, solved, pkg, "passKnownFalse").Results[0];
+		result.State != ResultNilWithError ||
+			result.Guards != 1 << 1 ||
+			result.Inverted != 0 {
+		t.Errorf(
+			"passKnownFalse result 0 = %+v, want nil-with-error on plain guard g2",
+			result,
+		)
 	}
 	// A passthrough keeps the callee's inverted guard (DEVELOP-7318).
 	if result := summaryOf(t, solved, pkg, "passInverted").Results[0];
