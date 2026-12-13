@@ -7,23 +7,38 @@ import (
 	"golang.org/x/tools/go/types/typeutil"
 )
 
+// execHelpers finds the helpers whose calls build a new command: those
+// declared in the analysed package, found through its syntax, and, where
+// effect facts are loaded, those in other packages.
+type execHelpers struct {
+	syntax *PackageSyntax
+	effects EffectFacts
+}
+
+// execHelpers returns the helpers the context's function can follow.
+func (c *ControlFlowContext) execHelpers() execHelpers {
+	return execHelpers{syntax: c.PackageSyntax(), effects: c.effects}
+}
+
 // execHelperCommandCall reports whether call statically invokes a function
-// or method declared in the analysed package whose only result is a
-// *exec.Cmd that every return statement builds with exec.Command or
-// exec.CommandContext and hands back unchanged, so the caller holds a new
-// command that nothing else references.
-func execHelperCommandCall(info *types.Info, syntax *PackageSyntax, call *ast.CallExpr) bool {
+// or method whose only result is a *exec.Cmd that every return statement
+// builds with exec.Command or exec.CommandContext and hands back
+// unchanged, so the caller holds a new command that nothing else
+// references. A function in the analysed package is checked through its
+// syntax; one in another package counts when the effect facts record it.
+func execHelperCommandCall(info *types.Info, helpers execHelpers, call *ast.CallExpr) bool {
 	function := typeutil.StaticCallee(info, call)
 	if function == nil {
 		return false
 	}
-	helpers, _ := syntax.memoized(
+	local, _ := helpers.syntax.memoized(
 		"exec/helper-commands-v1",
 		func() any {
-			return execHelperCommands(info, syntax)
+			return execHelperCommands(info, helpers.syntax)
 		},
 	).(map[types.Object]bool)
-	return helpers[function.Origin()]
+	return local[function.Origin()] ||
+		helpers.effects != nil && helpers.effects.NewExecCommandResult(function)
 }
 
 // execHelperCommands returns the functions and methods in syntax that
@@ -33,17 +48,21 @@ func execHelperCommands(info *types.Info, syntax *PackageSyntax) map[types.Objec
 	for index := 0; index < syntax.Len(); index++ {
 		for _, declaration := range syntax.At(index).Decls {
 			function, _ := declaration.(*ast.FuncDecl)
-			if function == nil ||
-				function.Body == nil ||
-				!execSingleCommandResult(info, function.Type) {
-				continue
-			}
-			if execReturnsNewCommand(info, function.Body) {
+			if function != nil && ExecNewCommandHelper(info, function) {
 				helpers[info.Defs[function.Name]] = true
 			}
 		}
 	}
 	return helpers
+}
+
+// ExecNewCommandHelper reports whether function has one unnamed *exec.Cmd
+// result and every return statement in its body builds a new command with
+// exec.Command or exec.CommandContext and hands it back unchanged.
+func ExecNewCommandHelper(info *types.Info, function *ast.FuncDecl) bool {
+	return function.Body != nil &&
+		execSingleCommandResult(info, function.Type) &&
+		execReturnsNewCommand(info, function.Body)
 }
 
 // execSingleCommandResult reports whether function has exactly one unnamed
