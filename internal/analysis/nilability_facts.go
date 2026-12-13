@@ -7,6 +7,7 @@ import (
 	"go/token"
 	"go/types"
 	"hash"
+	"maps"
 	"slices"
 	"sort"
 
@@ -60,6 +61,30 @@ func addNilabilityFacts(
 		}
 	}
 	return nil
+}
+
+// noteNilabilityWriters records the test variants and the writers of other
+// packages' variables among the roots and the other loaded packages before
+// any summary is solved, so every loaded writer is known whatever layer it
+// is in (DEVELOP-7150). It keeps the roots' writes, which a session compares
+// after an edit to tell whether the summaries must be solved again.
+func (f *nativeEffectFacts) noteNilabilityWriters(
+	roots []*packages.Package,
+	loaded []*packages.Package,
+) {
+	scanned := append(slices.Clone(roots), loaded...)
+	f.noteTestVariants(scanned)
+	f.noteForeignGlobalWrites(scanned)
+	f.rootGlobalWrites = rootGlobalWrites(roots)
+}
+
+// rootGlobalWrites lists, sorted, the identities of the variables of other
+// packages that roots write, keyed as noteForeignGlobalWrites keys them.
+func rootGlobalWrites(roots []*packages.Package) []string {
+	scratch := newNativeEffectFacts()
+	scratch.noteTestVariants(roots)
+	scratch.noteForeignGlobalWrites(roots)
+	return slices.Sorted(maps.Keys(scratch.foreignWrittenGlobals))
 }
 
 // addPackageNilability records the facts of one solved package's exported

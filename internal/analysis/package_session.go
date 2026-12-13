@@ -1461,6 +1461,16 @@ func (entry packageSessionEntry) reload(
 	// and a newly imported local package has no facts yet, so the facts
 	// are loaded again as a cold run loads them (DEVELOP-7380).
 	fullEffects := len(dependencyImports) > 0 || len(missingSet) > 0
+	// The imports' summaries were solved against the roots' writes into
+	// other packages' variables, so an edit that changes those writes
+	// solves them again. The retained imports keep no syntax to solve,
+	// so unless the dependencies reload anyway, the facts load again as
+	// a cold run of the edited tree loads them (DEVELOP-7387).
+	if options.LoadNilabilityFacts &&
+		len(changedDependencies) == 0 &&
+		!slices.Equal(rootGlobalWrites(packages_), effectFacts.rootGlobalWrites) {
+		fullEffects = true
+	}
 	if options.LoadEffectFacts && (len(changedDependencies) > 0 || fullEffects) {
 		var effectErr error
 		if fullEffects {
@@ -2057,6 +2067,11 @@ func rebuildPackageSessionEffectFacts(
 			return strings.Compare(left.ID, right.ID)
 		},
 	)
+	if options.LoadNilabilityFacts {
+		// The roots' writes into their imports' variables are known
+		// before any import is solved, as in a cold run (DEVELOP-7387).
+		facts.noteNilabilityWriters(roots, selected)
+	}
 	if len(selected) == 0 {
 		return facts, nil
 	}
