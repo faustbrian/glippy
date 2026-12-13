@@ -44,6 +44,10 @@ func CloseSlice(closers []io.Closer) {
 	for _, closer := range closers { _ = closer.Close() }
 }
 func CloseVia(closers ...io.Closer) { CloseSlice(closers) }
+func CloseUnlessSkip(skip bool, closers ...io.Closer) {
+	if skip { closers = nil }
+	for _, closer := range closers { _ = closer.Close() }
+}
 func ReadAll(closers ...io.Closer) {
 	for _, closer := range closers { Borrow(closer) }
 }
@@ -124,6 +128,14 @@ func usedAfterCloseAll() error {
 	if err != nil { return err }
 	helper.CloseAll(file)
 	_, err = file.Read(nil) // want resource-used-after-close
+	return err
+}
+
+func skippedClose() error {
+	file, err := os.Open("input")
+	if err != nil { return err }
+	helper.CloseUnlessSkip(true, file)
+	_, err = file.Read(nil)
 	return err
 }
 

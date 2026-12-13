@@ -102,6 +102,49 @@ func closeOpaque(closers ...io.Closer) {
 func closeMap(closers map[string]io.Closer) {
 	for _, closer := range closers { _ = closer.Close() }
 }
+func closeUnlessSkip(skip bool, closers ...io.Closer) {
+	if skip { closers = nil }
+	for _, closer := range closers { _ = closer.Close() }
+}
+func closeRedeclared(closers ...io.Closer) {
+	closers, picked := pick(closers)
+	for _, closer := range closers { _ = closer.Close() }
+	_ = picked
+}
+func pick([]io.Closer) ([]io.Closer, bool) { return nil, false }
+func closeAddressed(closers ...io.Closer) {
+	retain(&closers)
+	for _, closer := range closers { _ = closer.Close() }
+}
+func retain(*[]io.Closer) {}
+func closeRangedInto(closers ...io.Closer) {
+	for _, closers = range [][]io.Closer{} {}
+	for _, closer := range closers { _ = closer.Close() }
+}
+func closeAlias(closers ...io.Closer) {
+	for _, closer := range closers {
+		alias := closer
+		_ = alias.Close()
+	}
+}
+func closeCaptured(closers ...io.Closer) {
+	for _, closer := range closers {
+		defer func() { _ = closer.Close() }()
+	}
+}
+func closeLabeled(closers ...io.Closer) {
+outer:
+	for _, closer := range closers {
+		_ = closer.Close()
+		for index := 0; index < 1; index++ { continue outer }
+	}
+}
+func rangeInt(count int) {
+	for range count {}
+}
+func rangeFunc(sequence func(func(io.Closer) bool)) {
+	for closer := range sequence { _ = closer.Close() }
+}
 
 var opaque func(io.Closer)
 
@@ -123,6 +166,15 @@ func inspect() {
 	closeWithCallback(nil)
 	closeOpaque(nil)
 	closeMap(nil)
+	closeUnlessSkip(true, nil)
+	closeRedeclared(nil)
+	closeAddressed(nil)
+	closeRangedInto(nil)
+	closeAlias(nil)
+	closeCaptured(nil)
+	closeLabeled(nil)
+	rangeInt(1)
+	rangeFunc(nil)
 }
 `,
 	)
@@ -175,6 +227,7 @@ func inspect() {
 			"closeArray": rules.ParameterEffectClose,
 			"closeVia": rules.ParameterEffectClose,
 			"closeWithCallback": rules.ParameterEffectClose,
+			"closeCaptured": rules.ParameterEffectTransfer,
 			"cancelAll": rules.ParameterEffectCancelInvoke,
 			"rollbackAll": rules.ParameterEffectTransactionComplete,
 		} {
@@ -198,6 +251,14 @@ func inspect() {
 			"closeIndexed",
 			"closeOpaque",
 			"closeMap",
+			"closeUnlessSkip",
+			"closeRedeclared",
+			"closeAddressed",
+			"closeRangedInto",
+			"closeAlias",
+			"closeLabeled",
+			"rangeInt",
+			"rangeFunc",
 		} {
 		if summary := summaries[name]; summary.Known {
 			t.Errorf("%s summary = %#v, want an ambiguous summary", name, summary)

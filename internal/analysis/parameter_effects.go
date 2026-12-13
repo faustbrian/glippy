@@ -32,6 +32,10 @@ type parameterEffectAnalysis struct {
 	ordered []*parameterEffectDefinition
 	effects *nativeEffectFacts
 	noReturns *noReturnAnalysis
+	// rebound holds every variable that some selected function body,
+	// including its function literals, assigns, ranges into or takes the
+	// address of.
+	rebound map[types.Object]bool
 }
 
 func newParameterEffectAnalysis(
@@ -46,6 +50,7 @@ func newParameterEffectAnalysis(
 		ordered: make([]*parameterEffectDefinition, 0),
 		effects: effects,
 		noReturns: noReturns,
+		rebound: make(map[types.Object]bool),
 	}
 	for _, pkg := range packages_ {
 		if ctx.Err() != nil {
@@ -78,12 +83,44 @@ func newParameterEffectAnalysis(
 					summaries: make(map[int]rules.ParameterEffectSummary),
 					started: make(map[int]bool),
 				}
+				markReboundVariables(pkg.TypesInfo, function.Body, analysis.rebound)
 				analysis.definitions[object] = definition
 				analysis.ordered = append(analysis.ordered, definition)
 			}
 		}
 	}
 	return analysis
+}
+
+// markReboundVariables records each variable that body assigns, ranges into
+// or takes the address of, along with newly declared ones. Increments are left out because they apply only
+// to numbers, never to a ranged slice or array.
+func markReboundVariables(info *types.Info, body *ast.BlockStmt, rebound map[types.Object]bool) {
+	mark := func(expressions ...ast.Expr) {
+		for _, expression := range expressions {
+			if identifier, ok := ast.Unparen(expression).(*ast.Ident); ok {
+				rebound[info.ObjectOf(identifier)] = true
+			}
+		}
+	}
+	ast.Inspect(
+		body,
+		func(node ast.Node) bool {
+			switch node := node.(type) {
+			case *ast.AssignStmt:
+				// A short declaration may redeclare a parameter, so its
+				// targets count too; marking a new variable is harmless.
+				mark(node.Lhs...)
+			case *ast.RangeStmt:
+				mark(node.Key, node.Value)
+			case *ast.UnaryExpr:
+				if node.Op == token.AND {
+					mark(node.X)
+				}
+			}
+			return true
+		},
+	)
 }
 
 func conventionalCloseMethod(function *types.Func, signature *types.Signature) bool {
@@ -246,15 +283,7 @@ func (a *parameterEffectAnalysis) graphFor(definition *parameterEffectDefinition
 	if definition == nil || definition.body == nil || definition.info == nil {
 		return nil
 	}
-	if a.noReturns != nil {
-		return a.noReturns.graphFor(definition.function, definition.body, definition.info)
-	}
-	return cfg.New(
-		definition.body,
-		func(*ast.CallExpr) bool {
-			return true
-		},
-	)
+	return a.noReturns.graphFor(definition.function, definition.body, definition.info)
 }
 
 type parameterEffectWork struct {
@@ -364,7 +393,7 @@ func rangeOperandLoop(block *cfg.Block, node ast.Node) *ast.RangeStmt {
 
 // rangeElementEffect summarizes a range over a slice or array parameter by
 // what the loop body does with each element. Every element is ended only
-// when every body path ends the element, the body cannot leave the loop
+// when the parameter is never rebound, every body path ends the element, the body cannot leave the loop
 // early and the element variable is never rebound; the element is
 // summarized in receiver mode, which makes rebinding, taking its address
 // and unknown method calls on it ambiguous. A body that never touches the
@@ -376,6 +405,10 @@ func (a *parameterEffectAnalysis) rangeElementEffect(
 	switch info.TypeOf(loop.X).Underlying().(type) {
 	case *types.Slice, *types.Array:
 	default:
+		return 0, 0, true
+	}
+	if a.rebound[directEffectObject(info, loop.X)] {
+		// The loop may range over another slice than the caller passed.
 		return 0, 0, true
 	}
 	if loop.Value == nil {
