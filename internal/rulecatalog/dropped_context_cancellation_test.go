@@ -914,6 +914,11 @@ func localDoneValues(ctx context.Context, call func(context.Context) error) erro
 	if errors.Is(reused, context.DeadlineExceeded) {
 		return ErrUpstreamTimeout
 	}
+	closed := ctx.Err()
+	func() { closed = call(budget) }()
+	if closed != nil {
+		return ErrUpstreamTimeout
+	}
 	pointed := ctx.Err()
 	_ = &pointed
 	if pointed != nil {

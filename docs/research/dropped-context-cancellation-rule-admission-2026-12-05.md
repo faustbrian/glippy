@@ -381,7 +381,8 @@ init and compared with `errors.Is` or `==`,
 declared once from `ctx.Err()` or `context.Cause(ctx)`. They do not
 report `context.Cause(budget) != nil`, a variable declared from
 `budget.Err()`, one declared from `ctx.Err()` and then reassigned, one
-whose address is taken, a range variable, or one a closure captures.
+whose address is taken, one a closure assigns, a range variable, or
+one a closure captures.
 The earlier fixture of a function without a context that checked a
 call's error no longer reports, and the fixtures for parenthesised
 `&&` chains and for `== nil` operands that do not mark a branch live
