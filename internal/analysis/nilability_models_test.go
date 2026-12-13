@@ -336,8 +336,23 @@ func countingGoCommand(
 			"exec '" +
 			goBinary +
 			"' \"$@\"\n"
-		err := os.WriteFile(filepath.Join(bin, "go"), []byte(script), 0o755)
+		// A new file renamed over the old one replaces the binary without
+		// writing to a file that may still be executing, which Linux
+		// refuses with ETXTBSY (golang/go#22315), and gives it a new inode.
+		staged, err := os.CreateTemp(bin, "go-*")
 		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := staged.WriteString(script); err != nil {
+			t.Fatal(err)
+		}
+		if err := staged.Chmod(0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := staged.Close(); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.Rename(staged.Name(), filepath.Join(bin, "go")); err != nil {
 			t.Fatal(err)
 		}
 	}
