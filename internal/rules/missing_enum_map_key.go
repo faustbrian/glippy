@@ -30,9 +30,10 @@ func (missingEnumMapKeyRule) Metadata() Metadata {
 		KnownLimitations: []string{
 			"Empty map literals and nested literals whose map type is elided are not checked, as upstream.",
 			"Only constant identifiers and package-qualified constants used as keys count.",
-			"Members of an enum declared in another package come from its type information, so an //exhaustive:ignore on that package's declarations is not visible; use ignore-enum-types or ignore-enum-members instead.",
+			"An //exhaustive:ignore on a type or constant declared in another package counts only as the doc comment of a top-level declaration in a file the build compiles; a trailing, detached or block comment does not, as upstream.",
+			"Members declared on one line list by value, then name, rather than by column as upstream, so the order is the same whether the enum's package was type-checked from source or read from export data.",
 			"Directive errors on type and const declarations are reported by missing-enum-switch-case only.",
-			"Generated files and packages with type errors are excluded.",
+			"Findings in generated files and packages with type errors are excluded. Declarations in generated files still count, including those of a package made only of generated files.",
 		},
 		Examples: []Example{
 			{
@@ -151,6 +152,9 @@ func (missingEnumMapKeyRule) RunTypes(ctx *TypesContext, node ast.Node) ([]Findi
 	)
 	if walkErr != nil {
 		return nil, walkErr
+	}
+	if err := importedEnumError(ctx); err != nil {
+		return nil, err
 	}
 	return findings, nil
 }

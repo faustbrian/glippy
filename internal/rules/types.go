@@ -1117,6 +1117,7 @@ type EffectFacts interface {
 	ReturnAliasesArgument(*types.Func, int, int) bool
 	CleanupManagedResult(*types.Func, int) bool
 	OwnedHTTPResponseResult(*types.Func, int) bool
+	HTTPBodyEffect(*types.Func, int) HTTPBodyEffect
 	Pure(*types.Func) bool
 	Typedness(*types.Func) (TypednessSummary, bool)
 	Nilability(*types.Func) (nilability.Summary, bool)
@@ -1637,6 +1638,28 @@ func (c *ControlFlowContext) CleanupManagedResult(call *ast.CallExpr, result int
 func (c *ControlFlowContext) OwnedHTTPResponseResult(call *ast.CallExpr, result int) bool {
 	callee := c.staticCallee(call)
 	return callee != nil && result >= 0 && c.effects.OwnedHTTPResponseResult(callee, result)
+}
+
+// HTTPBodyEffect is what a function does on every normally returning path
+// to the body of a *http.Response or io.ReadCloser parameter, under the
+// strict allowlist that only http-response-body-not-closed reads.
+type HTTPBodyEffect uint8
+
+const (
+	HTTPBodyUnknown HTTPBodyEffect = iota
+	HTTPBodyBorrowed
+	HTTPBodyEnded
+)
+
+// HTTPBodyEffect returns the body effect of the parameter that argument
+// binds in a statically resolved call.
+func (c *ControlFlowContext) HTTPBodyEffect(call *ast.CallExpr, argument int) HTTPBodyEffect {
+	callee := c.staticCallee(call)
+	parameter, valid := StaticCallParameter(c.Info(), call, callee, argument)
+	if !valid {
+		return HTTPBodyUnknown
+	}
+	return c.effects.HTTPBodyEffect(callee, parameter)
 }
 
 // Pure reports whether a statically resolved call has no side effects: its
