@@ -61,7 +61,7 @@ func (persistedIotaEnumRule) Metadata() Metadata {
 			"The enum type must be declared in the field's own module, and its declaring package must be in the load with its syntax; enums from other modules are not checked.",
 			"A type is an iota enum when at least two of its constants are declared in its own package and at least one takes its value from an expression that uses iota, including implicit repetition of such a specification.",
 			"A type with a method that changes how the tag's encoder writes it, such as MarshalJSON, MarshalJSONTo, MarshalText or AppendText for json, or Value for db, is not reported for that tag. The methods are matched by name, on the type or its pointer. The v1 json API honors a pointer method only when the field is addressable, so a struct marshaled by value still writes such a field as its number, and the legacy v1 encoder in a build with GOEXPERIMENT=nojsonv2 ignores AppendText and MarshalJSONTo; both are missed cases.",
-			"A tag whose value for the key is exactly \"-\" excludes the field from that encoder and is not reported; \"-,\" names the field \"-\" and is reported. An unexported field that is not embedded is not reported, because the standard library and the common encoders do not write it; one written by a tool that does, such as tinylib/msgp with -unexported, is a missed case. Test files are not checked.",
+			"A tag whose value for the key is exactly \"-\" excludes the field from that encoder and is not reported; \"-,\" names the field \"-\" and is reported. An unexported field that is not embedded is not reported, because the standard library and the common encoders do not write it; one written by a tool that does, such as tinylib/msgp with -unexported, is a missed case. Under a json tag an embedded field with an unexported name, which is the name of its type or alias, also a generic alias instance, is not reported either, for its value or its map keys: encoding/json v1 ignores it when its type, after removing one pointer, is not a struct, and v2 refuses to marshal it. Other tags still report it, because encoding/xml writes it. Test files are not checked.",
 			"No fix is offered: whether to freeze the current numbers or switch to names depends on what is already stored.",
 		},
 		Examples: []Example{
@@ -161,6 +161,7 @@ func (f *iotaEnumFinder) check(file PackageFile, field *ast.Field) (PackageFindi
 			// Only the exact value "-" omits a field; "-," names it "-".
 			if !present ||
 				value == "-" ||
+				key == "json" && unexportedEmbedded(field) ||
 				hasAnyMethod(named, encodingTagMethods[key]) {
 				continue
 			}
@@ -176,7 +177,8 @@ func (f *iotaEnumFinder) check(file PackageFile, field *ast.Field) (PackageFindi
 	// encoding/json writes an integer map key as its decimal number unless
 	// the key type has a method that writes it as text, and which methods
 	// count depends on the API; see jsonKeyAsText.
-	if value, present := reflect.StructTag(tag).Lookup("json"); present && value != "-" {
+	if value, present := reflect.StructTag(tag).Lookup("json");
+		present && value != "-" && !unexportedEmbedded(field) {
 		for _, mapKey := range mapKeys {
 			constant := f.iotaConstant(mapKey)
 			if constant == nil || f.jsonKeyAsText(field, mapKey) {
@@ -194,6 +196,31 @@ func (f *iotaEnumFinder) check(file PackageFile, field *ast.Field) (PackageFindi
 		}
 	}
 	return PackageFinding{}, false, nil
+}
+
+// unexportedEmbedded reports whether the field is embedded under an
+// unexported name, which is the name of its type or alias after removing
+// one pointer and any type arguments. encoding/json v1 ignores such a
+// field when that type is not a struct, and v2 refuses to marshal it, so
+// neither writes it; check asks only about non-struct types.
+// encoding/xml writes it. An embedded type from another
+// package is always exported.
+func unexportedEmbedded(field *ast.Field) bool {
+	if len(field.Names) > 0 {
+		return false
+	}
+	type_ := field.Type
+	if pointer, ok := type_.(*ast.StarExpr); ok {
+		type_ = pointer.X
+	}
+	switch instance := type_.(type) {
+	case *ast.IndexExpr:
+		type_ = instance.X
+	case *ast.IndexListExpr:
+		type_ = instance.X
+	}
+	name, ok := type_.(*ast.Ident)
+	return ok && !name.IsExported()
 }
 
 // jsonKeyAsText reports whether the json encoder writes the map key type
