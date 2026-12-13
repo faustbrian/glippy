@@ -286,7 +286,9 @@ The 2026-12-13 response-helper refinement advances the active schema to
 fact, read only by `http-response-body-not-closed`, records whether a
 function ends or borrows the body of a `*http.Response` or
 `io.ReadCloser` parameter on every path, under a strict allowlist whose
-misses are unknown. The general parameter summary is unchanged.
+misses are unknown. The owned-response fact accepts calls that borrow
+the response, and the RoundTrip method of `*http.Transport` is an
+acquisition. The general parameter summary is unchanged.
 
 ## Alternatives
 
