@@ -57,7 +57,7 @@ func (execCmdReusedRule) Metadata() Metadata {
 	return Metadata{
 		ID: "exec-cmd-reused",
 		Summary: "detects an os/exec Cmd started twice",
-		Documentation: "An exec.Cmd runs once. From Go 1.26, Cmd.Start returns \"exec: already started\" when it was called before on the same Cmd, even when the first call failed to create a process, and Run, Output and CombinedOutput all call Start; a second Output or CombinedOutput fails earlier, with \"exec: Stdout already set\", because the first one set Stdout. A retry loop or a second Run on the same Cmd therefore never runs the command again. This rule reports a Run, Start, Output or CombinedOutput call on a local Cmd variable that a path reaches after an earlier one of these calls on the same variable, with no assignment to the variable in between.",
+		Documentation: "An exec.Cmd runs once. From Go 1.26, Cmd.Start returns \"exec: already started\" when it was called before on the same Cmd, even when the first call failed to create a process, and Run, Output and CombinedOutput all call Start; a second Output or CombinedOutput fails earlier, with \"exec: Stdout already set\", because the first one set Stdout. A retry loop or a second Run on the same Cmd therefore never runs the command again. This rule reports a Run, Start, Output or CombinedOutput call on a local Cmd variable that a path reaches after an earlier one of these calls on the same variable, with no assignment to the variable in between. A *exec.Cmd that is a parameter, or a local that may share its command with another name, may be overwritten through that name or by any code the function runs, so its earlier run counts only across statements made entirely of forms that cannot overwrite a command.",
 		DefaultSeverity: SeverityWarn,
 		Presets: []Preset{PresetCorrectness},
 		MinimumGoVersion: "1.26",
@@ -67,7 +67,7 @@ func (execCmdReusedRule) Metadata() Metadata {
 			"Only local variables and parameters are followed; a Cmd in a field, a container or a package variable is not.",
 			"A variable whose address is taken or that a function literal assigns is skipped, because it may be replaced where the path does not show it.",
 			"Each iteration of a range loop over Cmd values gets a new Cmd, so the range key and value variables reset the path, as does a var declaration of the variable.",
-			"A *exec.Cmd parameter is assumed not to share its command with another name; overwriting the whole struct through such a name, as in *other = *exec.Command(...), lets the second run succeed, and the rule still reports it (DEVELOP-7404).",
+			"A *exec.Cmd parameter, or a local that is assigned anything but a new command or is used other than through its methods and fields, may share its command with another name, so its earlier run survives only statements made entirely of harmless forms: expressions that run no code, assignments to targets that cannot hold an exec.Cmd in place, ranges over integers, strings, slices, arrays, pointers to arrays and maps, control flow, conversions, builtins other than append, copy, clear and close, the os/exec functions Command, CommandContext, LookPath, StdinPipe, StdoutPipe, StderrPipe, String and Environ, and the starting calls on the variable itself. Any other call, a send, receive or select, a go or defer statement, or a range over a function or channel forgets it, so a second run after such a statement is not reported.",
 			"Before Go 1.26, Start allowed a retry after a call that created no process, so the rule applies only to Go 1.26 and later.",
 			"Generated files and packages with type errors are excluded.",
 		},
@@ -192,10 +192,15 @@ func (execCmdReusedRule) RunControlFlow(ctx *ControlFlowContext) ([]Finding, err
 	reported := make(map[*ast.CallExpr]bool)
 	for _, first := range execMethodNodes(ctx.Graph(), info, "") {
 		if !execLocalVariable(first.object) ||
-			execReassignedOutOfSight(info, body, first.object) {
+			execReassignedOutOfSight(info, body, first.object) ||
+			execNodeAssigns(info, first.node, first.object) {
 			continue
 		}
-		second := execRestartAfter(ctx.Graph(), info, first)
+		forms := execSharedCommandForms(info, ctx.PackageSyntax(), body, first.object)
+		if forms != nil && !forms.node(first.node) {
+			continue
+		}
+		second := execRestartAfter(ctx.Graph(), info, first, forms)
 		if second.call == nil || reported[second.call] {
 			continue
 		}
@@ -282,8 +287,15 @@ func execStartingCalls(info *types.Info, node ast.Node) []execMethodCall {
 
 // execRestartAfter returns the first starting-method call on the same
 // variable that a path reaches after first, with no assignment to the
-// variable in between.
-func execRestartAfter(graph *cfg.CFG, info *types.Info, first execMethodCall) execMethodCall {
+// variable in between. When forms is not nil, the command may be shared,
+// and the path also stops at any node or range loop that forms does not
+// prove harmless.
+func execRestartAfter(
+	graph *cfg.CFG,
+	info *types.Info,
+	first execMethodCall,
+	forms *execHarmlessForms,
+) execMethodCall {
 	// The node comes from the graph, so the start is always found.
 	begin, _ := obligationStartAfter(graph, first.node)
 	work := []obligationWork{{block: begin.block, offset: begin.offset}}
@@ -293,18 +305,23 @@ func execRestartAfter(graph *cfg.CFG, info *types.Info, first execMethodCall) ex
 		work = work[:len(work) - 1]
 		if !current.block.Live ||
 			seen[current] ||
-			current.offset == 0 && execRangeAssigns(info, current.block, first.object) {
+			current.offset == 0 &&
+				execRangeAssigns(info, current.block, first.object) ||
+			current.offset == 0 &&
+				forms != nil &&
+				!execHarmlessRangeLoop(*forms, current.block) {
 			continue
 		}
 		seen[current] = true
 		stopped := false
 		for _, node := range current.block.Nodes[current.offset:] {
+			harmful := forms != nil && !forms.node(node)
 			for _, call := range execStartingCalls(info, node) {
-				if call.object == first.object {
+				if call.object == first.object && !harmful {
 					return call
 				}
 			}
-			if execNodeAssigns(info, node, first.object) {
+			if harmful || execNodeAssigns(info, node, first.object) {
 				stopped = true
 				break
 			}
@@ -329,6 +346,72 @@ func execRangeAssigns(info *types.Info, block *cfg.Block, object types.Object) b
 	return statement != nil &&
 		(directObject(info, statement.Key) == object ||
 			directObject(info, statement.Value) == object)
+}
+
+// execHarmlessRangeLoop reports whether block is not the head of a range
+// loop, or heads one that forms proves harmless. The graph holds no node
+// for the iteration itself, which may call a function or receive from a
+// channel.
+func execHarmlessRangeLoop(forms execHarmlessForms, block *cfg.Block) bool {
+	statement, _ := block.Stmt.(*ast.RangeStmt)
+	return block.Kind != cfg.KindRangeLoop || forms.rangeStatement(statement)
+}
+
+// execSharedCommandForms returns nil when no other name can reach the
+// command object holds: object is an exec.Cmd value, or a *exec.Cmd local
+// that is assigned only new commands and never escapes. Otherwise another
+// name or any code the function runs may overwrite the whole command, and
+// the result proves harmless only the forms exec-output-after-redirect
+// allows for a parameter, assignments that cannot store an exec.Cmd in
+// place, and the starting calls on object.
+func execSharedCommandForms(
+	info *types.Info,
+	syntax *PackageSyntax,
+	body *ast.BlockStmt,
+	object types.Object,
+) *execHarmlessForms {
+	if _, pointer := object.Type().Underlying().(*types.Pointer);
+		!pointer ||
+			execLocallyConstructed(info, syntax, body, object) &&
+				!execCmdEscapes(info, body, object) {
+		return nil
+	}
+	return &execHarmlessForms{
+		info: info,
+		target: func(target ast.Expr) bool {
+			identifier, _ := ast.Unparen(target).(*ast.Ident)
+			return identifier != nil && identifier.Name == "_" ||
+				!execHoldsCommand(info.TypeOf(target))
+		},
+		exempt: func(call *ast.CallExpr) bool {
+			called, method := execCmdMethod(info, call)
+			return called == object && execStartingMethods[method]
+		},
+	}
+}
+
+// execHoldsCommand reports whether a value of type_ may store an exec.Cmd
+// in place, so writing it may overwrite a command: an exec.Cmd, a struct or
+// array holding one, or a type parameter.
+func execHoldsCommand(type_ types.Type) bool {
+	if _, parameter := types.Unalias(type_).(*types.TypeParam); parameter {
+		return true
+	}
+	if _, pointer := types.Unalias(type_).(*types.Pointer);
+		!pointer && namedReceiver(type_, "os/exec", "Cmd") {
+		return true
+	}
+	switch type_ := type_.Underlying().(type) {
+	case *types.Struct:
+		for index := range type_.NumFields() {
+			if execHoldsCommand(type_.Field(index).Type()) {
+				return true
+			}
+		}
+	case *types.Array:
+		return execHoldsCommand(type_.Elem())
+	}
+	return false
 }
 
 // execLocalVariable reports whether object is a variable local to a

@@ -101,15 +101,41 @@ release, never a patch.
 One pass over the graph nodes for starting calls, and one forward walk
 of the graph per call. No SSA.
 
-## Aliasing Parameters, 2026-12-13
+## Overwritten Commands, 2026-12-13
 
-A `*exec.Cmd` parameter that shares its command with another name is
-not a miss here, because the other name cannot undo a run. It is a
-known false positive in one case: overwriting the whole struct through
-the other name, as in `*other = *exec.Command("deploy")` between two
-runs, gives the variable a fresh command and the second run succeeds,
-but the rule still reports it. DEVELOP-7404 tracks it, and the rule's
-known limitations list it.
+A run is no longer reported after the command may have been
+overwritten. A `*exec.Cmd` parameter, or a local that is copied,
+passed to a call, assigned anything but a new command or otherwise
+leaves the function, may share its command with another name. Writing
+`*other = *exec.Command("deploy")` through that name, or calling a
+helper such as `reset(cmd)` that does it, gives the variable a fresh
+command, and the second run succeeds.
+
+Such a variable now reuses the allowlist that
+`exec-output-after-redirect` applies to a `*exec.Cmd` parameter. Its
+earlier run survives only statements made entirely of forms that cannot
+overwrite a command: expressions that run no code, assignments to
+targets whose type cannot hold an `exec.Cmd` in place, harmless ranges,
+control flow, conversions, non-writing builtins, the harmless `os/exec`
+functions and the starting calls on the variable itself. Anything else
+forgets the run, including a node that holds the second call. An
+`exec.Cmd` value, and a `*exec.Cmd` local that is assigned only new
+commands and never escapes, cannot be reached through another name, so
+they keep the earlier walk, and a call between their runs still
+reports.
+
+A starting call in a node that also assigns the variable is no longer
+treated as the first run, since the assignment follows the call and
+replaces the command.
+
+The fixture adds near misses that overwrite through an alias, a copy
+whose address is taken, a pointer parameter, a helper call, a struct,
+an array, a type parameter, a range target, a range over a channel, a
+select, and a node that runs and then resets or assigns the command.
+Retries on a parameter, harmless statements between runs on a
+parameter and an unused alias, a logged retry on a local, and an
+`exec.Cmd` value parameter still report. The known limitation that
+named this false positive is replaced by the allowlist above.
 
 ## Commands Built By Helpers, 2026-12-13
 
