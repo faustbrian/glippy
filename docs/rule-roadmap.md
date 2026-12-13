@@ -82,16 +82,23 @@ proves that every normally returning path after a direct
 `encoding/csv.Writer.Flush` observes the matching `Writer.Error`. Interface-
 returning streaming encoders from `encoding/ascii85`, `encoding/base32`, and
 `encoding/base64` are also covered when an exact constructor result remains in
-a stable direct binding through `Close`. Indirect acquisition and reassigned
-interface bindings remain evidence-gated follow-up work.
+a stable direct binding through `Close`. Since 2026-12-13 an interface-
+dispatched finalizer also reports when every declaration and assignment of its
+local receiver is such a constructor, a concrete checked writer without an
+in-memory exclusion, or a same-package helper whose every return yields one.
+Zero-value, nil, tuple, range, address-escaped, parameter, field,
+package-variable, and method bindings remain unproven boundaries.
 
 `writer-not-finalized` covers the distinct missing-finalizer state for direct
 tar, gzip, multipart, ascii85, base32, and base64 writer acquisitions. Exact
 output-producing method calls start the obligation; direct or deferred `Close`
 completes it. Only normal returns with no error result or an explicit nil
 built-in error result count as success. Transfers, aliases, asynchronous calls,
-and unknown error results remain conservative. The generic
-`resource-not-closed` rule delegates these exact constructors so configuration-
+and unknown error results remain conservative. A same-package function with
+one result whose every return directly yields one constructor kind over the
+same sink counts as a direct acquisition; methods, nested helpers, shared or
+nil returns, mixed kinds, and mixed sinks remain outside. The generic
+`resource-not-closed` rule delegates these acquisitions so configuration-
 only writers and failed output paths do not receive a competing
 close-on-every-return diagnostic.
 
@@ -249,8 +256,9 @@ The response lifecycle track now also admits
 `http-response-body-not-closed`. It follows exact `net/http` package and Client
 acquisitions after a conventional error guard, requires close or transfer on
 every normal return, and does not mistake body reads for ownership transfer.
-Arbitrary helper cleanup, custom transports, and body replacement remain in
-the interprocedural investigation rather than weakening the local rule.
+Since 2026-12-13, effect facts follow helpers that close or borrow a
+response or its body; transports, dynamic calls and body replacement
+remain boundaries.
 
 The HTTP response state track now admits
 `http-response-body-used-after-close` as an opt-in suspicious rule. The same
@@ -972,6 +980,9 @@ migration guidance in its release notes, under the
 | DEVELOP-6723 | `persisted-iota-enum` also reports iota enums used as JSON map keys whose type has no method that writes them as text | Configurations that select `persisted-iota-enum` may gain findings; give the key type `MarshalText`, or keep the map keyed by a string type, see the record's 2026-12-13 section |
 | DEVELOP-6723 | `map-order-hash` also reports a digest after a map loop that resets its buffer for each entry | Configurations that enable `suspicious` may gain findings; sort the keys before the loop, see the record's 2026-12-13 section |
 | DEVELOP-6723 | `dropped-context-cancellation` follows aliases of the operation context, such as `c := ctx` and `ctx := r.Context()`, and drops reports on parameters reassigned to a `WithTimeout` or `WithDeadline` budget | Opt-in `restriction` users may see new reports on aliased contexts and lose reports on budget timeouts; fix or suppress the new ones, see the record's aliases and budget timeouts section |
+| DEVELOP-6723 | `unchecked-writer-error` also reports an interface `Close` or `Flush` whose local receiver is bound only to checked writers, including through same-package helpers and reassignment, and stops reporting package variables bound to a streaming encoder | Configurations that enable `correctness` may gain findings; check the finalizer error, see the interface encoder record's 2026-12-13 section |
+| DEVELOP-6723 | `writer-not-finalized` also follows writers returned by same-package helpers that always return a fresh exact constructor result | Configurations that enable `correctness` may gain findings; close the writer on every successful path, see the record's 2026-12-13 section |
+| DEVELOP-6723 | `resource-not-closed` no longer reports writers returned by those helpers, which `writer-not-finalized` owns | Configurations that disable `writer-not-finalized` but keep `resource-not-closed` lose these findings; enable `writer-not-finalized` to keep coverage |
 
 ## Sound Linter Port Queue
 
