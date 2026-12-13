@@ -1845,3 +1845,14 @@ func TestMentionsTypeParameterFollowsEveryTypeForm(t *testing.T) {
 		}
 	}
 }
+
+func TestInstanceFieldErrorWithoutAnOwner(t *testing.T) {
+	t.Parallel()
+
+	package_ := types.NewPackage("example.com/project/config", "config")
+	field := types.NewField(token.NoPos, package_, "Next", types.Typ[types.Int], false)
+	err := instanceFieldError(Field{Symbol: "example.com/project/config.A.Next"}, field)
+	if err == nil || !strings.Contains(err.Error(), "no type of package") {
+		t.Errorf("instanceFieldError() = %v", err)
+	}
+}

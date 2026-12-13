@@ -1470,12 +1470,7 @@ func resolveField(declaration Field, packages []*types.Package) ([]*types.Var, e
 			if field.Origin() != field &&
 				genericOwner(object) &&
 				mentionsTypeParameter(field.Type()) {
-				return nil, sourceError(
-					declaration.Source,
-					"field symbol %q names a field of an instance over its type parameters; declare %q instead",
-					declaration.Symbol,
-					genericFieldSymbol(field.Origin()),
-				)
+				return nil, instanceFieldError(declaration, field.Origin())
 			}
 			fields = append(fields, field)
 			break
@@ -2208,9 +2203,23 @@ func mentionsTypeParameter(type_ types.Type) bool {
 	return false
 }
 
-// genericFieldSymbol names a generic type's field as a declaration does,
+// instanceFieldError rejects a declaration of a field of an instance over
+// its owner's type parameters, naming the generic type's field, origin,
 // through the first type of its package that owns it.
-func genericFieldSymbol(field *types.Var) string {
-	owners := fieldOwners(field.Pkg(), field)
-	return field.Pkg().Path() + "." + owners[0] + "." + field.Name()
+func instanceFieldError(declaration Field, origin *types.Var) error {
+	owners := fieldOwners(origin.Pkg(), origin)
+	if len(owners) == 0 {
+		return sourceError(
+			declaration.Source,
+			"field symbol %q names a field of an instance whose generic field no type of package %q owns",
+			declaration.Symbol,
+			origin.Pkg().Path(),
+		)
+	}
+	return sourceError(
+		declaration.Source,
+		"field symbol %q names a field of an instance over its type parameters; declare %q instead",
+		declaration.Symbol,
+		origin.Pkg().Path() + "." + owners[0] + "." + origin.Name(),
+	)
 }
