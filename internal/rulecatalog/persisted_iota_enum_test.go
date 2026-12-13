@@ -521,88 +521,86 @@ func persistedIotaEnumKeyPayload(name, imports, body string) string {
 		body
 }
 
-// writePersistedIotaEnumKeyModule writes a module whose packages marshal
-// the same payload through encoding/json, encoding/json/v2 or both.
+// writePersistedIotaEnumKeyModule writes a module whose packages write
+// the same payload through encoding/json, encoding/json/v2 or neither.
 func writePersistedIotaEnumKeyModule(t *testing.T) string {
 	t.Helper()
 	root := t.TempDir()
 	writeFixture(t, filepath.Join(root, "go.mod"), "module example.com/keys\n\ngo 1.25.0\n")
 	writeFixture(t, filepath.Join(root, "keys.go"), persistedIotaEnumKeyTypes)
-	writeFixture(
-		t,
-		filepath.Join(root, "legacy", "legacy.go"),
-		persistedIotaEnumKeyPayload(
+	packages := []struct {
+		name, imports, body string
+	}{
+		{
 			"legacy",
 			"\t\"encoding/json\"",
-			"func Encode(p Payload) ([]byte, error) { return json.Marshal(p) }\n",
-		),
-	)
-	writeFixture(
-		t,
-		filepath.Join(root, "streaming", "streaming.go"),
-		persistedIotaEnumKeyPayload(
+			"func Encode(p Payload) ([]byte, error) { return json.Marshal([1]Payload{p}) }\n",
+		},
+		{
 			"streaming",
 			"\t\"encoding/json\"\n\t\"io\"",
-			"func Encode(w io.Writer, p Payload) error { return json.NewEncoder(w).Encode(p) }\n",
-		),
-	)
-	writeFixture(
-		t,
-		filepath.Join(root, "modern", "modern.go"),
-		persistedIotaEnumKeyPayload(
+			"func Encode(w io.Writer, p Payload) error { return json.NewEncoder(w).Encode(&p) }\n",
+		},
+		{
+			"indented",
+			"\t\"encoding/json\"",
+			"type inner struct {\n\tItems map[string][]*Payload\n\tNext *inner\n}\n\n" +
+				"type Envelope struct{ *inner }\n\n" +
+				"func Indent(e Envelope) ([]byte, error) { return json.MarshalIndent(e, \"\", \" \") }\n",
+		},
+		{
+			"mixed",
+			"\t\"encoding/json\"\n\tjsonv2 \"encoding/json/v2\"",
+			"func Old(p Payload) ([]byte, error) { return json.Marshal(p) }\n\n" +
+				"func New(p Payload) ([]byte, error) { return jsonv2.Marshal(p) }\n",
+		},
+		{
+			"unrelated",
+			"\t\"encoding/json\"\n\tjsonv2 \"encoding/json/v2\"",
+			"func Counts(c map[string]int) ([]byte, error) { return json.Marshal(c) }\n\n" +
+				"func New(p Payload) ([]byte, error) { return jsonv2.Marshal(p) }\n",
+		},
+		{
+			"hidden",
+			"\t\"encoding/json\"\n\t\"io\"",
+			"type Skipped struct {\n\tBody Payload `json:\"-\"`\n}\n\n" +
+				"type private struct{ body Payload }\n\n" +
+				"type Custom struct{ Body Payload }\n\n" +
+				"func (Custom) MarshalJSON() ([]byte, error) { return nil, nil }\n\n" +
+				"type byID map[string]Payload\n\n" +
+				"type Embedded struct{ byID }\n\n" +
+				"func Any(v any) ([]byte, error) { return json.Marshal(v) }\n\n" +
+				"func Write(w io.Writer) {\n" +
+				"\t_, _ = json.Marshal(Skipped{})\n" +
+				"\t_, _ = json.Marshal(private{})\n" +
+				"\t_, _ = json.Marshal(Custom{})\n" +
+				"\t_, _ = json.Marshal(Embedded{})\n" +
+				"\t_ = json.NewEncoder(w)\n" +
+				"\t_, _ = Any(Payload{})\n" +
+				"\tfunc() {}()\n" +
+				"\tfunc(int) {}(1)\n" +
+				"\t_ = len(\"\")\n" +
+				"}\n",
+		},
+		{
 			"modern",
 			"\tjson \"encoding/json/v2\"",
 			"func Encode(p Payload) ([]byte, error) { return json.Marshal(p) }\n",
-		),
-	)
-	writeFixture(
-		t,
-		filepath.Join(root, "mixed", "mixed.go"),
-		persistedIotaEnumKeyPayload(
-			"mixed",
-			"\t\"encoding/json\"\n\tjsonv2 \"encoding/json/v2\"",
-			"func Indent(p Payload) ([]byte, error) { return json.MarshalIndent(p, \"\", \" \") }\n\n" +
-				"func Marshal(p Payload) ([]byte, error) { return jsonv2.Marshal(p) }\n",
-		),
-	)
-	writeFixture(
-		t,
-		filepath.Join(root, "written", "written.go"),
-		persistedIotaEnumKeyPayload(
-			"written",
-			"\t\"encoding/json\"\n\t\"io\"\n\tjsonv2 \"encoding/json/v2\"",
-			"func Encode(w io.Writer, p Payload) error { return json.NewEncoder(w).Encode(p) }\n\n" +
-				"func Write(w io.Writer, p Payload) error { return jsonv2.MarshalWrite(w, p) }\n",
-		),
-	)
-	writeFixture(
-		t,
-		filepath.Join(root, "indented", "indented.go"),
-		persistedIotaEnumKeyPayload(
-			"indented",
-			"\t\"encoding/json\"",
-			"func Indent(p Payload) ([]byte, error) { return json.MarshalIndent(p, \"\", \" \") }\n",
-		),
-	)
-	writeFixture(
-		t,
-		filepath.Join(root, "framed", "framed.go"),
-		persistedIotaEnumKeyPayload(
-			"framed",
-			"\t\"encoding/json\"\n\t\"encoding/json/jsontext\"\n\tjsonv2 \"encoding/json/v2\"",
-			"func Marshal(p Payload) ([]byte, error) { return json.Marshal(p) }\n\n" +
-				"func Encode(e *jsontext.Encoder, p Payload) error { return jsonv2.MarshalEncode(e, p) }\n",
-		),
-	)
-	writeFixture(
-		t,
-		filepath.Join(root, "decoded", "decoded.go"),
-		persistedIotaEnumKeyPayload(
+		},
+		{
 			"decoded",
-			"\t\"encoding/json\"",
-			"func Decode(b []byte, p *Payload) error { return json.Unmarshal(b, p) }\n",
-		),
-	)
+			"\t\"encoding/json\"\n\t\"io\"",
+			"func Decode(b []byte, p *Payload) error { return json.Unmarshal(b, p) }\n\n" +
+				"func Read(r io.Reader, p *Payload) error { return json.NewDecoder(r).Decode(p) }\n",
+		},
+	}
+	for _, package_ := range packages {
+		writeFixture(
+			t,
+			filepath.Join(root, package_.name, package_.name + ".go"),
+			persistedIotaEnumKeyPayload(package_.name, package_.imports, package_.body),
+		)
+	}
 	return root
 }
 
@@ -671,11 +669,11 @@ func TestPersistedIotaEnumFollowsTheJSONAPIForMapKeys(t *testing.T) {
 	want := map[string][]string{
 		"legacy": v1,
 		"streaming": v1,
-		"modern": {"PlainKeys"},
 		"indented": v1,
-		"mixed": {"PlainKeys"},
-		"framed": {"PlainKeys"},
-		"written": {"PlainKeys"},
+		"mixed": v1,
+		"unrelated": {"PlainKeys"},
+		"hidden": {"PlainKeys"},
+		"modern": {"PlainKeys"},
 		"decoded": {"PlainKeys"},
 	}
 	if len(reported) != len(want) {

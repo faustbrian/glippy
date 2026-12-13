@@ -24486,18 +24486,17 @@ None.
   encoders or caches directly, and untagged fields of encoded structs, are not seen.
 - The field's type counts after removing pointers, slices, arrays and map values. Map keys count
   only under a json tag, where encoding/json writes an integer key as its number unless a method
-  writes it as text. When the field's package writes values through encoding/json (Marshal,
-  MarshalIndent or NewEncoder) and not through encoding/json/v2 (Marshal, MarshalWrite or
-  MarshalEncode), a key type is not reported only when it has MarshalText on the value, or
-  AppendText on the value in a build whose v1 API is built on v2; the v1 API ignores pointer
-  methods, MarshalJSON and MarshalJSONTo on keys, and its legacy encoder in a build with
-  GOEXPERIMENT=nojsonv2 also ignores AppendText. In any other package a key type with MarshalText,
-  AppendText, MarshalJSON or MarshalJSONTo on the type or its pointer is not reported, because
-  encoding/json/v2 writes it as text. A struct marshaled through the v1 API only from another
-  package, or from a package that also calls encoding/json/v2, is therefore a missed case, and a
-  package that calls the v1 API for other values while this struct is written only through
-  encoding/json/v2 elsewhere is reported although its keys are text. Keys under the other tags,
-  whose encoders treat them differently, and types nested inside other named types are not followed.
+  writes it as text. When the field's package passes encoding/json's Marshal, MarshalIndent or
+  Encoder.Encode a value whose static type reaches the field's struct, through pointers, slices,
+  arrays, map values and the fields v1 encodes, a key type is not reported only when it has
+  MarshalText on the value, or AppendText on the value in a build whose v1 API is built on v2; the
+  v1 API ignores pointer methods, MarshalJSON and MarshalJSONTo on keys, and its legacy encoder in a
+  build with GOEXPERIMENT=nojsonv2 also ignores AppendText. For any other field a key type with
+  MarshalText, AppendText, MarshalJSON or MarshalJSONTo on the type or its pointer is not reported,
+  because encoding/json/v2 writes it as text. A struct the v1 API writes from another package,
+  through an interface value such as an any parameter, or through a type with a json method, is
+  therefore a missed case. Keys under the other tags, whose encoders treat them differently, and
+  types nested inside other named types are not followed.
 - The enum type must be declared in the field's own module, and its declaring package must be in the
   load with its syntax; enums from other modules are not checked.
 - A type is an iota enum when at least two of its constants are declared in its own package and at

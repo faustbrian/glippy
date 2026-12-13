@@ -266,18 +266,31 @@ same, and through `encoding/json/v2`:
 v2 `Marshal`; both printed the same. The `MarshalJSONTo` type needs
 `encoding/json/jsontext`, which a `nojsonv2` build cannot import.
 
-The rule reports struct fields, not calls, so it needs a signal for
-which API writes the struct. The chosen signal is the field's own
-package: when its non-test files refer to `Marshal`, `MarshalIndent` or
-`NewEncoder` from `encoding/json` and to none of `Marshal`,
-`MarshalWrite` and `MarshalEncode` from `encoding/json/v2`, the package
-writes values only through the v1 API, and a map key is exempt only
-when its type has `MarshalText` on the value, or `AppendText` on the
-value when the v1 API is built on v2. Map keys are never addressable,
-so how the struct is passed does not matter. Any other package keeps
-the v2 exemption, so a package that uses only v2, uses both APIs, or
-calls neither is reported as before. Decoding calls such as `Unmarshal`
-do not count.
+The rule reports struct fields, not calls, so it needs evidence that
+the v1 API writes the struct. A package-wide signal, any v1 encoder
+call in the struct's package, reports correct code: a package that
+migrates incrementally keeps v1 for other values while this struct is
+written only through v2. The chosen signal is a v1 write of the struct
+itself. A key of a field is judged by the v1 rules when the field's
+package, in a non-test file, passes `Marshal` or `MarshalIndent` from
+`encoding/json`, or `Encode` of its `Encoder`, an argument whose static
+type reaches the field's struct. Reaching follows pointers, slices,
+arrays, map values and the struct fields v1 encodes: exported fields,
+and unexported embedded structs or pointers to them, but not fields
+tagged `json:"-"`. It stops at a defined type with `MarshalJSON`,
+`MarshalJSONTo`, `MarshalText` or `AppendText` on the type or its
+pointer, whose output it cannot see.
+
+Under the v1 rules a key is exempt only when its type has
+`MarshalText` on the value, or `AppendText` on the value when the v1
+API is built on v2. Map keys are never addressable, so how the struct
+is passed does not matter. Every other field keeps the v2 exemption.
+
+Such a call proves that the v1 API writes the keys as numbers, so the
+report is correct whatever else the package does. A v2 call on the
+same type does not stop it: the v1 output still depends on the
+constants' order. That also makes the `encoding/json/v2` and
+`github.com/go-json-experiment/json` calls irrelevant to the decision.
 
 Whether the v1 API is built on v2 is read from the type information of
 the imported `encoding/json`: the v2-based package declares
@@ -289,31 +302,33 @@ and fails with `undefined: json.DefaultOptionsV1` under
 with, so the legacy encoder's `AppendText` case is reported only in
 such a build.
 
-The signal is not sound in both directions, and the boundary is:
-
-- A struct marshaled through the v1 API from another package, or from
-  a package that also calls `encoding/json/v2`, keeps the v2 exemption,
-  a missed case.
-- A package that calls the v1 API for other values while this struct
-  is written only through `encoding/json/v2` elsewhere is reported
-  although its keys are text. The struct's own package choosing v1 is
-  the evidence the rule acts on.
-- v2 called with v1 options writes v1 keys, but its package refers to
-  v2's `Marshal` and keeps the v2 exemption, a missed case.
+Missed cases remain: a value passed to the v1 API as an interface, such
+as an `any` parameter, a write from another package, a struct reached
+only through a type with a json method, v2 called with v1 options, and
+the encoders of other packages.
 
 Fixtures, in a module whose packages share one payload of seven map
-keys: `legacy` (`json.Marshal`), `streaming` (`json.NewEncoder`) and
-`indented` (`json.MarshalIndent`) report the plain, `MarshalJSON`,
-`MarshalJSONTo`, pointer `MarshalText` and pointer `AppendText` keys and
-not the value `MarshalText` and value `AppendText` keys. `modern` (v2
-`Marshal` only), `mixed` (v1 `MarshalIndent` with v2 `Marshal`),
-`written` (v1 `NewEncoder` with v2 `MarshalWrite`), `framed` (v1
-`Marshal` with v2 `MarshalEncode`) and `decoded` (v1 `Unmarshal` only)
-report only the plain key. Loading `legacy` with
-`GOEXPERIMENT=nojsonv2` also reports the value `AppendText` key.
+keys. `legacy` (`json.Marshal` of a one-payload array), `streaming`
+(`json.NewEncoder(w).Encode(&p)`), `indented` (`json.MarshalIndent` of
+a struct that embeds a pointer to an unexported struct holding a map of
+slices of payload pointers and a pointer to itself) and `mixed`
+(`json.Marshal` and v2 `Marshal` of the payload) report the plain,
+`MarshalJSON`, `MarshalJSONTo`, pointer `MarshalText` and pointer
+`AppendText` keys, and not the value `MarshalText` and value
+`AppendText` keys. These report only the plain key: `unrelated` (v1
+`Marshal` of a `map[string]int`, v2 `Marshal` of the payload), `hidden`
+(v1 `Marshal` of structs holding the payload under `json:"-"`, in an
+unexported field, behind `MarshalJSON` and in an embedded unexported
+map type, and of an `any` parameter), `modern` (v2 only) and `decoded`
+(v1 `Unmarshal` and `Decoder.Decode` of the payload). Loading `legacy`
+with `GOEXPERIMENT=nojsonv2` also reports the value `AppendText` key.
 
-Counterfactuals, each failing the fixtures: keeping the v2 exemption
-everywhere; ignoring v2 calls; matching v1 methods on the pointer;
-accepting value `AppendText` regardless of the build; rejecting it in
-every build; dropping any of the six encoder names; and counting any
-`encoding/json` reference as v1 use.
+Counterfactuals, each failing the fixtures: judging every field of a
+package with a v1 call by the v1 rules; keeping the v2 exemption
+everywhere; matching v1 methods on the pointer; accepting value
+`AppendText` regardless of the build; rejecting it in every build;
+dropping `Encode`, `Marshal` or `MarshalIndent`; counting any
+`encoding/json` call; following `json:"-"` fields, unexported fields
+or embedded non-struct types; skipping unexported embedded structs;
+looking through types with json methods; and not following pointers,
+slices, arrays or map values.
