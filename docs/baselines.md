@@ -12,7 +12,9 @@ Generation analyzes normally visible, unsuppressed diagnostics, writes the
 baseline with same-directory atomic filesystem semantics, and exits
 successfully when the document is written. It cannot be combined with fix
 flags or the JSON reporter. The configured path is portable and relative to
-the discovered project root.
+the discovered project root, or to the go.work directory for a
+[workspace member](command-reference.md#workspace-members) without its own
+configuration.
 
 Enable the document explicitly:
 
