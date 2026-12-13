@@ -159,3 +159,62 @@ func reportedLeak(mode int) int {
 		}
 	}
 }
+
+// TestFailingGuardUnderFlag checks that a failing-guard join used under a
+// dominating bool keeps its guard: the correlated join of its raw
+// operands may be nil, but must not replace the plain nil-with-error
+// state (DEVELOP-7417).
+func TestFailingGuardUnderFlag(t *testing.T) {
+	body := `
+type failure struct{}
+func (failure) Error() string { return "" }
+var errDraining error = failure{}
+func acquireTraced(mode int, trace bool) (*T, error) {
+	var value *T
+	var err error
+	switch mode {
+	case 0:
+		err = errDraining
+	default:
+		value = &T{}
+	}
+	if trace {
+		return value, err
+	}
+	return &T{}, nil
+}
+func silentCheckedTraced(mode int, trace bool) int {
+	value, err := acquireTraced(mode, trace)
+	if err != nil {
+		return 0
+	}
+	return value.f
+}
+func sinkTraced(mode int, trace bool) (int, error) {
+	var value *T
+	var err error
+	switch mode {
+	case 0:
+		err = errDraining
+	default:
+		value = &T{}
+	}
+	if trace {
+		return value.f, err
+	}
+	return 0, err
+}
+`
+	solved, pkg := solveTest(t, body, Config{})
+	got := summaryOf(t, solved, pkg, "acquireTraced").Results[0].State
+	if got != ResultNilWithError {
+		t.Errorf("acquireTraced result = %v, want %v", got, ResultNilWithError)
+	}
+	if sinks := solved.Function(pkg.Func("silentCheckedTraced")).Sinks(); len(sinks) != 0 {
+		t.Errorf("silentCheckedTraced: %v, want none", sinkLabels(sinks))
+	}
+	sinks := solved.Function(pkg.Func("sinkTraced")).Sinks()
+	if len(sinks) != 1 || !sinkHasOrigin(sinks[0], ErrorUnchecked) {
+		t.Errorf("sinkTraced: %v, want the unchecked error's nil", sinkLabels(sinks))
+	}
+}
