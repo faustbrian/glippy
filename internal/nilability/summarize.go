@@ -241,16 +241,16 @@ func (f *flow) stateContribution(ret *ssa.Return, index int, state Value, curren
 			!f.guardKnownFailing(ret.Results[guard], current) {
 			continue
 		}
-		// A callee's result returned beside its own guard keeps the
-		// callee's polarity: the guard's failing alone would make an
-		// inverted guard plain, so only a plain one maps here and
-		// extendedGuards maps an inverted one (DEVELOP-7318).
-		invertedPassthrough := isBoolean(ret.Results[guard].Type()) &&
-			sameCallResults(ret.Results[index], ret.Results[guard]) &&
-			f.calleeResultInverted(ret.Results[index]) &&
-			// A guard known false maps soundly as a plain one.
-			!f.guardKnownFailing(ret.Results[guard], current)
-		if !invertedPassthrough && f.guardFails(ret.Results[guard], current) ||
+		// A value nil only where the returned bool is true keeps that
+		// polarity, as a callee's result or one of its shape entries
+		// returned beside the callee's own ok is: the guard's failing
+		// alone would make the inverted guard plain, so extendedGuards
+		// maps it instead (DEVELOP-7318, DEVELOP-7416). That holds where the
+		// bool is known false too, as a merge whose edge that knew it true
+		// is dead leaves it: the value is nil only where the bool is true,
+		// so the inverted guard stays sound.
+		if !f.invertedOn(state, ret.Results[guard]) &&
+			f.guardFails(ret.Results[guard], current) ||
 			(state.State == NilWithError &&
 				len(state.Guards) == 1 &&
 				!state.Guards[0].inverted &&
@@ -476,24 +476,19 @@ func (f *flow) calleeResultMayNil(value ssa.Value) bool {
 		callee.Summary.Results[extract.Index].State == ResultMayNil
 }
 
-// calleeResultInverted reports whether value is a callee's result whose
-// summary is nil only where an inverted bool guard fails, as a function
-// that returns nil beside true has.
-func (f *flow) calleeResultInverted(value ssa.Value) bool {
-	extract, isExtract := stripConversions(value).(*ssa.Extract)
-	if !isExtract {
+// invertedOn reports whether a nil-with-error state is nil where the
+// returned bool guard is true: its guards hold that bool inverted.
+func (f *flow) invertedOn(state Value, guard ssa.Value) bool {
+	if state.State != NilWithError || !isBoolean(guard.Type()) {
 		return false
 	}
-	call, isCall := extract.Tuple.(*ssa.Call)
-	if !isCall {
-		return false
-	}
-	callee, known := f.resolver.Resolve(&call.Call)
-	if !known || extract.Index >= len(callee.Summary.Results) {
-		return false
-	}
-	result := callee.Summary.Results[extract.Index]
-	return result.State == ResultNilWithError && result.Inverted != 0
+	value := f.canonical(stripConversions(guard))
+	return slices.ContainsFunc(
+		state.Guards,
+		func(literal guardLiteral) bool {
+			return literal.inverted && literal.value == value
+		},
+	)
 }
 
 // stripConversions returns the value a chain of conversions starts from.

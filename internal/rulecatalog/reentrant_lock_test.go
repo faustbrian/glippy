@@ -224,6 +224,12 @@ func (c *cache) loopHelper() {
 func (c *cache) loopHelper2() {
 	c.loopHelper()
 }
+
+// Only mutex-as-queue follows a mutex reached through an index.
+func (c *cache) Indexed(children []child, i int) {
+	children[i].mu.Lock()
+	children[i].mu.Lock()
+}
 `
 	got, want, messages := runAnnotatedRule(
 		t,
