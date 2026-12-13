@@ -2828,3 +2828,44 @@ func TestServeExitsBetweenAnalysisParts(t *testing.T) {
 		t.Fatal("Serve() did not return after exit")
 	}
 }
+
+// TestServeAnswersGoCodeActionsBeforeASlowGoModAnalysis asks for a Go
+// document's code actions after its diagnostics published while the go.mod
+// analysis still runs; the answer does not wait for the go.mod.
+func TestServeAnswersGoCodeActionsBeforeASlowGoModAnalysis(t *testing.T) {
+	t.Parallel()
+
+	backend, writer, output, serveDone, ctx := startSlowModuleSession(t)
+	writeLSPMessages(
+		t,
+		writer,
+		map[string]any{
+			"jsonrpc": "2.0",
+			"id": 7,
+			"method": "textDocument/codeAction",
+			"params": map[string]any{
+				"textDocument": map[string]any{"uri": "file:///project/source.go"},
+				"range": map[string]any{
+					"start": map[string]any{"line": 0, "character": 0},
+					"end": map[string]any{"line": 0, "character": 0},
+				},
+			},
+		},
+	)
+	if !output.waitContains(ctx, []byte(`"id":7`)) {
+		t.Fatalf("the Go code action waited for the go.mod analysis: %s", output.bytes())
+	}
+	close(backend.release)
+	writeLSPMessages(
+		t,
+		writer,
+		map[string]any{"jsonrpc": "2.0", "id": 2, "method": "shutdown"},
+		map[string]any{"jsonrpc": "2.0", "method": "exit"},
+	)
+	if err := writer.Close(); err != nil {
+		t.Fatal(err)
+	}
+	if err := <-serveDone; err != nil {
+		t.Fatal(err)
+	}
+}

@@ -1,6 +1,7 @@
 package cli
 
 import (
+	"slices"
 	"time"
 	"sync"
 	"bytes"
@@ -840,4 +841,119 @@ func TestLSPGoModListingDoesNotHoldTheWorkspaceLock(t *testing.T) {
 		t.Fatal("canceled workspace analysis did not return")
 	}
 	close(release)
+}
+
+// TestLSPGoModListingCacheFollowsTheTree covers the kept listing of a folder:
+// a failed listing is kept like a result, and a new Go file or a nested
+// go.mod lists again without a watched-file event.
+func TestLSPGoModListingCacheFollowsTheTree(t *testing.T) {
+	t.Parallel()
+
+	root := t.TempDir()
+	goModPath := filepath.Join(root, "go.mod")
+	writeChangedCLIFile(t, goModPath, "module example.com/tree\n\ngo 1.26.0\n")
+	writeChangedCLIFile(t, filepath.Join(root, "tree.go"), "package tree\n")
+	writeChangedCLIFile(
+		t,
+		filepath.Join(root, ".glippy.toml"),
+		lspModuleFileSelectionConfiguration,
+	)
+	registry, err := rulecatalog.NewRegistry()
+	if err != nil {
+		t.Fatal(err)
+	}
+	listings := 0
+	failing := true
+	backend := &lspBackend{
+		registry: registry,
+		runMainModuleDiscovery: func(
+			ctx context.Context,
+			options analysis.PackageLoadOptions,
+		) ([]string, error) {
+			listings++
+			if failing {
+				return nil, errors.New("listing failed")
+			}
+			return analysis.DiscoverMainModuleFiles(ctx, options)
+		},
+	}
+	list := func(wantListings int, wantErr bool) {
+		t.Helper()
+		_, _, err := backend.checkedModuleFiles(context.Background(), root)
+		if (err != nil) != wantErr || listings != wantListings {
+			t.Fatalf(
+				"checkedModuleFiles() error %v after %d listings, want %d",
+				err,
+				listings,
+				wantListings,
+			)
+		}
+	}
+	list(1, true)
+	list(1, true)
+	failing = false
+	writeChangedCLIFile(t, filepath.Join(root, "other.go"), "package tree\n")
+	list(2, false)
+	list(2, false)
+	if err := os.MkdirAll(filepath.Join(root, "nested"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	list(3, false)
+	writeChangedCLIFile(
+		t,
+		filepath.Join(root, "nested", "go.mod"),
+		"module example.com/nested\n\ngo 1.26.0\n",
+	)
+	list(4, false)
+	list(4, false)
+}
+
+// TestLSPGoModFixtureUsesTheNearestProjectRoot opens a go.mod in a fixture
+// below a folder whose check fails; it is checked from the nearest project
+// root above the fixture before its own directory.
+func TestLSPGoModFixtureUsesTheNearestProjectRoot(t *testing.T) {
+	t.Parallel()
+
+	root := t.TempDir()
+	writeChangedCLIFile(
+		t,
+		filepath.Join(root, "go.mod"),
+		"module example.com/outer\n\ngo 1.26.0\n",
+	)
+	project := filepath.Join(root, "project")
+	fixture := filepath.Join(project, "testdata", "fixture")
+	if err := os.MkdirAll(filepath.Join(project, ".git"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.MkdirAll(fixture, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	goModPath := filepath.Join(fixture, "go.mod")
+	writeChangedCLIFile(t, goModPath, "module example.com/fixture\n\ngo 1.26.0\n")
+	registry, err := rulecatalog.NewRegistry()
+	if err != nil {
+		t.Fatal(err)
+	}
+	var asked []string
+	backend := &lspBackend{
+		registry: registry,
+		runMainModuleDiscovery: func(
+			_ context.Context,
+			options analysis.PackageLoadOptions,
+		) ([]string, error) {
+			asked = append(asked, options.Dir)
+			if options.Dir == project {
+				return []string{goModPath}, nil
+			}
+			return nil, errors.New("listing failed")
+		},
+	}
+	backend.SetWorkspaceFolders([]string{root})
+	_, checked, err := backend.checkedModuleFile(context.Background(), goModPath)
+	if err != nil || !checked {
+		t.Fatalf("checkedModuleFile() = %v, %v after listing %q", checked, err, asked)
+	}
+	if !slices.Contains(asked, project) || slices.Contains(asked, fixture) {
+		t.Fatalf("listed %q, want the project root %q before the fixture", asked, project)
+	}
 }

@@ -58,6 +58,11 @@ type lspAnalysisState struct {
 
 type lspPackageGroupKey struct {
 	root string
+	// baselineRoot and pathRoot anchor the baseline and the path overrides,
+	// which a marker file between a go.work member and its workspace can
+	// move without changing the configuration or the root.
+	baselineRoot string
+	pathRoot string
 	packageDirectory string
 	packageName string
 	configuration cache.Digest
@@ -127,7 +132,14 @@ type lspBackend struct {
 // go.mod and go.work files whose change ends its validity.
 type lspModuleFileSet struct {
 	moduleFiles []string
+	// err is the listing's failure, kept like a result so a folder whose
+	// check cannot run is not listed again on every cycle.
+	err error
 	controlFiles map[string]lspWorkspaceFileSnapshot
+	// directories digests the Go files, go.mod files and subdirectories of
+	// every directory the listing's ./... walks, so a new Go file or nested
+	// go.mod ends the set's validity without a watched-file event.
+	directories map[string]cache.Digest
 }
 
 var _ lsp.WorkspaceFoldersBackend = (*lspBackend)(nil)
@@ -296,6 +308,8 @@ func (b *lspBackend) analyzeWorkspaceGoDocuments(
 		}
 		key := lspPackageGroupKey{
 			root: task.root,
+			baselineRoot: task.options.baselineRoot,
+			pathRoot: task.options.analysis.PathRoot,
 			packageDirectory: filepath.Dir(document.Path),
 			packageName: packageName,
 			configuration: task.options.configurationDigest,
@@ -1276,10 +1290,100 @@ func (b *lspBackend) checkedModuleFile(
 		}
 	}
 	if failed && len(folders) > 0 {
-		moduleFiles, task, _ := b.checkedModuleFiles(ctx, filepath.Dir(path))
-		return task, slices.Contains(moduleFiles, path), ctx.Err()
+		// A go.mod in a fixture below a failing folder is checked from the
+		// nearest project root above it, as check from there would, and
+		// only then from its own directory.
+		fallbacks := []string{filepath.Dir(path)}
+		if above := lspNearestProjectRoot(filepath.Dir(filepath.Dir(path))); above != "" {
+			fallbacks = append([]string{above}, fallbacks...)
+		}
+		for _, directory := range fallbacks {
+			moduleFiles, task, _ := b.checkedModuleFiles(ctx, directory)
+			if slices.Contains(moduleFiles, path) {
+				return task, true, nil
+			}
+		}
+		return lintPackageTask{}, false, ctx.Err()
 	}
 	return lintPackageTask{}, false, ctx.Err()
+}
+
+// lspModuleDirectories digests every directory under root that ./...
+// walks: not one whose name starts with "." or "_", or is testdata.
+func lspModuleDirectories(root string) (map[string]cache.Digest, error) {
+	result := make(map[string]cache.Digest)
+	err := filepath.WalkDir(
+		root,
+		func(path string, entry os.DirEntry, err error) error {
+			if err != nil {
+				return err
+			}
+			if !entry.IsDir() {
+				return nil
+			}
+			name := entry.Name()
+			if path != root &&
+				(strings.HasPrefix(name, ".") ||
+					strings.HasPrefix(name, "_") ||
+					name == "testdata") {
+				return filepath.SkipDir
+			}
+			digest, err := lspModuleDirectoryDigest(path)
+			if err != nil {
+				return err
+			}
+			result[path] = digest
+			return nil
+		},
+	)
+	return result, err
+}
+
+// lspModuleDirectoriesCurrent reports whether every digested directory is
+// unchanged. A new subdirectory changes its parent's digest.
+func lspModuleDirectoriesCurrent(root string, directories map[string]cache.Digest) bool {
+	for directory, expected := range directories {
+		current, err := lspModuleDirectoryDigest(directory)
+		if err != nil || current != expected {
+			return false
+		}
+	}
+	return len(directories) > 0 || root == ""
+}
+
+// lspModuleDirectoryDigest digests a directory's Go files, go.mod and
+// subdirectories by name.
+func lspModuleDirectoryDigest(directory string) (cache.Digest, error) {
+	entries, err := os.ReadDir(directory)
+	if err != nil {
+		return cache.Digest{}, err
+	}
+	names := make([]string, 0)
+	for _, entry := range entries {
+		switch {
+		case entry.IsDir():
+			names = append(names, entry.Name() + "/")
+		case filepath.Ext(entry.Name()) == ".go" || entry.Name() == "go.mod":
+			names = append(names, entry.Name())
+		}
+	}
+	slices.Sort(names)
+	return cache.DigestOf([]byte(strings.Join(names, "\x00"))), nil
+}
+
+// lspNearestProjectRoot returns the nearest directory from start up that
+// holds a go.work, go.mod or .git marker, or "" when none does.
+func lspNearestProjectRoot(start string) string {
+	for directory := filepath.Clean(start); ; directory = filepath.Dir(directory) {
+		for _, marker := range []string{"go.work", "go.mod", ".git"} {
+			if _, err := os.Lstat(filepath.Join(directory, marker)); err == nil {
+				return directory
+			}
+		}
+		if parent := filepath.Dir(directory); parent == directory {
+			return ""
+		}
+	}
 }
 
 // selectedRules resolves the rules that a task's options select.
@@ -1333,7 +1437,11 @@ func (b *lspBackend) checkedModuleFiles(
 	if found &&
 		lspWorkspaceFilesystemCurrent(
 			lspWorkspacePackageEntry{filesystemFiles: cached.controlFiles},
-		) {
+		) &&
+		lspModuleDirectoriesCurrent(options.Dir, cached.directories) {
+		if cached.err != nil {
+			return nil, lintPackageTask{}, cached.err
+		}
 		return cached.moduleFiles, task, nil
 	}
 	discover := analysis.DiscoverMainModuleFiles
@@ -1341,21 +1449,29 @@ func (b *lspBackend) checkedModuleFiles(
 		discover = b.runMainModuleDiscovery
 	}
 	moduleFiles, err := discover(ctx, options)
-	if err != nil {
+	// A canceled listing says nothing about the folder.
+	if err != nil && ctx.Err() != nil {
 		return nil, lintPackageTask{}, err
 	}
 	controlFiles := make(map[string]lspWorkspaceFileSnapshot)
 	paths := append(lspWorkspaceControlFiles(task), filepath.Join(task.root, "go.mod"))
-	if lspSnapshotFiles(controlFiles, append(paths, moduleFiles...)) == nil {
+	directories, directoriesErr := lspModuleDirectories(options.Dir)
+	if directoriesErr == nil &&
+		lspSnapshotFiles(controlFiles, append(paths, moduleFiles...)) == nil {
 		b.moduleFileSetsMu.Lock()
 		if b.moduleFileSets == nil {
 			b.moduleFileSets = make(map[string]lspModuleFileSet)
 		}
 		b.moduleFileSets[key] = lspModuleFileSet{
 			moduleFiles: moduleFiles,
+			err: err,
 			controlFiles: controlFiles,
+			directories: directories,
 		}
 		b.moduleFileSetsMu.Unlock()
+	}
+	if err != nil {
+		return nil, lintPackageTask{}, err
 	}
 	return moduleFiles, task, nil
 }

@@ -669,6 +669,14 @@ func (s *server) handle(message rpcMessage) (bool, error) {
 		if len(message.ID) == 0 {
 			return false, errors.New("code action requires a request ID")
 		}
+		// A document whose part of the running cycle already published,
+		// such as a Go document while a go.mod listing runs, is answered now.
+		var target codeActionParams
+		if s.analysisCancel != nil && decodeParams(message.Params, &target) == nil {
+			if _, published := s.analyses[target.TextDocument.URI]; published {
+				return false, s.handleCodeAction(message)
+			}
+		}
 		if s.analysisCancel != nil {
 			if len(s.pendingAnalysisRequests) >= maximumPendingAnalysisRequests {
 				return false, s.respondError(
@@ -990,7 +998,10 @@ func (s *server) completeAnalysis(completion analysisCompletion) error {
 			!s.analysisSnapshotCurrent(completion.documents) {
 			return nil
 		}
-		return s.publishWorkspaceAnalysis(completion)
+		if err := s.publishWorkspaceAnalysis(completion); err != nil {
+			return err
+		}
+		return s.answerPublishedCodeActions(completion.analyzed)
 	}
 	if completion.err == nil && s.analysisPartErr != nil {
 		completion.err = s.analysisPartErr
@@ -1115,6 +1126,29 @@ func (s *server) rejectPendingAnalysisRequests() error {
 		}
 		if err := s.respondError(message.ID, -32801, "document analysis was superseded");
 			err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// answerPublishedCodeActions answers the queued code actions for documents
+// whose part of the cycle just published, such as the Go documents while a
+// go.mod listing still runs, and keeps the others queued.
+func (s *server) answerPublishedCodeActions(published []Document) error {
+	uris := make(map[string]bool, len(published))
+	for _, document := range published {
+		uris[document.URI] = true
+	}
+	requests := s.pendingAnalysisRequests
+	s.pendingAnalysisRequests = nil
+	for _, message := range requests {
+		var params codeActionParams
+		if decodeParams(message.Params, &params) != nil || !uris[params.TextDocument.URI] {
+			s.pendingAnalysisRequests = append(s.pendingAnalysisRequests, message)
+			continue
+		}
+		if err := s.handleCodeAction(message); err != nil {
 			return err
 		}
 	}
