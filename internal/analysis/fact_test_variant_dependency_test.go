@@ -153,7 +153,8 @@ func TestRunPackagesKeepsTestBuildFactsInTheTest(t *testing.T) {
 
 // TestRunPackagesGivesRecompiledFactsForFilePatternsAndCachedRuns covers the
 // recompiled helper when only p's external test file is requested, which
-// makes p's test variant recompiled too, and across two cached runs, whose
+// makes p's test variant recompiled too and an import only helper has an
+// incomplete stub in the load, and across two cached runs, whose
 // second restores helper's test-build entry apart from the ordinary one.
 func TestRunPackagesGivesRecompiledFactsForFilePatternsAndCachedRuns(t *testing.T) {
 	t.Parallel()
@@ -238,10 +239,6 @@ func TestRunPackagesGivesRecompiledFactsForFilePatternsAndCachedRuns(t *testing.
 		return messages, statistics.Snapshot()
 	}
 	testBuild := `p_test.go: h="helper" p="root" t="test"`
-	if got, _ := run("file=" + filepath.Join(root, "p", "p_test.go"), false);
-		!slices.Contains(got, testBuild) {
-		t.Errorf("file= pattern = %q, want %q", got, testBuild)
-	}
 	want := []string{`helper.go: p="root"`, testBuild, `q.go: h="helper" p="root"`}
 	for round := 1; round <= 2; round++ {
 		got, statistics := run("./...", true)
@@ -254,5 +251,17 @@ func TestRunPackagesGivesRecompiledFactsForFilePatternsAndCachedRuns(t *testing.
 		if round == 2 && (statistics.Cache.Misses != 0 || statistics.Cache.Hits == 0) {
 			t.Errorf("cached run 2 statistics = %#v, want only hits", statistics.Cache)
 		}
+	}
+	// helper now imports a package no root imports, which the file= load
+	// holds only as an incomplete stub until its export data completes it.
+	writeTypesFixture(
+		t,
+		filepath.Join(root, "helper", "helper.go"),
+		"package helper\n\nimport (\n\t_ \"example.com/order/p\"\n\t\"text/tabwriter\"\n)\n\n" +
+			"const _h_ = \"helper\"\n\nvar _ = tabwriter.NewWriter\n",
+	)
+	if got, _ := run("file=" + filepath.Join(root, "p", "p_test.go"), false);
+		!slices.Contains(got, testBuild) {
+		t.Errorf("file= pattern = %q, want %q", got, testBuild)
 	}
 }

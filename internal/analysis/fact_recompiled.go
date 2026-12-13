@@ -1,14 +1,17 @@
 package analysis
 
 import (
+	"bufio"
 	"context"
 	"fmt"
 	"go/ast"
 	"go/parser"
 	"go/types"
+	"os"
 	"slices"
 
 	"github.com/faustbrian/glippy/internal/rules"
+	"golang.org/x/tools/go/gcexportdata"
 	"golang.org/x/tools/go/packages"
 )
 
@@ -232,9 +235,13 @@ func checkRecompiledPackage(
 }
 
 // recompiledImporter resolves a recompiled package's imports to the types
-// they have in the root load, or, for one checked here, to those. An import
-// whose loaded types are incomplete makes the check fail, and the package
-// keeps the ordinary package's facts.
+// they have in the root load, or, for one checked here, to those. A load
+// whose roots leave the package under test's variant out, as a file=
+// pattern does, holds the recompiled package's own imports only as
+// incomplete stubs; the importer completes them in place from their export
+// data, as go/packages completes the ones it loads, so every import keeps
+// one identity. An import it cannot complete makes the check fail, and the
+// package keeps the ordinary package's facts.
 type recompiledImporter struct {
 	node *packages.Package
 	checked map[string]*types.Package
@@ -246,6 +253,11 @@ func (i recompiledImporter) Import(path string) (*types.Package, error) {
 		if checked := i.checked[imported.ID]; checked != nil {
 			return checked, nil
 		}
+		if imported.Types != nil && !imported.Types.Complete() {
+			if err := completeFromExportData(imported, i.view()); err != nil {
+				return nil, err
+			}
+		}
 		if imported.Types != nil && imported.Types.Complete() {
 			return imported.Types, nil
 		}
@@ -253,12 +265,61 @@ func (i recompiledImporter) Import(path string) (*types.Package, error) {
 	return nil, fmt.Errorf("recompiled package %q import %q is unavailable", i.node.ID, path)
 }
 
+// view returns, by path, the types of every package the recompiled package
+// reaches, those checked here first, as its own type check sees them.
+func (i recompiledImporter) view() map[string]*types.Package {
+	view := make(map[string]*types.Package)
+	packages.Visit(
+		[]*packages.Package{i.node},
+		nil,
+		func(dependency *packages.Package) {
+			if dependency == i.node {
+				return
+			}
+			if checked := i.checked[dependency.ID]; checked != nil {
+				view[dependency.PkgPath] = checked
+			} else if dependency.Types != nil {
+				view[dependency.PkgPath] = dependency.Types
+			}
+		},
+	)
+	return view
+}
+
+// completeFromExportData reads a loaded package's export data into its
+// incomplete types, which view must hold under its path, resolving its
+// dependencies through view so they keep the types they already have. A
+// package without export data stays incomplete.
+func completeFromExportData(pkg *packages.Package, view map[string]*types.Package) error {
+	if pkg.ExportFile == "" || pkg.Fset == nil {
+		return nil
+	}
+	view[pkg.PkgPath] = pkg.Types
+	file, err := os.Open(pkg.ExportFile)
+	if err != nil {
+		return fmt.Errorf("open export data of %q: %w", pkg.ID, err)
+	}
+	defer file.Close()
+	reader, err := gcexportdata.NewReader(bufio.NewReader(file))
+	if err != nil {
+		return fmt.Errorf("read export data of %q: %w", pkg.ID, err)
+	}
+	read, err := gcexportdata.Read(reader, pkg.Fset, view, pkg.PkgPath)
+	if err != nil {
+		return fmt.Errorf("read export data of %q: %w", pkg.ID, err)
+	}
+	if read != pkg.Types {
+		return fmt.Errorf("export data of %q did not complete its loaded types", pkg.ID)
+	}
+	return nil
+}
+
 // missesRecompiledDependency reports whether a loaded graph reaches, from
 // a test root, an ordinary package that imports the package under test,
 // where a full load with tests would have recompiled that package for the
 // test. A package session that resolves a new import without tests builds
-// such a graph; it must load in full instead, or the test would read the
-// ordinary package's facts.
+// such a graph; it loads in full instead, so the session's graph matches
+// the test build that every consumer of it, not only the fact rules, sees.
 func missesRecompiledDependency(loaded []*packages.Package) bool {
 	// Only a package whose internal test files form a test variant has its
 	// importers recompiled.
