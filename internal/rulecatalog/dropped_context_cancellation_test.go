@@ -738,6 +738,35 @@ func otherOperands(call func() error, value error) error {
 	}
 	return nil
 }
+
+type incoming = *http.Request
+
+type plainRequest = http.Request
+
+func aliasedRequest(response http.ResponseWriter, request incoming) error {
+	if request.Context().Err() != nil {
+		return errors.New("aliased request")
+	}
+	return nil
+}
+
+func (s *service) aliasOverwritten(response http.ResponseWriter, request *http.Request) error {
+	held := (*plainRequest)(request)
+	*held = *request.WithContext(s.lifetime)
+	if request.Context().Err() != nil {
+		return ErrStopped
+	}
+	return nil
+}
+
+func rangedInto(response http.ResponseWriter, request *http.Request, replacements []http.Request) error {
+	for _, *request = range replacements {
+	}
+	if request.Context().Err() != nil {
+		return ErrStopped
+	}
+	return nil
+}
 `
 
 func TestDroppedContextCancellationFollowsAliasesOfTheOperationContext(t *testing.T) {
@@ -762,6 +791,7 @@ func TestDroppedContextCancellationFollowsAliasesOfTheOperationContext(t *testin
 		`errors.New("parent done")`,
 		`errors.New("value of alias")`,
 		`errors.New("other operands")`,
+		`errors.New("aliased request")`,
 	}
 	diagnostics := result.Files[0].Diagnostics
 	reported := make([]string, len(diagnostics))

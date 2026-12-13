@@ -448,12 +448,12 @@ func (w *cancellationWalker) isOperationContext(expression ast.Expr, depth int) 
 
 // isRequestPointer reports whether a type is exactly *http.Request.
 func isRequestPointer(typ types.Type) bool {
-	pointer, ok := typ.(*types.Pointer)
+	pointer, ok := types.Unalias(typ).(*types.Pointer)
 	return ok && isRequest(pointer.Elem())
 }
 
 func isRequest(typ types.Type) bool {
-	named, ok := typ.(*types.Named)
+	named, ok := types.Unalias(typ).(*types.Named)
 	return ok &&
 		named.Obj().Pkg() != nil &&
 		named.Obj().Pkg().Path() == "net/http" &&
@@ -461,24 +461,29 @@ func isRequest(typ types.Type) bool {
 }
 
 // overwritesRequest reports whether the body assigns to *X of type
-// http.Request or to a Request field, either of which may replace the
-// context a request parameter carries.
+// http.Request or to a Request field, in an assignment or as a range
+// key or value, either of which may replace the context a request
+// parameter carries.
 func (w *cancellationWalker) overwritesRequest() bool {
 	overwrites := false
+	check := func(targets ...ast.Expr) {
+		for _, target := range targets {
+			switch target := ast.Unparen(target).(type) {
+			case *ast.StarExpr:
+				overwrites = overwrites || isRequest(w.info.TypeOf(target))
+			case *ast.SelectorExpr:
+				overwrites = overwrites || target.Sel.Name == "Request"
+			}
+		}
+	}
 	ast.Inspect(
 		w.body,
 		func(node ast.Node) bool {
-			assign, ok := node.(*ast.AssignStmt)
-			if !ok {
-				return !overwrites
-			}
-			for _, target := range assign.Lhs {
-				switch target := ast.Unparen(target).(type) {
-				case *ast.StarExpr:
-					overwrites = overwrites || isRequest(w.info.TypeOf(target))
-				case *ast.SelectorExpr:
-					overwrites = overwrites || target.Sel.Name == "Request"
-				}
+			switch node := node.(type) {
+			case *ast.AssignStmt:
+				check(node.Lhs...)
+			case *ast.RangeStmt:
+				check(node.Key, node.Value)
 			}
 			return !overwrites
 		},

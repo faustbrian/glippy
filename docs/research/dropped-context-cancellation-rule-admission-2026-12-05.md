@@ -183,8 +183,11 @@ parameter's type is exactly `*http.Request` and the function neither
 reassigns it, as in `r = r.WithContext(other)`, nor writes through
 `*X` of type `http.Request` or to a `Request` field, as in
 `*r = *r.WithContext(other)` or `w.Request = r.WithContext(other)`.
-Each may attach a context that is not the caller's. A callee that
-writes `*r` is out of reach, so such a request still counts.
+Each may attach a context that is not the caller's, and a `range`
+loop that assigns `*r` or a `Request` field as its key or value counts
+as such a write. Type aliases of `*http.Request` and `http.Request` are
+unwrapped. A callee that writes `*r` is out of reach, so such a request
+still counts.
 
 The rule follows a non-parameter variable only when the function
 declares it. A captured or package-level variable with one assignment
