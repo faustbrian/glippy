@@ -919,3 +919,76 @@ func reportedErrorPassed() int {
 		}
 	}
 }
+
+// TestPassthroughKeepsInvertedGuardInRecursion covers a refined
+// passthrough inside a recursive component: a check of v for nil before
+// the return keeps the callee's inverted guard there too (DEVELOP-7446).
+func TestPassthroughKeepsInvertedGuardInRecursion(t *testing.T) {
+	solved, pkg := solveTest(
+		t,
+		`
+var dummy bool
+func refinedA(n int) (*int, bool) {
+	if n == 0 {
+		return nil, true
+	}
+	if dummy {
+		return new(int), false
+	}
+	v, ok := refinedB(n - 1)
+	if v == nil {
+		return v, ok
+	}
+	return v, ok
+}
+func refinedB(n int) (*int, bool) { return refinedA(n) }
+func reportedRefinedChecked() int {
+	if v, ok := refinedA(1); ok {
+		return *v
+	}
+	return 0
+}
+func silentRefinedChecked() int {
+	if v, ok := refinedA(1); !ok {
+		return *v
+	}
+	return 0
+}
+func spinA() (*int, bool) {
+	v, ok := spinB()
+	if v == nil {
+		return v, ok
+	}
+	return v, ok
+}
+func spinB() (*int, bool) { return spinA() }
+`,
+		Config{},
+	)
+	for _, name := range []string{"refinedA", "refinedB"} {
+		result := summaryOf(t, solved, pkg, name).Results[0]
+		if result.State != ResultNilWithError ||
+			result.Guards != 1 << 1 ||
+			result.Inverted != 1 << 1 {
+			t.Errorf(
+				"%s result 0 = %+v, want nil-with-error on g2 inverted",
+				name,
+				result,
+			)
+		}
+	}
+	// A cycle that never returns normally stays at Bottom while it solves
+	// and settles as never returning.
+	for _, name := range []string{"spinA", "spinB"} {
+		if state := summaryOf(t, solved, pkg, name).Results[0].State;
+			state != ResultNonNil {
+			t.Errorf("%s result 0 = %v, want non-nil", name, state)
+		}
+	}
+	if sinks := Analyze(pkg.Func("reportedRefinedChecked"), solved).Sinks(); len(sinks) != 1 {
+		t.Errorf("reportedRefinedChecked: %v, want one finding", sinkLabels(sinks))
+	}
+	if sinks := Analyze(pkg.Func("silentRefinedChecked"), solved).Sinks(); len(sinks) != 0 {
+		t.Errorf("silentRefinedChecked: %v, want none", sinkLabels(sinks))
+	}
+}
