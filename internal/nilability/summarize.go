@@ -245,11 +245,11 @@ func (f *flow) stateContribution(ret *ssa.Return, index int, state Value, curren
 		// polarity, as a callee's result or one of its shape entries
 		// returned beside the callee's own ok is: the guard's failing
 		// alone would make the inverted guard plain, so extendedGuards
-		// maps it instead (DEVELOP-7318, DEVELOP-7416).
-		invertedGuard := f.invertedOn(state, ret.Results[guard]) &&
-			// A guard known false maps soundly as a plain one.
-			!f.guardKnownFailing(ret.Results[guard], current)
-		if !invertedGuard && f.guardFails(ret.Results[guard], current) ||
+		// maps it instead (DEVELOP-7318, DEVELOP-7416). A bool known false
+		// here never reaches this: the branch that learned it passed the
+		// inverted guard, which dropped it from the state.
+		if !f.invertedOn(state, ret.Results[guard]) &&
+			f.guardFails(ret.Results[guard], current) ||
 			(state.State == NilWithError &&
 				len(state.Guards) == 1 &&
 				!state.Guards[0].inverted &&

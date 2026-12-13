@@ -169,7 +169,8 @@ func silentGuardedPassthrough() int {
 			t.Errorf("%s: %v, want one finding", name, sinkLabels(sinks))
 		}
 	}
-	// A passthrough whose guard is known false keeps the plain mapping.
+	// A value guarded only by a bool it is not returned beside, b, maps
+	// the returned bool a, known false at the return, as a plain guard.
 	if result := summaryOf(t, solved, pkg, "passKnownFalse").Results[0];
 		result.State != ResultNilWithError ||
 			result.Guards != 1 << 1 ||
@@ -272,6 +273,40 @@ func reportedPlainThroughPassthroughUnchecked() int {
 	s, _ := passFieldNilOnFalse()
 	return *s.F
 }
+func fieldBesideOk() (*int, bool) {
+	s, ok := fieldNilOnTrue()
+	return s.F, ok
+}
+type failed struct{}
+func (failed) Error() string { return "" }
+var errFailed error = failed{}
+func nilOnTrueOrError() (*int, bool, error) {
+	if dummy {
+		return nil, true, nil
+	}
+	if !dummy {
+		return nil, true, errFailed
+	}
+	return new(int), false, nil
+}
+func errorNotReturned() (*int, bool) {
+	v, ok, err := nilOnTrueOrError()
+	println(err)
+	return v, ok
+}
+func fieldMutualA(n int) (*S, bool) {
+	if n == 0 {
+		return &S{}, true
+	}
+	return fieldMutualB(n - 1)
+}
+func fieldMutualB(n int) (*S, bool) { return fieldMutualA(n) }
+func reportedFieldMutualChecked() int {
+	if s, ok := fieldMutualB(1); ok {
+		return *s.F
+	}
+	return 0
+}
 `,
 		Config{},
 	)
@@ -303,11 +338,56 @@ func reportedPlainThroughPassthroughUnchecked() int {
 			)
 		}
 	}
+	// A shape entry returned beside the ok it is inverted on becomes a
+	// top-level result inverted on it.
+	if result := summaryOf(t, solved, pkg, "fieldBesideOk").Results[0];
+		result.State != ResultNilWithError ||
+			result.Guards != 1 << 1 ||
+			result.Inverted != 1 << 1 {
+		t.Errorf("fieldBesideOk result 0 = %+v, want nil-with-error on g2 inverted", result)
+	}
+	// A value also guarded by an error it is not returned beside cannot
+	// keep its guards, so it is may-nil.
+	if result := summaryOf(t, solved, pkg, "nilOnTrueOrError").Results[0];
+		result.State != ResultNilWithError ||
+			result.Guards != 1 << 1 | 1 << 2 ||
+			result.Inverted != 1 << 1 {
+		t.Errorf(
+			"nilOnTrueOrError result 0 = %+v, want nil-with-error on g2 inverted and g3",
+			result,
+		)
+	}
+	if state := summaryOf(t, solved, pkg, "errorNotReturned").Results[0].State;
+		state != ResultMayNil {
+		t.Errorf("errorNotReturned result 0 = %v, want may-nil", state)
+	}
+	// A cycle that returns a struct with a nil field beside true settles
+	// with the field nil exactly where ok is true.
+	for _, name := range []string{"fieldMutualA", "fieldMutualB"} {
+		summary := summaryOf(t, solved, pkg, name)
+		var entry Result
+		found := len(summary.Shapes) != 0
+		if found {
+			entry, found = summary.Shapes[0].entry(field)
+		}
+		if !found ||
+			entry.State != ResultNilWithError ||
+			entry.Guards != 1 << 1 ||
+			entry.Inverted != 1 << 1 {
+			t.Errorf(
+				"%s field F = %+v (found %v), want nil-with-error on g2 inverted",
+				name,
+				entry,
+				found,
+			)
+		}
+	}
 	for _, name := range
 		[]string{
 			"reportedDirect",
 			"reportedThroughPassthrough",
 			"reportedPlainThroughPassthroughUnchecked",
+			"reportedFieldMutualChecked",
 		} {
 		if sinks := Analyze(pkg.Func(name), solved).Sinks(); len(sinks) != 1 {
 			t.Errorf("%s: %v, want one finding", name, sinkLabels(sinks))
