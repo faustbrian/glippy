@@ -33,13 +33,6 @@ type packageFactPlan struct {
 	// reporting holds the owners of the files whose findings the run
 	// reports: those of the roots whose results are not reused.
 	reporting map[string]string
-	// recompiled lists, in dependency order, the packages that are not roots
-	// but that a test recompiles, such as a helper an external test imports
-	// that imports the package under test. go vet analyzes each against
-	// that test build. When only an external test is a root, as with a
-	// file= pattern, the package under test's own test variant is listed
-	// too, as go vet widens such a request to the whole directory.
-	recompiled []packageFactRecompiled
 }
 
 // packageFactRecompiled is one dependency that a root's test recompiles.
@@ -81,15 +74,17 @@ func preparePackageFactPlan(loaded PackageLoadResult) (packageFactPlan, error) {
 		roots: roots,
 		owners: owners,
 		reporting: reporting,
-		recompiled: recompiledPackages(loaded.Packages, roots),
 	}, nil
 }
 
 // recompiledPackages returns, in dependency order, the packages reachable
 // from the loaded roots that are not roots themselves but that a test
-// recompiles. They come from the package load, not the whole-run cache's
-// listing, so a run lists the same ones with or without that cache. A
-// package session that resolves a new import without tests can miss one.
+// recompiles, such as a helper an external test imports that imports the
+// package under test; go vet analyzes each against that test build. When
+// only an external test is a root, as with a file= pattern, the package
+// under test's own test variant is listed too, as go vet widens such a
+// request to the whole directory. The fact rules read them from the roots'
+// reload, which loads with tests in full.
 func recompiledPackages(loaded []*packages.Package, roots []string) []packageFactRecompiled {
 	isRoot := make(map[string]bool, len(roots))
 	for _, id := range roots {
