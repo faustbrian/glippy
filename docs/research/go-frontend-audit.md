@@ -339,7 +339,8 @@ run-local analyzer descriptor prevents mutation through `Pass.Analyzer` from
 escaping into later runs. Diagnostic, related, and edit positions must belong
 to the adapted file; panics, foreign positions, undeclared fixes, and unexpected
 results fail the run. Diagnostic help follows the upstream category and
-relative-URL resolution contract. Safe imported fixes require an explicit audit
+relative-URL resolution contract; a category with no analyzer or
+diagnostic URL gives no help link. Safe imported fixes require an explicit audit
 assertion.
 
 The driver checks cancellation before and after `Analyzer.Run`, discarding

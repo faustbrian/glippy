@@ -144,6 +144,9 @@ type PackageLoadResult struct {
 	// type names each package declares in the files its build excludes.
 	constrainedTypes map[string]map[string]bool
 	builds *packageBuildMemo
+	// overlay holds the load's overlay texts, which take precedence over
+	// disk for the imported sources rules read.
+	overlay map[string][]byte
 }
 
 // PackageConfigurationError reports a Go module or workspace configuration
@@ -425,6 +428,7 @@ func LoadPackages(ctx context.Context, options PackageLoadOptions) (PackageLoadR
 		wireTypes: options.Contracts.WireTypes(),
 		constrainedTypes: constrainedTypesByPackage(ordered, options.Contracts.WireTypes()),
 		builds: newPackageBuildMemo(),
+		overlay: cloneOverlay(options.Overlay),
 	}, nil
 }
 

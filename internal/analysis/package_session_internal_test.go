@@ -685,3 +685,56 @@ func writePackageSessionFixture(t *testing.T, path, contents string) {
 		t.Fatal(err)
 	}
 }
+
+// TestPackageSessionReloadCarriesTheOverlayToImportSources reloads a root
+// incrementally with an overlay on its file: the reloaded result keeps the
+// overlay, so rules read the overlay's text for that package.
+func TestPackageSessionReloadCarriesTheOverlayToImportSources(t *testing.T) {
+	t.Parallel()
+
+	root := t.TempDir()
+	usePath := filepath.Join(root, "use.go")
+	writePackageSessionFixture(
+		t,
+		filepath.Join(root, "go.mod"),
+		"module example.com/sample\n\ngo 1.26.0\n",
+	)
+	writePackageSessionFixture(t, usePath, "package use\n\n// On disk.\nconst Value = 1\n")
+	session := NewPackageSession()
+	options := PackageLoadOptions{
+		Dir: root,
+		Patterns: []string{"."},
+		Requirement: rules.RequireTypes,
+		ModuleMode: ModuleReadonly,
+	}
+	if _, err := session.load(context.Background(), "1.26", options); err != nil {
+		t.Fatal(err)
+	}
+	overlaid := "package use\n\n// Overlaid.\nconst Value = 1\n"
+	options.Overlay = map[string][]byte{usePath: []byte(overlaid)}
+	loaded, err := session.load(context.Background(), "1.26", options)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if statistics := session.Statistics(); statistics.IncrementalLoads != 1 {
+		t.Fatalf("session statistics = %#v, want an incremental reload", statistics)
+	}
+	reader := newImportSourceReader(loaded)
+	sources, listed, err := packageImportSources(
+		packageGraph(loaded.Packages[0]),
+		reader,
+	)("example.com/sample")
+	if string(reader.overlay[usePath]) != overlaid ||
+		err != nil ||
+		!listed ||
+		len(sources) != 1 ||
+		string(sources[0].Contents) != overlaid {
+		t.Fatalf(
+			"reloaded overlay = %q, sources = %q, %t, %v",
+			reader.overlay,
+			sources,
+			listed,
+			err,
+		)
+	}
+}

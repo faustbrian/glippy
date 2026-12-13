@@ -50,8 +50,9 @@ report it. No Glippy rule does.
 
 The rule is package-wide. Within each function and function literal it
 follows `Lock` and `RLock` calls on a `sync.Mutex` or `sync.RWMutex` field,
-named as in `s.mu.Lock()` or embedded as in `s.Lock()`, in source order: the
-mutex is held until a call to `Unlock` or `RUnlock` that is not deferred.
+named as in `s.mu.Lock()` or embedded as in `s.Lock()`, through the
+function's branches, as the 2026-12-13 section below describes: a mutex is
+held where every path to the operation holds it.
 When several mutexes of the same path are held, the first one locked guards
 the queue, and releasing an inner one keeps it held. A
 mutex held as a `sync.Locker` is not tracked. Fields of a generic type are
@@ -100,21 +101,19 @@ and a drain that locks and releases a second mutex of the same struct first.
 A report is a field passed between goroutines under a lock. It is intended
 when the consumer must take the whole backlog at once and a channel would
 need an extra drain loop, or when the producer must never block. Those need
-a reasoned suppression. The source-order lock tracking approximates branches
-and early unlocks.
+a reasoned suppression.
 
 ## Preset
 
 The rule joins the `nursery` preset with the maintainability and suspicious
 categories, as DEVELOP-6422 asks. DEVELOP-6422 expected SSA and goroutine
-analysis; this rule uses types with source-order lock tracking and go
+analysis; this rule uses types with branch-aware lock tracking and go
 statements followed one call deep instead. Its approximations mostly miss
-reports: an unlock inside an early-exit branch releases the lock for the
-rest of the function, and goroutines started elsewhere are not seen. It can
+reports: goroutines started elsewhere are not seen. It can
 over-report a single goroutine that fills and drains through two helpers it
 starts separately, a free list popped with `q[:n-1]`, or a retention window
-trimmed by a ticker. Promotion out of the nursery needs reviewed real hits
-and branch-aware lock state.
+trimmed by a ticker. Promotion out of the nursery needs reviewed real
+hits.
 
 ## Tier, Generated Files, Versions, And Suppressions
 
@@ -144,3 +143,79 @@ The focused benchmark is `BenchmarkMutexAsQueuePackageAnalysis`.
 
 This is a new rule in the nursery preset and does not change the default
 preset or any existing rule, so it is a minor change.
+
+## Branch-Aware Lock State, 2026-12-13
+
+DEVELOP-6422 asked for SSA lock state. The first version followed locks
+in source order, which was wrong in both directions:
+
+- It missed the most common batcher shape, an early unlock in a branch
+  that returns or continues, as in
+  `if len(b.q) == 0 { b.mu.Unlock(); return }`: the unlock released the
+  mutex for the drain after the branch.
+- It reported drains that run without the fill's mutex: after a
+  `select` case or `if` branch that locks with a deferred unlock and
+  returns, and in a loop entered holding the mutex whose body releases
+  it once.
+- It picked the wrong mutex after such a branch, so a drain under a
+  second mutex that the fill also holds was missed.
+
+The rule now uses the `lockWalker` that `reentrant-lock`,
+`lock-order-inversion`, and `leaked-guarded-state` share, with
+`mustHold`: a mutex is held after an `if`, `switch`, `select`, or loop
+only when every path that falls out of it holds it, and a branch that
+returns, panics, breaks, or continues does not join the code after it.
+A new opt-in walker mode, `loopBackEdges`, enters a loop body with only
+the mutexes also held at the end of the body and at each `continue`
+that targets it, and runs a `for` post statement with the mutexes held
+at every one of those points. One quiet pass reaches the fixed point,
+because a lock only adds and an unlock only removes a mutex. Each loop
+entered holding a mutex gets its own pass, so loops nested `d` deep,
+all entered holding one, walk the innermost body up to `2^d` times;
+loops entered with nothing held cost nothing extra. The mode also keeps
+a mutex at a join only when every path holds it through the same
+variable, so `a.mu` locked on one branch and `b.mu`, the same field of
+another value, on the other do not count as held. Only this rule
+enables the mode, so the other lock rules keep their results.
+
+The walker does not follow `goto` or `fallthrough`, so a function that
+uses either is skipped; both are rare in the code this rule targets.
+The walker identifies a mutex by its field chain from a variable, so a
+mutex or queue reached through an index expression or a call, as in
+`p.shards[i].mu`, is no longer tracked. When two values of one type
+are locked at once, only the one locked first counts, because the
+walker keeps one entry per field identity. Both only miss reports.
+
+SSA or a control-flow tier does not fit this rule. Package rules run
+only in the types tier: the types runner rejects any other requirement
+for them, and the control-flow runner accepts only per-file rules. The
+tier stays `types`, so `testdata/contracts/v1/rules.txt` and the
+adoption profile do not change.
+
+Fixtures cover each case: an early return and a labeled `continue`
+from an inner loop before the drain, a `select` case that locks and
+returns before a drain under a second mutex, and a queue in a nested
+struct are reported. A drain after a `select` case that locks and
+returns, a loop that releases a mutex taken before it, an unlock before
+`continue`, a lock taken in one branch only, a `goto`, a
+`fallthrough`, a mutex reached through an index, branches or loop
+iterations that lock the same field of different values, a post
+statement reached by a `continue` after an unlock, an inner loop that
+unlocks and continues the outer one, nested loops entered holding the
+mutex, a `switch` without a default that locks in one case, and a range
+over a function are not. Turning off `mustHold`, `loopBackEdges`, the
+same-variable join, the post-statement join, continue recording, the
+range entry state, the `switch` fall-out without a default, or the
+`goto`/`fallthrough` skip each makes a negative fixture report.
+
+A read-only run over 248 Golib modules and nine private application
+modules reported no finding before this change and one after: a bounded
+observer in go-sequencer whose delivery goroutine pops a slice under a
+mutex after an early-unlock emptiness check, the batcher shape the
+source-order version missed.
+
+A variable reassigned while it holds the mutex, as in `q = q.next`
+under `q.mu`, still counts as holding it through that variable, so a
+drain after the reassignment can be reported for a value whose mutex is
+not held. Tracking that would need the walker to forget a root on
+assignment; the shape is rare in queue code and is left documented.

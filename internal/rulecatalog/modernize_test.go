@@ -2,12 +2,19 @@ package rulecatalog_test
 
 import (
 	"context"
+	"go/ast"
+	"go/importer"
+	"go/parser"
+	"go/token"
+	"go/types"
 	"path/filepath"
 	"reflect"
 	"strings"
 	"testing"
 
 	"github.com/faustbrian/glippy/internal/analysis"
+	fixengine "github.com/faustbrian/glippy/internal/fix"
+	glippyformat "github.com/faustbrian/glippy/internal/format"
 	"github.com/faustbrian/glippy/internal/rulecatalog"
 	"github.com/faustbrian/glippy/internal/rules"
 )
@@ -204,22 +211,125 @@ func modernizeDiagnostics(result analysis.PackageResult, base string) []rules.Di
 	return nil
 }
 
-func TestModernizeOffersOnlyTheFirstOmitzeroFix(t *testing.T) {
+// modernizeOmitzeroInput tags a struct-typed field omitempty, which
+// encoding/json never omits.
+const modernizeOmitzeroInput = "package sample\n\ntype Inner struct{ Value int }\n\ntype Outer struct {\n\tInner Inner `json:\"inner,omitempty\"`\n}\n"
+
+func TestModernizeOffersEveryOmitzeroFixInUpstreamOrder(t *testing.T) {
 	t.Parallel()
 
-	result := runModernizeFiles(
-		t,
-		map[string]string{
-			"sample.go": "package sample\n\ntype Inner struct{ Value int }\n\ntype Outer struct {\n\tInner Inner `json:\"inner,omitempty\"`\n}\n",
-		},
-	)
+	result := runModernizeFiles(t, map[string]string{"sample.go": modernizeOmitzeroInput})
 	diagnostics := modernizeDiagnostics(result, "sample.go")
 	if len(diagnostics) != 1 ||
 		diagnostics[0].MessageKey != "omitzero" ||
-		len(diagnostics[0].Fixes) != 1 ||
+		len(diagnostics[0].Fixes) != 2 ||
 		diagnostics[0].Fixes[0].Name != "modernize-omitzero" ||
-		diagnostics[0].Fixes[0].Safety != rules.FixSuggestion {
+		diagnostics[0].Fixes[0].Safety != rules.FixSuggestion ||
+		diagnostics[0].Fixes[1].Name != "modernize-omitzero-replace" ||
+		diagnostics[0].Fixes[1].Safety != rules.FixUnsafe {
 		t.Fatalf("modernize omitzero diagnostics = %#v", diagnostics)
+	}
+	for name, tag := range
+		map[string]string{
+			"modernize-omitzero": "`json:\"inner\"`",
+			"modernize-omitzero-replace": "`json:\"inner,omitzero\"`",
+		} {
+		fixed := applyModernizeFix(t, result, name)
+		if !strings.Contains(fixed, tag) {
+			t.Fatalf("%s fixed source = %q", name, fixed)
+		}
+		typeCheckModernizeSource(t, fixed)
+	}
+}
+
+func TestModernizeOmitzeroAlternativesStayAmbiguousOnlyWhenBothAreAuthorized(t *testing.T) {
+	t.Parallel()
+
+	result := runModernizeFiles(t, map[string]string{"sample.go": modernizeOmitzeroInput})
+	diagnostics := modernizeDiagnostics(result, "sample.go")
+	selections, rejections := fixengine.Select(
+		diagnostics,
+		fixengine.SelectionOptions{AllowSuggestion: true},
+	)
+	if len(selections) != 1 ||
+		selections[0].FixName != "modernize-omitzero" ||
+		len(rejections) != 0 {
+		t.Fatalf("suggestion selection = %#v, %#v", selections, rejections)
+	}
+	selections, rejections = fixengine.Select(
+		diagnostics,
+		fixengine.SelectionOptions{AllowUnsafe: true},
+	)
+	if len(selections) != 1 ||
+		selections[0].FixName != "modernize-omitzero-replace" ||
+		len(rejections) != 0 {
+		t.Fatalf("unsafe-only selection = %#v, %#v", selections, rejections)
+	}
+	selections, rejections = fixengine.Select(
+		diagnostics,
+		fixengine.SelectionOptions{AllowSuggestion: true, AllowUnsafe: true},
+	)
+	if len(selections) != 0 ||
+		len(rejections) != 2 ||
+		rejections[0].Reason != fixengine.RejectionAmbiguous ||
+		rejections[0].FixName != "modernize-omitzero" ||
+		rejections[1].FixName != "modernize-omitzero-replace" {
+		t.Fatalf("unsafe selection = %#v, %#v", selections, rejections)
+	}
+}
+
+// applyModernizeFix applies the named fix of every diagnostic in a
+// single-file result that offers it, with every fix class allowed.
+func applyModernizeFix(t *testing.T, result analysis.PackageResult, name string) string {
+	t.Helper()
+	file, found := result.Sources.Lookup(result.Files[0].Path)
+	if len(result.Files) != 1 || !found {
+		t.Fatalf("modernize fix result = %#v", result)
+	}
+	selections := make([]fixengine.Selection, 0)
+	for _, diagnostic := range result.Files[0].Diagnostics {
+		for _, offered := range diagnostic.Fixes {
+			if offered.Name == name {
+				selections = append(
+					selections,
+					fixengine.Selection{Diagnostic: diagnostic, FixName: name},
+				)
+			}
+		}
+	}
+	applied, err := fixengine.Coordinate(
+		file,
+		selections,
+		fixengine.Options{
+			AllowSuggestion: true,
+			AllowUnsafe: true,
+			Format: glippyformat.Options{Width: 100, TabWidth: 8, FitBudget: 10_000},
+			PackageNames: result.Files[0].ImportNames,
+		},
+	)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(selections) == 0 ||
+		len(applied.Rejected) != 0 ||
+		len(applied.Applied) != len(selections) {
+		t.Fatalf("modernize %s fix result = %#v", name, applied)
+	}
+	return string(applied.Bytes)
+}
+
+// typeCheckModernizeSource fails unless the single-file package source
+// type-checks against the standard library.
+func typeCheckModernizeSource(t *testing.T, program string) {
+	t.Helper()
+	files := token.NewFileSet()
+	syntax, err := parser.ParseFile(files, "sample.go", program, parser.ParseComments)
+	if err != nil {
+		t.Fatal(err)
+	}
+	config := types.Config{Importer: importer.Default()}
+	if _, err := config.Check("sample", files, []*ast.File{syntax}, nil); err != nil {
+		t.Fatalf("fixed source does not type-check: %v\n%s", err, program)
 	}
 }
 
@@ -263,6 +373,27 @@ func TestModernizeOffersAtomictypesFixesOnlyForLocalVariables(t *testing.T) {
 		if (local && len(diagnostic.Fixes) != 1) || (!local && len(diagnostic.Fixes) != 0) {
 			t.Fatalf("modernize atomictypes fixes = %#v", diagnostic)
 		}
+	}
+}
+
+// An in-package test file is outside the non-test variant's pass, so an
+// atomictypes fix there would leave the test's plain assignment to an
+// atomic.Int64 and stop the test from compiling.
+func TestModernizeKeepsPackageAtomictypesFixesOutWhenATestUsesTheVariable(t *testing.T) {
+	t.Parallel()
+
+	result := runModernizeFiles(
+		t,
+		map[string]string{
+			"stats.go": "package sample\n\nimport \"sync/atomic\"\n\nvar hits int64\n\nfunc record() { atomic.AddInt64(&hits, 1) }\n",
+			"stats_internal_test.go": "package sample\n\nimport \"testing\"\n\nfunc TestRecord(t *testing.T) {\n\thits = 0\n\trecord()\n}\n",
+		},
+	)
+	diagnostics := modernizeDiagnostics(result, "stats.go")
+	if len(diagnostics) != 1 ||
+		diagnostics[0].MessageKey != "atomictypes" ||
+		len(diagnostics[0].Fixes) != 0 {
+		t.Fatalf("modernize package atomictypes diagnostics = %#v", diagnostics)
 	}
 }
 
@@ -484,14 +615,21 @@ func TestModernizeMetadata(t *testing.T) {
 		) ||
 		metadata.RunOnGenerated ||
 		metadata.RunDespiteTypeErrors ||
-		len(metadata.Fixes) != 26 ||
 		metadata.Fixes[0].Name != "modernize-any" ||
 		metadata.Fixes[0].Safety != rules.FixSuggestion {
 		t.Fatalf("modernize metadata = %#v, found = %v", metadata, found)
 	}
-	names := make([]string, len(metadata.Fixes))
-	for index, fix := range metadata.Fixes {
-		names[index] = strings.TrimPrefix(fix.Name, "modernize-")
+	safety := make(map[string]rules.FixSafety, len(metadata.Fixes))
+	names := make([]string, 0, len(metadata.Fixes))
+	for _, fix := range metadata.Fixes {
+		safety[fix.Name] = fix.Safety
+		if fix.Safety == rules.FixSuggestion {
+			names = append(names, strings.TrimPrefix(fix.Name, "modernize-"))
+		}
+	}
+	if safety["modernize-omitzero"] != rules.FixSuggestion ||
+		safety["modernize-omitzero-replace"] != rules.FixUnsafe {
+		t.Fatalf("modernize omitzero fix safety = %#v", safety)
 	}
 	if len(metadata.Options) != 2 {
 		t.Fatalf("modernize options = %#v", metadata.Options)
@@ -543,7 +681,7 @@ func TestModernizeAnalyzersOptionRunsOmitzeroAlone(t *testing.T) {
 	}
 	diagnostics := modernizeDiagnostics(result, "sample.go")
 	if !reflect.DeepEqual(modernizeKeys(diagnostics), []string{"omitzero"}) ||
-		len(diagnostics[0].Fixes) != 1 ||
+		len(diagnostics[0].Fixes) != 2 ||
 		diagnostics[0].Fixes[0].Name != "modernize-omitzero" {
 		t.Fatalf("omitzero-only diagnostics = %#v", diagnostics)
 	}
