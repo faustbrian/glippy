@@ -1198,9 +1198,9 @@ func (b *lspBackend) analyzeModuleFileDocument(
 // checks the go.mod at path, and the task of the check that does: a folder
 // that contains it or lies in its directory. When several folders' checks
 // reach it, the folder with the most path elements wins, then the first by
-// path, so a folder inside another one wins over it. Without workspace
-// folders, and when a folder's check cannot run, check runs from the go.mod's
-// directory, whose project root the editor uses for every document there. A
+// path, so a folder inside another one wins over it. When no folder's check
+// reaches it because a check cannot run, or without workspace folders, check
+// runs from the go.mod's directory, whose project root the editor uses for every document there. A
 // go.mod whose check cannot run is not checked.
 func (b *lspBackend) checkedModuleFile(
 	ctx context.Context,
@@ -1224,11 +1224,14 @@ func (b *lspBackend) checkedModuleFile(
 		directories,
 		func(left, right string) int {
 			separator := string(filepath.Separator)
+			depth := func(directory string) int {
+				return strings.Count(
+					strings.TrimSuffix(directory, separator),
+					separator,
+				)
+			}
 			return cmp.Or(
-				cmp.Compare(
-					strings.Count(right, separator),
-					strings.Count(left, separator),
-				),
+				cmp.Compare(depth(right), depth(left)),
 				strings.Compare(left, right),
 			)
 		},
