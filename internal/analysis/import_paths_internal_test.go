@@ -7,6 +7,8 @@ import (
 	"testing"
 
 	"golang.org/x/tools/go/packages"
+
+	"github.com/faustbrian/glippy/internal/rules"
 )
 
 // TestPackageImportPathsListsOnlyTheRequestedPath covers the import lookup
@@ -102,5 +104,61 @@ func TestImportSourceReaderPrefersOverlayThenCaptureThenDisk(t *testing.T) {
 	leaf.CompiledGoFiles = []string{filepath.Join(directory, "missing.go")}
 	if _, listed, err := lookup("example.com/leaf"); !listed || err == nil {
 		t.Fatalf("missing source = %t, %v", listed, err)
+	}
+}
+
+// TestPackageImportResolverBindsSourcePathsAsTheLoadDoes resolves an
+// import path written in the source of a package below the root, net/http,
+// to the package the load binds it to, the standard library's vendor/
+// copy of httpguts, and nothing for a package outside the closure, an
+// import the package does not have, or one the go command could not
+// resolve.
+func TestPackageImportResolverBindsSourcePathsAsTheLoadDoes(t *testing.T) {
+	t.Parallel()
+
+	vendored := &packages.Package{
+		ID: "vendor/golang.org/x/net/http/httpguts",
+		PkgPath: "vendor/golang.org/x/net/http/httpguts",
+		Name: "httpguts",
+	}
+	http := &packages.Package{
+		ID: "net/http",
+		PkgPath: "net/http",
+		Imports: map[string]*packages.Package{
+			"golang.org/x/net/http/httpguts": vendored,
+			"example.com/broken": {
+				ID: "example.com/broken",
+				PkgPath: "example.com/broken",
+				Name: "broken",
+				Errors: []packages.Error{{Msg: "cannot find package"}},
+			},
+			"example.com/nameless": {
+				ID: "example.com/nameless",
+				PkgPath: "example.com/nameless",
+			},
+		},
+	}
+	root := &packages.Package{
+		ID: "example.com/m/q",
+		PkgPath: "example.com/m/q",
+		Imports: map[string]*packages.Package{"net/http": http},
+	}
+	resolve := packageImportResolver(packageGraph(root))
+	if imported, bound := resolve("net/http", "golang.org/x/net/http/httpguts");
+		!bound ||
+			imported !=
+				(rules.ImportedPackage{Path: vendored.PkgPath, Name: "httpguts"}) {
+		t.Fatalf("httpguts = %v, %t", imported, bound)
+	}
+	for _, pair := range
+		[][2]string{
+			{"elsewhere", "fmt"},
+			{"net/http", "fmt"},
+			{"net/http", "example.com/broken"},
+			{"net/http", "example.com/nameless"},
+		} {
+		if imported, bound := resolve(pair[0], pair[1]); bound {
+			t.Fatalf("%s imports %s as %v", pair[0], pair[1], imported)
+		}
 	}
 }

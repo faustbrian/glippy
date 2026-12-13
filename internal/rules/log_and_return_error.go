@@ -88,13 +88,13 @@ func (logAndReturnErrorRule) Metadata() Metadata {
 		Categories: []Category{CategorySuspicious, CategoryMaintainability},
 		KnownLimitations: []string{
 			"A logging call is followed to a return in the same block, or out of if, switch, select, and nested blocks to a return in an enclosing block; a log inside a loop or a labeled statement is not followed out of it, a bare return of named results is not followed, and a log call in a helper is not recognized.",
-			"A log in a branch is reported only when no path from it to the later return contains a return, break, continue, goto, or fallthrough statement, a call to panic or a selector call named Exit, Fatal*, Panic*, FailNow, Skip*, or Goexit, a loop without a condition, an empty select, or a write to the variable outside function literals; any of these suppresses the report even when it cannot change the outcome.",
-			"A log in a branch is never followed for a variable that may change out of sight: a package-level variable, a variable whose address is taken anywhere in the file, or a variable that a function literal in the file assigns.",
+			"A log in a branch is reported only when no path from it to the later return contains a return, continue, goto, or fallthrough statement, a labeled break, a break that leaves a loop or the block holding the return, a call to panic or a selector call named Exit, Fatal*, Panic*, FailNow, Skip*, or Goexit, a loop without a condition, an empty select, or a write to the variable outside function literals; any of these suppresses the report even when it cannot change the outcome.",
+			"A variable may change out of sight when it is package-level, its address is taken anywhere in the file, or a function literal in the file assigns it. A log of such a variable in a branch is never followed. In the same block it is not reported when the variable is a named result of a function in the file, since a deferred call such as ignoreClosed(&err) or func() { err = nil }() may clear it after the return, or when a call other than a conversion, a channel receive or send, a select with cases, or a range over a channel or a function runs between the log and the return, including a call in the return results that does not take the variable; any of these suppresses the report, even when it cannot change the variable. A log in the same block or a branch is also not reported when the return writes the error into a result variable of the enclosing function that may change out of sight, such as a named result that a deferred func() { err = nil }() or ignoreClosed(&err) may clear, whatever variable is logged.",
 			"Logs in the init statement or condition of an if or switch, and logs in defer or go statements, are not followed out of a branch.",
 			"Logging calls are the log and log/slog functions, the log.Logger and slog.Logger methods, and leveled methods such as Error, Errorf, Errorln, Errorw, Warn, Info, Debug, and Trace on types or interfaces named Logger, SugaredLogger, or Entry, including an error passed earlier in the chain as in logger.With(\"err\", err).Error(...); third-party package-level functions such as logrus.Errorf, interfaces that only embed another logger interface, and builders such as zerolog events are not recognized.",
 			"Any statement list is checked, not only an if err != nil body, so logging a possibly nil error and then returning it is reported too.",
 			"Error-typed struct fields are not followed, and an error variable that is reassigned or has its address taken between the logging call and the return is treated as a different error.",
-			"A returned result counts when it has an error type and mentions the logged error variable, so a return that converts the error into a different error built from it is reported.",
+			"A returned result counts when it has an error type and mentions the logged error variable, and the result variable it is written into cannot change out of sight, so a return that converts the error into a different error built from it is reported.",
 			"No fix is offered because whether to keep the log or the return is a design decision.",
 		},
 		Examples: []Example{
@@ -126,6 +126,9 @@ func (logAndReturnErrorRule) RunTypes(ctx *TypesContext, node ast.Node) ([]Findi
 	type logged struct {
 		call *ast.CallExpr
 		name string
+		// outOfSight marks a variable that a call may change without a
+		// visible write, so a call before the return drops the entry.
+		outOfSight bool
 	}
 	loggedErrors := make(map[types.Object]logged)
 	var order []types.Object
@@ -145,7 +148,12 @@ func (logAndReturnErrorRule) RunTypes(ctx *TypesContext, node ast.Node) ([]Findi
 						entry.object,
 					)
 				}
-				return !logAndReturnPassesThrough(info, statement, entry.object)
+				return !logAndReturnPassesThrough(
+					info,
+					statement,
+					entry.object,
+					false,
+				)
 			},
 		)
 		for _, object := range errorVariablesWritten(info, statement) {
@@ -159,13 +167,26 @@ func (logAndReturnErrorRule) RunTypes(ctx *TypesContext, node ast.Node) ([]Findi
 				)
 			}
 		}
+		if !returns {
+			order = slices.DeleteFunc(
+				order,
+				func(object types.Object) bool {
+					if !loggedErrors[object].outOfSight ||
+						!logAndReturnCallsIn(info, statement, nil) {
+						return false
+					}
+					delete(loggedErrors, object)
+					return true
+				},
+			)
+		}
 		switch value := statement.(type) {
 		case *ast.IfStmt,
 			*ast.SwitchStmt,
 			*ast.TypeSwitchStmt,
 			*ast.SelectStmt,
 			*ast.BlockStmt:
-			for _, entry := range logAndReturnFallingOut(info, value) {
+			for _, entry := range logAndReturnFallingOut(info, value, false) {
 				if !logAndReturnOutOfSight(ctx, entry.object) {
 					branchLogs = append(branchLogs, entry)
 				}
@@ -178,10 +199,18 @@ func (logAndReturnErrorRule) RunTypes(ctx *TypesContext, node ast.Node) ([]Findi
 			for _, argument := range append([]ast.Expr{call.Fun}, call.Args...) {
 				for _, identifier := range errorVariablesIn(info, argument) {
 					object := info.Uses[identifier]
+					if logAndReturnNamedResult(ctx, object) &&
+						logAndReturnOutOfSight(ctx, object) {
+						continue
+					}
 					if _, seen := loggedErrors[object]; !seen {
 						loggedErrors[object] = logged{
 							call: call,
 							name: identifier.Name,
+							outOfSight: logAndReturnOutOfSight(
+								ctx,
+								object,
+							),
 						}
 						order = append(order, object)
 					}
@@ -189,8 +218,10 @@ func (logAndReturnErrorRule) RunTypes(ctx *TypesContext, node ast.Node) ([]Findi
 			}
 		case *ast.ReturnStmt:
 			returned := make(map[types.Object]bool)
-			for _, result := range value.Results {
-				if !isErrorType(info.TypeOf(result)) {
+			resultVariables := logAndReturnResultVariables(ctx)[value]
+			for index, result := range value.Results {
+				if !isErrorType(info.TypeOf(result)) ||
+					logAndReturnOutOfSight(ctx, resultVariables.At(index)) {
 					continue
 				}
 				for _, identifier := range errorVariablesIn(info, result) {
@@ -200,6 +231,9 @@ func (logAndReturnErrorRule) RunTypes(ctx *TypesContext, node ast.Node) ([]Findi
 			candidates := make([]logAndReturnBranchLog, 0, len(order) + len(branchLogs))
 			for _, object := range order {
 				entry := loggedErrors[object]
+				if entry.outOfSight && logAndReturnCallsIn(info, value, object) {
+					continue
+				}
 				candidates = append(
 					candidates,
 					logAndReturnBranchLog{
@@ -250,8 +284,16 @@ type logAndReturnBranchLog struct {
 // nested in an if, switch, select, or block statement from which every
 // path completes the statement without writing the logged variable or
 // leaving by a return, a branch, or a call that does not return. Loops and
-// labeled statements are not entered.
-func logAndReturnFallingOut(info *types.Info, statement ast.Stmt) []logAndReturnBranchLog {
+// labeled statements are not entered. When breakable is true the statement
+// sits in a clause of a switch, type switch, or select being followed, so
+// an unlabeled break that leaves that clause also completes the statement
+// being followed; the statements it skips still filter the log, which can
+// only drop a report.
+func logAndReturnFallingOut(
+	info *types.Info,
+	statement ast.Stmt,
+	breakable bool,
+) []logAndReturnBranchLog {
 	var lists [][]ast.Stmt
 	switch value := statement.(type) {
 	case *ast.IfStmt:
@@ -261,10 +303,13 @@ func logAndReturnFallingOut(info *types.Info, statement ast.Stmt) []logAndReturn
 		}
 	case *ast.SwitchStmt:
 		lists = logAndReturnClauseBodies(value.Body)
+		breakable = true
 	case *ast.TypeSwitchStmt:
 		lists = logAndReturnClauseBodies(value.Body)
+		breakable = true
 	case *ast.SelectStmt:
 		lists = logAndReturnClauseBodies(value.Body)
+		breakable = true
 	case *ast.BlockStmt:
 		lists = append(lists, value.List)
 	}
@@ -279,10 +324,14 @@ func logAndReturnFallingOut(info *types.Info, statement ast.Stmt) []logAndReturn
 						info,
 						nested,
 						entry.object,
+						breakable,
 					)
 				},
 			)
-			pending = append(pending, logAndReturnFallingOut(info, nested)...)
+			pending = append(
+				pending,
+				logAndReturnFallingOut(info, nested, breakable)...,
+			)
 			pending = append(pending, logAndReturnLoggedErrors(info, nested)...)
 		}
 		falling = append(falling, pending...)
@@ -332,10 +381,19 @@ func logAndReturnLoggedErrors(info *types.Info, statement ast.Stmt) []logAndRetu
 
 // logAndReturnPassesThrough reports whether every path through the
 // statement completes it with the variable unchanged: the statement has no
-// return or branch statement, no call that does not return, no loop
-// without a condition, no empty select, and does not assign the variable or
-// take its address outside function literals.
-func logAndReturnPassesThrough(info *types.Info, statement ast.Stmt, object types.Object) bool {
+// return or branch statement other than a break that leaves a switch, type
+// switch, or select, no call that does not return, no loop without a
+// condition, no empty select, and does not assign the variable or take its
+// address outside function literals. An unlabeled break outside any such
+// statement within this one counts as leaving one only when breakable is
+// true.
+func logAndReturnPassesThrough(
+	info *types.Info,
+	statement ast.Stmt,
+	object types.Object,
+	breakable bool,
+) bool {
+	allowed := logAndReturnSwitchBreaks(statement, breakable)
 	passes := true
 	ast.Inspect(
 		statement,
@@ -346,8 +404,10 @@ func logAndReturnPassesThrough(info *types.Info, statement ast.Stmt, object type
 				// logAndReturnOutOfSight, and their returns and branches
 				// are their own.
 				return false
-			case *ast.ReturnStmt, *ast.BranchStmt:
+			case *ast.ReturnStmt:
 				passes = false
+			case *ast.BranchStmt:
+				passes = passes && allowed[value]
 			case *ast.ForStmt:
 				passes = passes && value.Cond != nil
 			case *ast.SelectStmt:
@@ -361,12 +421,56 @@ func logAndReturnPassesThrough(info *types.Info, statement ast.Stmt, object type
 	return passes && !slices.Contains(errorVariablesWritten(info, statement), object)
 }
 
+// logAndReturnSwitchBreaks returns the unlabeled break statements in the
+// statement whose target is a switch, type switch, or select: the nearest
+// enclosing such statement or loop within it is not a loop, or there is
+// none and breakable is true. Function literals are not entered.
+func logAndReturnSwitchBreaks(statement ast.Stmt, breakable bool) map[*ast.BranchStmt]bool {
+	allowed := make(map[*ast.BranchStmt]bool)
+	var walk func(ast.Node, bool)
+	walk = func(root ast.Node, breakable bool) {
+		ast.Inspect(
+			root,
+			func(node ast.Node) bool {
+				switch value := node.(type) {
+				case *ast.FuncLit:
+					return false
+				case *ast.ForStmt:
+					walk(value.Body, false)
+					return false
+				case *ast.RangeStmt:
+					walk(value.Body, false)
+					return false
+				case *ast.SwitchStmt:
+					walk(value.Body, true)
+					return false
+				case *ast.TypeSwitchStmt:
+					walk(value.Body, true)
+					return false
+				case *ast.SelectStmt:
+					walk(value.Body, true)
+					return false
+				case *ast.BranchStmt:
+					allowed[value] = breakable &&
+						value.Tok == token.BREAK &&
+						value.Label == nil
+				}
+				return true
+			},
+		)
+	}
+	walk(statement, breakable)
+	return allowed
+}
+
 // logAndReturnOutOfSight reports whether a call between a log and a later
 // return may change the variable without a visible write: a package-level
 // variable, which any function may assign, a variable whose address is
 // taken anywhere in the file, which a callee may write through, or a
 // variable that a function literal of the file assigns, which a call may
-// run. A log in a branch of such a variable is not followed.
+// run. A log of such a variable in a branch is not followed; in the same
+// list it is dropped when a call runs between the log and the return or
+// the variable is a named result.
 func logAndReturnOutOfSight(ctx *TypesContext, object types.Object) bool {
 	if object.Pkg() != nil && object.Parent() == object.Pkg().Scope() {
 		return true
@@ -403,6 +507,119 @@ func logAndReturnOutOfSight(ctx *TypesContext, object types.Object) bool {
 			return changed
 		},
 	).(map[types.Object]bool)[object]
+}
+
+// logAndReturnNamedResult reports whether the variable is a named result
+// of a function in the file, which a deferred call may change after the
+// return statement sets it.
+func logAndReturnNamedResult(ctx *TypesContext, object types.Object) bool {
+	return ctx.memoized(
+		"log-and-return-error-named-results",
+		func() any {
+			results := make(map[types.Object]bool)
+			ast.Inspect(
+				ctx.Syntax(),
+				func(node ast.Node) bool {
+					function, _ := node.(*ast.FuncType)
+					if function != nil && function.Results != nil {
+						for _, field := range function.Results.List {
+							for _, name := range field.Names {
+								results[ctx.Info().Defs[name]] = true
+							}
+						}
+					}
+					return true
+				},
+			)
+			return results
+		},
+	).(map[types.Object]bool)[object]
+}
+
+// logAndReturnResultVariables maps each return statement in the file to
+// the result variables of its innermost enclosing function. A return
+// writes each result into its variable, so a result whose variable is out
+// of sight, such as a named result that a deferred literal or a callee
+// given its address clears, may never reach the caller.
+func logAndReturnResultVariables(ctx *TypesContext) map[*ast.ReturnStmt]*types.Tuple {
+	return ctx.memoized(
+		"log-and-return-error-result-variables",
+		func() any {
+			results := make(map[*ast.ReturnStmt]*types.Tuple)
+			ast.Inspect(
+				ctx.Syntax(),
+				func(node ast.Node) bool {
+					var signature types.Type
+					switch value := node.(type) {
+					case *ast.FuncDecl:
+						signature = ctx.Info().Defs[value.Name].Type()
+					case *ast.FuncLit:
+						signature = ctx.Info().TypeOf(value)
+					default:
+						return true
+					}
+					// The file walk is pre-order, so a nested function
+					// literal is visited after its enclosing function and
+					// overwrites the entries of its own returns.
+					ast.Inspect(
+						node,
+						func(nested ast.Node) bool {
+							if statement, ok := nested.(*ast.ReturnStmt);
+								ok {
+								results[statement] = signature.(*types.Signature).Results()
+							}
+							return true
+						},
+					)
+					return true
+				},
+			)
+			return results
+		},
+	).(map[*ast.ReturnStmt]*types.Tuple)
+}
+
+// logAndReturnCallsIn reports whether the node contains a call, other than
+// a conversion, outside function literals, or a step that lets other code
+// run as a call does: a channel receive or send, a select with cases, or a
+// range over a channel or a function. With an object, a call whose
+// arguments or receiver use the object is skipped, because the value is
+// read before that call runs, but calls nested inside it still count.
+func logAndReturnCallsIn(info *types.Info, node ast.Node, object types.Object) bool {
+	found := false
+	ast.Inspect(
+		node,
+		func(child ast.Node) bool {
+			switch value := child.(type) {
+			case *ast.FuncLit:
+				return false
+			case *ast.UnaryExpr:
+				found = found || value.Op == token.ARROW
+			case *ast.SendStmt:
+				found = true
+			case *ast.SelectStmt:
+				found = found || len(value.Body.List) != 0
+			case *ast.RangeStmt:
+				switch info.TypeOf(value.X).Underlying().(type) {
+				case *types.Chan, *types.Signature:
+					found = true
+				}
+			case *ast.CallExpr:
+				if info.Types[value.Fun].IsType() {
+					return true
+				}
+				found = found ||
+					!slices.ContainsFunc(
+						errorVariablesIn(info, value),
+						func(identifier *ast.Ident) bool {
+							return info.Uses[identifier] == object
+						},
+					)
+			}
+			return !found
+		},
+	)
+	return found
 }
 
 // errorVariablesIn returns the identifiers in the expression that use a
