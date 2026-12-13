@@ -137,9 +137,10 @@ On 2026-12-13 inferred no-return, testing-skip, testing-failure,
 parameter, receiver, owned HTTP response and HTTP body facts are also no
 longer exported from build-constrained, GOOS/GOARCH-suffixed and cgo
 files, and the active representation advances to version 36 and
-`native-effects-v36`. The no-return, parameter and receiver facts of an
-unexported function still apply in its own package when every static
-reference there comes from a file with the same constraint. No-op Close,
+`native-effects-v36`. The no-return, testing-skip and testing-failure
+facts of an unexported function still apply in its own package when
+every static reference there comes from a file with the same
+constraint. No-op Close,
 writer-borrow and cleanup-managed facts are kept, because they only hide
 reports. Declared project contracts are unaffected.
 
