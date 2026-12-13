@@ -247,7 +247,9 @@ func (f *flow) stateContribution(ret *ssa.Return, index int, state Value, curren
 		// extendedGuards maps an inverted one (DEVELOP-7318).
 		invertedPassthrough := isBoolean(ret.Results[guard].Type()) &&
 			sameCallResults(ret.Results[index], ret.Results[guard]) &&
-			f.calleeResultInverted(ret.Results[index])
+			f.calleeResultInverted(ret.Results[index]) &&
+			// A guard known false maps soundly as a plain one.
+			!f.guardKnownFailing(ret.Results[guard], current)
 		if !invertedPassthrough && f.guardFails(ret.Results[guard], current) ||
 			(state.State == NilWithError &&
 				len(state.Guards) == 1 &&

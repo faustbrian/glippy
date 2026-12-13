@@ -90,6 +90,20 @@ func mutualA(n int) (*int, bool) {
 	return mutualB(n - 1)
 }
 func mutualB(n int) (*int, bool) { return mutualA(n) }
+func twoFlags() (*int, bool, bool) {
+	if dummy {
+		return nil, false, true
+	}
+	return new(int), true, false
+}
+func passKnownFalse() (*int, bool) {
+	v, a, b := twoFlags()
+	if !a {
+		return v, a
+	}
+	println(b)
+	return new(int), true
+}
 func reportedMutualChecked() int {
 	if v, ok := mutualB(1); ok {
 		return *v
@@ -154,6 +168,11 @@ func silentGuardedPassthrough() int {
 		if sinks := Analyze(pkg.Func(name), solved).Sinks(); len(sinks) != 1 {
 			t.Errorf("%s: %v, want one finding", name, sinkLabels(sinks))
 		}
+	}
+	// A passthrough whose guard is known false keeps the plain mapping.
+	if state := summaryOf(t, solved, pkg, "passKnownFalse").Results[0].State;
+		state != ResultNilWithError {
+		t.Errorf("passKnownFalse result 0 = %v, want nil-with-error", state)
 	}
 	// A passthrough keeps the callee's inverted guard (DEVELOP-7318).
 	if result := summaryOf(t, solved, pkg, "passInverted").Results[0];
