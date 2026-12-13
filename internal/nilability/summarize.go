@@ -241,7 +241,14 @@ func (f *flow) stateContribution(ret *ssa.Return, index int, state Value, curren
 			!f.guardKnownFailing(ret.Results[guard], current) {
 			continue
 		}
-		if f.guardFails(ret.Results[guard], current) ||
+		// A callee's result returned beside its own guard keeps the
+		// callee's polarity: the guard's failing alone would make an
+		// inverted guard plain, so only a plain one maps here and
+		// extendedGuards maps an inverted one (DEVELOP-7318).
+		invertedPassthrough := isBoolean(ret.Results[guard].Type()) &&
+			sameCallResults(ret.Results[index], ret.Results[guard]) &&
+			f.calleeResultInverted(ret.Results[index])
+		if !invertedPassthrough && f.guardFails(ret.Results[guard], current) ||
 			(state.State == NilWithError &&
 				len(state.Guards) == 1 &&
 				!state.Guards[0].inverted &&
@@ -465,6 +472,26 @@ func (f *flow) calleeResultMayNil(value ssa.Value) bool {
 	return known &&
 		extract.Index < len(callee.Summary.Results) &&
 		callee.Summary.Results[extract.Index].State == ResultMayNil
+}
+
+// calleeResultInverted reports whether value is a callee's result whose
+// summary is nil only where an inverted bool guard fails, as a function
+// that returns nil beside true has.
+func (f *flow) calleeResultInverted(value ssa.Value) bool {
+	extract, isExtract := stripConversions(value).(*ssa.Extract)
+	if !isExtract {
+		return false
+	}
+	call, isCall := extract.Tuple.(*ssa.Call)
+	if !isCall {
+		return false
+	}
+	callee, known := f.resolver.Resolve(&call.Call)
+	if !known || extract.Index >= len(callee.Summary.Results) {
+		return false
+	}
+	result := callee.Summary.Results[extract.Index]
+	return result.State == ResultNilWithError && result.Inverted != 0
 }
 
 // stripConversions returns the value a chain of conversions starts from.
