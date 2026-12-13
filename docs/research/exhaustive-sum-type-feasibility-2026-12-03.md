@@ -484,3 +484,50 @@ internal package of go.yaml.in/yaml/v4 that the module reaches only
 through export data, so main saw only part of its members. The finding
 is correct under the rule's contract. The other 1235 findings are
 unchanged.
+
+## Shared Reduced Checks, 2026-12-13
+
+DEVELOP-7449 shares the reduced check of the previous section among the
+analyzed packages of a load. Before it, the checker lived in a memo of
+each analyzed package, so N packages that switch on one enum reached
+only through export data each read, parsed and type-checked the same
+closure, and each kept its own checked copy until the run ended.
+
+The types tier now makes one `rules.LoadScope` per run and hands it to
+every context of a rule that reads import sources, with a lookup that
+identifies the package the load lists under a path in the analyzed
+package's closure. The identity is the listed `*packages.Package`, so a
+test variant, which the load lists under its package's path, is checked
+apart from the package it recompiles. The scope holds one checker per
+target `types.Sizes`, and the checker keeps each package's reduced check
+and the first error reading its closure's sources by that identity. A
+package's identity fixes its compiled files and the packages its imports
+bind to, so the result is the same whichever analyzed package asks
+first, and an error fails every analyzed package that reaches it, as
+before. Nothing outlives the run: a new load gets a new scope.
+
+The fixture module has `base`, with 1,000 constants and 240 functions in
+four files; `enum`, which declares `Mode` with 1,000 members derived
+from `base` and 240 functions; `wrap`, whose `Get` returns an
+`enum.Mode`; and N packages under `use/`, each switching on `wrap.Get()`
+with one case. The run lints `./use/...` with only
+`missing-enum-switch-case`, so `enum` and `base` are reached only
+through export data. Each figure is the median of three runs on one
+macOS development machine with `GOMAXPROCS=4` and `nice`, the build
+cache warm.
+Cold empties the Glippy cache first; warm reruns with it.
+
+| N   | Head   | Cold real | Cold user | Cold RSS | Warm real |
+| --- | ------ | --------- | --------- | -------- | --------- |
+| 100 | main   | 0.75 s    | 0.71 s    | 167 MB   | 0.16 s    |
+| 100 | shared | 0.44 s    | 0.31 s    | 72 MB    | 0.17 s    |
+| 400 | main   | 2.06 s    | 1.99 s    | 493 MB   | 0.26 s    |
+| 400 | shared | 1.20 s    | 0.83 s    | 168 MB   | 0.32 s    |
+
+A warm run answers from the Glippy cache without type-checking, so
+sharing does not change it; the warm differences are noise between
+runs. Both heads print the same findings byte for byte at both sizes.
+
+`importedEnumIgnores` still reads and parses the enum package's sources
+with comments once per analyzed package to find its directives. That
+parse keeps no type information and was not measured as a cost here.
