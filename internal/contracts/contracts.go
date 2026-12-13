@@ -74,6 +74,16 @@ type Source struct {
 	Column int
 }
 
+// SentinelRelation states that result Result is non-nil whenever error
+// result Error is the package variable Sentinel, as a function that
+// returns its current state beside a rejection error does (DEVELOP-7123).
+type SentinelRelation struct {
+	Result int
+	Error int
+	// Sentinel names the error variable as package/path.Name.
+	Sentinel string
+}
+
 // NilErrorRelation describes a result state conditional on an error result.
 type NilErrorRelation struct {
 	Value int
@@ -182,6 +192,9 @@ type Function struct {
 	InvokesCancellation []int
 	Blocking bool
 	NilError []NilErrorRelation
+	// NonNilBeside lists results that are non-nil beside a named sentinel
+	// error.
+	NonNilBeside []SentinelRelation
 	ReturnsAlias []ReturnAlias
 	// NilResults states result nilability, ordered by result index.
 	NilResults []NilResult
@@ -215,6 +228,7 @@ func (f Function) HasNilability() bool {
 	return f.NoReturn ||
 		f.Returns ||
 		len(f.NilError) != 0 ||
+		len(f.NonNilBeside) != 0 ||
 		len(f.NilResults) != 0 ||
 		len(f.RequiresNonNil) != 0 ||
 		f.ReceiverRequiresNonNil ||
@@ -343,6 +357,7 @@ type functionDocument struct {
 	InvokesCancellation []int `toml:"invokes-cancellation"`
 	Blocking bool `toml:"blocking"`
 	NilError []NilErrorDeclaration `toml:"nil-error"`
+	NonNilBeside []NonNilBesideDeclaration `toml:"non-nil-beside"`
 	ReturnsAlias []returnAliasDocument `toml:"returns-alias"`
 	NilResults []NilResultDeclaration `toml:"nil-results"`
 	RequiresNonNil []int `toml:"requires-non-nil"`
@@ -362,6 +377,7 @@ type NilabilityDeclaration struct {
 	WritesNothing bool `toml:"writes-nothing"`
 	NilError []NilErrorDeclaration `toml:"nil-error"`
 	NilResults []NilResultDeclaration `toml:"nil-results"`
+	NonNilBeside []NonNilBesideDeclaration `toml:"non-nil-beside"`
 	RequiresNonNil []int `toml:"requires-non-nil"`
 	ReceiverRequiresNonNil bool `toml:"receiver-requires-non-nil"`
 	ReturnsOnlyIf []ConditionDeclaration `toml:"returns-only-if"`
@@ -385,6 +401,14 @@ type ConditionDeclaration struct {
 	WhenNonNil *int `toml:"when-non-nil"`
 	Other *int `toml:"other"`
 	When string `toml:"when"`
+}
+
+// NonNilBesideDeclaration is one non-nil-beside relation as written in
+// TOML.
+type NonNilBesideDeclaration struct {
+	Result int `toml:"result"`
+	Error int `toml:"error"`
+	Sentinel string `toml:"sentinel"`
 }
 
 // NilErrorDeclaration is one nil-error relationship as written in TOML.
@@ -596,7 +620,10 @@ func ParseFiles(files []File) (Set, error) {
 		fields: fields,
 		canonical: appendFields(
 			appendWireTypes(
-				appendNilability(canonicalFunctions(functions), functions),
+				appendNonNilBeside(
+					appendNilability(canonicalFunctions(functions), functions),
+					functions,
+				),
 				wireTypes,
 			),
 			fields,
@@ -826,6 +853,7 @@ func normalizeFunction(raw functionDocument, source Source) (Function, error) {
 		&function,
 		NilabilityDeclaration{
 			NilResults: raw.NilResults,
+			NonNilBeside: raw.NonNilBeside,
 			RequiresNonNil: raw.RequiresNonNil,
 			ReceiverRequiresNonNil: raw.ReceiverRequiresNonNil,
 			ReturnsOnlyIf: raw.ReturnsOnlyIf,
@@ -1099,6 +1127,7 @@ func cloneFunctions(input []Function) []Function {
 		result[index].CompletesTransaction = slices.Clone(function.CompletesTransaction)
 		result[index].InvokesCancellation = slices.Clone(function.InvokesCancellation)
 		result[index].NilError = slices.Clone(function.NilError)
+		result[index].NonNilBeside = slices.Clone(function.NonNilBeside)
 		result[index].ReturnsAlias = slices.Clone(function.ReturnsAlias)
 		cloneNilability(&result[index])
 	}
@@ -1525,6 +1554,11 @@ func Resolve(set Set, packages []*types.Package) (Resolved, error) {
 				return Resolved{}, err
 			}
 		}
+		for _, relation := range contract.NonNilBeside {
+			if err := resolveSentinel(contract, relation, packages); err != nil {
+				return Resolved{}, err
+			}
+		}
 		for _, function := range candidates {
 			identity := functionIdentity(function)
 			resolved.functions[identity] = contract
@@ -1532,6 +1566,55 @@ func Resolve(set Set, packages []*types.Package) (Resolved, error) {
 		}
 	}
 	return resolved, nil
+}
+
+// resolveSentinel checks that a non-nil-beside sentinel names a package
+// variable assignable to error in every loaded copy of its package. A
+// sentinel missing from an incomplete copy, which export data filled only
+// as far as another package's API needs, says nothing, as for functions;
+// one whose package has no complete copy stays deferred.
+func resolveSentinel(
+	contract Function,
+	relation SentinelRelation,
+	packages []*types.Package,
+) error {
+	longest := ""
+	for _, candidate := range packages {
+		if candidate != nil &&
+			strings.HasPrefix(relation.Sentinel, candidate.Path() + ".") &&
+			len(candidate.Path()) > len(longest) {
+			longest = candidate.Path()
+		}
+	}
+	if longest == "" {
+		return nil
+	}
+	name := strings.TrimPrefix(relation.Sentinel, longest + ".")
+	errorType := types.Universe.Lookup("error").Type()
+	for _, candidate := range packages {
+		if candidate == nil || candidate.Path() != longest {
+			continue
+		}
+		variable, isVar := candidate.Scope().Lookup(name).(*types.Var)
+		if !isVar && !candidate.Complete() {
+			continue
+		}
+		if !isVar {
+			return sourceError(
+				contract.Source,
+				"non-nil-beside sentinel %q does not resolve to a package variable",
+				relation.Sentinel,
+			)
+		}
+		if !types.AssignableTo(variable.Type(), errorType) {
+			return sourceError(
+				contract.Source,
+				"non-nil-beside sentinel %q is not an error",
+				relation.Sentinel,
+			)
+		}
+	}
+	return nil
 }
 
 func validateSignature(contract Function, function *types.Func) error {

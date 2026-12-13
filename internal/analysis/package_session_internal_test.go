@@ -844,3 +844,69 @@ func TestPackageSessionReloadCarriesTheOverlayToImportSources(t *testing.T) {
 		)
 	}
 }
+
+// TestPackageSessionRefreshesContractsForAddedImports checks that an
+// incremental reload that loads a newly imported package applies the
+// project contracts and library models naming it, as a cold load does
+// (DEVELOP-7380): a contract marks strings.TrimSpace as never returning,
+// and after an edit adds the strings import the session's effect facts
+// know it. Such a reload loads the effect facts again as a cold run does,
+// so nothing the session knew about other packages is lost.
+func TestPackageSessionRefreshesContractsForAddedImports(t *testing.T) {
+	t.Parallel()
+
+	root := t.TempDir()
+	path := filepath.Join(root, "sample.go")
+	writePackageSessionFixture(
+		t,
+		filepath.Join(root, "go.mod"),
+		"module example.com/sample\n\ngo 1.26.0\n",
+	)
+	writePackageSessionFixture(t, path, "package sample\n\nfunc Value() int { return 1 }\n")
+	changed := "package sample\n\nimport \"strings\"\n\nfunc Value() string { return strings.TrimSpace(\" value \") }\n"
+	contractSet, err := contracts.ParseFiles(
+		[]contracts.File{
+			{
+				Path: "contracts.toml",
+				Bytes: []byte(
+					"version = 1\n[[functions]]\nsymbol = \"strings.TrimSpace\"\nnoreturn = true\n",
+				),
+			},
+		},
+	)
+	if err != nil {
+		t.Fatal(err)
+	}
+	session := NewPackageSession()
+	options := PackageLoadOptions{
+		Dir: root,
+		Patterns: []string{"."},
+		Requirement: rules.RequireTypes,
+		LoadEffectFacts: true,
+		ModuleMode: ModuleReadonly,
+		Contracts: contractSet,
+	}
+	if _, err := session.load(context.Background(), "1.26", options); err != nil {
+		t.Fatal(err)
+	}
+	options.Overlay = map[string][]byte{path: []byte(changed)}
+	loaded, err := session.load(context.Background(), "1.26", options)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if statistics := session.Statistics(); statistics.IncrementalLoads != 1 {
+		t.Fatalf("session statistics = %#v, want an incremental reload", statistics)
+	}
+	var trimSpace *types.Func
+	for _, pkg := range loaded.Packages {
+		if imported := pkg.Imports["strings"]; imported != nil && imported.Types != nil {
+			trimSpace, _ = imported.Types.Scope().Lookup("TrimSpace").(*types.Func)
+		}
+	}
+	if trimSpace == nil {
+		t.Fatal("the reload did not load strings")
+	}
+	if !loaded.effectFacts.noReturn(trimSpace) {
+		t.Error("the reload kept effect facts without the added import's contract")
+	}
+}

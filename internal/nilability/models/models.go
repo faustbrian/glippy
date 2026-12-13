@@ -261,6 +261,15 @@ func parseFile(file contracts.File) (File, error) {
 			source.Line, source.Column = locations[index].Line, locations[index].Column
 		}
 		raw.WritesNothing = raw.WritesNothing || decoded.WritesNothing
+		// Models cannot resolve a sentinel yet; only project contracts
+		// declare it (DEVELOP-7123).
+		if len(raw.NonNilBeside) != 0 {
+			return File{}, fmt.Errorf(
+				"%s: function %d: non-nil-beside is not supported in library models",
+				file.Path,
+				index + 1,
+			)
+		}
 		function, err := contracts.NormalizeNilability(raw, source)
 		if err != nil {
 			return File{}, err
