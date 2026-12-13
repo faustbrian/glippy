@@ -919,3 +919,149 @@ func reportedErrorPassed() int {
 		}
 	}
 }
+
+// TestPassthroughWrittenElement covers an element written between a
+// passthrough's call and its return: a nil written there may be nil
+// whatever the returned ok is, while a non-nil write or an unrelated call
+// keeps the callee's guard (DEVELOP-7447).
+func TestPassthroughWrittenElement(t *testing.T) {
+	solved, pkg := solveTest(
+		t,
+		`
+var dummy bool
+func inner() ([]*int, bool) { return []*int{new(int)}, dummy }
+func p() ([]*int, bool) {
+	s, ok := inner()
+	s[0] = nil
+	return s, ok
+}
+func reportedP() {
+	if s, ok := p(); ok {
+		_ = *s[0]
+	}
+}
+func elementNilOnFalse() ([]*int, bool) {
+	s := make([]*int, 1)
+	if dummy {
+		s[0] = new(int)
+		return s, true
+	}
+	s[0] = nil
+	return s, false
+}
+func elementNilOnTrue() ([]*int, bool) {
+	s := make([]*int, 1)
+	if dummy {
+		s[0] = nil
+		return s, true
+	}
+	s[0] = new(int)
+	return s, false
+}
+func nilOverGuarded() ([]*int, bool) {
+	s, ok := elementNilOnFalse()
+	s[0] = nil
+	return s, ok
+}
+func reportedNilOverGuarded() {
+	if s, ok := nilOverGuarded(); ok {
+		_ = *s[0]
+	}
+}
+func nonNilWrite() ([]*int, bool) {
+	s, ok := elementNilOnFalse()
+	s[0] = new(int)
+	return s, ok
+}
+func silentNonNilWrite() {
+	if s, ok := nonNilWrite(); ok {
+		_ = *s[0]
+	}
+}
+var calls int
+func unrelated() { calls++ }
+func plainAcrossCall() ([]*int, bool) {
+	s, ok := elementNilOnFalse()
+	unrelated()
+	return s, ok
+}
+func invertedAcrossCall() ([]*int, bool) {
+	s, ok := elementNilOnTrue()
+	unrelated()
+	return s, ok
+}
+func silentPlainAcrossCall() {
+	if s, ok := plainAcrossCall(); ok {
+		_ = *s[0]
+	}
+}
+func reportedPlainAcrossCall() {
+	if s, ok := plainAcrossCall(); !ok {
+		_ = *s[0]
+	}
+}
+func silentInvertedAcrossCall() {
+	if s, ok := invertedAcrossCall(); !ok {
+		_ = *s[0]
+	}
+}
+func reportedInvertedAcrossCall() {
+	if s, ok := invertedAcrossCall(); ok {
+		_ = *s[0]
+	}
+}
+`,
+		Config{},
+	)
+	elementOf := func(name string) (Result, bool) {
+		summary := summaryOf(t, solved, pkg, name)
+		if len(summary.Shapes) == 0 {
+			return Result{}, false
+		}
+		return summary.Shapes[0].entry(elementPath)
+	}
+	// A nil written after the call may be nil whatever ok is.
+	for _, name := range []string{"p", "nilOverGuarded"} {
+		if entry, found := elementOf(name); !found || entry.State != ResultMayNil {
+			t.Errorf("%s elements = %+v (found %v), want may-nil", name, entry, found)
+		}
+	}
+	// A non-nil write or an unrelated call keeps the callee's guard, in
+	// its polarity.
+	for _, test := range
+		[]struct {
+			name string
+			inverted uint64
+		}{{"nonNilWrite", 0}, {"plainAcrossCall", 0}, {"invertedAcrossCall", 1 << 1}} {
+		if entry, found := elementOf(test.name);
+			!found ||
+				entry.State != ResultNilWithError ||
+				entry.Guards != 1 << 1 ||
+				entry.Inverted != test.inverted {
+			t.Errorf(
+				"%s elements = %+v (found %v), want nil-with-error on g2, inverted %b",
+				test.name,
+				entry,
+				found,
+				test.inverted,
+			)
+		}
+	}
+	for _, name := range
+		[]string{"silentNonNilWrite", "silentPlainAcrossCall", "silentInvertedAcrossCall"} {
+		if sinks := Analyze(pkg.Func(name), solved).Sinks(); len(sinks) != 0 {
+			t.Errorf("%s: %v, want none", name, sinkLabels(sinks))
+		}
+	}
+	for _, name := range
+		[]string{
+			"reportedP",
+			"reportedNilOverGuarded",
+			"reportedPlainAcrossCall",
+			"reportedInvertedAcrossCall",
+		} {
+		if sinks := Analyze(pkg.Func(name), solved).Sinks(); len(sinks) != 1 {
+			t.Errorf("%s: %v, want one finding", name, sinkLabels(sinks))
+		}
+	}
+}

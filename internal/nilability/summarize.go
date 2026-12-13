@@ -282,6 +282,13 @@ func (f *flow) stateContribution(
 			guarded = definition
 			continue
 		}
+		// Where its elements were written since the call, a may-nil
+		// state at the return holds a written value the callee's guard
+		// does not cover: that nil is nil whatever ok is, so the plain
+		// guard would hide it where ok is true (DEVELOP-7447).
+		if written && state.State == MayNil {
+			continue
+		}
 		// A value nil only where the returned bool is true keeps that
 		// polarity too, also where the bool is known false, as a merge
 		// whose edge that knew it true is dead leaves it: the value is
@@ -500,9 +507,10 @@ func (f *flow) guardKnownFailing(guard ssa.Value, current *facts) bool {
 // at the call, without the arguments that are only this function's
 // parameters. A result nil only where such a parameter is keeps its guard
 // and that parameter instead, as a recursive passthrough of a guarded
-// result does. It reports whether the elements, for the element path, may have
-// been written since the call, and false where the definition does not
-// decide, as for a field written after the call.
+// result does. It reports whether the elements, for the element path, may
+// have been written since the call, also where the definition does not
+// decide, as for a callee without an element entry, and whether the
+// definition decides, false as for a field written after the call.
 func (f *flow) passthroughDefinition(
 	ret *ssa.Return,
 	index int,
@@ -513,9 +521,10 @@ func (f *flow) passthroughDefinition(
 	if !isCall {
 		return Value{}, false, false
 	}
+	elementsWritten = path == elementPath && f.resultElementsWritten(call, root, ret)
 	callee, known := f.resolver.Resolve(&call.Call)
 	if !known {
-		return Value{}, false, false
+		return Value{}, elementsWritten, false
 	}
 	var entry Result
 	switch {
@@ -526,11 +535,10 @@ func (f *flow) passthroughDefinition(
 		entry, found = callee.Summary.Shapes[result].entry(path)
 		// A field written after the call holds what was written.
 		if !found || path != elementPath && f.resultPathWritten(call, root, path, ret) {
-			return Value{}, false, false
+			return Value{}, elementsWritten, false
 		}
-		elementsWritten = path == elementPath && f.resultElementsWritten(call, root, ret)
 	default:
-		return Value{}, false, false
+		return Value{}, elementsWritten, false
 	}
 	// The facts just before the call, not at the return: a check after
 	// the call refines its result without changing what the callee returns.
@@ -540,7 +548,7 @@ func (f *flow) passthroughDefinition(
 	// the return's, which the summary reaches only when it is reachable.
 	entryFacts := f.entry[call.Block().Index]
 	if entryFacts == nil {
-		return Value{}, false, false
+		return Value{}, elementsWritten, false
 	}
 	atCall := entryFacts.clone()
 	for _, instruction := range f.instructions(call.Block()) {
@@ -556,7 +564,7 @@ func (f *flow) passthroughDefinition(
 		}
 		// Nil only where every argument is, so only where this one is.
 		if entry.AllParams {
-			return Value{}, false, false
+			return Value{}, elementsWritten, false
 		}
 		bit, _ := paramBit(param)
 		entry.Params &^= bit
