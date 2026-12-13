@@ -175,6 +175,15 @@ func RunPackages(
 			return result, err
 		}
 	}
+	// Facts loaded before a source changed no longer describe it, so the
+	// run derives its own, withholding build-variant facts, and keeps no
+	// result: its keys were built with the stale facts' digest. The
+	// listing's stamps catch a change after this check.
+	if options.TargetFacts != nil && !options.TargetFacts.sourcesUnchanged() {
+		options.TargetFacts, options.VariantFacts = nil, nil
+		loadOptions.effectFacts = nil
+		runCache = nil
+	}
 	if runCache != nil {
 		core, restored, err := runCache.restore(
 			ctx,

@@ -11,6 +11,7 @@ import (
 
 	"github.com/faustbrian/glippy/internal/cache"
 	"github.com/faustbrian/glippy/internal/rules"
+	"github.com/faustbrian/glippy/internal/source"
 	"golang.org/x/tools/go/packages"
 )
 
@@ -25,6 +26,9 @@ type VariantFacts struct {
 	// missing from functions is known not to be defined there only when
 	// its package was analyzed as completely as where it is defined.
 	packages map[string]variantPackage
+	// sources holds the digest of every source the target's facts were
+	// derived from; it takes no part in the intersection.
+	sources map[string]source.Digest
 }
 
 // variantFunction records one variant function: the identity its target
@@ -82,6 +86,7 @@ func newVariantFacts() *VariantFacts {
 	return &VariantFacts{
 		functions: make(map[string]*variantFunction),
 		packages: make(map[string]variantPackage),
+		sources: make(map[string]source.Digest),
 	}
 }
 
@@ -371,6 +376,14 @@ func (v *VariantFacts) observeHTTPResponseResults(analysis *httpResponseResultAn
 			atoms = append(atoms, variantAtom{kind: variantHTTPResponse, index: result})
 		}
 		v.observe(definition.function, variantHTTPResponseFamily, atoms...)
+	}
+}
+
+// noteSources records the sources a load read.
+func (v *VariantFacts) noteSources(sources PackageSourceSet) {
+	for _, path := range sources.Paths() {
+		file, _ := sources.Lookup(path)
+		v.sources[path] = file.Digest()
 	}
 }
 

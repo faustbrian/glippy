@@ -2,8 +2,12 @@ package analysis
 
 import (
 	"context"
+	"time"
+	"os"
+	"path/filepath"
 	"testing"
 
+	"github.com/faustbrian/glippy/internal/cache"
 	"github.com/faustbrian/glippy/internal/rules"
 )
 
@@ -63,6 +67,7 @@ func collectVariantTarget(t *testing.T, root, goos string, only ...string) *Targ
 			Patterns: []string{"./..."},
 			GOOS: goos,
 			GOARCH: "amd64",
+			Env: append(os.Environ(), "CGO_ENABLED=0", "GOENV=off"),
 		},
 	)
 	if err != nil {
@@ -294,5 +299,105 @@ func TestLoadRejectsCollectingFromReusedFacts(t *testing.T) {
 	options.CollectVariantFacts = true
 	if _, err := LoadPackages(context.Background(), options); err == nil {
 		t.Error("a load collected variant facts from reused effect facts")
+	}
+}
+
+// runVariantTarget runs the effect rule on root for linux with the shared
+// facts, through a whole-run cache, and returns its statistics.
+func runVariantTarget(
+	ctx context.Context,
+	t *testing.T,
+	store *cache.Store,
+	linux *TargetFacts,
+	merged *VariantFacts,
+) StatisticsSnapshot {
+	t.Helper()
+	statistics := NewStatistics()
+	_, err := RunPackages(
+		ctx,
+		newVariantTargetRegistry(t),
+		RunOptions{
+			Preset: rules.PresetCorrectness,
+			Only: []string{"effect-cache"},
+			Statistics: statistics,
+			TargetFacts: linux,
+			VariantFacts: merged,
+			Cache: &PackageCacheOptions{
+				Store: store,
+				ToolVersion: "v0.1.0",
+				BuildGoVersion: "go1.27",
+				SourceGoVersion: "1.26",
+				Configuration: cache.DigestOf([]byte("configuration")),
+				FormatterMode: "glippy-v1",
+				WholeRun: true,
+			},
+		},
+		linux.options,
+	)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return statistics.Snapshot()
+}
+
+func TestRunPackagesKeepsNoResultFromStaleTargetFacts(t *testing.T) {
+	t.Parallel()
+
+	store, err := cache.Open(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(
+		func() {
+			_ = store.Close()
+		},
+	)
+	root := variantTargetModule(t)
+	shared := filepath.Join(root, "shared.go")
+	// Sources keep an old modification time, which the whole-run key
+	// needs; only their contents tell the edits apart.
+	edit := func(body string) {
+		source := "package fixture\nfunc Run() { Exit() }\n" + body
+		old := time.Now().Add(-time.Hour)
+		if err := os.WriteFile(shared, []byte(source), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		err := filepath.WalkDir(
+			root,
+			func(path string, _ os.DirEntry, err error) error {
+				if err != nil {
+					return err
+				}
+				return os.Chtimes(path, old, old)
+			},
+		)
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+	collect := func() (*TargetFacts, *VariantFacts) {
+		linux := collectVariantTarget(t, root, "linux", "effect-cache")
+		return linux, IntersectTargetFacts([]*TargetFacts{linux})
+	}
+	edit("")
+	// A source saved between the facts' load and the run: the run derives
+	// its own facts and stores nothing under the stale facts' key, so a
+	// run with current facts loads.
+	linux, merged := collect()
+	edit("func Other() {}\n")
+	runVariantTarget(context.Background(), t, store, linux, merged)
+	linux, merged = collect()
+	if snapshot := runVariantTarget(context.Background(), t, store, linux, merged);
+		snapshot.AnalysisLoads != 1 {
+		t.Fatalf("a run with current facts restored a stale result: %+v", snapshot.Cache)
+	}
+	// It stored its result, which the next run restores.
+	if snapshot := runVariantTarget(context.Background(), t, store, linux, merged);
+		snapshot.AnalysisLoads != 0 {
+		t.Fatalf("a run with current facts was not restored: %+v", snapshot.Cache)
+	}
+	// The facts take one record only.
+	if _, err := linux.use(newVariantFacts(), linux.options); err == nil {
+		t.Error("target facts took a second, different record")
 	}
 }

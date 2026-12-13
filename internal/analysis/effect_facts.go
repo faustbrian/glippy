@@ -1541,6 +1541,9 @@ func loadNativeEffectFacts(
 				maximumPackages,
 			)
 		}
+		if facts.variants != nil {
+			facts.variants.noteSources(loaded.Sources)
+		}
 		for _, path := range loaded.Sources.Paths() {
 			if _, found := loadedSources[path]; found {
 				continue

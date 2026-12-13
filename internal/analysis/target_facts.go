@@ -3,10 +3,14 @@ package analysis
 import (
 	"bytes"
 	"context"
+	"crypto/sha256"
+	"os"
+	"reflect"
 	"fmt"
 	"maps"
 	"slices"
 
+	"github.com/faustbrian/glippy/internal/cache"
 	"github.com/faustbrian/glippy/internal/rules"
 )
 
@@ -15,6 +19,8 @@ import (
 type TargetFacts struct {
 	options PackageLoadOptions
 	effects *nativeEffectFacts
+	// applied identifies the variant facts added to effects.
+	applied *cache.Digest
 }
 
 // CollectTargetFacts loads one target's effect facts as RunPackages with
@@ -47,6 +53,7 @@ func CollectTargetFacts(
 	if err != nil {
 		return nil, err
 	}
+	loaded.effectFacts.variants.noteSources(loaded.Sources)
 	return &TargetFacts{options: loadOptions, effects: loaded.effectFacts}, nil
 }
 
@@ -76,6 +83,11 @@ func (t *TargetFacts) use(
 	case !sameTargetLoad(t.options, options):
 		return options, fmt.Errorf("target facts were loaded for another selection")
 	}
+	digest := variants.digest()
+	if t.applied != nil && *t.applied != digest {
+		return options, fmt.Errorf("target facts already hold other variant facts")
+	}
+	t.applied = &digest
 	// Adding a fact twice, as a restarted run does, changes nothing.
 	t.effects.addVariantFacts(variants)
 	options.effectFacts = t.effects
@@ -98,5 +110,18 @@ func sameTargetLoad(left, right PackageLoadOptions) bool {
 		slices.Equal(left.Env, right.Env) &&
 		maps.EqualFunc(left.Overlay, right.Overlay, bytes.Equal) &&
 		left.GOOS == right.GOOS &&
-		left.GOARCH == right.GOARCH
+		left.GOARCH == right.GOARCH &&
+		reflect.DeepEqual(left.Contracts, right.Contracts)
+}
+
+// sourcesUnchanged reports whether every source the facts were derived
+// from still has the contents they were derived from.
+func (t *TargetFacts) sourcesUnchanged() bool {
+	for path, digest := range t.effects.variants.sources {
+		contents, err := os.ReadFile(path)
+		if err != nil || sha256.Sum256(contents) != digest {
+			return false
+		}
+	}
+	return true
 }
