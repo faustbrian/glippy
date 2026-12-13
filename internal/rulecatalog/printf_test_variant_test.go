@@ -10,16 +10,14 @@ import (
 	"github.com/faustbrian/glippy/internal/rules"
 )
 
-// TestPrintfInProcessMissesAWrapperOnlyATestFileMakes pins a documented
-// limit of the in-process fact scheduler. p declares Logger, helper.Logf
-// forwards to Logger.Logf, and p's external test calls helper.Logf with a
-// mismatched argument. When a type implementing Logger with a printf
-// wrapper is declared in p.go, helper.Logf is a wrapper and the call is
-// reported. When it is declared in an internal test file, go vet still
-// reports the call, since it analyzes helper against p recompiled for the
-// test, but the in-process scheduler analyzes helper against the non-test
-// p and reports nothing.
-func TestPrintfInProcessMissesAWrapperOnlyATestFileMakes(t *testing.T) {
+// TestPrintfInProcessFindsAWrapperOnlyATestFileMakes checks the in-process
+// fact scheduler against go vet. p declares Logger, helper.Logf forwards to
+// Logger.Logf, and p's external test calls helper.Logf with a mismatched
+// argument. Whether a type implementing Logger with a printf wrapper is
+// declared in p.go or in an internal test file, go vet reports the call,
+// since it analyzes helper against p recompiled for the test; so does the
+// in-process scheduler.
+func TestPrintfInProcessFindsAWrapperOnlyATestFileMakes(t *testing.T) {
 	t.Parallel()
 
 	const implementation = "package p\n\nimport \"fmt\"\n\n" +
@@ -32,7 +30,7 @@ func TestPrintfInProcessMissesAWrapperOnlyATestFileMakes(t *testing.T) {
 			reported int
 		}{
 			{file: "p/fake.go", reported: 1},
-			{file: "p/fake_internal_test.go", reported: 0},
+			{file: "p/fake_internal_test.go", reported: 1},
 		} {
 		root := t.TempDir()
 		for path, contents := range

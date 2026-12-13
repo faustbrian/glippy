@@ -14,14 +14,15 @@ type Selection struct {
 	Root string
 	Path string
 	Explicit bool
-	// BaselineRoot anchors the configured baseline path, its entry keys, and
-	// relative contract-files paths. It is Root, or the go.work directory of
-	// a workspace member module that has no configuration of its own.
+	// BaselineRoot anchors the configured baseline path, its entry keys,
+	// relative contract-files paths, and [[lint.overrides]] paths. It is
+	// Root, or the go.work directory of a workspace member module that has
+	// no configuration of its own.
 	BaselineRoot string
 }
 
-// PolicyRoot returns the directory that baseline and contract-files paths
-// are relative to.
+// PolicyRoot returns the directory that baseline, contract-files, and
+// [[lint.overrides]] paths are relative to.
 func (s Selection) PolicyRoot() string {
 	if s.BaselineRoot != "" {
 		return s.BaselineRoot

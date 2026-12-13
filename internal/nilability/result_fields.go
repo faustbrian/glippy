@@ -153,7 +153,7 @@ func (f *flow) returnShape(ret *ssa.Return, index int, current *facts) Shape {
 			if state.State == NilWithError || state.State == MayNil {
 				result = JoinResult(
 					result,
-					f.stateContribution(ret, index, state, current),
+					f.stateContribution(ret, index, path, state, current),
 				)
 			}
 			if result.State == ResultFromParams ||
@@ -176,7 +176,7 @@ func (f *flow) returnShape(ret *ssa.Return, index int, current *facts) Shape {
 			f.otherReturnSets(ret, index, path) {
 			continue
 		}
-		result := f.stateContribution(ret, index, state, current)
+		result := f.stateContribution(ret, index, path, state, current)
 		// A collection's elements may be nil only through parameters, as
 		// `s[i] = p` makes them.
 		fromParams := result.State == ResultFromParams && path == elementPath

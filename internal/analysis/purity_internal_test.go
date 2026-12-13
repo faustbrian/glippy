@@ -341,6 +341,7 @@ func TestPurityRebuildAndControlFlowStopOnCancellation(t *testing.T) {
 		context.Background(),
 		options,
 		roots,
+		loaded.Sources,
 		freshByID,
 	)
 	if err != nil {
@@ -351,13 +352,25 @@ func TestPurityRebuildAndControlFlowStopOnCancellation(t *testing.T) {
 	}
 	counting := &purityCancelAfterChecks{cancelAt: math.MaxInt64}
 	counting.Context, counting.cancel = context.WithCancel(context.Background())
-	if _, err := rebuildPackageSessionEffectFacts(counting, options, roots, freshByID);
+	if _, err := rebuildPackageSessionEffectFacts(
+		counting,
+		options,
+		roots,
+		loaded.Sources,
+		freshByID,
+	);
 		err != nil {
 		t.Fatal(err)
 	}
 	final := &purityCancelAfterChecks{cancelAt: counting.checks.Load()}
 	final.Context, final.cancel = context.WithCancel(context.Background())
-	if _, err := rebuildPackageSessionEffectFacts(final, options, roots, freshByID);
+	if _, err := rebuildPackageSessionEffectFacts(
+		final,
+		options,
+		roots,
+		loaded.Sources,
+		freshByID,
+	);
 		err == nil {
 		t.Fatal("rebuilt effect facts ignored cancellation after purity analysis")
 	}

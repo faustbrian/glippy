@@ -29,6 +29,8 @@ type Declared struct {
 	TrueOnlyIf []Condition
 	NilErrorOnlyIf []Condition
 	AssumesOnlyIf []Condition
+	// Besides lists results not nil beside a named sentinel error.
+	Besides []Beside
 }
 
 // apply replaces the entries the declaration names in base.
@@ -44,6 +46,7 @@ func (d Declared) apply(base Summary) Summary {
 		FalseOnlyIf: base.FalseOnlyIf,
 		NilErrorOnlyIf: append(base.NilErrorOnlyIf, d.NilErrorOnlyIf...),
 		AssumesOnlyIf: append(base.AssumesOnlyIf, d.AssumesOnlyIf...),
+		Besides: mergeBesides(d.Besides, base.Besides),
 	}
 	if base.Shapes != nil {
 		summary.Shapes = append([]Shape(nil), base.Shapes...)
@@ -52,10 +55,16 @@ func (d Declared) apply(base Summary) Summary {
 	summary.FieldEffects = base.FieldEffects
 	summary.CompleteEffects = base.CompleteEffects
 	summary.ResultAliases = base.ResultAliases
+	// A result no return reached stays so, which keeps a cycle through
+	// the function a fixed point, unless the declaration names it.
+	summary.unreached = base.unreached
 	for index, result := range d.Results {
 		if index >= 0 && index < len(summary.Results) {
 			result.Reason = DeclaredByModel
 			summary.Results[index] = result
+			if bit, fits := guardBit(index); fits {
+				summary.unreached &^= bit
+			}
 			// A declared result's fields are the declaration's business.
 			if summary.Shapes != nil {
 				summary.Shapes[index] = nil
@@ -98,6 +107,10 @@ type Config struct {
 	// NonNil or MayNil, and whether one is known. Nil means no dependency
 	// variable is known.
 	DependencyGlobal func(*types.Var) (State, bool)
+	// DeclaredField returns the state a project contract declares for a
+	// struct field, MayNil for nilable and NonNil for non-nil, and whether
+	// one is declared. Nil means no field is declared (DEVELOP-7093).
+	DeclaredField func(*types.Var) (State, bool)
 	// MaxInstructions and MaxPasses default to the design note's limits.
 	MaxInstructions int
 	MaxPasses int
@@ -124,12 +137,17 @@ type Package struct {
 	// skipped holds the functions over a limit, which are not analyzed.
 	skipped map[*ssa.Function]bool
 	statistics Statistics
+	// sentinels holds the package's distinct sentinel errors, computed on
+	// first use (DEVELOP-7123).
+	sentinels map[*ssa.Global]bool
 	// globals holds the state of each package variable of this package,
 	// computed after the summaries are solved (see globals.go).
 	globals map[*ssa.Global]Value
 	// usedGlobals holds the package variables the package stores, loads or
 	// otherwise uses.
 	usedGlobals map[*ssa.Global]bool
+	// declaredFields remembers what DeclaredField answered for each field.
+	declaredFields map[*types.Var]declaredField
 	// globalElements holds the deep state of each package variable of
 	// this package that is a collection: the join of the nilable values
 	// its functions store into its elements.
@@ -448,4 +466,13 @@ func (p *Package) zeroGlobalState(global *ssa.Global) Value {
 		return Value{State: Unknown}
 	}
 	return Value{State: MayNil}
+}
+
+// distinctSentinels returns the package variables that hold their own
+// errors.New value, computed once.
+func (p *Package) distinctSentinels() map[*ssa.Global]bool {
+	if p.sentinels == nil {
+		p.sentinels = distinctSentinels(p.pkg, p.functions)
+	}
+	return p.sentinels
 }
