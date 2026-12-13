@@ -3,7 +3,8 @@
 This guide takes a Go repository from no Glippy configuration to a CI gate.
 Follow the steps in order. Each step names the file it changes and the command
 that confirms it worked. Run every command from the repository root, the
-directory that holds `go.mod` or `go.work`.
+directory that holds `go.mod` or `go.work`. In a `go.work` workspace, keep
+`.glippy.toml` and the baseline beside `go.work`.
 
 ## 1. Install A Pinned Version
 

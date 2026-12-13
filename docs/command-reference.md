@@ -52,6 +52,14 @@ files, directories, and recursive filesystem patterns whose final component is
 `...`, such as `./...`. Commands that accept paths use the current directory
 when their contract documents a default; `lint` and `check` default to `.`.
 
+The project root of an input is the nearest directory above it that holds
+`go.work`, `go.mod`, or `.git`. A module that the nearest enclosing `go.work`
+lists in a `use` directive belongs to that workspace's root instead, so
+`glippy check` run from the workspace or from inside member `a`, and the
+language server, key the member's baseline entries alike, as `a/x.go`. A
+`.glippy.toml` inside the member, below the workspace directory, keeps the
+member module as its own root.
+
 Typed lint and check selections must resolve to one project root and one
 configuration. A heterogeneous typed selection fails instead of silently
 analyzing only part of the request. Package loading includes test variants and

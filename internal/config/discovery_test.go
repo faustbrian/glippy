@@ -325,3 +325,160 @@ func writeTestFile(t *testing.T, path string) {
 		t.Fatal(err)
 	}
 }
+
+// TestDiscoverSelectsWorkspaceRootForMemberModule covers a module that a
+// go.work above it uses: its files share the workspace root, and so the
+// baseline path and keys, of glippy check run from the workspace root.
+func TestDiscoverSelectsWorkspaceRootForMemberModule(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name string
+		// files maps paths below the workspace to their contents; "" writes
+		// a Glippy configuration, a name ending in "/" creates a directory,
+		// and WORKSPACE in contents is the workspace path.
+		files map[string]string
+		// wantRoot and wantPath are relative to the workspace; wantPath ""
+		// expects no configuration.
+		wantRoot string
+		wantPath string
+		wantErr string
+	}{
+		{
+			name: "member with workspace configuration",
+			files: map[string]string{
+				"go.work": "go 1.26.0\n\nuse ./a\n",
+				config.Filename: "",
+			},
+			wantRoot: ".",
+			wantPath: config.Filename,
+		},
+		{
+			name: "member listed with a trailing separator in a use block",
+			files: map[string]string{"go.work": "go 1.26.0\n\nuse (\n\t./b\n\ta/\n)\n"},
+			wantRoot: ".",
+		},
+		{
+			name: "member listed by absolute path",
+			files: map[string]string{"go.work": "go 1.26.0\n\nuse WORKSPACE/a\n"},
+			wantRoot: ".",
+		},
+		{
+			name: "member with its own configuration",
+			files: map[string]string{
+				"go.work": "go 1.26.0\n\nuse ./a\n",
+				config.Filename: "",
+				"a/" + config.Filename: "",
+			},
+			wantRoot: "a",
+			wantPath: "a/" + config.Filename,
+		},
+		{
+			name: "module the workspace does not use",
+			files: map[string]string{
+				"go.work": "go 1.26.0\n\nuse ./b\n",
+				config.Filename: "",
+			},
+			wantRoot: "a",
+			wantPath: config.Filename,
+		},
+		{
+			name: "member with conflicting configurations",
+			files: map[string]string{
+				"go.work": "go 1.26.0\n\nuse ./a\n",
+				config.Filename: "",
+				"a/" + config.LegacyFilename: "",
+			},
+			wantErr: "both .glippy.toml and .gox.toml",
+		},
+		{
+			name: "malformed workspace",
+			files: map[string]string{"go.work": "use (\n"},
+			wantErr: "parse workspace",
+		},
+		{
+			name: "unreadable workspace",
+			files: map[string]string{"go.work/": ""},
+			wantErr: "read workspace",
+		},
+	}
+	for _, test := range tests {
+		t.Run(
+			test.name,
+			func(t *testing.T) {
+				t.Parallel()
+
+				workspace := t.TempDir()
+				for name, contents := range test.files {
+					path := filepath.Join(workspace, filepath.FromSlash(name))
+					if strings.HasSuffix(name, "/") {
+						if err := os.MkdirAll(path, 0o755); err != nil {
+							t.Fatal(err)
+						}
+						continue
+					}
+					writeTestFile(t, path)
+					if contents == "" {
+						continue
+					}
+					contents = strings.ReplaceAll(
+						contents,
+						"WORKSPACE",
+						filepath.ToSlash(workspace),
+					)
+					if err := os.WriteFile(path, []byte(contents), 0o600);
+						err != nil {
+						t.Fatal(err)
+					}
+				}
+				writeTestFile(t, filepath.Join(workspace, "a", "go.mod"))
+				inputPath := filepath.Join(workspace, "a", "pkg", "source.go")
+				writeTestFile(t, inputPath)
+				for _, discover := range
+					[]func(
+						string,
+						string,
+					) (
+						config.Selection,
+						error,
+					){config.Discover, config.DiscoverFileContext} {
+					selection, err := discover(inputPath, "")
+					if test.wantErr != "" {
+						if err == nil ||
+							!strings.Contains(
+								err.Error(),
+								test.wantErr,
+							) {
+							t.Fatalf(
+								"discover() error = %v, want %q",
+								err,
+								test.wantErr,
+							)
+						}
+						continue
+					}
+					if err != nil {
+						t.Fatal(err)
+					}
+					wantPath := ""
+					if test.wantPath != "" {
+						wantPath = filepath.Join(
+							workspace,
+							filepath.FromSlash(test.wantPath),
+						)
+					}
+					if selection.Root !=
+						filepath.Join(workspace, test.wantRoot) ||
+						selection.Path != wantPath {
+						t.Fatalf(
+							"discover() = %#v, want root %q and configuration %q",
+							selection,
+							test.wantRoot,
+							test.wantPath,
+						)
+					}
+				}
+			},
+		)
+	}
+}

@@ -175,6 +175,13 @@ independent, and the fix-all action always includes safe fixes only. Canceled
 requests return the protocol request-canceled error without publishing their
 result.
 
+Each document resolves the project root, configuration, and baseline that
+`glippy check` uses for its path. In a `go.work` workspace, a document in a
+member module uses the workspace root, so its baseline path and entry keys
+match a check run from the workspace, unless the member has its own
+`.glippy.toml`. The language server does not use the client's workspace
+folders for this.
+
 The server rediscovers configuration for each analysis or formatting request,
 so later requests observe a changed configuration without weakening an
 in-flight request's snapshot. An explicit policy can be pinned for the complete
