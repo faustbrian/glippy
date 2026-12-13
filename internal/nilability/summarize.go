@@ -257,6 +257,11 @@ func (f *flow) stateContribution(
 			sameCallResults(ret.Results[index], ret.Results[guard]) {
 			definition, passthrough = f.passthroughDefinition(ret, index, path)
 		}
+		// A guard the return's facts passed, as an error checked before
+		// it, no longer makes the value nil here.
+		if passthrough {
+			definition = withoutPassedGuards(definition, current)
+		}
 		// One that may be nil even where ok is true stays MayNil, as
 		// `return inner()` of a function that returns nil, nil, true does.
 		if passthrough &&
@@ -509,8 +514,11 @@ func (f *flow) passthroughDefinition(ret *ssa.Return, index int, path FieldPath)
 	case path.Len > 0 && result < len(callee.Summary.Shapes):
 		found := false
 		entry, found = callee.Summary.Shapes[result].entry(path)
-		// A field written after the call holds what was written.
-		if !found || path != elementPath && f.resultPathWritten(call, root, path, ret) {
+		// A field or element written after the call holds what was
+		// written.
+		if !found ||
+			path == elementPath && f.resultElementsWritten(call, root, ret) ||
+			path != elementPath && f.resultPathWritten(call, root, path, ret) {
 			return Value{}, false
 		}
 	default:
@@ -530,6 +538,61 @@ func (f *flow) passthroughDefinition(ret *ssa.Return, index int, path FieldPath)
 		entry.Params &^= bit
 	}
 	return f.instantiate(call, entry, Origin{Kind: CalleeResult}, definition), true
+}
+
+// resultElementsWritten reports whether something between a call and at
+// may write an element of the call's collection result root: a store
+// into the same collection, a store that may reach any collection, as
+// writesElement counts one, or any other write, such as a call.
+func (f *flow) resultElementsWritten(call *ssa.Call, root ssa.Value, at ssa.Instruction) bool {
+	key := f.deepRoot(root)
+	return f.writesBetweenBy(
+		call,
+		at,
+		func(instruction ssa.Instruction) bool {
+			switch write := instruction.(type) {
+			case *ssa.Store:
+				if target, isIndex := write.Addr.(*ssa.IndexAddr); isIndex {
+					if _, isArray := write.Val.Type().Underlying().(*types.Array);
+						isArray {
+						return true
+					}
+					return f.deepRoot(target.X) == key
+				}
+				switch write.Val.Type().Underlying().(type) {
+				case *types.Array, *types.Struct:
+					return true
+				}
+				switch write.Addr.(type) {
+				case *ssa.FieldAddr, *ssa.Alloc:
+					return false
+				}
+				return true
+			case *ssa.MapUpdate:
+				return f.deepRoot(write.Map) == key
+			}
+			return mayWrite(instruction)
+		},
+	)
+}
+
+// withoutPassedGuards returns a nil-with-error value without the guards
+// that current knows passed, NonNil when none is left.
+func withoutPassedGuards(value Value, current *facts) Value {
+	if value.State != NilWithError {
+		return value
+	}
+	value.Guards = slices.DeleteFunc(
+		slices.Clone(value.Guards),
+		func(guard guardLiteral) bool {
+			passed, _, _ := current.literal(guard)
+			return passed
+		},
+	)
+	if len(value.Guards) == 0 {
+		value.State = NonNil
+	}
+	return value
 }
 
 // invertedOn reports whether a nil-with-error state is nil where the

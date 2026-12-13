@@ -738,3 +738,119 @@ func reportedQ() int {
 		}
 	}
 }
+
+// TestPassthroughDefinitionBounds covers where a passthrough's definition
+// does not decide alone: an element written after the call holds what was
+// written, and a guard the return's facts passed no longer applies
+// (DEVELOP-7444).
+func TestPassthroughDefinitionBounds(t *testing.T) {
+	solved, pkg := solveTest(
+		t,
+		`
+var dummy, other bool
+type failed struct{}
+func (failed) Error() string { return "" }
+var errFailed error = failed{}
+func elementNilOnTrue() ([]*int, bool) {
+	s := make([]*int, 1)
+	if dummy {
+		s[0] = nil
+		return s, true
+	}
+	s[0] = new(int)
+	return s, false
+}
+func passElementNilOnTrue() ([]*int, bool) { return elementNilOnTrue() }
+func elementWritten() ([]*int, bool) {
+	s, ok := elementNilOnTrue()
+	s[0] = nil
+	return s, ok
+}
+func reportedElementWritten() int {
+	if s, ok := elementWritten(); !ok {
+		return *s[0]
+	}
+	return 0
+}
+func nilOnTrueOrError() (*int, error, bool) {
+	if dummy {
+		return nil, nil, true
+	}
+	if other {
+		return nil, errFailed, false
+	}
+	return new(int), nil, false
+}
+func errorPassed() (*int, bool) {
+	v, err, ok := nilOnTrueOrError()
+	if err != nil {
+		return new(int), false
+	}
+	return v, ok
+}
+func silentErrorPassed() int {
+	if v, ok := errorPassed(); !ok {
+		return *v
+	}
+	return 0
+}
+func reportedErrorPassed() int {
+	if v, ok := errorPassed(); ok {
+		return *v
+	}
+	return 0
+}
+`,
+		Config{},
+	)
+	elementOf := func(name string) (Result, bool) {
+		summary := summaryOf(t, solved, pkg, name)
+		if len(summary.Shapes) == 0 {
+			return Result{}, false
+		}
+		return summary.Shapes[0].entry(elementPath)
+	}
+	// The callee's elements are nil only where ok is true, and a plain
+	// passthrough keeps that.
+	for _, name := range []string{"elementNilOnTrue", "passElementNilOnTrue"} {
+		if entry, found := elementOf(name);
+			!found ||
+				entry.State != ResultNilWithError ||
+				entry.Guards != 1 << 1 ||
+				entry.Inverted != 1 << 1 {
+			t.Errorf(
+				"%s elements = %+v (found %v), want nil-with-error on g2 inverted",
+				name,
+				entry,
+				found,
+			)
+		}
+	}
+	// A nil written over an element after the call is nil whatever ok is.
+	if entry, found := elementOf("elementWritten"); found && entry.Inverted != 0 {
+		t.Errorf("elementWritten elements = %+v, want no inverted guard", entry)
+	}
+	// The error guard has passed at the return, so only ok's remains.
+	for _, name := range []string{"errorPassed"} {
+		if result := summaryOf(t, solved, pkg, name).Results[0];
+			result.State != ResultNilWithError ||
+				result.Guards != 1 << 1 ||
+				result.Inverted != 1 << 1 {
+			t.Errorf(
+				"%s result 0 = %+v, want nil-with-error on g2 inverted",
+				name,
+				result,
+			)
+		}
+	}
+	for _, name := range []string{"silentErrorPassed"} {
+		if sinks := Analyze(pkg.Func(name), solved).Sinks(); len(sinks) != 0 {
+			t.Errorf("%s: %v, want none", name, sinkLabels(sinks))
+		}
+	}
+	for _, name := range []string{"reportedElementWritten", "reportedErrorPassed"} {
+		if sinks := Analyze(pkg.Func(name), solved).Sinks(); len(sinks) != 1 {
+			t.Errorf("%s: %v, want one finding", name, sinkLabels(sinks))
+		}
+	}
+}
