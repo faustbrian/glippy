@@ -401,3 +401,38 @@ func TestRunPackagesKeepsNoResultFromStaleTargetFacts(t *testing.T) {
 		t.Error("target facts took a second, different record")
 	}
 }
+
+func TestCollectTargetFactsRecordsEffectLayerSources(t *testing.T) {
+	t.Parallel()
+
+	root := writeBuildVariantModule(
+		t,
+		map[string]string{
+			"go.mod": "module example.com/fixture\n\ngo 1.22\n",
+			"shared.go": "package fixture\nimport \"example.com/fixture/sub\"\nfunc Run() { sub.Exit() }\n",
+			"sub/exit_linux.go": "package sub\nimport \"os\"\nfunc Exit() { os.Exit(1) }\n",
+		},
+	)
+	facts, err := CollectTargetFacts(
+		context.Background(),
+		newVariantTargetRegistry(t),
+		RunOptions{Preset: rules.PresetCorrectness, Only: []string{"effect-cache"}},
+		PackageLoadOptions{
+			Dir: root,
+			Patterns: []string{"."},
+			GOOS: "linux",
+			GOARCH: "amd64",
+		},
+	)
+	if err != nil {
+		t.Fatal(err)
+	}
+	layer, _ := filepath.EvalSymlinks(filepath.Join(root, "sub", "exit_linux.go"))
+	if _, found := facts.effects.variants.sources[layer]; !found {
+		t.Errorf(
+			"effect layer source %s not recorded: %v",
+			layer,
+			facts.effects.variants.sources,
+		)
+	}
+}
