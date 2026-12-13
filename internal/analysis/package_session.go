@@ -1459,13 +1459,13 @@ func (entry packageSessionEntry) reload(
 		freshByID[root.ID] = root
 		packages_ = append(packages_, root)
 	}
-	// Field declarations are checked against every type that owns the
-	// field, which an edit to a root can add, such as a test file's alias;
-	// the reused facts never saw it, so they are checked again and a
-	// failure loads in full, where it fails as a cold run does
-	// (DEVELOP-7442).
-	if options.LoadEffectFacts && options.Contracts.HasFields() {
-		if _, err := contracts.Resolve(options.Contracts, effectTypePackages(packages_));
+	// Declarations are checked against the loaded packages, which an edit
+	// to a root changes: a field gains an owning type, such as an alias,
+	// or a contracted function goes away. The reused facts never saw it,
+	// so they are checked again and a failure loads in full, where it
+	// fails as a cold run does (DEVELOP-7442).
+	if options.LoadEffectFacts && options.Contracts.HasResolvedDeclarations() {
+		if _, err := contracts.Resolve(options.Contracts, freshRootTypePackages(packages_));
 			err != nil {
 			return PackageLoadResult{}, false, nil
 		}
@@ -2097,6 +2097,29 @@ func freshLayersMatchColdLoad(
 		}
 	}
 	return true
+}
+
+// freshRootTypePackages returns the type packages reachable from roots,
+// leaving out an older copy of a root that a retained test-recompiled
+// dependency still imports, which would hide a field the edit removed.
+func freshRootTypePackages(roots []*packages.Package) []*types.Package {
+	fresh := make(map[string]map[*types.Package]bool)
+	for _, root := range roots {
+		if root == nil || root.Types == nil {
+			continue
+		}
+		if fresh[root.PkgPath] == nil {
+			fresh[root.PkgPath] = make(map[*types.Package]bool)
+		}
+		fresh[root.PkgPath][root.Types] = true
+	}
+	return slices.DeleteFunc(
+		effectTypePackages(roots),
+		func(pkg *types.Package) bool {
+			copies, root := fresh[pkg.Path()]
+			return root && !copies[pkg]
+		},
+	)
 }
 
 func rebuildPackageSessionEffectFacts(

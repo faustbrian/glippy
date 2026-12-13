@@ -400,3 +400,64 @@ func TestPackageSessionRechecksFieldDeclarationsOnARootEdit(t *testing.T) {
 		t.Fatalf("session load error %v, a cold load's %v", sessionErr, coldErr)
 	}
 }
+
+// TestPackageSessionRechecksAMissingFieldOnARootEdit removes a field a
+// contract declares; a cold run rejects the contract, and so must the
+// session reusing its facts.
+func TestPackageSessionRechecksAMissingFieldOnARootEdit(t *testing.T) {
+	t.Parallel()
+
+	root := t.TempDir()
+	if err := os.MkdirAll(filepath.Join(root, "config"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	writePackageSessionFixture(
+		t,
+		filepath.Join(root, "go.mod"),
+		"module example.com/project\n\ngo 1.26.0\n",
+	)
+	configPath := filepath.Join(root, "config", "config.go")
+	configText := "package config\n\n// Config is a link.\ntype Config struct{ Next *Config }\n"
+	writePackageSessionFixture(t, configPath, configText)
+	set, err := contracts.ParseFiles(
+		[]contracts.File{
+			{
+				Path: "contracts.toml",
+				Bytes: []byte(
+					"version = 1\n[[fields]]\nsymbol = \"example.com/project/config.Config.Next\"\nstate = \"nilable\"\n",
+				),
+			},
+		},
+	)
+	if err != nil {
+		t.Fatal(err)
+	}
+	options := PackageLoadOptions{
+		Dir: root,
+		Patterns: []string{"file=" + configPath},
+		Requirement: rules.RequireControlFlow,
+		Tests: true,
+		LoadEffectFacts: true,
+		LoadNilabilityFacts: true,
+		ModuleMode: ModuleReadonly,
+		Contracts: set,
+		Overlay: map[string][]byte{configPath: []byte(configText)},
+	}
+	session := NewPackageSession()
+	if _, err := session.load(context.Background(), "1.26", options); err != nil {
+		t.Fatal(err)
+	}
+	options.Overlay = map[string][]byte{
+		configPath: []byte(
+			"package config\n\n// Config is a link.\ntype Config struct{ Prev *Config }\n",
+		),
+	}
+	_, sessionErr := session.load(context.Background(), "1.26", options)
+	_, coldErr := LoadPackages(context.Background(), options)
+	if coldErr == nil {
+		t.Fatal("a cold load accepted a declaration of a missing field")
+	}
+	if sessionErr == nil || sessionErr.Error() != coldErr.Error() {
+		t.Fatalf("session load error %v, a cold load's %v", sessionErr, coldErr)
+	}
+}
