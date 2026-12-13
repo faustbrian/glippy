@@ -19048,11 +19048,14 @@ None.
   to a value that holds it, in any function other than the outermost one that holds the loop, drops
   the candidate, whether or not the loop's function calls that function. A variable of another
   package, or a field of one, is not reported, because only the loop's own package is searched and
-  that package may alias or reset it in its own code. A call after the loop of a function literal
-  that a variable of the loop's function is assigned exactly once, such as normalize := func() {
-  buf.Reset() }, searches the literal's body for resets where the call is; a literal the search
-  never calls does not count, and one held by a variable assigned more than once is not followed.
-  When a goto jumps back to a label after the loop and the span from the label to the goto holds the
+  that package may alias or reset it in its own code. A call after the loop, also in a defer or go
+  statement, of a variable that the loop's function declares with a function literal and never
+  assigns again or takes the address of, such as normalize := func() { buf.Reset() } before the
+  loop, searches the literal's body for resets where the call is; a literal declared before the loop
+  and not called after it does not count, and a variable assigned again, a parameter or a result is
+  not followed. A literal written after the loop is searched where it is written, as the search
+  walks into it, so one that resets the buffer ends the search even when it is never called. When a
+  goto jumps back to a label after the loop and the span from the label to the goto holds the
   digest, the whole span is searched for resets, because the goto can run them before the digest
   runs again. A sort in place of the sink, or of a slice that shares its backing array, after the
   loop ends the search: slices.Sort, SortFunc or SortStableFunc, also with explicit type arguments,

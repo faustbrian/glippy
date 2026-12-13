@@ -90,6 +90,67 @@ func literals(m map[string]string) {
 	declared()
 	_, _ = second, undeclared
 	_ = sha256.Sum256(unpaired.Bytes())
+	var declaredBuf bytes.Buffer
+	var reset = func() { declaredBuf.Reset() }
+	for k := range m {
+		declaredBuf.WriteString(k)
+	}
+	reset()
+	_ = sha256.Sum256(declaredBuf.Bytes())
+	var deferredBuf bytes.Buffer
+	later := func() { deferredBuf.Reset() }
+	for k := range m {
+		deferredBuf.WriteString(k)
+	}
+	defer later()
+	_ = sha256.Sum256(deferredBuf.Bytes())
+	var late bytes.Buffer
+	for k := range m {
+		late.WriteString(k)
+	}
+	cleanup := func() { late.Reset() }
+	_ = cleanup
+	_ = sha256.Sum256(late.Bytes())
+	var pointed bytes.Buffer
+	reassigned := func() { pointed.Reset() }
+	through := &reassigned
+	*through = func() {}
+	for k := range m {
+		pointed.WriteString(k)
+	}
+	reassigned()
+	_ = sha256.Sum256(pointed.Bytes())
+	var blank bytes.Buffer
+	_ = func() { blank.Reset() }
+	for k := range m {
+		blank.WriteString(k)
+	}
+	_ = sha256.Sum256([]byte(blank.String()))
+}
+
+func recursive(m map[string]string, again func()) {
+	var buf bytes.Buffer
+	again = func() { again() }
+	for k := range m {
+		buf.WriteString(k)
+	}
+	again()
+	_ = sha256.Sum256(buf.Bytes())
+}
+
+func walker(m map[string]string) (walk func(int)) {
+	var buf bytes.Buffer
+	walk = func(n int) {
+		if n > 0 {
+			walk(n - 1)
+		}
+	}
+	for k := range m {
+		buf.WriteString(k)
+	}
+	walk(3)
+	_ = sha256.Sum256(buf.Bytes())
+	return walk
 }
 `
 
@@ -142,6 +203,10 @@ func TestMapOrderHashFollowsLiteralsAndOtherPackages(t *testing.T) {
 		built("twice"),
 		built("other"),
 		built("unpaired"),
+		built("pointed"),
+		built("blank"),
+		built("buf"),
+		built("buf"),
 	}
 	var got []string
 	for _, file := range result.Files {
