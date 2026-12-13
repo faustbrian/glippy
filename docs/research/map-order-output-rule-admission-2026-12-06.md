@@ -770,3 +770,64 @@ and reset.
 Reverting the expansion reports all seven candidates and misses the
 positive digested under the other spelling. Keeping the expansion but
 not reversing it, so the fields run inner to outer, reports six.
+
+## 2026-12-13: Sorts In The Loop And Clears
+
+DEVELOP-7456 and DEVELOP-7458 reported two more shapes that make the
+buffer deterministic before the digest.
+
+### A sort at the end of every entry
+
+```go
+var tags []byte
+for k := range m {
+	tags = append(tags, k...)
+	slices.Sort(tags)
+}
+sum := sha256.Sum256(tags)
+```
+
+The sort leaves the whole buffer sorted after every entry, so after the
+loop it holds every key's bytes in sorted order, whatever the map order.
+A loop is no longer reported when the last statement of its body that
+mentions the buffer is a sort of all of it: the buffer itself,
+`buf.Bytes()` for a `bytes.Buffer`, a conversion of one, or
+`sort.Reverse` of one, with the reorderers that end the search after
+the loop. Every entry must reach that sort, so a body with a goto, a
+labeled break or continue, a break out of the range, or a continue
+before the sort is still reported, as for a reset per entry. A sort of
+a slice of the buffer, such as `tags[1:]`, a sort under a condition, a
+sort of what another function returns, and a write after the sort still
+report. The last statement is the last that names the buffer, a value
+that holds it, such as `s` for `s.log`, or a variable the body assigns
+or declares from it, or from another such variable, so a write through
+`alias := tags`, `var alias = tags` or an alias of an alias after the
+sort still reports. A buffer reset for each entry and then sorted holds only the
+last entry, sorted, which depends on the order, so it is reported as
+before. A conversion is followed only from one slice type to another,
+so `[]byte(string(tags))`, which copies, is neither a sort nor a clear
+of the buffer. Sorts are assumed to order the bytes totally.
+
+### `clear` is a reset
+
+`clear(tags)` after the loop zeroes every byte in place, so the digest
+no longer depends on the order. The search after the loop now ends at
+`clear` of the buffer or of a slice that shares its backing array,
+including `buf.Bytes()`, as it does at an in-place sort. `clear` of a
+copy, such as `slices.Clone(tags)`, still reports.
+
+### Fixtures
+
+Near misses: a `[]byte` sorted with `slices.Sort` at the end of every
+entry, a `bytes.Buffer` sorted through
+`sort.Reverse(byteOrder(buf.Bytes()))` at the end of every entry,
+`clear` of a `[]byte`, of `tail[:]` and of `buf.Bytes()` after the
+loop. Positives: a sort of `part[1:]` in the loop, a sort under an
+`if`, a sort followed by a write, a sort after a `continue` guard, a
+sort of `view(viewed)`, a loop whose last mention of the buffer is not
+a sort, a `[]byte` and a `bytes.Buffer` reset for each entry and then
+sorted, a sort of `[]byte(string(b))` in the loop, a write after the
+sort through an alias, a `var` alias and an alias of an alias, `clear(slices.Clone(copied))` and
+`clear([]byte(string(b)))`. Removing either change reports the near
+misses again.
+
