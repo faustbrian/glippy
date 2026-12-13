@@ -1129,6 +1129,10 @@ type EffectFacts interface {
 	Typedness(*types.Func) (TypednessSummary, bool)
 	Nilability(*types.Func) (nilability.Summary, bool)
 	NilabilityDeclared(*types.Func) (nilability.Declared, bool)
+	// BuildVariant reports whether a function is defined in a
+	// build-variant or cgo file, and whether its nilability summary is
+	// withheld from its callers.
+	BuildVariant(*types.Func) (variant bool, withheld bool)
 }
 
 // SSAContext binds one source function or package initializer to its shared SSA
@@ -1231,6 +1235,7 @@ func (n *NilabilityPackages) Package(pkg *ssa.Package) *nilability.Package {
 			known {
 			config.DeclaredField = fields.NilabilityField
 		}
+		config.BuildVariant = n.effects.BuildVariant
 	}
 	solved := nilability.NewPackage(pkg, config)
 	n.packages[pkg] = solved

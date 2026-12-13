@@ -105,6 +105,13 @@ type Config struct {
 	// struct field, MayNil for nilable and NonNil for non-nil, and whether
 	// one is declared. Nil means no field is declared (DEVELOP-7093).
 	DeclaredField func(*types.Var) (State, bool)
+	// BuildVariant reports whether a function is defined in a
+	// build-variant or cgo file, and whether its summary is withheld from
+	// callers. Another target may build a sibling with a different
+	// contract, so a variant exports no fact, and a withheld one leaves
+	// callers only the convention its signature gives and what is
+	// declared. Nil marks nothing.
+	BuildVariant func(*types.Func) (variant bool, withheld bool)
 	// MaxInstructions and MaxPasses default to the design note's limits.
 	MaxInstructions int
 	MaxPasses int
@@ -219,12 +226,14 @@ func (p *Package) Summary(function *types.Func) (Summary, bool) {
 	}
 	var base Summary
 	found := false
-	if local := p.pkg.Prog.FuncValue(function);
-		local != nil && local.Pkg == p.pkg && local.Blocks != nil {
-		base, found = p.summaries[local]
-	}
-	if !found && p.config.Dependency != nil {
-		base, found = p.config.Dependency(function)
+	if _, withheld := p.variant(function); !withheld {
+		if local := p.pkg.Prog.FuncValue(function);
+			local != nil && local.Pkg == p.pkg && local.Blocks != nil {
+			base, found = p.summaries[local]
+		}
+		if !found && p.config.Dependency != nil {
+			base, found = p.config.Dependency(function)
+		}
 	}
 	if !found {
 		base, found = convention(function)
@@ -243,7 +252,9 @@ func (p *Package) Summary(function *types.Func) (Summary, bool) {
 // Resolve implements Resolver for analyses within the package.
 func (p *Package) Resolve(call *ssa.CallCommon) (Callee, bool) {
 	if call.IsInvoke() {
-		if method := p.devirtualize(call); method != nil {
+		// A method of a build variant is not devirtualized: no reference
+		// names it, so its use cannot be classified.
+		if method := p.devirtualize(call); method != nil && !p.variantMethod(method) {
 			callee, found := p.resolveFunction(method)
 			// The call passes the interface value, not the concrete
 			// receiver inside it, so the method's receiver entries do not
@@ -371,6 +382,22 @@ func (p *Package) resolveFunction(callee *ssa.Function) (Callee, bool) {
 	return Callee{Summary: summary, Object: object}, found
 }
 
+// variantMethod reports whether a devirtualized method is a build
+// variant.
+func (p *Package) variantMethod(method *ssa.Function) bool {
+	variant, _ := p.variant(method.Object().(*types.Func))
+	return variant
+}
+
+// variant reports whether function is a build variant and whether its
+// summary is withheld.
+func (p *Package) variant(function *types.Func) (variant bool, withheld bool) {
+	if p.config.BuildVariant == nil {
+		return false, false
+	}
+	return p.config.BuildVariant(function)
+}
+
 // Export is one fact a package exports: the summary of an exported function
 // or method, after contract and model precedence.
 type Export struct {
@@ -387,6 +414,9 @@ func (p *Package) Export() ([]Export, error) {
 	for _, function := range p.functions {
 		object, isFunc := function.Object().(*types.Func)
 		if !isFunc || !object.Exported() || function.Parent() != nil {
+			continue
+		}
+		if variant, _ := p.variant(object); variant {
 			continue
 		}
 		summary, _ := p.Summary(object)
