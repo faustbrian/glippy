@@ -660,8 +660,8 @@ selection origin, source language, formatter widths, profile, presets, warning
 escalation, enabled rules and their enablement reasons, resolved options,
 maximum analysis tier, file and type-error policies, base build selection,
 canonical analysis targets, project semantic contract files and effects,
-baseline status, suppression policy, and cache limits. The migration target is reported as unset
-until migration rules have an explicit target contract.
+baseline status, suppression policy, and cache limits. The migration target is
+reported as unset until migration rules have an explicit target contract.
 
 ## Memory Limit
 
