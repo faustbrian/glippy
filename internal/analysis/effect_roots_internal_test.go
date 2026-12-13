@@ -233,9 +233,8 @@ func TestEffectFactsCoverRootsOutsideAModule(t *testing.T) {
 	// The file is build-constrained: fail() keeps its no-return fact for
 	// callers in that file, but exports none. A writer borrow only hides
 	// reports and is exported.
-	if !loaded.rootEffects ||
-		len(loaded.effectFacts.writerBorrows) == 0 ||
-		len(loaded.effectFacts.noReturns) != 0 {
+	_, failExported := loaded.effectFacts.noReturns["func command-line-arguments.fail()"]
+	if !loaded.rootEffects || len(loaded.effectFacts.writerBorrows) == 0 || failExported {
 		t.Fatalf(
 			"root effects = %t, writer borrows = %v, no-returns = %v; want show() only",
 			loaded.rootEffects,

@@ -240,7 +240,9 @@ func (p *Package) Summary(function *types.Func) (Summary, bool) {
 // Resolve implements Resolver for analyses within the package.
 func (p *Package) Resolve(call *ssa.CallCommon) (Callee, bool) {
 	if call.IsInvoke() {
-		if method := p.devirtualize(call); method != nil {
+		// A method of a build variant is not devirtualized: no reference
+		// names it, so its use cannot be classified.
+		if method := p.devirtualize(call); method != nil && !p.variantMethod(method) {
 			callee, found := p.resolveFunction(method)
 			// The call passes the interface value, not the concrete
 			// receiver inside it, so the method's receiver entries do not
@@ -366,6 +368,13 @@ func (p *Package) resolveFunction(callee *ssa.Function) (Callee, bool) {
 	}
 	summary, found := p.Summary(object)
 	return Callee{Summary: summary, Object: object}, found
+}
+
+// variantMethod reports whether a devirtualized method is a build
+// variant.
+func (p *Package) variantMethod(method *ssa.Function) bool {
+	variant, _ := p.variant(method.Object().(*types.Func))
+	return variant
 }
 
 // variant reports whether function is a build variant and whether its

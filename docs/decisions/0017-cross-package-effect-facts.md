@@ -295,19 +295,24 @@ the active schema becomes 36 and the cache component
 `native-effects-v36`. A function defined in a build-constrained,
 GOOS/GOARCH-suffixed or cgo file exports no no-return, testing-skip,
 testing-failure, parameter, receiver, owned HTTP response, HTTP body or
-nilability fact. Its no-return, parameter, receiver and nilability facts
-still apply inside the loaded packages when every static reference to it
-is in a file with the same //go:build lines, file-name suffix and cgo
-status; any other reference withholds them from every caller, because
-SSA's no-return predicate sees only the callee. So a shared caller of a
-`foo_windows.go` helper that calls `os.Exit` no longer becomes a
-no-return function, while a caller in `foo_windows.go` still does. A
-withheld nilability summary falls back to the error convention of its
-signature, which a sibling shares. No-op Close, writer-borrow and
-cleanup-managed facts only hide reports and stay. Withholding mostly
-removes reports, but past a withheld helper that never returns,
-`nilness`, the nilability rules and path rules such as
-`resource-not-closed` can report a path the helper ended, and
+nilability fact. The no-return, parameter, receiver and nilability facts
+of an unexported one still apply in its own package when every static
+reference to it there is in a file with the same //go:build lines,
+file-name suffix and cgo status; an exported name, which an importer can
+always reference, or any other reference withholds them from every
+caller, because SSA's no-return predicate sees only the callee. The
+answer depends on the defining package alone, as its cache key does. A
+cgo file is placed by the //line directive of its compiled form; cgo's
+own `_cgo_gotypes.go` has none. Nilability does not devirtualize an
+interface call to a variant method, which no reference names. So a
+shared caller of a `foo_windows.go` helper that calls `os.Exit` no
+longer becomes a no-return function, while a caller in `foo_windows.go`
+of an unexported one still does. A withheld nilability summary falls
+back to the error convention of its signature, which a sibling shares.
+No-op Close, writer-borrow and cleanup-managed facts only hide reports
+and stay. Withholding mostly removes reports, but past a withheld helper
+that never returns, `nilness`, the nilability rules and path rules such
+as `resource-not-closed` can report a path the helper ended, and
 `http-response-body-not-closed` may report a value passed to a withheld
 helper that closes it. Declared contracts and library models still
 apply.

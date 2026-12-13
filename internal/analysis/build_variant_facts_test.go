@@ -7,6 +7,12 @@ import (
 	"go/parser"
 	"go/token"
 	"go/types"
+	"maps"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"runtime"
+	"strings"
 	"testing"
 
 	"golang.org/x/tools/go/packages"
@@ -88,7 +94,7 @@ func TestNoReturnFactsSkipBuildVariantSources(t *testing.T) {
 			"func Skip(t *testing.T) { skip(t) }\nfunc Fail(t *testing.T) { fail(t) }\n",
 		"import (\n\"os\"\n\"testing\"\n)\nfunc exit() { os.Exit(1) }\n",
 		"func skip(t *testing.T) { t.SkipNow() }\nfunc fail(t *testing.T) { t.FailNow() }\n" +
-			"func stop() { os.Exit(2) }\nfunc Local() { stop() }\n",
+			"func stop() { os.Exit(2) }\nfunc Local() { stop() }\nfunc local() { stop() }\n",
 		checkNoReturnVariants,
 	)
 }
@@ -103,8 +109,8 @@ func checkNoReturnVariants(
 	facts := newNativeEffectFacts()
 	facts.addNoReturns(analysis)
 	shared := !fixture.variant
-	// A helper called only from its own file keeps its fact there, but
-	// importers do not read it.
+	// An unexported helper called only from its own file keeps its fact
+	// there, but importers do not read it; an exported one keeps none.
 	checkBuildVariantProbes(
 		t,
 		map[string][2]bool{
@@ -113,7 +119,8 @@ func checkNoReturnVariants(
 			"exported Caller": {facts.noReturn(function("Caller")), shared},
 			"exported Skip": {facts.testingSkip(function("Skip")), shared},
 			"exported Fail": {facts.testingFailure(function("Fail")), shared},
-			"Local": {analysis.noReturn(function("Local")), true},
+			"Local": {analysis.noReturn(function("Local")), shared},
+			"local": {analysis.noReturn(function("local")), true},
 			"stop": {analysis.noReturn(function("stop")), true},
 			"exported Local": {facts.noReturn(function("Local")), shared},
 		},
@@ -153,15 +160,16 @@ func checkParameterEffectVariants(
 	closer, _, _ := types.LookupFieldOrMethod(nop, true, package_.Types, "Close")
 	shut := shutObject.(*types.Func)
 	shared := !fixture.variant
-	// No shared file calls Shut, so its own package reads it. A no-op
-	// Close only hides reports, so a variant keeps it.
+	// Only Shut calls shut, so its package reads it, but Shut is exported.
+	// A no-op Close only hides reports, so a variant keeps it.
 	checkBuildVariantProbes(
 		t,
 		map[string][2]bool{
 			"Use closes": {use.GuaranteesAny(rules.ParameterEffectClose), shared},
 			"exported Shut": {facts.ReceiverEffect(shut).Known, shared},
 			"exported shut": {facts.ParameterEffect(function("shut"), 0).Known, shared},
-			"Shut": {analysis.receiverSummary(shut).Known, true},
+			"Shut": {analysis.receiverSummary(shut).Known, shared},
+			"shut": {analysis.summary(function("shut"), 0).Known, true},
 			"no-op Close": {facts.NoOpClose(closer.(*types.Func)), true},
 		},
 	)
@@ -256,7 +264,8 @@ func TestNilabilityFactsSkipBuildVariantSources(t *testing.T) {
 		t,
 		"package fixture\nfunc Shared() *int { return Variant() }\n",
 		"",
-		"func Variant() *int { return nil }\nfunc Local() *int { return nil }\n",
+		"func Variant() *int { return nil }\nfunc Local() *int { return nil }\n" +
+			"func local() *int { return nil }\n",
 		checkNilabilityVariants,
 	)
 }
@@ -281,7 +290,8 @@ func checkNilabilityVariants(
 	_, variant := facts.Nilability(function("Variant"))
 	_, local := facts.Nilability(function("Local"))
 	isVariant, withheld := clone.BuildVariant(function("Variant"))
-	localVariant, localWithheld := clone.BuildVariant(function("Local"))
+	exportedVariant, exportedWithheld := clone.BuildVariant(function("Local"))
+	localVariant, localWithheld := clone.BuildVariant(function("local"))
 	nilVariant, _ := (*nativeEffectFacts)(nil).BuildVariant(nil)
 	checkBuildVariantProbes(
 		t,
@@ -291,8 +301,10 @@ func checkNilabilityVariants(
 			"Local fact": {local, !fixture.variant},
 			"Variant variant": {isVariant, fixture.variant},
 			"Variant withheld": {withheld, fixture.variant},
-			"Local variant": {localVariant, fixture.variant},
-			"Local withheld": {localWithheld, false},
+			"Local variant": {exportedVariant, fixture.variant},
+			"Local withheld": {exportedWithheld, fixture.variant},
+			"local variant": {localVariant, fixture.variant},
+			"local withheld": {localWithheld, false},
 			"nil facts variant": {nilVariant, false},
 		},
 	)
@@ -375,5 +387,130 @@ func buildVariantTestPackage(t *testing.T, shared, helperFile, helper string) *p
 		Types: checked,
 		TypesInfo: info,
 		Syntax: files,
+	}
+}
+
+// writeBuildVariantModule writes files into a temporary module.
+func writeBuildVariantModule(t *testing.T, files map[string]string) string {
+	t.Helper()
+	root := t.TempDir()
+	for path, contents := range files {
+		full := filepath.Join(root, path)
+		if err := os.MkdirAll(filepath.Dir(full), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(full, []byte(contents), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	return root
+}
+
+// TestBuildVariantUsesIgnoreImporters covers a cached package: its
+// classification must not depend on which importers the run loads.
+func TestBuildVariantUsesIgnoreImporters(t *testing.T) {
+	t.Parallel()
+
+	root := writeBuildVariantModule(
+		t,
+		map[string]string{
+			"go.mod": "module example.com/project\n\ngo 1.26.0\n",
+			"dep/dep_windows.go": "package dep\n\nfunc Fail() { panic(\"x\") }\n\n" +
+				"func fail() { panic(\"x\") }\n\nfunc Halt() { fail() }\n",
+			"project.go": "package project\n\nimport \"example.com/project/dep\"\n\n" +
+				"func halt() { dep.Fail() }\n",
+		},
+	)
+	classify := func(pattern string) map[string]buildVariantUse {
+		loaded, err := LoadPackages(
+			context.Background(),
+			PackageLoadOptions{
+				Dir: root,
+				Patterns: []string{pattern},
+				Requirement: rules.RequireTypes,
+				Env: append(
+					os.Environ(),
+					"GOOS=windows",
+					"GOARCH=amd64",
+					"CGO_ENABLED=0",
+				),
+			},
+		)
+		if err != nil {
+			t.Fatal(err)
+		}
+		uses := make(map[string]buildVariantUse)
+		for function, use := range buildVariantUses(loaded.Packages) {
+			uses[function.Name()] = use
+		}
+		return uses
+	}
+	want := map[string]buildVariantUse{
+		"Fail": variantWithheld,
+		"Halt": variantWithheld,
+		"fail": variantLocal,
+	}
+	for _, pattern := range []string{"./dep", "./..."} {
+		if got := classify(pattern); !maps.Equal(got, want) {
+			t.Errorf("%s: uses = %v, want %v", pattern, got, want)
+		}
+	}
+}
+
+// TestSourceVariantFollowsCgoLineDirectives loads a cgo file with a GOOS
+// suffix: its compiled form lives in the build cache under another name,
+// and its //line directive keeps the suffix.
+func TestSourceVariantFollowsCgoLineDirectives(t *testing.T) {
+	t.Parallel()
+
+	compiler, err := exec.Command("go", "env", "CC").Output()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := exec.LookPath(strings.TrimSpace(string(compiler))); err != nil {
+		t.Skip("cgo needs the go command's C compiler")
+	}
+	root := writeBuildVariantModule(
+		t,
+		map[string]string{
+			"go.mod": "module example.com/native\n\ngo 1.26.0\n",
+			"native_" +
+				runtime.GOOS +
+				".go": "package native\n\n" +
+				"// int answer(void) { return 42; }\nimport \"C\"\n\n" +
+				"func Answer() int { return int(C.answer()) }\n",
+		},
+	)
+	loaded, err := LoadPackages(
+		context.Background(),
+		PackageLoadOptions{
+			Dir: root,
+			Patterns: []string{"."},
+			Requirement: rules.RequireTypes,
+			Env: append(os.Environ(), "CGO_ENABLED=1", "GOENV=off"),
+		},
+	)
+	if err != nil {
+		t.Fatal(err)
+	}
+	// cgo's own _cgo_gotypes.go has no //line directive and no suffix.
+	translated := 0
+	for _, file := range loaded.Packages[0].Syntax {
+		source := loaded.Packages[0].Fset.PositionFor(file.Package, true).Filename
+		if filepath.Base(source) != "native_" + runtime.GOOS + ".go" {
+			continue
+		}
+		translated++
+		if variant, _ := sourceVariant(loaded.Packages[0], file);
+			variant != cgoOutputHeader + " DO NOT EDIT.\n" + runtime.GOOS {
+			t.Errorf(
+				"translated variant = %q, want the cgo header and %s",
+				variant,
+				runtime.GOOS,
+			)
+		}
+	}
+	if translated != 1 {
+		t.Fatalf("translated files = %d, want 1", translated)
 	}
 }

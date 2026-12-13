@@ -430,10 +430,10 @@ in a build-constrained, GOOS/GOARCH-suffixed or cgo file except its
 no-op Close, writer-borrow and cleanup-managed facts, which only hide
 reports. An unloaded platform, tag or `!cgo` sibling MAY implement the
 function with a different contract, so the loaded variant MUST NOT stand
-for every target. Its no-return, parameter, receiver and nilability
-facts MAY apply inside the loaded packages only when every static
-reference to it is in a file with the same constraint. Declared
-contracts still apply.
+for every target. The no-return, parameter, receiver and nilability
+facts of an unexported one MAY apply in its own package only when every
+static reference to it there is in a file with the same constraint.
+Declared contracts still apply.
 
 ## Safety And Extension Boundary
 

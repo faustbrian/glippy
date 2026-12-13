@@ -119,16 +119,14 @@ func sourceVariant(pkg *packages.Package, file *ast.File) (variant string, known
 	if pkg == nil || pkg.Fset == nil || file == nil {
 		return "", false
 	}
-	position := pkg.Fset.PositionFor(file.Package, false)
-	if position.Filename == "" {
-		return "", false
-	}
-	parts := []string{goFileNamePlatformSuffix(filepath.Base(position.Filename))}
+	parts := make([]string, 0)
+	cgoOutput := false
 	for _, group := range file.Comments {
 		if group == nil || group.Pos() > file.Package {
 			break
 		}
 		for _, comment := range group.List {
+			cgoOutput = cgoOutput || strings.HasPrefix(comment.Text, cgoOutputHeader)
 			if constraint.IsGoBuild(comment.Text) ||
 				constraint.IsPlusBuild(comment.Text) ||
 				strings.HasPrefix(comment.Text, cgoOutputHeader) {
@@ -139,14 +137,19 @@ func sourceVariant(pkg *packages.Package, file *ast.File) (variant string, known
 	// Importing "C" builds the file only with cgo, so a !cgo variant may
 	// implement the same function with another contract. Typed analysis
 	// parses compiled files, and a cgo file's compiled form is cgo's
-	// output, which no longer imports "C" but keeps the header.
+	// output, which no longer imports "C" but keeps the header, and
+	// whose //line directive names the source file and its suffix.
 	for _, spec := range file.Imports {
 		if spec.Path.Value == `"C"` {
 			parts = append(parts, cgoOutputHeader)
 		}
 	}
-	if len(parts) == 1 && parts[0] == "" {
-		return "", true
+	position := pkg.Fset.PositionFor(file.Package, cgoOutput)
+	if position.Filename == "" {
+		return "", false
+	}
+	if suffix := goFileNamePlatformSuffix(filepath.Base(position.Filename)); suffix != "" {
+		parts = append(parts, suffix)
 	}
 	return strings.Join(parts, "\n"), true
 }
@@ -185,16 +188,18 @@ type buildVariantUse uint8
 const (
 	// buildInvariant marks a function of a file every build compiles.
 	buildInvariant buildVariantUse = iota
-	// variantLocal marks a function referenced only from files of its own
-	// variant, which a sibling on another target cannot reach, so its
-	// facts hold for those callers but are not exported.
+	// variantLocal marks an unexported function referenced only from
+	// files of its own variant in its own package, which a sibling on
+	// another target cannot reach, so its facts hold for those callers
+	// but are not exported.
 	variantLocal
 	// variantWithheld marks a function whose facts no caller reads.
 	variantWithheld
 )
 
 // buildVariantUses classifies the functions packages_ define in
-// build-variant or cgo files by their static references in packages_.
+// build-variant or cgo files by their static references in their own
+// package.
 // Each function gets one answer for every caller, as SSA's no-return
 // predicate sees only the callee.
 func buildVariantUses(packages_ []*packages.Package) map[*types.Func]buildVariantUse {
@@ -223,7 +228,8 @@ func buildVariantUses(packages_ []*packages.Package) map[*types.Func]buildVarian
 					object != nil {
 					variants[object] = variant
 					uses[object] = variantLocal
-					if !known {
+					// An importer can always reference an exported name.
+					if !known || object.Exported() {
 						uses[object] = variantWithheld
 					}
 				}
@@ -239,6 +245,8 @@ func buildVariantUses(packages_ []*packages.Package) map[*types.Func]buildVarian
 			if function == nil {
 				continue
 			}
+			// Only the defining package can name an unexported function, so
+			// the answer depends on that package alone, as cache keys do.
 			function = function.Origin()
 			if _, found := uses[function]; !found {
 				continue

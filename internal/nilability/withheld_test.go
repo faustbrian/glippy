@@ -21,8 +21,19 @@ func Shared() *T { return nil }
 func reportedShared() int { return Shared().f }
 func reportedLocal() int { return Local().f }
 func silentVariant() int { return Variant().f }
+type getter interface{ get() *T }
+type V struct{}
+func (V) get() *T { return nil }
+type W struct{}
+func (W) get() *T { return nil }
+func silentDevirtualized() int { var g getter = V{}; return g.get().f }
+func reportedDevirtualized() int { var g getter = W{}; return g.get().f }
 `
+	// A variant method is not devirtualized, even a local one.
 	variant := func(function *types.Func) (bool, bool) {
+		if receiver := function.Signature().Recv(); receiver != nil {
+			return types.TypeString(receiver.Type(), nil) == "example.com/p.V", false
+		}
 		switch function.Name() {
 		case "Variant", "Fetch", "Declared":
 			return true, true
@@ -50,10 +61,12 @@ func silentVariant() int { return Variant().f }
 		summary.Results[0].State != ResultNonNil {
 		t.Errorf("Declared: %+v, want the declared non-nil result", summary.Results[0])
 	}
-	if sinks := Analyze(pkg.Func("silentVariant"), solved).Sinks(); len(sinks) != 0 {
-		t.Errorf("silentVariant: %v", sinkLabels(sinks))
+	for _, name := range []string{"silentVariant", "silentDevirtualized"} {
+		if sinks := Analyze(pkg.Func(name), solved).Sinks(); len(sinks) != 0 {
+			t.Errorf("%s: %v", name, sinkLabels(sinks))
+		}
 	}
-	for _, name := range []string{"reportedShared", "reportedLocal"} {
+	for _, name := range []string{"reportedShared", "reportedLocal", "reportedDevirtualized"} {
 		if sinks := Analyze(pkg.Func(name), solved).Sinks(); len(sinks) != 1 {
 			t.Errorf("%s: %v, want one dereference", name, sinkLabels(sinks))
 		}
