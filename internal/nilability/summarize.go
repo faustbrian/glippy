@@ -285,8 +285,12 @@ func (f *flow) stateContribution(
 		// Where its elements were written since the call, a may-nil
 		// state at the return holds a written value the callee's guard
 		// does not cover: that nil is nil whatever ok is, so the plain
-		// guard would hide it where ok is true (DEVELOP-7447).
-		if written && state.State == MayNil {
+		// guard would hide it where ok is true (DEVELOP-7447). Not where
+		// ok is known false: the failed guard alone makes the state
+		// may-nil there, which the plain guard covers.
+		if written &&
+			state.State == MayNil &&
+			!f.guardKnownFailing(ret.Results[guard], current) {
 			continue
 		}
 		// A value nil only where the returned bool is true keeps that

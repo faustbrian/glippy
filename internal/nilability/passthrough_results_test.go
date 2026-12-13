@@ -980,6 +980,19 @@ func silentNonNilWrite() {
 }
 var calls int
 func unrelated() { calls++ }
+func failedBranch() ([]*int, bool) {
+	s, ok := elementNilOnFalse()
+	if !ok {
+		unrelated()
+		return s, ok
+	}
+	return s, ok
+}
+func silentFailedBranch() {
+	if s, ok := failedBranch(); ok {
+		_ = *s[0]
+	}
+}
 func plainAcrossCall() ([]*int, bool) {
 	s, ok := elementNilOnFalse()
 	unrelated()
@@ -1027,12 +1040,17 @@ func reportedInvertedAcrossCall() {
 		}
 	}
 	// A non-nil write or an unrelated call keeps the callee's guard, in
-	// its polarity.
+	// its polarity, also on a return where ok is known false.
 	for _, test := range
 		[]struct {
 			name string
 			inverted uint64
-		}{{"nonNilWrite", 0}, {"plainAcrossCall", 0}, {"invertedAcrossCall", 1 << 1}} {
+		}{
+			{"nonNilWrite", 0},
+			{"failedBranch", 0},
+			{"plainAcrossCall", 0},
+			{"invertedAcrossCall", 1 << 1},
+		} {
 		if entry, found := elementOf(test.name);
 			!found ||
 				entry.State != ResultNilWithError ||
@@ -1048,7 +1066,12 @@ func reportedInvertedAcrossCall() {
 		}
 	}
 	for _, name := range
-		[]string{"silentNonNilWrite", "silentPlainAcrossCall", "silentInvertedAcrossCall"} {
+		[]string{
+			"silentNonNilWrite",
+			"silentFailedBranch",
+			"silentPlainAcrossCall",
+			"silentInvertedAcrossCall",
+		} {
 		if sinks := Analyze(pkg.Func(name), solved).Sinks(); len(sinks) != 0 {
 			t.Errorf("%s: %v, want none", name, sinkLabels(sinks))
 		}
