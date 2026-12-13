@@ -545,9 +545,9 @@ func writeRecheckProject(t *testing.T, root, config string, helper bool) {
 
 // TestPackageSessionRechecksFieldsPastARetainedRootCopy removes a declared
 // field from a root whose test recompiles a helper, which would still hold
-// the old copy of the root. Such a session loads in full today, so the
-// re-check's filter of old root copies only guards a future incremental
-// path; the error must match a cold load's either way.
+// the old copy of the root. Such a session loads in full today, so this
+// guards a future incremental path (DEVELOP-7454); the error must match a
+// cold load's either way.
 func TestPackageSessionRechecksFieldsPastARetainedRootCopy(t *testing.T) {
 	t.Parallel()
 
