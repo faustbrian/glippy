@@ -875,7 +875,14 @@ func TestRunSSAWithholdsBuildVariantFacts(t *testing.T) {
 	}
 	for _, pattern := range []string{"./...", "."} {
 		depRoot := pattern == "./..."
-		sinks, noReturns := runBuildVariantNilability(t, root, pattern)
+		sinks, noReturns := runBuildVariantNilability(
+			t,
+			root,
+			pattern,
+			"Stop",
+			"Fail",
+			"fail",
+		)
 		if sinks["shared"] != 1 || sinks["variant"] != 0 || depRoot && sinks["Local"] != 1 {
 			t.Errorf(
 				"%s: sinks = %v, want shared and, for a dep root, Local",
@@ -892,13 +899,62 @@ func TestRunSSAWithholdsBuildVariantFacts(t *testing.T) {
 	}
 }
 
+// TestRunSSAWithholdsBuildVariantGlobals loads, for windows, dep as a
+// root and dep only as an import. A dep variable whose only nil store is
+// in dep_windows.go, or which that file declares, reads as Unknown in
+// dep's shared code and in the importer, while an unconstrained one keeps
+// its state (DEVELOP-7462).
+func TestRunSSAWithholdsBuildVariantGlobals(t *testing.T) {
+	t.Parallel()
+
+	root := t.TempDir()
+	for path, contents := range
+		map[string]string{
+			"go.mod": "module example.com/project\n\ngo 1.26.0\n",
+			"dep/dep.go": "package dep\n\ntype T struct{ F int }\n\nvar Default *T\n\nvar Kept *T\n\n" +
+				"func ReadDefault() int { return Default.F }\n\n" +
+				"func ReadDeclared() int { return Declared.F }\n\n" +
+				"func ReadKept() int { return Kept.F }\n",
+			"dep/dep_windows.go": "package dep\n\nfunc Reset() { Default = nil }\n\nvar Declared *T\n",
+			"project.go": "package project\n\nimport \"example.com/project/dep\"\n\n" +
+				"func useDefault() int { return dep.Default.F }\n\n" +
+				"func useDeclared() int { return dep.Declared.F }\n\n" +
+				"func useKept() int { return dep.Kept.F }\n",
+		} {
+		writeTypesFixture(t, filepath.Join(root, path), contents)
+	}
+	for _, pattern := range []string{"./...", "."} {
+		depRoot := pattern == "./..."
+		sinks, _ := runBuildVariantNilability(t, root, pattern)
+		want := map[string]int{"useKept": 1}
+		if depRoot {
+			want["ReadKept"] = 1
+		}
+		for name, count := range sinks {
+			if count != want[name] {
+				t.Errorf(
+					"%s: %s reports %d sinks, want %d",
+					pattern,
+					name,
+					count,
+					want[name],
+				)
+			}
+		}
+		if sinks["useKept"] != 1 {
+			t.Errorf("%s: sinks = %v, want useKept", pattern, sinks)
+		}
+	}
+}
+
 // runBuildVariantNilability runs an SSA rule over the packages pattern
-// selects and returns each function's sink count and whether dep's Stop,
-// Fail and fail never return.
+// selects and returns each function's sink count and whether each of
+// dep's functions named never returns.
 func runBuildVariantNilability(
 	t *testing.T,
 	root string,
 	pattern string,
+	named ...string,
 ) (map[string]int, map[string]bool) {
 	t.Helper()
 	loaded, err := analysis.LoadPackages(
@@ -931,7 +987,7 @@ func runBuildVariantNilability(
 			if ctx.Package().Name() != "dep" {
 				scope = ctx.Package().Imports()[0].Scope()
 			}
-			for _, function := range []string{"Stop", "Fail", "fail"} {
+			for _, function := range named {
 				noReturns[function] = ctx.NoReturn(
 					scope.Lookup(function).(*types.Func),
 				)

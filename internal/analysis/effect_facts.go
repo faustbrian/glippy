@@ -20,7 +20,7 @@ import (
 	"golang.org/x/tools/go/packages"
 )
 
-const nativeEffectFactSchemaVersion = 37
+const nativeEffectFactSchemaVersion = 40
 
 type returnStateKey struct {
 	value int
@@ -82,6 +82,9 @@ type nativeEffectFacts struct {
 	// buildVariants classifies the functions defined in build-variant or
 	// cgo files, for nilability.
 	buildVariants map[*types.Func]buildVariantUse
+	// buildVariantGlobals marks the package variables declared in
+	// build-variant or cgo files.
+	buildVariantGlobals map[*types.Var]bool
 	// nilabilityIdentities memoizes fact identities for lookups.
 	nilabilityMutex sync.Mutex
 	nilabilityIdentities map[*types.Func]string
@@ -127,6 +130,7 @@ func newNativeEffectFacts() *nativeEffectFacts {
 		nilabilityIdentities: make(map[*types.Func]string),
 		testVariants: make(map[*types.Package]string),
 		buildVariants: make(map[*types.Func]buildVariantUse),
+		buildVariantGlobals: make(map[*types.Var]bool),
 		nilabilityDeclared: make(map[*types.Func]declaredEntry),
 	}
 }
@@ -239,6 +243,7 @@ func cloneNativeEffectFacts(facts *nativeEffectFacts) *nativeEffectFacts {
 		result.testVariants[types_] = forTest
 	}
 	maps.Copy(result.buildVariants, facts.buildVariants)
+	maps.Copy(result.buildVariantGlobals, facts.buildVariantGlobals)
 	result.contracts = facts.contracts
 	result.models = facts.models
 	return result

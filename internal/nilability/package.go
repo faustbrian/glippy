@@ -118,6 +118,12 @@ type Config struct {
 	// callers only the convention its signature gives and what is
 	// declared. Nil marks nothing.
 	BuildVariant func(*types.Func) (variant bool, withheld bool)
+	// BuildVariantGlobal reports whether a package variable is declared
+	// in a build-variant or cgo file. Its state, like that of a variable
+	// a BuildVariant function stores into, may differ on another target,
+	// so it is Unknown to every reader and exported as nothing. Nil marks
+	// nothing.
+	BuildVariantGlobal func(*types.Var) bool
 	// MaxInstructions and MaxPasses default to the design note's limits.
 	MaxInstructions int
 	MaxPasses int
@@ -474,7 +480,7 @@ func (p *Package) ExportedGlobalStates() map[*types.Var]State {
 			continue
 		}
 		variable, isVar := global.Object().(*types.Var)
-		if !isVar || !variable.Exported() {
+		if !isVar || !variable.Exported() || p.variantDeclared(global) {
 			continue
 		}
 		state, solved := p.globals[global]

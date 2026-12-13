@@ -17,6 +17,7 @@ import (
 
 	"golang.org/x/tools/go/packages"
 
+	"github.com/faustbrian/glippy/internal/nilability"
 	"github.com/faustbrian/glippy/internal/rules"
 )
 
@@ -308,6 +309,76 @@ func checkNilabilityVariants(
 			"nil facts variant": {nilVariant, false},
 		},
 	)
+}
+
+// TestNilabilityFactsSkipBuildVariantGlobals covers package variables
+// whose state comes from a variant file, read in shared code: one stored
+// into by a variant function or init, and one declared in a variant file,
+// record no state, while an unconstrained helper keeps every state.
+func TestNilabilityFactsSkipBuildVariantGlobals(t *testing.T) {
+	t.Parallel()
+
+	runBuildVariantHelpers(
+		t,
+		"package fixture\nvar Default *int\nvar Conn *int\n" +
+			"func Read() int { return *Default + *Conn + *Declared }\n",
+		"",
+		"func Reset() { Default = nil }\nfunc init() { Conn = new(int) }\nvar Declared *int\n",
+		checkNilabilityVariantGlobals,
+	)
+}
+
+func checkNilabilityVariantGlobals(
+	t *testing.T,
+	fixture buildVariantHelper,
+	_ func(string) *types.Func,
+	package_ *packages.Package,
+) {
+	variable := func(name string) *types.Var {
+		return package_.Types.Scope().Lookup(name).(*types.Var)
+	}
+	noted := newNativeEffectFacts()
+	noted.noteBuildVariants([]*packages.Package{nil, {}, package_})
+	checkBuildVariantProbes(
+		t,
+		map[string][2]bool{
+			"Declared variant": {
+				noted.BuildVariantGlobal(variable("Declared")),
+				fixture.variant,
+			},
+			"Default variant": {noted.BuildVariantGlobal(variable("Default")), false},
+			"nil facts variant": {
+				(*nativeEffectFacts)(nil).BuildVariantGlobal(nil),
+				false,
+			},
+		},
+	)
+	if fixture.cgo {
+		// SSA builds cgo's output, which no longer imports C.
+		return
+	}
+	facts := newNativeEffectFacts()
+	err := addNilabilityFacts(context.Background(), []*packages.Package{package_}, facts, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	clone := cloneNativeEffectFacts(facts)
+	for name, want := range
+		map[string]nilability.State{
+			"Default": nilability.MayNil,
+			"Conn": nilability.NonNil,
+			"Declared": nilability.MayNil,
+		} {
+		if fixture.variant {
+			want = nilability.Unknown
+		}
+		if got, _ := clone.DependencyGlobalState(variable(name)); got != want {
+			t.Errorf("%s = %s, want %s", name, got, want)
+		}
+	}
+	if got := clone.BuildVariantGlobal(variable("Declared")); got != fixture.variant {
+		t.Errorf("cloned Declared variant = %t, want %t", got, fixture.variant)
+	}
 }
 
 func TestBuildVariantUsesKeepSameVariantCallers(t *testing.T) {

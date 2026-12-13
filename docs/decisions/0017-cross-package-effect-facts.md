@@ -333,8 +333,8 @@ a build-variant file that closes it. And the error convention can report
 a result that the withheld summary proved non-nil, as when a caller
 discards the error of a withheld `Open() (*T, error)` and dereferences
 the pointer. Declared contracts and library models still apply.
-Package variable states can still carry one variant's contract, which
-predates this guard and is tracked in DEVELOP-7462.
+Package variable states follow the same guard from DEVELOP-7462 on, as
+recorded below.
 Merging nilability facts per target, as DEVELOP-7438 does for the other
 families, is DEVELOP-7453.
 
@@ -353,6 +353,24 @@ the same rule. A cleanup callback now manages a value when it hands the
 value off as well as when it closes it, since a managed result only
 hides `resource-not-closed` reports. The active schema becomes 37 and
 the cache component `native-effects-v37`.
+
+On 2026-12-13 the build-variant guard covers package variable states
+too. A package variable declared in a build-constrained,
+GOOS/GOARCH-suffixed or cgo file, or stored into by a function defined
+in one, including its init functions and the function literals it
+encloses, is Unknown to every reader in its package and exports no
+state, because another target may declare or set it differently. So a
+shared `var Default *T` whose only nil store is a `Reset` in
+`reset_windows.go` no longer reports its shared readers on every
+target, and a sentinel declared in a variant file, or set by a variant
+`init`, is no longer non-nil to importers. The elements of a
+collection variable declared in a variant file, or written by a
+variant function, are Unknown as well. The classification is the one
+the function facts use; a variable keeps its state otherwise. Unknown
+reads as no state and reports nothing itself, so the guard mostly
+removes reports; it can add one only where a lost non-nil proof had
+suppressed a report, and the engine tests found no such path. The
+active schema becomes 40 and the cache component `native-effects-v40`.
 
 ## Alternatives
 

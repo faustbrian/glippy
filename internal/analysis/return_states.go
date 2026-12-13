@@ -182,6 +182,36 @@ func goFileNamePlatformSuffix(name string) string {
 	return last
 }
 
+// buildVariantGlobals lists the package variables packages_ declare in
+// build-variant or cgo files, or in files without a position, whose
+// states another target may not share.
+func buildVariantGlobals(packages_ []*packages.Package) map[*types.Var]bool {
+	globals := make(map[*types.Var]bool)
+	for _, pkg := range packages_ {
+		if pkg == nil || pkg.TypesInfo == nil {
+			continue
+		}
+		for _, file := range pkg.Syntax {
+			if sourceIsBuildInvariant(pkg, file) {
+				continue
+			}
+			for _, declaration := range file.Decls {
+				general, isGeneral := declaration.(*ast.GenDecl)
+				if !isGeneral || general.Tok != token.VAR {
+					continue
+				}
+				for _, spec := range general.Specs {
+					for _, name := range spec.(*ast.ValueSpec).Names {
+						variable, _ := pkg.TypesInfo.Defs[name].(*types.Var)
+						globals[variable] = true
+					}
+				}
+			}
+		}
+	}
+	return globals
+}
+
 // buildVariantUse classifies a function defined in a build-variant file.
 type buildVariantUse uint8
 
