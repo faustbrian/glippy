@@ -464,6 +464,15 @@ rules on `./use` and on `./...` and expects the same finding from each.
 The boundary fixture of the previous section now reports `deep.Kept` in
 both selections.
 
+Two further fixtures guard the source reading. One reaches net/http's
+ConnState through a package that re-exports it, so the reduced check
+resolves the vendored golang.org/x/net imports of the standard library
+through the load rather than by their written path, which used to fail
+the run. The other runs on linux/386 with a member declared as ^Flags(0)
+of an unsigned type, so the reduced check uses the target's sizes and
+the member keeps its 32-bit value, which used to differ from the value
+in export data.
+
 A read-only run of missing-enum-switch-case and missing-enum-map-key
 over the Golib modules and nine private application modules on the
 merged head finds one finding that main does not: go-
