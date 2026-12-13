@@ -14,6 +14,7 @@ import (
 	"golang.org/x/tools/go/ssa"
 	"golang.org/x/tools/go/types/objectpath"
 
+	"github.com/faustbrian/glippy/internal/contracts"
 	"github.com/faustbrian/glippy/internal/nilability"
 )
 
@@ -38,6 +39,12 @@ func addNilabilityFacts(
 	// package's identity; solving it would join a test's view into the
 	// facts its ordinary importers read.
 	packages_ = slices.DeleteFunc(slices.Clone(packages_), recompiledForTest)
+	// The facts outlive this solve, so the field owner index is its own
+	// and is dropped with it (DEVELOP-7389).
+	owners := contracts.NewFieldOwners()
+	declaredField := func(field *types.Var) (nilability.State, bool) {
+		return facts.declaredField(owners, field)
+	}
 	for _, wave := range purityWaves(packages_) {
 		if err := ctx.Err(); err != nil {
 			return err
@@ -52,7 +59,7 @@ func addNilabilityFacts(
 					Dependency: facts.Nilability,
 					Declared: facts.NilabilityDeclared,
 					DependencyGlobal: facts.DependencyGlobalState,
-					DeclaredField: facts.NilabilityField,
+					DeclaredField: declaredField,
 				},
 			)
 			if err := facts.addPackageNilability(solved); err != nil {

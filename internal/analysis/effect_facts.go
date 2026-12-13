@@ -83,6 +83,10 @@ type nativeEffectFacts struct {
 	nilabilityMutex sync.Mutex
 	nilabilityIdentities map[*types.Func]string
 	nilabilityDeclared map[*types.Func]declaredEntry
+	// fieldOwners indexes the owners of declared fields for one run: a
+	// clone starts a fresh one, so it never keeps a package copy past the
+	// run that loaded it (DEVELOP-7389).
+	fieldOwners *contracts.FieldOwners
 	// layers identifies the packages loaded for the effect layers.
 	layers cache.Digest
 	// layerNilability holds the IDs of the packages whose nilability the
@@ -116,6 +120,7 @@ func newNativeEffectFacts() *nativeEffectFacts {
 		nilabilityIdentities: make(map[*types.Func]string),
 		testVariants: make(map[*types.Package]string),
 		nilabilityDeclared: make(map[*types.Func]declaredEntry),
+		fieldOwners: contracts.NewFieldOwners(),
 	}
 }
 

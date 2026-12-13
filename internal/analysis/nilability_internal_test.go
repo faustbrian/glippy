@@ -361,3 +361,17 @@ func TestTestVariantIdentities(t *testing.T) {
 		t.Error("recompiledForTest does not single out the recompiled package")
 	}
 }
+
+// TestClonedFactsStartAFreshFieldOwnerIndex checks that each run's clone
+// of the facts gets its own field owner index, so the index is dropped
+// with the run and keeps no package copy past an editor reload
+// (DEVELOP-7389).
+func TestClonedFactsStartAFreshFieldOwnerIndex(t *testing.T) {
+	t.Parallel()
+
+	facts := newNativeEffectFacts()
+	clone := cloneNativeEffectFacts(facts)
+	if clone.fieldOwners == nil || clone.fieldOwners == facts.fieldOwners {
+		t.Fatal("a clone of the facts shares or lacks the field owner index")
+	}
+}
