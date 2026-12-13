@@ -241,3 +241,79 @@ the pointer. Positives: the `AppendText` value type and the
 specific to `json`. Dropping `AppendText` from the list reports both
 `AppendText` fixtures, and dropping `MarshalJSONTo` reports both
 `MarshalJSONTo` fixtures.
+
+## 2026-12-13: JSON Map Keys By API
+
+DEVELOP-7421. The map-key exemption followed `encoding/json/v2`, so a
+key the v1 API writes as a number was not reported when its type had a
+method only v2 honors. A probe built with Go 1.27.5 marshaled maps keyed
+by integer types holding 1, through `json.Marshal` and
+`json.NewEncoder(w).Encode` from `encoding/json`, which printed the
+same, and through `encoding/json/v2`:
+
+| Key type | v1 | v1, `nojsonv2` | v2 | v2 with v1 options |
+| --- | --- | --- | --- | --- |
+| no methods | `{"1":1}` | `{"1":1}` | `{"1":1}` | `{"1":1}` |
+| `MarshalJSON` | `{"1":1}` | `{"1":1}` | `{"j":1}` | `{"1":1}` |
+| `MarshalJSONTo` | `{"1":1}` | not built | `{"jt":1}` | `{"1":1}` |
+| `MarshalText` on the pointer | `{"1":1}` | `{"1":1}` | `{"p":1}` | `{"1":1}` |
+| `MarshalText` on the value | `{"t":1}` | `{"t":1}` | not run | not run |
+| `AppendText` on the pointer | `{"1":1}` | `{"1":1}` | `{"q":1}` | `{"1":1}` |
+| `AppendText` on the value | `{"a":1}` | `{"1":1}` | `{"a":1}` | `{"a":1}` |
+
+"v2 with v1 options" passed `json.DefaultOptionsV1()` or
+`json.CallMethodsWithLegacySemantics(true)` from `encoding/json` to the
+v2 `Marshal`; both printed the same. The `MarshalJSONTo` type needs
+`encoding/json/jsontext`, which a `nojsonv2` build cannot import.
+
+The rule reports struct fields, not calls, so it needs a signal for
+which API writes the struct. The chosen signal is the field's own
+package: when its non-test files refer to `Marshal`, `MarshalIndent` or
+`NewEncoder` from `encoding/json` and to none of `Marshal`,
+`MarshalWrite` and `MarshalEncode` from `encoding/json/v2`, the package
+writes values only through the v1 API, and a map key is exempt only
+when its type has `MarshalText` on the value, or `AppendText` on the
+value when the v1 API is built on v2. Map keys are never addressable,
+so how the struct is passed does not matter. Any other package keeps
+the v2 exemption, so a package that uses only v2, uses both APIs, or
+calls neither is reported as before. Decoding calls such as `Unmarshal`
+do not count.
+
+Whether the v1 API is built on v2 is read from the type information of
+the imported `encoding/json`: the v2-based package declares
+`DefaultOptionsV1`, and the legacy package of a build without the
+jsonv2 experiment does not. A probe that refers to
+`json.DefaultOptionsV1` passes `go vet` in the default Go 1.27.5 build
+and fails with `undefined: json.DefaultOptionsV1` under
+`GOEXPERIMENT=nojsonv2`. This follows the build the code is analyzed
+with, so the legacy encoder's `AppendText` case is reported only in
+such a build.
+
+The signal is not sound in both directions, and the boundary is:
+
+- A struct marshaled through the v1 API from another package, or from
+  a package that also calls `encoding/json/v2`, keeps the v2 exemption,
+  a missed case.
+- A package that calls the v1 API for other values while this struct
+  is written only through `encoding/json/v2` elsewhere is reported
+  although its keys are text. The struct's own package choosing v1 is
+  the evidence the rule acts on.
+- v2 called with v1 options writes v1 keys, but its package refers to
+  v2's `Marshal` and keeps the v2 exemption, a missed case.
+
+Fixtures, in a module whose packages share one payload of seven map
+keys: `legacy` (`json.Marshal`), `streaming` (`json.NewEncoder`) and
+`indented` (`json.MarshalIndent`) report the plain, `MarshalJSON`,
+`MarshalJSONTo`, pointer `MarshalText` and pointer `AppendText` keys and
+not the value `MarshalText` and value `AppendText` keys. `modern` (v2
+`Marshal` only), `mixed` (v1 `MarshalIndent` with v2 `Marshal`),
+`written` (v1 `NewEncoder` with v2 `MarshalWrite`), `framed` (v1
+`Marshal` with v2 `MarshalEncode`) and `decoded` (v1 `Unmarshal` only)
+report only the plain key. Loading `legacy` with
+`GOEXPERIMENT=nojsonv2` also reports the value `AppendText` key.
+
+Counterfactuals, each failing the fixtures: keeping the v2 exemption
+everywhere; ignoring v2 calls; matching v1 methods on the pointer;
+accepting value `AppendText` regardless of the build; rejecting it in
+every build; dropping any of the six encoder names; and counting any
+`encoding/json` reference as v1 use.

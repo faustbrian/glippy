@@ -6,6 +6,7 @@ import (
 	"go/token"
 	"go/types"
 	"reflect"
+	"slices"
 	"strconv"
 	"strings"
 )
@@ -37,6 +38,13 @@ var encodingTagMethods = map[string][]string{
 // write a map key as text rather than as its number.
 var jsonMapKeyMethods = []string{"MarshalText", "AppendText", "MarshalJSON", "MarshalJSONTo"}
 
+// jsonV1Encoders and jsonV2Encoders are the functions of encoding/json and
+// encoding/json/v2 that write Go values.
+var (
+	jsonV1Encoders = []string{"Marshal", "MarshalIndent", "NewEncoder"}
+	jsonV2Encoders = []string{"Marshal", "MarshalWrite", "MarshalEncode"}
+)
+
 // encodingTagKeys lists the keys of encodingTagMethods in a fixed order.
 var encodingTagKeys = []string{"json", "xml", "yaml", "toml", "db", "bson", "msgpack"}
 
@@ -53,7 +61,7 @@ func (persistedIotaEnumRule) Metadata() Metadata {
 		Categories: []Category{CategoryCorrectness, CategoryMaintainability},
 		KnownLimitations: []string{
 			"Only struct tags count as evidence that a value is stored or sent: values passed to database/sql, encoders or caches directly, and untagged fields of encoded structs, are not seen.",
-			"The field's type counts after removing pointers, slices, arrays and map values. Map keys count only under a json tag, where encoding/json writes an integer key as its number; a key type with MarshalText, AppendText, MarshalJSON or MarshalJSONTo on the type or its pointer is not reported, because encoding/json/v2 writes it as text. The v1 API ignores MarshalJSON, MarshalJSONTo and a pointer MarshalText or AppendText on keys, and in a build with GOEXPERIMENT=nojsonv2 also AppendText on keys, and still writes those as numbers, which is a missed case. Keys under the other tags, whose encoders treat them differently, and types nested inside other named types are not followed.",
+			"The field's type counts after removing pointers, slices, arrays and map values. Map keys count only under a json tag, where encoding/json writes an integer key as its number unless a method writes it as text. When the field's package writes values through encoding/json (Marshal, MarshalIndent or NewEncoder) and not through encoding/json/v2 (Marshal, MarshalWrite or MarshalEncode), a key type is not reported only when it has MarshalText on the value, or AppendText on the value in a build whose v1 API is built on v2; the v1 API ignores pointer methods, MarshalJSON and MarshalJSONTo on keys, and its legacy encoder in a build with GOEXPERIMENT=nojsonv2 also ignores AppendText. In any other package a key type with MarshalText, AppendText, MarshalJSON or MarshalJSONTo on the type or its pointer is not reported, because encoding/json/v2 writes it as text. A struct marshaled through the v1 API only from another package, or from a package that also calls encoding/json/v2, is therefore a missed case, and a package that calls the v1 API for other values while this struct is written only through encoding/json/v2 elsewhere is reported although its keys are text. Keys under the other tags, whose encoders treat them differently, and types nested inside other named types are not followed.",
 			"The enum type must be declared in the field's own module, and its declaring package must be in the load with its syntax; enums from other modules are not checked.",
 			"A type is an iota enum when at least two of its constants are declared in its own package and at least one takes its value from an expression that uses iota, including implicit repetition of such a specification.",
 			"A type with a method that changes how the tag's encoder writes it, such as MarshalJSON, MarshalJSONTo, MarshalText or AppendText for json, or Value for db, is not reported for that tag. The methods are matched by name, on the type or its pointer. The v1 json API honors a pointer method only when the field is addressable, so a struct marshaled by value still writes such a field as its number, and the legacy v1 encoder in a build with GOEXPERIMENT=nojsonv2 ignores AppendText and MarshalJSONTo; both are missed cases.",
@@ -90,10 +98,7 @@ func (persistedIotaEnumRule) RunPackage(ctx *PackageContext) ([]PackageFinding, 
 	}
 	findings := make([]PackageFinding, 0)
 	for _, file := range ctx.Files() {
-		if !file.Target() ||
-			file.Syntax() == nil ||
-			file.Source() == nil ||
-			strings.HasSuffix(file.Source().Path(), "_test.go") {
+		if !file.Target() || !nonTestSyntax(file) {
 			continue
 		}
 		var failure error
@@ -133,6 +138,10 @@ type iotaEnumFinder struct {
 	// enums maps each checked type to its first iota constant, or nil when
 	// the type is not an iota enum.
 	enums map[*types.TypeName]*types.Const
+	// jsonV1 is encoding/json when the package writes values only through
+	// it, once jsonResolved is set.
+	jsonV1 *types.Package
+	jsonResolved bool
 }
 
 // check reports a field whose tag encodes an iota enum by its number.
@@ -162,15 +171,12 @@ func (f *iotaEnumFinder) check(file PackageFile, field *ast.Field) (PackageFindi
 		}
 	}
 	// encoding/json writes an integer map key as its decimal number unless
-	// the key type has a method that writes it as text. The v2 API honors
-	// MarshalText, AppendText, MarshalJSON and MarshalJSONTo on the key or
-	// its pointer; the v1 API honors only MarshalText and AppendText on the
-	// value, and in a build with GOEXPERIMENT=nojsonv2 only MarshalText, so
-	// keys exempt here still reach v1 callers as numbers, a missed case.
+	// the key type has a method that writes it as text, and which methods
+	// count depends on the API; see jsonKeyAsText.
 	if value, present := reflect.StructTag(tag).Lookup("json"); present && value != "-" {
 		for _, mapKey := range mapKeys {
 			constant := f.iotaConstant(mapKey)
-			if constant == nil || hasAnyMethod(mapKey, jsonMapKeyMethods) {
+			if constant == nil || f.jsonKeyAsText(mapKey) {
 				continue
 			}
 			return iotaEnumFinding(
@@ -185,6 +191,74 @@ func (f *iotaEnumFinder) check(file PackageFile, field *ast.Field) (PackageFindi
 		}
 	}
 	return PackageFinding{}, false, nil
+}
+
+// jsonKeyAsText reports whether the package's json encoder writes the map
+// key type as text. The v2 API honors MarshalText, AppendText, MarshalJSON
+// and MarshalJSONTo on the key or its pointer. The v1 API never takes a
+// key's address and ignores MarshalJSON and MarshalJSONTo, so it honors
+// only MarshalText on the value and, when it is built on v2, AppendText on
+// the value. A package that writes values only through the v1 API gets its
+// rules; any other package, including one with no encoder call, gets v2's.
+func (f *iotaEnumFinder) jsonKeyAsText(key *types.Named) bool {
+	if !f.jsonResolved {
+		f.jsonResolved = true
+		f.jsonV1 = f.onlyJSONV1()
+	}
+	if f.jsonV1 == nil {
+		return hasAnyMethod(key, jsonMapKeyMethods)
+	}
+	methods := types.NewMethodSet(key)
+	if methods.Lookup(key.Obj().Pkg(), "MarshalText") != nil {
+		return true
+	}
+	// The v1 API built on v2 declares DefaultOptionsV1; the legacy encoder
+	// of a build without the jsonv2 experiment, such as one with
+	// GOEXPERIMENT=nojsonv2, does not and ignores AppendText.
+	return f.jsonV1.Scope().Lookup("DefaultOptionsV1") != nil &&
+		methods.Lookup(key.Obj().Pkg(), "AppendText") != nil
+}
+
+// onlyJSONV1 returns encoding/json when the package's non-test files refer
+// to one of its encoders and to none of encoding/json/v2's, or nil.
+func (f *iotaEnumFinder) onlyJSONV1() *types.Package {
+	var v1 *types.Package
+	v2 := false
+	inspect := func(node ast.Node) bool {
+		identifier, ok := node.(*ast.Ident)
+		if !ok {
+			return true
+		}
+		function, ok := f.ctx.Info().Uses[identifier].(*types.Func)
+		if !ok || function.Pkg() == nil {
+			return true
+		}
+		switch function.Pkg().Path() {
+		case "encoding/json":
+			if slices.Contains(jsonV1Encoders, function.Name()) {
+				v1 = function.Pkg()
+			}
+		case "encoding/json/v2":
+			v2 = v2 || slices.Contains(jsonV2Encoders, function.Name())
+		}
+		return true
+	}
+	for _, file := range f.ctx.Files() {
+		if nonTestSyntax(file) {
+			ast.Inspect(file.Syntax(), inspect)
+		}
+	}
+	if v2 {
+		return nil
+	}
+	return v1
+}
+
+// nonTestSyntax reports whether the file has syntax and is not a test file.
+func nonTestSyntax(file PackageFile) bool {
+	return file.Syntax() != nil &&
+		file.Source() != nil &&
+		!strings.HasSuffix(file.Source().Path(), "_test.go")
 }
 
 // iotaEnumFinding reports a field whose encoding, as described, writes the
