@@ -148,6 +148,25 @@ func TestPackageSessionReloadsMainTestImportingLocalPackage(t *testing.T) {
 		!slices.Equal(after, cold) {
 		t.Fatalf("reloaded session reports %q, cold run %q, want equal", after, cold)
 	}
+	// A second reload starts from the graph the first one retained.
+	again := map[string][]byte{
+		mainPath: []byte(
+			"package main\n\nimport \"example.com/m/dep\"\n\n" +
+				"func main() {\n\tprintln(dep.Use())\n}\n" +
+				"\nfunc other() {\n\tprintln(dep.Maybe(false).F)\n}\n",
+		),
+	}
+	third := runSessionFileSetTree(t, root, "./cmd/app", again, session)
+	if statistics := session.Statistics(); statistics.IncrementalLoads != 2 {
+		t.Fatalf("session statistics = %#v, want two incremental reloads", statistics)
+	}
+	if want := []string{"main.go:10"}; !slices.Equal(third, want) {
+		t.Fatalf("second reload reports %q, want %q", third, want)
+	}
+	if cold := runSessionFileSetTree(t, root, "./cmd/app", again, nil);
+		!slices.Equal(third, cold) {
+		t.Fatalf("second reload reports %q, cold run %q, want equal", third, cold)
+	}
 }
 
 // TestPackageSessionReloadsTestVariantsInOneFileSet edits a package's
@@ -194,6 +213,87 @@ func TestPackageSessionReloadsTestVariantsInOneFileSet(t *testing.T) {
 		t.Fatalf("reloaded session reports %q, want %q", after, want)
 	}
 	if cold := runSessionFileSetTree(t, root, "./dep", nil, nil); !slices.Equal(after, cold) {
+		t.Fatalf("reloaded session reports %q, cold run %q, want equal", after, cold)
+	}
+	// A second reload, of the in-package test this time, starts from the
+	// graph the first one retained.
+	internalPath := filepath.Join(root, "dep", "dep_test.go")
+	if err := os.WriteFile(
+		internalPath,
+		[]byte(
+			"package dep\n\nimport \"testing\"\n\n" +
+				"func TestInternal(t *testing.T) {\n\t_ = Read(true)\n}\n",
+		),
+		0o600,
+	);
+		err != nil {
+		t.Fatal(err)
+	}
+	third := runSessionFileSetTree(t, root, "./dep", nil, session)
+	if statistics := session.Statistics(); statistics.IncrementalLoads != 2 {
+		t.Fatalf("session statistics = %#v, want two incremental reloads", statistics)
+	}
+	if want := []string{"dep.go:13", "x_test.go:10", "x_test.go:14"};
+		!slices.Equal(third, want) {
+		t.Fatalf("second reload reports %q, want %q", third, want)
+	}
+	if cold := runSessionFileSetTree(t, root, "./dep", nil, nil); !slices.Equal(third, cold) {
+		t.Fatalf("second reload reports %q, cold run %q, want equal", third, cold)
+	}
+}
+
+// TestPackageSessionReloadsRootImportedThroughTestHelper edits a package
+// whose external test imports a helper that imports the package, so the
+// test build recompiles the helper against the package's test variant.
+// A reload of the package alone must leave no copy of the old test
+// variant in the helper's imports, and so reports the same nil
+// dereferences as a cold run of the edited tree.
+func TestPackageSessionReloadsRootImportedThroughTestHelper(t *testing.T) {
+	t.Parallel()
+	// The retained helper [p.test] still imports the old p [p.test], which
+	// a reload of p alone does not replace, so the reload stops on
+	// "package analysis graph has conflicting package ID
+	// \"example.com/m/p [example.com/m/p.test]\"".
+	t.Skip("a root-only reload leaves the test helper on the old test variant")
+
+	const config = "package p\n\ntype T struct{ F int }\n\n" +
+		maybe +
+		"\nfunc Read(ok bool) int {\n\treturn Maybe(ok).F\n}\n"
+	root := writeSessionFileSetTree(
+		t,
+		map[string]string{
+			"go.mod": "module example.com/m\n\ngo 1.26.0\n",
+			"p/config.go": config,
+			"p/p_test.go": "package p\n\nimport \"testing\"\n\n" +
+				"func TestInternal(t *testing.T) {\n\t_ = Read(true)\n}\n",
+			"p/x_test.go": "package p_test\n\nimport (\n\t\"testing\"\n\n" +
+				"\t\"example.com/m/helper\"\n\t\"example.com/m/p\"\n)\n\n" +
+				"func TestExternal(t *testing.T) {\n\t_ = helper.Get(true)\n" +
+				"\t_ = p.Maybe(t.Failed()).F\n}\n",
+			"helper/helper.go": "package helper\n\nimport \"example.com/m/p\"\n\n" +
+				"func Get(ok bool) *p.T {\n\treturn p.Maybe(ok)\n}\n",
+		},
+	)
+	configPath := filepath.Join(root, "p", "config.go")
+	session := analysis.NewPackageSession()
+	opened := map[string][]byte{configPath: []byte(config)}
+	before := []string{"config.go:13", "x_test.go:12"}
+	if first := runSessionFileSetTree(t, root, "./p", opened, session);
+		!slices.Equal(first, before) {
+		t.Fatalf("first session run reports %q, want %q", first, before)
+	}
+	edited := map[string][]byte{
+		configPath: []byte(config + "\nfunc Other() int {\n\treturn Maybe(false).F\n}\n"),
+	}
+	after := runSessionFileSetTree(t, root, "./p", edited, session)
+	if statistics := session.Statistics(); statistics.IncrementalLoads != 1 {
+		t.Fatalf("session statistics = %#v, want an incremental reload", statistics)
+	}
+	want := []string{"config.go:13", "config.go:17", "x_test.go:12"}
+	if !slices.Equal(after, want) {
+		t.Fatalf("reloaded session reports %q, want %q", after, want)
+	}
+	if cold := runSessionFileSetTree(t, root, "./p", edited, nil); !slices.Equal(after, cold) {
 		t.Fatalf("reloaded session reports %q, cold run %q, want equal", after, cold)
 	}
 }

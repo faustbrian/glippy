@@ -885,7 +885,10 @@ func equalPackageSessionNameSet(names []string, expected map[string]struct{}) bo
 // the variants of one root family share, so every variant imports the same
 // copy of a package, as in a cold load's graph; a variant with its own
 // copy gave a reload's graph two packages with one ID (DEVELOP-7464). The
-// count is the root and the copies this call added.
+// count is the root and the copies this call added. The returned
+// dependency files, directories and mutable sets likewise cover only the
+// packages this call copied, so a caller compacting several variants
+// takes the union of every call's sets.
 func compactPackageSessionRoot(
 	root *packages.Package,
 	projectRoot string,
