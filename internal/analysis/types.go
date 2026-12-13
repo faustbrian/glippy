@@ -1017,7 +1017,11 @@ func packageImportSources(
 			if err != nil {
 				return nil, true, err
 			}
-			result[index] = rules.ImportSource{Path: file, Contents: contents}
+			// Each rule gets its own copy, so none can change another's.
+			result[index] = rules.ImportSource{
+				Path: file,
+				Contents: slices.Clone(contents),
+			}
 		}
 		return result, true, nil
 	}

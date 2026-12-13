@@ -88,7 +88,9 @@ func TestImportSourceReaderPrefersOverlayThenCaptureThenDisk(t *testing.T) {
 			string(sources[1].Contents) != "package disk\n" {
 			t.Fatalf("leaf's sources = %q, %t, %v", sources, listed, err)
 		}
-		// The second lookup must come from the run's memo, not the disk.
+		// A caller's change must not reach the next caller, and the
+		// second lookup must come from the run's memo, not the disk.
+		sources[0].Contents[0] = 'X'
 		if err := os.Remove(disk); err != nil && !os.IsNotExist(err) {
 			t.Fatal(err)
 		}
