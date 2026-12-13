@@ -37,6 +37,11 @@ const maxSolvePasses = 128
 // point through those facts, from Bottom. The shared SSA function is never
 // changed.
 type flow struct {
+	// guardedReads holds, for a comma-ok read whose collection also holds
+	// a written value that may be nil, its ok guard and that value: where
+	// ok passed, only the written value can make the read nil
+	// (DEVELOP-7202).
+	guardedReads map[ssa.Value]guardedRead
 	// fieldEffectCalls caches the calls whose callee has field effects,
 	// each resolved once, and effectsAt the call each load reads.
 	fieldEffectCalls *[]effectCall
@@ -1636,7 +1641,18 @@ func (f *flow) lookup(value ssa.Value, current *facts) Value {
 			return current.apply(value, joined)
 		}
 	}
-	return current.apply(value, f.base(value))
+	base := f.base(value)
+	if read, guarded := f.guardedReads[value]; guarded && current.passedAll(read.guards) {
+		return current.apply(value, read.written)
+	}
+	return current.apply(value, base)
+}
+
+// guardedRead is a comma-ok read's ok guard and the state of what was
+// written into its collection.
+type guardedRead struct {
+	guards guardSet
+	written Value
 }
 
 // base returns the state of a value at its definition.
@@ -1926,6 +1942,7 @@ func (f *flow) extract(value *ssa.Extract, current *facts) Value {
 			// its ok guards, as for a channel.
 			read := joinDeep(miss, deep)
 			read.deepParams |= deep.deepParams
+			f.noteGuardedRead(value, miss, deep)
 			return read
 		}
 	case *ssa.UnOp:
@@ -1942,6 +1959,7 @@ func (f *flow) extract(value *ssa.Extract, current *facts) Value {
 			// a value its ok guards, as a range over it does.
 			received := joinDeep(closed, deep)
 			received.deepParams |= deep.deepParams
+			f.noteGuardedRead(value, closed, deep)
 			return received
 		}
 	case *ssa.Next:
@@ -1958,6 +1976,19 @@ func (f *flow) extract(value *ssa.Extract, current *facts) Value {
 
 // guarded returns the NilWithError state of result 0 of tuple, guarded by
 // result 1. A discarded guard makes the value MayNil.
+// noteGuardedRead remembers a comma-ok read's guard when what was written
+// into its collection may be nil, so the join with the guarded miss no
+// longer hides that a passed ok rules the miss out.
+func (f *flow) noteGuardedRead(read ssa.Value, miss, written Value) {
+	if miss.State != NilWithError || !written.Nilable() {
+		return
+	}
+	if f.guardedReads == nil {
+		f.guardedReads = make(map[ssa.Value]guardedRead)
+	}
+	f.guardedReads[read] = guardedRead{guards: miss.Guards, written: written}
+}
+
 func (f *flow) guarded(tuple ssa.Value, origin Origin) Value {
 	value := Value{State: NilWithError}.withOrigin(origin)
 	guard := extractOf(tuple, 1)

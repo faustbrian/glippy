@@ -431,3 +431,56 @@ func markedLines(source string) map[string][]int {
 	}
 	return marked
 }
+
+// TestPassedOkDropsMissOrigins checks that inside `if ok` a comma-ok read
+// whose collection also holds a written value that may be nil keeps only
+// that value's origins: the guard-only miss or closed-channel nil is gone,
+// so a map read alone makes it nil there (DEVELOP-7202).
+func TestPassedOkDropsMissOrigins(t *testing.T) {
+	body := `
+func receive(m map[int]*int, c chan *int) {
+	c <- m[0]
+	v, ok := <-c
+	if ok {
+		_ = *v
+	}
+}
+
+func lookup(m map[int]*int, n map[int]*int) {
+	n[1] = m[0]
+	v, ok := n[1]
+	if ok {
+		_ = *v
+	}
+}
+
+func receiveMissed(m map[int]*int, c chan *int) {
+	c <- m[0]
+	v, ok := <-c
+	if !ok {
+		_ = *v
+	}
+}
+`
+	pkg := buildTestPackage(t, testPrelude + body)
+	for name, origin := range
+		map[string]OriginKind{"receive": ClosedChannel, "lookup": MapMiss} {
+		sinks := Analyze(pkg.Func(name), deepResolver).Sinks()
+		if len(sinks) != 1 {
+			t.Errorf("%s: %v, want one finding", name, sinkLabels(sinks))
+			continue
+		}
+		if sinkHasOrigin(sinks[0], origin) || !sinks[0].Value.OnlyMapRead() {
+			t.Errorf(
+				"%s: origins %v, want only the map read's",
+				name,
+				sinks[0].Value.Origins,
+			)
+		}
+	}
+	// Where ok failed, the closed channel's nil still explains the value.
+	sinks := Analyze(pkg.Func("receiveMissed"), deepResolver).Sinks()
+	if len(sinks) != 1 || !sinkHasOrigin(sinks[0], ClosedChannel) {
+		t.Errorf("receiveMissed: %v, want the closed channel's nil", sinkLabels(sinks))
+	}
+}

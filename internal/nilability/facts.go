@@ -333,6 +333,16 @@ func (f *facts) literal(guard guardLiteral) (passed, failed bool, origin Origin)
 	return passed, false, Origin{}
 }
 
+// passedAll reports whether every guard of a set is known to have passed.
+func (f *facts) passedAll(guards guardSet) bool {
+	for _, guard := range guards {
+		if passed, _, _ := f.literal(guard); !passed {
+			return false
+		}
+	}
+	return len(guards) != 0
+}
+
 // boolValue returns a bool guard's value where it is known: a constant, or
 // an observed value.
 func (f *facts) boolValue(value ssa.Value) (truth, known bool) {
