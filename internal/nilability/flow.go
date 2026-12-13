@@ -2798,6 +2798,26 @@ func commaOkGuard(extract *ssa.Extract) ssa.Value {
 // A Phi with no guarded edge may still be guarded by an error Phi beside its
 // nil operands.
 func (f *flow) phiGuard(phi *ssa.Phi) guardSet {
+	guards := f.markedPhiGuard(phi)
+	// A sentinel mark holds only for the declaring call's own result: a
+	// nil that reaches the merge another way is nil beside any error.
+	seen := make(map[*ssa.BasicBlock]int)
+	for index, edge := range phi.Edges {
+		pred := phi.Block().Preds[index]
+		occurrence := seen[pred]
+		seen[pred]++
+		if f.nthEdgeFacts(pred, phi.Block(), occurrence) != nil &&
+			f.guards[edge] == nil &&
+			isNilConst(stripConversions(edge)) {
+			return guards.withoutBesides()
+		}
+	}
+	return guards
+}
+
+// markedPhiGuard returns a Phi's guards as its edges' guards give them,
+// sentinel marks included.
+func (f *flow) markedPhiGuard(phi *ssa.Phi) guardSet {
 	edges := make(map[int]guardSet)
 	var shared guardSet
 	sharedByAll := true
@@ -2939,7 +2959,10 @@ func (f *flow) joinPhiOver(phi *ssa.Phi, feasible []bool) Value {
 			// `err = ErrFull` on a path that leaves the value nil, is nil
 			// only when that guard fails.
 			if guards != nil && f.someGuardFailsOn(expected, edgeFacts) {
+				// The nil arrives beside the failing guard, not as the
+				// declaring call's result, so no sentinel mark holds.
 				guarded = true
+				guards = guards.withoutBesides()
 				state.State, state.Guards = NilWithError, guards
 			} else {
 				mayNil = true

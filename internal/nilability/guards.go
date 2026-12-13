@@ -63,6 +63,23 @@ func (s guardSet) union(other guardSet) (guardSet, bool) {
 	return joined.normalize()
 }
 
+// withoutBesides returns the set with no sentinel marks.
+func (s guardSet) withoutBesides() guardSet {
+	if !slices.ContainsFunc(
+		s,
+		func(literal guardLiteral) bool {
+			return literal.besides != ""
+		},
+	) {
+		return s
+	}
+	stripped := slices.Clone(s)
+	for index := range stripped {
+		stripped[index].besides = ""
+	}
+	return stripped
+}
+
 // intersectSentinels returns the sentinels two comma-separated sorted
 // lists share.
 func intersectSentinels(left, right string) string {
