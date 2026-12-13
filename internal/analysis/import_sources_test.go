@@ -7,6 +7,7 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
+	"runtime"
 	"sort"
 	"strings"
 	"sync"
@@ -99,7 +100,7 @@ func importSourcesSeen(
 		Tests: true,
 		Overlay: overlay,
 	}
-	intSize := int64(8)
+	intSize := types.SizesFor("gc", runtime.GOARCH).Sizeof(types.Typ[types.Int])
 	if goarch != "" {
 		options.Env = append(os.Environ(), "CGO_ENABLED=0")
 		options.GOOS, options.GOARCH, intSize = "linux", goarch, 4

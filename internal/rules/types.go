@@ -1973,7 +1973,7 @@ func (c *TypesContext) WithImportResolution(
 // ResolveImport returns the package an import path written in the source
 // of the loaded package from refers to. Only types-tier rules that
 // declare ReadsImportSource receive it; it reports false for any other
-// rule and for an import the load did not list.
+// rule and for an import the load did not list or could not resolve.
 func (c *TypesContext) ResolveImport(from, path string) (ImportedPackage, bool) {
 	if c == nil || c.resolveImport == nil {
 		return ImportedPackage{}, false
