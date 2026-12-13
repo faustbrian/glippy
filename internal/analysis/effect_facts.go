@@ -104,10 +104,10 @@ type nativeEffectFacts struct {
 	// nilability. It describes how they were solved, not what they say, so
 	// neither the digest nor a clone carries it.
 	nilabilityPrograms int
-	// variants, when a target matrix collects them, records what this
-	// target derives for the functions of build-variant files. Neither
-	// the digest nor a clone carries it.
-	variants *VariantFacts
+	// perTarget marks facts of one target of a configured matrix, whose
+	// runs are tagged with the target, so build-variant facts hold for
+	// every caller and are not withheld (ADR 0017).
+	perTarget bool
 }
 
 func newNativeEffectFacts() *nativeEffectFacts {
@@ -150,6 +150,7 @@ func cloneNativeEffectFacts(facts *nativeEffectFacts) *nativeEffectFacts {
 	}
 	// Read only after loading, so the clone shares it.
 	result.layerNilability = facts.layerNilability
+	result.perTarget = facts.perTarget
 	for identity := range facts.noReturns {
 		result.noReturns[identity] = struct{}{}
 	}
@@ -453,9 +454,6 @@ func (f *nativeEffectFacts) HTTPBodyEffect(function *types.Func, index int) rule
 // addHTTPBodies exports known body effects, keeping one only when every
 // package variant of its function agrees.
 func (f *nativeEffectFacts) addHTTPBodies(analysis *httpBodyAnalysis) {
-	if f.variants != nil {
-		f.variants.observeHTTPBodies(analysis)
-	}
 	aggregated := make(map[string]map[int]rules.HTTPBodyEffect)
 	for function, definition := range analysis.definitions {
 		identity := stableFunctionIdentity(function)
@@ -642,17 +640,6 @@ func (f *nativeEffectFacts) addNoReturns(analysis *noReturnAnalysis) {
 		return
 	}
 	analysis.resolve()
-	if f.variants != nil {
-		analysis.resolveWithheld()
-		for function, definition := range analysis.definitions {
-			if definition.variant {
-				f.variants.observeNoReturn(function, definition)
-			}
-		}
-		for function, definition := range analysis.withheld {
-			f.variants.observeNoReturn(function, definition)
-		}
-	}
 	testingSkips := make(map[string]bool)
 	testingFailures := make(map[string]bool)
 	for function, definition := range analysis.definitions {
@@ -697,9 +684,6 @@ func (f *nativeEffectFacts) addNoReturns(analysis *noReturnAnalysis) {
 func (f *nativeEffectFacts) addParameterEffects(analysis *parameterEffectAnalysis) {
 	if f == nil || analysis == nil {
 		return
-	}
-	if f.variants != nil {
-		f.variants.observeParameterEffects(analysis)
 	}
 	for function, definition := range analysis.definitions {
 		identity := stableFunctionIdentity(function)
@@ -951,9 +935,6 @@ func (f *nativeEffectFacts) addCleanupManagedResults(analysis *managedResultAnal
 // addHTTPResponseResults exports owned response results, keeping a result
 // only when every package variant of its function proves it.
 func (f *nativeEffectFacts) addHTTPResponseResults(analysis *httpResponseResultAnalysis) {
-	if f.variants != nil {
-		f.variants.observeHTTPResponseResults(analysis)
-	}
 	aggregated := make(map[string]map[int]struct{})
 	for _, definition := range analysis.definitions {
 		identity := stableFunctionIdentity(definition.function)
@@ -1011,6 +992,9 @@ func (f *nativeEffectFacts) digest() cache.Digest {
 	var version [8]byte
 	binary.BigEndian.PutUint64(version[:], nativeEffectFactSchemaVersion)
 	_, _ = digest.Write(version[:])
+	if f != nil && f.perTarget {
+		_, _ = digest.Write([]byte("per-target"))
+	}
 	identities := make([]string, 0)
 	if f != nil {
 		identities = make([]string, 0, len(f.noReturns))
@@ -1467,9 +1451,7 @@ func loadNativeEffectFacts(
 	rootSources PackageSourceSet,
 ) (*nativeEffectFacts, error) {
 	facts := newNativeEffectFacts()
-	if options.CollectVariantFacts {
-		facts.variants = newVariantFacts()
-	}
+	facts.perTarget = options.ConfiguredTarget
 	resolved, err := contracts.Resolve(options.Contracts, effectTypePackages(roots))
 	if err != nil {
 		return nil, fmt.Errorf("resolve project semantic contracts: %w", err)
@@ -1554,7 +1536,6 @@ func loadNativeEffectFacts(
 		layerOptions.LoadEffectFacts = false
 		layerOptions.LoadPurityFacts = false
 		layerOptions.LoadNilabilityFacts = false
-		layerOptions.CollectVariantFacts = false
 		loaded, err := LoadPackages(ctx, layerOptions)
 		if err != nil {
 			return nil, fmt.Errorf("load native effect inputs: %w", err)
@@ -1565,9 +1546,6 @@ func loadNativeEffectFacts(
 				"native effect graph exceeds %d-package limit",
 				maximumPackages,
 			)
-		}
-		if facts.variants != nil {
-			facts.variants.noteSources(loaded.Sources)
 		}
 		for _, path := range loaded.Sources.Paths() {
 			if _, found := loadedSources[path]; found {
@@ -1838,9 +1816,6 @@ func addEffectLayer(
 	purity bool,
 	nilabilityPackages []*packages.Package,
 ) error {
-	if facts.variants != nil {
-		facts.variants.noteLayer(layer)
-	}
 	analysis := newNoReturnAnalysis(ctx, layer, facts)
 	analysis.buildAll()
 	if err := ctx.Err(); err != nil {

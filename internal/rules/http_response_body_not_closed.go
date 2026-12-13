@@ -44,6 +44,9 @@ func (httpResponseBodyNotClosedRule) Metadata() Metadata {
 		Requirement: RequireControlFlow,
 		RequiresEffectFacts: true,
 		Categories: []Category{CategoryCorrectness, CategorySafety, CategorySuspicious},
+		TargetMatrix: TargetMatrixMerge{
+			UnionSafe: "each target that reports it has a real leak there, though its fix may need to be platform-specific",
+		},
 		KnownLimitations: []string{
 			"Taking the value's address, as in cleanup(&value) or p := &value, hands it off, without checking what the holder of the pointer does, except as a formatting argument.",
 			"Responses are recognized from net/http Get, Head, Post, and PostForm functions, Client.Do, Get, Head, Post, and PostForm methods, the RoundTrip method of *http.Transport, and statically resolved functions and methods whose owned-response fact holds, bound by an assignment or by any specification of a local var declaration, including declarations with several specifications. Parallel multi-expression assignments such as a, b := f(), g() remain conservative, and a response assigned to a parameter, named result or package variable is handed on.",

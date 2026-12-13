@@ -52,7 +52,11 @@ func RenderRuleText(registry *rules.Registry, ruleID string) ([]byte, bool) {
 	}
 	fmt.Fprintf(&output, "type-error packages: %s\n", typeErrorPolicy)
 	fmt.Fprintf(&output, "categories: %s\n", joinCategories(metadata.Categories))
-	fmt.Fprintf(&output, "target matrix: %s\n", explainTargetMatrix(metadata.TargetMatrix))
+	fmt.Fprintf(
+		&output,
+		"target matrix: %s\n",
+		explainTargetMatrix(metadata.EffectiveTargetMatrix()),
+	)
 	if metadata.Deprecation != nil {
 		fmt.Fprintf(
 			&output,
@@ -172,6 +176,9 @@ func explainTargetMatrix(merge rules.TargetMatrixMerge) string {
 	result := TargetMatrixMergeName(merge)
 	if len(merge.PackageMessageKeys) != 0 {
 		result += " (per package: " + strings.Join(merge.PackageMessageKeys, ", ") + ")"
+	}
+	if len(merge.UnionMessageKeys) != 0 {
+		result += " (union: " + strings.Join(merge.UnionMessageKeys, ", ") + ")"
 	}
 	return result
 }
