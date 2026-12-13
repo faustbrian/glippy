@@ -99,6 +99,7 @@ func TestPartialPatternsFallBackWhereALoadOfSomeRootsCouldDiffer(t *testing.T) {
 		rules.NewUnreachableCodeRule(),
 		rules.NewMissingEnumSwitchCaseRule(),
 		rules.NewDeprecatedIdentifierUseRule(),
+		rules.NewBroadInterfaceParameterRule(),
 	)
 	if err != nil {
 		t.Fatal(err)
@@ -199,7 +200,7 @@ func TestPartialPatternsFallBackWhereALoadOfSomeRootsCouldDiffer(t *testing.T) {
 				func(s *state) {
 					s.options.Contracts = set
 				},
-				false,
+				true,
 			},
 			{
 				"a root outside any module",
@@ -249,19 +250,26 @@ func TestPartialPatternsFallBackWhereALoadOfSomeRootsCouldDiffer(t *testing.T) {
 				func(s *state) {
 					s.options.LoadDependencySyntax = true
 				},
-				false,
+				true,
 			},
 			{
-				"a rule that reads import source",
+				"a rule that reads import source, tested invariant",
 				func(s *state) {
 					s.selection = selected("missing-enum-switch-case")
 				},
-				false,
+				true,
 			},
 			{
-				"a rule that reads dependency syntax",
+				"a rule that reads dependency syntax, tested invariant",
 				func(s *state) {
 					s.selection = selected("deprecated-identifier-use")
+				},
+				true,
+			},
+			{
+				"a rule that reads import source, not tested invariant",
+				func(s *state) {
+					s.selection = selected("broad-interface-parameter")
 				},
 				false,
 			},

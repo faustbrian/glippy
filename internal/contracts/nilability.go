@@ -80,6 +80,27 @@ func ValidateNilability(declaration Function, function *types.Func) error {
 func normalizeNilability(function *Function, raw NilabilityDeclaration, source Source) error {
 	function.WritesNothing = raw.WritesNothing
 	var err error
+	function.NonNilBeside, err = normalizeNonNilBeside(raw.NonNilBeside, source)
+	if err != nil {
+		return err
+	}
+	// A result nil whenever its error is non-nil cannot also be non-nil
+	// beside a sentinel, which is a non-nil error.
+	for _, relation := range function.NilError {
+		for _, beside := range function.NonNilBeside {
+			if beside.Result == relation.Value &&
+				beside.Error == relation.Error &&
+				relation.WhenErrorNonNil == NilStateNil {
+				return sourceError(
+					source,
+					"result %d is nil beside every non-nil error %d, so it cannot be non-nil beside %q",
+					beside.Result,
+					beside.Error,
+					beside.Sentinel,
+				)
+			}
+		}
+	}
 	function.NilResults, err = normalizeNilResults(raw.NilResults, source)
 	if err != nil {
 		return err
@@ -400,6 +421,35 @@ func validateNilabilitySignature(contract Function, signature *types.Signature) 
 			)
 		}
 		return params.At(index).Type(), nil
+	}
+	errorType := types.Universe.Lookup("error").Type()
+	for _, relation := range contract.NonNilBeside {
+		if relation.Result >= results.Len() || relation.Error >= results.Len() {
+			return sourceError(
+				contract.Source,
+				"function symbol %q non-nil-beside result indexes %d and %d exceed %d results",
+				contract.Symbol,
+				relation.Result,
+				relation.Error,
+				results.Len(),
+			)
+		}
+		if !nilabilityCapable(results.At(relation.Result).Type()) {
+			return sourceError(
+				contract.Source,
+				"function symbol %q result index %d is not nil-capable",
+				contract.Symbol,
+				relation.Result,
+			)
+		}
+		if !types.AssignableTo(results.At(relation.Error).Type(), errorType) {
+			return sourceError(
+				contract.Source,
+				"function symbol %q non-nil-beside index %d is not an error",
+				contract.Symbol,
+				relation.Error,
+			)
+		}
 	}
 	for _, result := range contract.NilResults {
 		if result.Result >= results.Len() {
@@ -752,6 +802,97 @@ func usesVersion5(function Function) bool {
 		}
 	}
 	return false
+}
+
+// normalizeNonNilBeside validates non-nil-beside relations and orders them
+// by result and sentinel.
+func normalizeNonNilBeside(
+	input []NonNilBesideDeclaration,
+	source Source,
+) ([]SentinelRelation, error) {
+	if len(input) == 0 {
+		return nil, nil
+	}
+	if len(input) > MaxIndices {
+		return nil, sourceError(
+			source,
+			"non-nil-beside contains more than %d entries",
+			MaxIndices,
+		)
+	}
+	result := make([]SentinelRelation, len(input))
+	for index, raw := range input {
+		if raw.Result < 0 || raw.Error < 0 || raw.Result == raw.Error {
+			return nil, sourceError(
+				source,
+				"non-nil-beside needs distinct result and error indexes, got %d and %d",
+				raw.Result,
+				raw.Error,
+			)
+		}
+		if !validSymbol(raw.Sentinel) {
+			return nil, sourceError(
+				source,
+				"invalid non-nil-beside sentinel %q",
+				raw.Sentinel,
+			)
+		}
+		result[index] = SentinelRelation{
+			Result: raw.Result,
+			Error: raw.Error,
+			Sentinel: raw.Sentinel,
+		}
+	}
+	sort.Slice(
+		result,
+		func(left, right int) bool {
+			if result[left].Result != result[right].Result {
+				return result[left].Result < result[right].Result
+			}
+			if result[left].Error != result[right].Error {
+				return result[left].Error < result[right].Error
+			}
+			return result[left].Sentinel < result[right].Sentinel
+		},
+	)
+	for index := 1; index < len(result); index++ {
+		if result[index] == result[index - 1] {
+			return nil, sourceError(
+				source,
+				"duplicate non-nil-beside relation for result %d and %q",
+				result[index].Result,
+				result[index].Sentinel,
+			)
+		}
+	}
+	return result, nil
+}
+
+// appendNonNilBeside extends the canonical identity with non-nil-beside
+// relations. A snapshot without them keeps the identity it had before they
+// existed.
+func appendNonNilBeside(encoded []byte, functions []Function) []byte {
+	declaring := make([]Function, 0)
+	for _, function := range functions {
+		if len(function.NonNilBeside) != 0 {
+			declaring = append(declaring, function)
+		}
+	}
+	if len(declaring) == 0 {
+		return encoded
+	}
+	encoded = append(encoded, "non-nil-beside-v1"...)
+	encoded = binary.AppendUvarint(encoded, uint64(len(declaring)))
+	for _, function := range declaring {
+		encoded = appendString(encoded, function.Symbol)
+		encoded = binary.AppendUvarint(encoded, uint64(len(function.NonNilBeside)))
+		for _, relation := range function.NonNilBeside {
+			encoded = binary.AppendUvarint(encoded, uint64(relation.Result))
+			encoded = binary.AppendUvarint(encoded, uint64(relation.Error))
+			encoded = appendString(encoded, relation.Sentinel)
+		}
+	}
+	return encoded
 }
 
 func cloneNilability(function *Function) {

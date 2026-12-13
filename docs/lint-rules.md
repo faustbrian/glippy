@@ -1673,8 +1673,6 @@ None.
 - A replace or exclude directive does not change whether a module is required.
 - Only the go.mod file of a main module that owns an analyzed package is checked; go.work files are
   not.
-- glippy lsp checks every open go.mod file as its module's go.mod, including one that glippy check
-  would not reach.
 - Diagnostics offer no fixes.
 
 ### Example: Require the shared telemetry module
@@ -1744,8 +1742,6 @@ None.
 - A replace directive does not change which module a requirement names.
 - Only the go.mod file of a main module that owns an analyzed package is checked; go.work files are
   not.
-- glippy lsp checks every open go.mod file as its module's go.mod, including one that glippy check
-  would not reach.
 - Diagnostics offer no fixes.
 
 ### Example: Drop the requirement of a denied module
@@ -18201,10 +18197,11 @@ recognize Deprecated: paragraphs.
 
 Go recognizes a deprecation only in a doc comment paragraph that begins with Deprecated: and a
 space. pkgsite then marks the identifier deprecated, and Staticcheck SA1019 and gopls warn at every
-use. A notice spelled deprecated: or DEPRECATED:, written Deprecated, with a comma, misspelled as
-Depreacted:, placed inside another paragraph, or written as prose such as This function is
-deprecated or Deprecated! Use X tells a reader but no tool, so callers are never warned. The rule
-reports the first such line of a doc comment, as gocritic's deprecatedComment check does.
+use. A notice spelled deprecated: or DEPRECATED:, written Deprecated, with a comma, separated from
+its text by a tab, misspelled as Depreacted:, placed inside another paragraph, or written as prose
+such as This function is deprecated or Deprecated! Use X tells a reader but no tool, so callers are
+never warned. The rule reports the first such line of a doc comment, as gocritic's deprecatedComment
+check does.
 
 - Default severity: `warn`
 - Presets: `suspicious`
@@ -18231,16 +18228,21 @@ None.
 - Only doc comments of the package clause, package-level declarations, type and value
   specifications, and struct fields and interface methods are inspected; local declarations inside
   function bodies are not.
-- A line is checked only at its start, including a wrapped line of a sentence, for gocritic's
-  prefixes: a case or comma variant of Deprecated:, one of its thirteen misspellings, such as
-  Depreacted: or Deprcated:, and the prose openings this type is deprecated, this function is
-  deprecated, [[deprecated]], note: deprecated, deprecated in, and deprecated use with an optional
-  period or exclamation mark. Prose elsewhere in a line is not reported.
+- A line is checked only at its start, including a wrapped line of a sentence, for Deprecated:
+  followed by a tab in any case, and for gocritic's prefixes: a case or comma variant of
+  Deprecated:, one of its thirteen misspellings, such as Depreacted: or Deprcated:, and the prose
+  openings this type is deprecated, this function is deprecated, [[deprecated]], note: deprecated,
+  deprecated in, and deprecated use with an optional period or exclamation mark. Prose elsewhere in
+  a line is not reported, and neither is Deprecated: followed by a space and then a tab, which tools
+  recognize.
 - Unlike gocritic, lines in code blocks and the wrapped lines of a recognized notice are skipped, a
   dropped directive line neither starts nor ends a paragraph, so a notice right after a blank line
   and a directive still starts one, block comments and the doc comments of the package clause and of
   struct fields outside type declarations are checked, import specifications are not, and the comma
   variant is matched in any case where it starts a paragraph.
+- A marker followed only by a tab, with no text, is not reported here: an exactly-cased Deprecated:
+  is left to empty-deprecation-notice, and a lower-case deprecated: followed only by a tab is
+  reported by neither rule.
 - No fix is offered because the notice's wording is a maintainer decision.
 
 ### Example: Start the notice with Deprecated:
@@ -21721,18 +21723,18 @@ at run time.
 Follows where a value may be nil: a nil literal, a map read, a failed type assertion, a result used
 after its error was discarded or not checked, or a function whose summary says it may return nil. It
 reports the operation that panics when the value is nil: a dereference, a field access, a method
-call through an interface or a value-receiver method called through a pointer, a call of a function
-value, a write into a map, closing a channel, an argument to a parameter that the callee
-dereferences, or a collection whose elements may be nil passed to a parameter whose elements the
-callee dereferences without checking them. Elements of slices, arrays, maps and channels are
-followed: a nil stored into a collection makes reads of its elements may-nil within the function, a
-returned collection carries that to its callers, and a package-level collection joins what the
-package stores into it. Each finding explains the steps from where the nil comes from to where it
-panics. When the only nil comes from an error or ok result discarded with _ in the same function,
-the finding stands whatever invariant the code relies on and asks for that invariant: if the call,
-map read or assertion cannot fail, suppress the finding with the reason. Function summaries cross
-packages, and library models and project contracts declare what the summaries cannot infer. A
-dereference of a value proven nil is left to the nilness rule.
+call through an interface or, through a pointer, a value-receiver method or a method promoted from
+an embedded field, a call of a function value, a write into a map, closing a channel, an argument to
+a parameter that the callee dereferences, or a collection whose elements may be nil passed to a
+parameter whose elements the callee dereferences without checking them. Elements of slices, arrays,
+maps and channels are followed: a nil stored into a collection makes reads of its elements may-nil
+within the function, a returned collection carries that to its callers, and a package-level
+collection joins what the package stores into it. Each finding explains the steps from where the nil
+comes from to where it panics. When the only nil comes from an error or ok result discarded with _
+in the same function, the finding stands whatever invariant the code relies on and asks for that
+invariant: if the call, map read or assertion cannot fail, suppress the finding with the reason.
+Function summaries cross packages, and library models and project contracts declare what the
+summaries cannot infer. A dereference of a value proven nil is left to the nilness rule.
 
 - Default severity: `warn`
 - Presets: `nursery`
@@ -21799,8 +21801,9 @@ None.
 - Functions over 20,000 SSA instructions, and call-graph components that do not settle in 64 passes,
   are not analyzed, and the other functions of such a component keep summaries made without package
   variable states.
-- A dereference the compiler inserts with no position of its own, other than a value-receiver method
-  call or method value through a pointer and a range over a function, is not reported.
+- A dereference the compiler inserts with no position of its own, other than a value-receiver or
+  promoted method call or method value through a pointer and a range over a function, is not
+  reported.
 - A dereference that nilness reports as proven nil is left to nilness, so nil-flow alone does not
   report it.
 - Generated files and packages with type errors are excluded.
@@ -24495,17 +24498,21 @@ None.
   only under a json tag, where encoding/json writes an integer key as its number; a key type with
   MarshalText, AppendText, MarshalJSON or MarshalJSONTo on the type or its pointer is not reported,
   because encoding/json/v2 writes it as text. The v1 API ignores MarshalJSON, MarshalJSONTo and a
-  pointer MarshalText on keys and still writes those as numbers, which is a missed case. Keys under
-  the other tags, whose encoders treat them differently, and types nested inside other named types
-  are not followed.
+  pointer MarshalText or AppendText on keys, and in a build with GOEXPERIMENT=nojsonv2 also
+  AppendText on keys, and still writes those as numbers, which is a missed case. Keys under the
+  other tags, whose encoders treat them differently, and types nested inside other named types are
+  not followed.
 - The enum type must be declared in the field's own module, and its declaring package must be in the
   load with its syntax; enums from other modules are not checked.
 - A type is an iota enum when at least two of its constants are declared in its own package and at
   least one takes its value from an expression that uses iota, including implicit repetition of such
   a specification.
-- A type with a method that changes how the tag's encoder writes it, such as MarshalJSON or
-  MarshalText for json, or Value for db, is not reported for that tag. The methods are matched by
-  name, on the type or its pointer.
+- A type with a method that changes how the tag's encoder writes it, such as MarshalJSON,
+  MarshalJSONTo, MarshalText or AppendText for json, or Value for db, is not reported for that tag.
+  The methods are matched by name, on the type or its pointer. The v1 json API honors a pointer
+  method only when the field is addressable, so a struct marshaled by value still writes such a
+  field as its number, and the legacy v1 encoder in a build with GOEXPERIMENT=nojsonv2 ignores
+  AppendText and MarshalJSONTo; both are missed cases.
 - A tag whose value for the key is exactly "-" excludes the field from that encoder and is not
   reported; "-," names the field "-" and is reported. Test files are not checked.
 - No fix is offered: whether to freeze the current numbers or switch to names depends on what is

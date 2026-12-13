@@ -160,6 +160,9 @@ func runPackageAnalysisWithOverlay(
 		// Editor runs reload incrementally with unsaved buffers, which a
 		// whole-run key would only miss on.
 		WholeRun: len(overlay) == 0 && runOptions.PackageSession == nil,
+		// A run that misses the whole-run cache loads only the roots a
+		// change reached when nothing they report depends on the others.
+		PartialRoots: true,
 	}
 	result, runErr := analysis.RunPackages(ctx, registry, runOptions, loadOptions)
 	var pruneErr error
