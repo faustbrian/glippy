@@ -1711,6 +1711,13 @@ func (f *flow) define(value ssa.Value, current *facts) Value {
 			return state
 		}
 		if state, fromResult := f.resultFieldState(value, current); fromResult {
+			// A callee that says nothing about the field leaves its
+			// declaration to apply (DEVELOP-7093).
+			if state.State == Unknown {
+				if declared, found := f.declaredFieldRead(value); found {
+					return declared
+				}
+			}
 			return state
 		}
 		if state, fromValue := f.valueFieldState(value, value, current); fromValue {
@@ -1753,8 +1760,15 @@ func (f *flow) define(value ssa.Value, current *facts) Value {
 		if root, read := f.deepRead(value); read {
 			return f.deepState(root, value, current)
 		}
+		if state, declared := f.declaredFieldRead(value); declared {
+			return state
+		}
 	case *ssa.Field:
 		if state, fromValue := f.valueFieldState(value, value, current); fromValue {
+			return state
+		}
+		if state, declared := f.declaredField(fieldOf(value.X.Type(), value.Field), value);
+			declared {
 			return state
 		}
 	case *ssa.Index:
@@ -1793,6 +1807,69 @@ func (f *flow) define(value ssa.Value, current *facts) Value {
 		return f.lookup(value.X, current)
 	}
 	return Value{State: Unknown}
+}
+
+// declaredField is the state a read of a struct field has when a project
+// contract declares the field nilable or non-nil and nothing in the
+// function says more (DEVELOP-7093).
+func (f *flow) declaredField(field *types.Var, read ssa.Value) (Value, bool) {
+	declarer, declares := f.resolver.(fieldDeclarer)
+	if !declares || field == nil {
+		return Value{}, false
+	}
+	state, declared := declarer.DeclaredField(field)
+	if !declared {
+		return Value{}, false
+	}
+	if state != MayNil {
+		return Value{State: state}, true
+	}
+	return Value{State: MayNil}.withOrigin(Origin{Kind: DeclaredField, Pos: read.Pos()}), true
+}
+
+// declaredFieldRead is declaredField for a load of a struct field through
+// a pointer.
+func (f *flow) declaredFieldRead(load *ssa.UnOp) (Value, bool) {
+	address, isField := load.X.(*ssa.FieldAddr)
+	if !isField || load.Op != token.MUL {
+		return Value{}, false
+	}
+	return f.declaredField(fieldOf(address.X.Type(), address.Field), load)
+}
+
+// declaredFieldStore returns the value a store puts into a struct field a
+// project contract declares non-nil, or nil for any other instruction.
+func (f *flow) declaredFieldStore(instruction ssa.Instruction) ssa.Value {
+	store, isStore := instruction.(*ssa.Store)
+	if !isStore {
+		return nil
+	}
+	address, isField := store.Addr.(*ssa.FieldAddr)
+	if !isField {
+		return nil
+	}
+	declarer, declares := f.resolver.(fieldDeclarer)
+	if !declares {
+		return nil
+	}
+	if state, declared := declarer.DeclaredField(fieldOf(address.X.Type(), address.Field));
+		declared && state == NonNil {
+		return store.Val
+	}
+	return nil
+}
+
+// fieldOf returns field index of the struct a value of type t is, or
+// points to.
+func fieldOf(t types.Type, index int) *types.Var {
+	if pointer, isPointer := t.Underlying().(*types.Pointer); isPointer {
+		t = pointer.Elem()
+	}
+	structure, isStruct := t.Underlying().(*types.Struct)
+	if !isStruct || index < 0 || index >= structure.NumFields() {
+		return nil
+	}
+	return structure.Field(index)
 }
 
 // reachingValue is a value that may reach a read, with the store that
@@ -2026,7 +2103,81 @@ func (f *flow) callResult(call *ssa.Call, index int, current *facts) Value {
 		Reason: result.Reason,
 		Pos: call.Pos(),
 	}
-	return f.instantiate(call, result, origin, current)
+	state := f.instantiate(call, result, origin, current)
+	if state.State == NilWithError {
+		state.Guards = withBesides(call, index, callee.Summary.Besides, state.Guards)
+	}
+	return state
+}
+
+// withBesides marks each guard of a call's nil-with-error result with the
+// sentinel errors it is not nil beside, so the guard passes for it where
+// the error is known to be one of them (DEVELOP-7123). The value's state
+// and its guard set, as callGuard gives it, carry the same marks, so a
+// merge compares them alike.
+func withBesides(call *ssa.Call, index int, besides []Beside, guards guardSet) guardSet {
+	if len(besides) == 0 {
+		return guards
+	}
+	guards = slices.Clone(guards)
+	for _, beside := range besides {
+		if beside.Result != index {
+			continue
+		}
+		guard := extractOf(call, beside.Error)
+		for position := range guards {
+			if guards[position].value == guard && !guards[position].inverted {
+				guards[position].besides = unionSentinels(
+					guards[position].besides,
+					beside.Sentinel,
+				)
+			}
+		}
+	}
+	return guards
+}
+
+// sentinelCompared returns the error a condition finds to be a package
+// variable of error type, and that variable as package/path.Name: the
+// first argument of `errors.Is(err, Sentinel)` or the other operand of
+// `err == Sentinel`.
+func sentinelCompared(cond ssa.Value) (ssa.Value, string) {
+	sentinel := func(value ssa.Value) string {
+		load, isLoad := stripConversions(value).(*ssa.UnOp)
+		if !isLoad || load.Op != token.MUL {
+			return ""
+		}
+		global, isGlobal := load.X.(*ssa.Global)
+		if !isGlobal || global.Pkg == nil {
+			return ""
+		}
+		return global.Pkg.Pkg.Path() + "." + global.Name()
+	}
+	switch cond := cond.(type) {
+	case *ssa.Call:
+		callee := cond.Call.StaticCallee()
+		if callee == nil ||
+			callee.Pkg == nil ||
+			callee.Pkg.Pkg.Path() != "errors" ||
+			callee.Name() != "Is" ||
+			len(cond.Call.Args) != 2 {
+			return nil, ""
+		}
+		if name := sentinel(cond.Call.Args[1]); name != "" {
+			return stripConversions(cond.Call.Args[0]), name
+		}
+	case *ssa.BinOp:
+		if cond.Op != token.EQL && cond.Op != token.NEQ {
+			return nil, ""
+		}
+		if name := sentinel(cond.Y); name != "" {
+			return stripConversions(cond.X), name
+		}
+		if name := sentinel(cond.X); name != "" {
+			return stripConversions(cond.Y), name
+		}
+	}
+	return nil, ""
 }
 
 // instantiate gives a callee's result summary, or a shape entry of one,
@@ -2270,7 +2421,7 @@ func (f *flow) callGuard(call *ssa.Call, index int) guardSet {
 		if !kept {
 			return nil
 		}
-		return guards
+		return withBesides(call, index, callee.Summary.Besides, guards)
 	case ResultFromParams:
 		var shared guardSet
 		for _, param := range paramIndexes(result.Params) {
@@ -2328,6 +2479,17 @@ func conditionPos(cond ssa.Value) token.Pos {
 
 // refineCondition applies what the branch on cond being truth teaches.
 func (f *flow) refineCondition(cond ssa.Value, truth bool, current *facts, pos token.Pos) {
+	// An error found to be a sentinel passes the guards of the values not
+	// nil beside it (DEVELOP-7123).
+	if err, sentinel := sentinelCompared(cond); err != nil {
+		holds := truth
+		if binary, isBinary := cond.(*ssa.BinOp); isBinary && binary.Op == token.NEQ {
+			holds = !truth
+		}
+		if holds {
+			current.isSentinel(err, sentinel)
+		}
+	}
 	switch cond := cond.(type) {
 	case *ssa.BinOp:
 		if cond.Op != token.EQL && cond.Op != token.NEQ {
@@ -2713,6 +2875,26 @@ func commaOkGuard(extract *ssa.Extract) ssa.Value {
 // A Phi with no guarded edge may still be guarded by an error Phi beside its
 // nil operands.
 func (f *flow) phiGuard(phi *ssa.Phi) guardSet {
+	guards := f.markedPhiGuard(phi)
+	// A sentinel mark holds only for the declaring call's own result: a
+	// nil that reaches the merge another way is nil beside any error.
+	seen := make(map[*ssa.BasicBlock]int)
+	for index, edge := range phi.Edges {
+		pred := phi.Block().Preds[index]
+		occurrence := seen[pred]
+		seen[pred]++
+		if f.nthEdgeFacts(pred, phi.Block(), occurrence) != nil &&
+			f.guards[edge] == nil &&
+			isNilConst(stripConversions(edge)) {
+			return guards.withoutBesides()
+		}
+	}
+	return guards
+}
+
+// markedPhiGuard returns a Phi's guards as its edges' guards give them,
+// sentinel marks included.
+func (f *flow) markedPhiGuard(phi *ssa.Phi) guardSet {
 	edges := make(map[int]guardSet)
 	var shared guardSet
 	sharedByAll := true
@@ -2854,7 +3036,10 @@ func (f *flow) joinPhiOver(phi *ssa.Phi, feasible []bool) Value {
 			// `err = ErrFull` on a path that leaves the value nil, is nil
 			// only when that guard fails.
 			if guards != nil && f.someGuardFailsOn(expected, edgeFacts) {
+				// The nil arrives beside the failing guard, not as the
+				// declaring call's result, so no sentinel mark holds.
 				guarded = true
+				guards = guards.withoutBesides()
 				state.State, state.Guards = NilWithError, guards
 			} else {
 				mayNil = true
@@ -3210,7 +3395,13 @@ func (f *flow) lookupAt(value ssa.Value, use ssa.Instruction, current *facts) Va
 
 // correlatedLookup is lookup that, for a Phi still nilable where current
 // holds, tries the correlated join. The Phi must be defined before the
-// point where current holds on every path to it.
+// point where current holds on every path to it. A correlated join that
+// is not nilable answers. One that may be nil answers only where the
+// plain state may be nil too, since its edges' facts can drop origins,
+// such as the miss of a read whose ok passed after the merge
+// (DEVELOP-7417). Otherwise the plain state stays: the correlated join
+// takes raw operands, so it would lose the error a failing-guard join
+// is nil with, and it does not change a finding's kind.
 func (f *flow) correlatedLookup(value ssa.Value, current *facts) Value {
 	result := f.lookup(value, current)
 	phi, isPhi := value.(*ssa.Phi)
@@ -3222,7 +3413,8 @@ func (f *flow) correlatedLookup(value ssa.Value, current *facts) Value {
 		return result
 	}
 	if joined, correlated := f.correlatedJoin(phi, current); correlated {
-		if state := current.apply(value, joined); !state.Nilable() {
+		if state := current.apply(value, joined);
+			!state.Nilable() || state.State == MayNil && result.State == MayNil {
 			return state
 		}
 	}

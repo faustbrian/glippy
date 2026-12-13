@@ -65,6 +65,10 @@ type nativeEffectFacts struct {
 	// or takes the address of, as main setting a library's default; their
 	// recorded state does not apply (DEVELOP-7150).
 	foreignWrittenGlobals map[string]bool
+	// rootGlobalWrites lists, sorted, the identities of other packages'
+	// variables that the roots wrote when the summaries were solved, so a
+	// session can tell when a root's edit changes them (DEVELOP-7387).
+	rootGlobalWrites []string
 	// contracts and models are the declarations that take precedence over
 	// inferred nilability summaries.
 	contracts contracts.Resolved
@@ -218,6 +222,7 @@ func cloneNativeEffectFacts(facts *nativeEffectFacts) *nativeEffectFacts {
 	for identity := range facts.foreignWrittenGlobals {
 		result.foreignWrittenGlobals[identity] = true
 	}
+	result.rootGlobalWrites = slices.Clone(facts.rootGlobalWrites)
 	for types_, forTest := range facts.testVariants {
 		result.testVariants[types_] = forTest
 	}
@@ -1530,6 +1535,36 @@ func loadNativeEffectFacts(
 		layers = append(layers, loaded.Packages)
 		current = localEffectImports(loaded.Packages, prefixes, seen)
 	}
+	if err := solveNativeEffectLayers(
+		ctx,
+		options,
+		goVersion,
+		roots,
+		rootSources,
+		prefixes,
+		layers,
+		facts,
+	);
+		err != nil {
+		return nil, err
+	}
+	return facts, nil
+}
+
+// solveNativeEffectLayers binds each layer's contracts and models, records
+// which layers the facts came from, and solves the layers' facts in height
+// order, as a cold load does; a package session's rebuild after a
+// dependency edit solves its fresh packages the same way.
+func solveNativeEffectLayers(
+	ctx context.Context,
+	options PackageLoadOptions,
+	goVersion string,
+	roots []*packages.Package,
+	rootSources PackageSourceSet,
+	prefixes []string,
+	layers [][]*packages.Package,
+	facts *nativeEffectFacts,
+) error {
 	// The roots' types reach only what their imports' export data names, so
 	// a package that only an effect layer's source uses, such as a
 	// third-party logger behind a local wrapper that is not inlined, is
@@ -1542,12 +1577,12 @@ func loadNativeEffectFacts(
 			effectTypePackages(layer),
 		)
 		if err != nil {
-			return nil, fmt.Errorf("resolve project semantic contracts: %w", err)
+			return fmt.Errorf("resolve project semantic contracts: %w", err)
 		}
 		facts.addContracts(layerContracts)
 		layerModels, err := resolveNilabilityModelsFor(goVersion, layer)
 		if err != nil {
-			return nil, err
+			return err
 		}
 		facts.addModelNoReturns(layerModels, layerContracts)
 		// The layer solver reads declared nilability through the same
@@ -1575,22 +1610,19 @@ func loadNativeEffectFacts(
 	groups := effectHeightGroups(groupRoots, layers)
 	var solveNilability map[*packages.Package]bool
 	if options.LoadNilabilityFacts {
+		var err error
 		solveNilability, err = nilabilityLayerPackages(groupRoots, rootSources, layers)
 		if err != nil {
-			return nil, err
+			return err
 		}
 		facts.layerNilability = make(map[string]bool)
 	}
 	if options.LoadNilabilityFacts {
-		// Every loaded writer of another package's variable is known
-		// before any reader is solved, whatever layer it is in
-		// (DEVELOP-7150).
-		scanned := slices.Clone(roots)
+		var loaded []*packages.Package
 		for _, layer := range layers {
-			scanned = append(scanned, layer...)
+			loaded = append(loaded, layer...)
 		}
-		facts.noteTestVariants(scanned)
-		facts.noteForeignGlobalWrites(scanned)
+		facts.noteNilabilityWriters(roots, loaded, prefixes)
 	}
 	for _, group := range groups {
 		var nilabilityGroup []*packages.Package
@@ -1608,10 +1640,10 @@ func loadNativeEffectFacts(
 			nilabilityGroup,
 		);
 			err != nil {
-			return nil, err
+			return err
 		}
 	}
-	return facts, nil
+	return nil
 }
 
 // nilabilityLayerPackages selects the packages whose nilability the effect

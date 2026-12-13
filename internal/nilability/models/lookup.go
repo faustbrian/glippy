@@ -55,6 +55,9 @@ type Declared struct {
 	Returns bool
 	Results map[int]Result
 	Params map[int]Param
+	// Besides lists results not nil beside a named sentinel error, which
+	// only project contracts declare (DEVELOP-7123).
+	Besides []contracts.SentinelRelation
 }
 
 // Result returns the declared entry of one result.
@@ -72,7 +75,11 @@ func (d Declared) Param(index int) (Param, bool) {
 
 // Empty reports whether neither source declares anything.
 func (d Declared) Empty() bool {
-	return !d.NoReturn && !d.WritesNothing && len(d.Results) == 0 && len(d.Params) == 0
+	return !d.NoReturn &&
+		!d.WritesNothing &&
+		len(d.Results) == 0 &&
+		len(d.Params) == 0 &&
+		len(d.Besides) == 0
 }
 
 // Lookup returns what the project contracts and library models declare
@@ -103,6 +110,7 @@ func (d *Declared) add(function contracts.Function, origin Origin) {
 		d.NoReturn, d.NoReturnOrigin = true, origin
 	}
 	d.WritesNothing = d.WritesNothing || function.WritesNothing
+	d.Besides = append(d.Besides, function.NonNilBeside...)
 	results := map[int]Result{}
 	for _, relation := range function.NilError {
 		result := results[relation.Value]

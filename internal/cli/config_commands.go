@@ -349,6 +349,9 @@ func renderEffectiveConfiguration(
 		root = "unset"
 	}
 	fmt.Fprintf(&output, "project root: %s\n", root)
+	if policyRoot := selection.PolicyRoot(); policyRoot != selection.Root {
+		fmt.Fprintf(&output, "policy root: %s\n", policyRoot)
+	}
 	if selection.Path == "" {
 		output.WriteString("configuration: built-in defaults\n")
 	} else {
@@ -739,7 +742,7 @@ func effectiveConfigurationForInput(
 			err,
 		)
 	}
-	root := selection.Root
+	root := selection.PolicyRoot()
 	if root == "" && selection.Path != "" {
 		root = filepath.Dir(selection.Path)
 	}
@@ -823,7 +826,7 @@ func baselineDescription(
 	if policy.Path == "" {
 		return "unset"
 	}
-	root := selection.Root
+	root := selection.PolicyRoot()
 	if root == "" {
 		absoluteInput, err := filepath.Abs(inputPath)
 		if err != nil {
