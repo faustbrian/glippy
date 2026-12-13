@@ -228,16 +228,21 @@ func (f *flow) stateContribution(ret *ssa.Return, index int, state Value, curren
 		if !fits {
 			continue
 		}
-		// A callee's result returned beside its own ok keeps what the
-		// callee's summary says: one that may be nil even where ok is true
-		// stays MayNil, as `return inner()` of a function that returns
-		// nil, nil, true does.
+		// A callee's result, or one of its shape entries, returned beside
+		// the callee's own ok keeps what its state says: one that may be
+		// nil even where ok is true stays MayNil, as `return inner()` of a
+		// function that returns nil, nil, true does (DEVELOP-7440).
 		// Only a bool guard: a nil beside an error the function cannot
 		// see keeps the convention that the error is non-nil, as a callee
 		// returning nil, errors.Join(cause, ...) for a non-nil cause has.
-		if isBoolean(ret.Results[guard].Type()) &&
+		// Only without a parameter origin: a guarded result that is
+		// may-nil here only through an argument, as a recursive
+		// passthrough of its own parameter is, keeps its guard and that
+		// parameter below.
+		if state.State == MayNil &&
+			state.kinds & (1 << Parameter) == 0 &&
+			isBoolean(ret.Results[guard].Type()) &&
 			sameCallResults(ret.Results[index], ret.Results[guard]) &&
-			f.calleeResultMayNil(ret.Results[index]) &&
 			!f.guardKnownFailing(ret.Results[guard], current) {
 			continue
 		}
@@ -454,26 +459,6 @@ func sameCallResults(value, guard ssa.Value) bool {
 func (f *flow) guardKnownFailing(guard ssa.Value, current *facts) bool {
 	truth, known := current.boolValue(guard)
 	return known && !truth
-}
-
-// calleeResultMayNil reports whether value is a call's result that the
-// callee's summary says may be nil whatever its other results are. The
-// summary, not the value's state at the return, decides: a branch that
-// checked the call's error refines the value without changing what the
-// callee returns.
-func (f *flow) calleeResultMayNil(value ssa.Value) bool {
-	extract, isExtract := stripConversions(value).(*ssa.Extract)
-	if !isExtract {
-		return false
-	}
-	call, isCall := extract.Tuple.(*ssa.Call)
-	if !isCall {
-		return false
-	}
-	callee, known := f.resolver.Resolve(&call.Call)
-	return known &&
-		extract.Index < len(callee.Summary.Results) &&
-		callee.Summary.Results[extract.Index].State == ResultMayNil
 }
 
 // invertedOn reports whether a nil-with-error state is nil where the

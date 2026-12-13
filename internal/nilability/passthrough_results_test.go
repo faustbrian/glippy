@@ -438,3 +438,147 @@ func reportedFieldMutualChecked() int {
 		}
 	}
 }
+
+func TestPassthroughKeepsShapeEntryMayNil(t *testing.T) {
+	solved, pkg := solveTest(
+		t,
+		`
+var dummy, other bool
+type S struct{ F *int }
+func fieldNilOnBoth() (*S, bool) {
+	if dummy {
+		return &S{}, true
+	}
+	if other {
+		return &S{}, false
+	}
+	return &S{F: new(int)}, true
+}
+func fieldNilOnTrue() (*S, bool) {
+	if dummy {
+		return &S{}, true
+	}
+	return &S{F: new(int)}, false
+}
+func fieldNilOnFalse() (*S, bool) {
+	if dummy {
+		return &S{F: new(int)}, true
+	}
+	return &S{}, false
+}
+func passFieldNilOnBoth() (*S, bool) { return fieldNilOnBoth() }
+func passFieldNilOnTrue() (*S, bool) { return fieldNilOnTrue() }
+func passFieldNilOnFalse() (*S, bool) { return fieldNilOnFalse() }
+func reportedDirect() int {
+	if s, ok := fieldNilOnBoth(); ok {
+		return *s.F
+	}
+	return 0
+}
+func reportedThroughPassthrough() int {
+	if s, ok := passFieldNilOnBoth(); ok {
+		return *s.F
+	}
+	return 0
+}
+func reportedThroughPassthroughChecked() int {
+	if s, ok := passFieldNilOnBoth(); !ok {
+		return *s.F
+	}
+	return 0
+}
+func fieldMutualA(n int) (*S, bool) {
+	if n == 0 {
+		return fieldNilOnBoth()
+	}
+	return fieldMutualB(n - 1)
+}
+func fieldMutualB(n int) (*S, bool) { return fieldMutualA(n) }
+func nilOrParam(y *int, i int) (*int, bool) {
+	switch i {
+	case 1:
+		return nil, false
+	case 2:
+		return y, true
+	}
+	return nilOrParam(y, i - 1)
+}
+func silentParamPassthrough(i int) int {
+	if v, ok := nilOrParam(&i, i); ok {
+		return *v
+	}
+	return 0
+}
+func reportedFieldMutual() int {
+	if s, ok := fieldMutualB(1); ok {
+		return *s.F
+	}
+	return 0
+}
+`,
+		Config{},
+	)
+	field := FieldPath{Len: 1}
+	entryOf := func(name string) (Result, bool) {
+		summary := summaryOf(t, solved, pkg, name)
+		if len(summary.Shapes) == 0 {
+			return Result{}, false
+		}
+		return summary.Shapes[0].entry(field)
+	}
+	// A field nil whether ok is true or false stays may-nil through a
+	// passthrough and a cycle of them.
+	for _, name := range
+		[]string{"fieldNilOnBoth", "passFieldNilOnBoth", "fieldMutualA", "fieldMutualB"} {
+		if entry, found := entryOf(name); !found || entry.State != ResultMayNil {
+			t.Errorf("%s field F = %+v (found %v), want may-nil", name, entry, found)
+		}
+	}
+	// The guarded polarities stay as they are.
+	for _, check := range
+		[]struct {
+			name string
+			inverted uint64
+		}{
+			{name: "passFieldNilOnTrue", inverted: 1 << 1},
+			{name: "passFieldNilOnFalse", inverted: 0},
+		} {
+		if entry, found := entryOf(check.name);
+			!found ||
+				entry.State != ResultNilWithError ||
+				entry.Guards != 1 << 1 ||
+				entry.Inverted != check.inverted {
+			t.Errorf(
+				"%s field F = %+v (found %v), want nil-with-error on g2 inverted %b",
+				check.name,
+				entry,
+				found,
+				check.inverted,
+			)
+		}
+	}
+	// A guarded result that a parameter may also make nil is may-nil at
+	// its own recursive passthrough only through that parameter, so it
+	// keeps its guard and the parameter rather than becoming may-nil.
+	if result := summaryOf(t, solved, pkg, "nilOrParam").Results[0];
+		result.State != ResultNilWithError ||
+			result.Guards != 1 << 1 ||
+			result.Inverted != 0 ||
+			result.Params != 1 << 1 {
+		t.Errorf("nilOrParam result 0 = %+v, want nil-with-error on g2 from y", result)
+	}
+	if sinks := Analyze(pkg.Func("silentParamPassthrough"), solved).Sinks(); len(sinks) != 0 {
+		t.Errorf("silentParamPassthrough: %v, want none", sinkLabels(sinks))
+	}
+	for _, name := range
+		[]string{
+			"reportedDirect",
+			"reportedThroughPassthrough",
+			"reportedThroughPassthroughChecked",
+			"reportedFieldMutual",
+		} {
+		if sinks := Analyze(pkg.Func(name), solved).Sinks(); len(sinks) != 1 {
+			t.Errorf("%s: %v, want one finding", name, sinkLabels(sinks))
+		}
+	}
+}
