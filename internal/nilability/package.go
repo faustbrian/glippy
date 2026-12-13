@@ -46,7 +46,7 @@ func (d Declared) apply(base Summary) Summary {
 		FalseOnlyIf: base.FalseOnlyIf,
 		NilErrorOnlyIf: append(base.NilErrorOnlyIf, d.NilErrorOnlyIf...),
 		AssumesOnlyIf: append(base.AssumesOnlyIf, d.AssumesOnlyIf...),
-		Besides: mergeBesides(base.Besides, d.Besides),
+		Besides: mergeBesides(d.Besides, base.Besides),
 	}
 	if base.Shapes != nil {
 		summary.Shapes = append([]Shape(nil), base.Shapes...)

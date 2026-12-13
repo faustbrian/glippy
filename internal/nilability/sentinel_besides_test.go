@@ -1,6 +1,7 @@
 package nilability
 
 import (
+	"fmt"
 	"slices"
 	"strings"
 	"testing"
@@ -204,6 +205,36 @@ func rejectedValue(current *T) (*T, error) {
 
 var ErrOpaque error = rejected{}
 
+var ErrPointed = errors.New("pointed")
+var target = &ErrPointed
+var ErrRewritten = errors.New("rewritten")
+var ErrReinit = errors.New("reinit")
+
+func rewrite() { ErrRewritten = ErrCorrupt }
+
+func init() { ErrReinit = ErrCorrupt }
+
+func pointed(current *T) (*T, error) {
+	if current == nil {
+		return nil, ErrCorrupt
+	}
+	return current, ErrPointed
+}
+
+func rewritten(current *T) (*T, error) {
+	if current == nil {
+		return nil, ErrCorrupt
+	}
+	return current, ErrRewritten
+}
+
+func reinit(current *T) (*T, error) {
+	if current == nil {
+		return nil, ErrCorrupt
+	}
+	return current, ErrReinit
+}
+
 func mutate(current *T) (*T, error) {
 	if current == nil {
 		return nil, ErrCorrupt
@@ -251,7 +282,17 @@ func silentCaller(current *T) int {
 	if got := summaryOf(t, solved, pkg, "mutate").Besides; !slices.Equal(got, want) {
 		t.Errorf("mutate besides = %v, want %v", got, want)
 	}
-	for _, name := range []string{"spoiled", "unknown", "wrapped", "aliased", "rejectedValue"} {
+	for _, name := range
+		[]string{
+			"spoiled",
+			"unknown",
+			"wrapped",
+			"aliased",
+			"rejectedValue",
+			"pointed",
+			"rewritten",
+			"reinit",
+		} {
 		if got := summaryOf(t, solved, pkg, name).Besides; len(got) != 0 {
 			t.Errorf("%s besides = %v, want none", name, got)
 		}
@@ -286,5 +327,36 @@ func silentCaller(current *T) int {
 	}
 	if _, err := invalid.MarshalBinary(); err == nil {
 		t.Error("a sentinel holding the list separator was accepted")
+	}
+}
+
+// TestInferredSentinelBesidesBound checks that a function with more
+// sentinel relations than a fact holds keeps the first ones rather than
+// failing its package (DEVELOP-7123).
+func TestInferredSentinelBesidesBound(t *testing.T) {
+	var body strings.Builder
+	body.WriteString("var choice int\n")
+	for index := range maxFactBesides + 1 {
+		fmt.Fprintf(&body, "var Err%d = errors.New(\"%d\")\n", index, index)
+	}
+	body.WriteString(
+		"func many(current *T) (*T, error) {\n\tif current == nil {\n\t\treturn nil, nil\n\t}\n\tswitch choice {\n",
+	)
+	for index := range maxFactBesides + 1 {
+		fmt.Fprintf(&body, "\tcase %d:\n\t\treturn current, Err%d\n", index, index)
+	}
+	body.WriteString("\t}\n\treturn current, nil\n}\n")
+	pkg := buildTestPackage(
+		t,
+		strings.Replace(testPrelude, "package p\n", "package p\n\nimport \"errors\"\n", 1) +
+			body.String(),
+	)
+	solved := NewPackage(pkg, Config{})
+	summary := summaryOf(t, solved, pkg, "many")
+	if len(summary.Besides) != maxFactBesides {
+		t.Fatalf("many has %d relations, want %d", len(summary.Besides), maxFactBesides)
+	}
+	if _, err := NewFact(summary); err != nil {
+		t.Errorf("NewFact: %v", err)
 	}
 }

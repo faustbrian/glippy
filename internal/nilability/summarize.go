@@ -648,7 +648,15 @@ func distinctSentinels(pkg *ssa.Package, functions []*ssa.Function) map[*ssa.Glo
 	for _, function := range functions {
 		for _, block := range function.Blocks {
 			for _, instruction := range block.Instrs {
+				if _, isDebug := instruction.(*ssa.DebugRef); isDebug {
+					continue
+				}
 				if store, isStore := instruction.(*ssa.Store); isStore {
+					// Storing a variable's address lets other code write it.
+					if stored, isGlobal := store.Val.(*ssa.Global);
+						isGlobal && stored.Pkg == pkg {
+						spoiled[stored] = true
+					}
 					global, isGlobal := store.Addr.(*ssa.Global)
 					if isGlobal && global.Pkg == pkg {
 						if fresh[global] ||
@@ -663,7 +671,8 @@ func distinctSentinels(pkg *ssa.Package, functions []*ssa.Function) map[*ssa.Glo
 					isLoad && load.Op == token.MUL {
 					continue
 				}
-				for _, operand := range instruction.Operands(operands[:0]) {
+				operands = instruction.Operands(operands[:0])
+				for _, operand := range operands {
 					if global, isGlobal := (*operand).(*ssa.Global);
 						isGlobal && global.Pkg == pkg {
 						spoiled[global] = true
@@ -697,6 +706,12 @@ func initializedByErrorsNew(function *ssa.Function, store *ssa.Store) bool {
 
 // observe records one return's contribution to result index.
 func (b *besideInference) observe(ret *ssa.Return, index int, contribution Result) {
+	// A result still at Bottom, as from a call into the function's own
+	// recursive component, says nothing yet; the solver intersects the
+	// relations of every pass, so a later pass that sees it rules them out.
+	if contribution.State == ResultBottom {
+		return
+	}
 	for _, errorIndex := range b.errors {
 		if errorIndex == index || !nilCapable(ret.Results[index].Type()) {
 			continue
@@ -745,7 +760,9 @@ func (b *besideInference) besides() []Beside {
 		}
 	}
 	slices.SortFunc(found, compareBesides)
-	return found
+	// Dropping a relation only drops a suppression, so a list past what a
+	// fact holds is cut rather than failing the package.
+	return found[:min(len(found), maxFactBesides)]
 }
 
 // sentinelOf returns the package variable a returned error loads directly,

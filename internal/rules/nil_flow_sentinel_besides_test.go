@@ -110,6 +110,14 @@ func Peeked(current *state.State) int {
 	return next.N
 }
 
+func CarelessPeek(current *state.State) int {
+	next, err := state.Peek(current)
+	if err != nil && !errors.Is(err, state.ErrCorrupt) {
+		return 0
+	}
+	return next.N /* careless peek */
+}
+
 func Careless(current *state.State) int {
 	next, err := state.Mutate(current, 1)
 	if err != nil && !errors.Is(err, state.ErrCorrupt) {
@@ -192,7 +200,10 @@ non-nil-beside = [{ result = 0, error = 1, sentinel = "example.com/m/state.ErrRe
 			}
 		}
 		slices.Sort(reported)
-		want := []string{"return next.N /* careless */"}
+		want := []string{
+			"return next.N /* careless */",
+			"return next.N /* careless peek */",
+		}
 		if !slices.Equal(reported, want) {
 			t.Errorf("%v: diagnostics on %q, want %q", patterns, reported, want)
 		}
