@@ -3,6 +3,8 @@ package analysis_test
 import (
 	"context"
 	"go/ast"
+	"go/types"
+	"os"
 	"path/filepath"
 	"reflect"
 	"sort"
@@ -39,6 +41,7 @@ func TestRunTypesGivesImportSourcesToRulesThatReadThem(t *testing.T) {
 		[]struct {
 			pattern string
 			overlay map[string][]byte
+			goarch string
 			want map[string]string
 		}{
 			{
@@ -57,13 +60,19 @@ func TestRunTypesGivesImportSourcesToRulesThatReadThem(t *testing.T) {
 				overlay: map[string][]byte{p: []byte(overlaid)},
 				want: map[string]string{"example.com/m/q": "p.go: P is overlaid."},
 			},
+			{
+				pattern: "./q",
+				goarch: "386",
+				want: map[string]string{"example.com/m/q": "p.go: P is on disk."},
+			},
 		} {
-		got := importSourcesSeen(t, root, test.pattern, test.overlay)
+		got := importSourcesSeen(t, root, test.pattern, test.overlay, test.goarch)
 		if !reflect.DeepEqual(got, test.want) {
 			t.Errorf(
-				"%s with overlay %t: sources = %q, want %q",
+				"%s with overlay %t on %q: sources = %q, want %q",
 				test.pattern,
 				test.overlay != nil,
+				test.goarch,
 				got,
 				test.want,
 			)
@@ -73,23 +82,29 @@ func TestRunTypesGivesImportSourcesToRulesThatReadThem(t *testing.T) {
 
 // importSourcesSeen runs a rule that reads example.com/m/p's sources and one
 // that does not, and renders what the reader saw by analyzed package: the
-// file names, then p.go's doc comment.
+// file names, then p.go's doc comment. A goarch loads for linux on that
+// architecture. The reader also requires the analyzed package's import of
+// p to resolve to p and the target's int size.
 func importSourcesSeen(
 	t *testing.T,
 	root, pattern string,
 	overlay map[string][]byte,
+	goarch string,
 ) map[string]string {
 	t.Helper()
-	loaded, err := analysis.LoadPackages(
-		context.Background(),
-		analysis.PackageLoadOptions{
-			Dir: root,
-			Patterns: []string{pattern},
-			Requirement: rules.RequireTypes,
-			Tests: true,
-			Overlay: overlay,
-		},
-	)
+	options := analysis.PackageLoadOptions{
+		Dir: root,
+		Patterns: []string{pattern},
+		Requirement: rules.RequireTypes,
+		Tests: true,
+		Overlay: overlay,
+	}
+	intSize := int64(8)
+	if goarch != "" {
+		options.Env = append(os.Environ(), "CGO_ENABLED=0")
+		options.GOOS, options.GOARCH, intSize = "linux", goarch, 4
+	}
+	loaded, err := analysis.LoadPackages(context.Background(), options)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -105,19 +120,21 @@ func importSourcesSeen(
 				return nil, err
 			}
 			want := rules.ImportedPackage{Path: "example.com/m/p", Name: "p"}
-			if imported, bound := ctx.ResolveImport(
-				"example.com/m/q",
+			imported, bound := ctx.ResolveImport(
+				ctx.Package().Path(),
 				"example.com/m/p",
-			);
-				ctx.PackageID() == "example.com/m/q" &&
-					(!bound || imported != want) ||
-					ctx.Sizes() == nil {
+			)
+			if !bound ||
+				imported != want ||
+				ctx.Sizes() == nil ||
+				ctx.Sizes().Sizeof(types.Typ[types.Int]) != intSize {
 				t.Errorf(
-					"%s: ResolveImport = %v, %t, sizes %v",
+					"%s: ResolveImport = %v, %t, sizes %v, want int size %d",
 					ctx.PackageID(),
 					imported,
 					bound,
 					ctx.Sizes(),
+					intSize,
 				)
 			}
 			names := make([]string, 0, len(sources))

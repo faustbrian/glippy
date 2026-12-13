@@ -210,7 +210,9 @@ type Metadata struct {
 	// its findings for a package depend on whether its imports were
 	// type-checked from source, or that reads imported packages' source
 	// text through TypesContext.ImportSources, which the types tier gives
-	// only to such a rule. A run that would load only some roots loads
+	// only to such a rule, together with TypesContext.ResolveImport, which
+	// binds an import path in that source to its package, and
+	// TypesContext.Sizes, the analysis target's type sizes. A run that would load only some roots loads
 	// every root while such a rule is selected, unless the rule is tested to
 	// report the same in a partial load.
 	ReadsImportSource bool
