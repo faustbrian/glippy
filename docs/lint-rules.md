@@ -24493,9 +24493,12 @@ None.
 - A type is an iota enum when at least two of its constants are declared in its own package and at
   least one takes its value from an expression that uses iota, including implicit repetition of such
   a specification.
-- A type with a method that changes how the tag's encoder writes it, such as MarshalJSON or
-  MarshalText for json, or Value for db, is not reported for that tag. The methods are matched by
-  name, on the type or its pointer.
+- A type with a method that changes how the tag's encoder writes it, such as MarshalJSON,
+  MarshalJSONTo, MarshalText or AppendText for json, or Value for db, is not reported for that tag.
+  The methods are matched by name, on the type or its pointer. The v1 json API honors a pointer
+  method only when the field is addressable, so a struct marshaled by value still writes such a
+  field as its number, and a build with GOEXPERIMENT=nojsonv2 ignores AppendText; both are missed
+  cases.
 - A tag whose value for the key is exactly "-" excludes the field from that encoder and is not
   reported; "-," names the field "-" and is reported. Test files are not checked.
 - No fix is offered: whether to freeze the current numbers or switch to names depends on what is
