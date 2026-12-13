@@ -648,3 +648,91 @@ assignments or declarations, or not checking that values and names line
 up, not treating a pointer method as taking the address, accepting a
 value receiver, a selection that is not a method, a value that does not
 hold the sink, or the sink itself.
+
+## 2026-12-13: Package-Level Sinks Aliased Elsewhere
+
+DEVELOP-7443 reported that `map-order-hash` searched only the outermost
+function that holds the loop for an address of the sink. A package-level
+buffer can be aliased outside that function:
+
+```go
+var buf bytes.Buffer
+
+var w = &buf
+
+func build(m map[string]string) [32]byte {
+	for k := range m {
+		buf.WriteString(k)
+	}
+	normalize()
+	return sha256.Sum256(buf.Bytes())
+}
+```
+
+`normalize` can reset `buf` through `w` before the digest, and the same
+holds for `w = &buf` in any other function of the package. When the
+sink's root is a package-level variable, every file of the package is
+now searched for its address, or that of a value that holds it, such as
+`&held` for the sink `held.log`, in package-level initializers and in
+every function, with the same writer exemption as before:
+`fmt.Fprint(&buf, ...)` only appends. If any is found, the loop is not
+reported. A local variable can only be aliased in its own function, so
+for a local sink only the outermost function is searched, as before.
+
+A package-level buffer can also be reset by name, with no address at
+all:
+
+```go
+func normalize() {
+	buf.Reset()
+	writeSorted(&buf, m)
+}
+```
+
+Every top-level declaration of the package that mentions the sink's
+root is therefore also searched for a `Reset` or `Truncate(0)` of the
+sink, or an assignment to the sink, or to a value that holds it such as
+`whole = state{}` for the sink `whole.log`, of a value not built from
+it. A function that only appends, as in `buf.WriteString(...)` or
+`x = append(x, ...)`, is not a reset. The outermost function that holds
+the loop is skipped, because the search after the loop already follows
+its resets in order, so a `Reset` before the loop does not hide the
+report. Whether the loop's function calls the resetting function is not
+checked: any reset elsewhere drops the candidate, which trades a
+possible missed report for no false one.
+
+The address search is the one DEVELOP-7437 extended, so a method with a
+pointer receiver on a value that holds the sink, such as
+`method.rebuild()` for the sink `method.log`, in any function of the
+package also drops the candidate.
+
+The declarations that mention each package-level variable are indexed
+once per package and shared by every candidate in it, so the package is
+walked once rather than once per candidate. A variable of another
+package can be aliased or reset in that package, which is not searched.
+
+### Fixtures
+
+Near misses: a package-level `var w = &shared`, `pointer = &later` in a
+function in another file, `_ = &held` in another file for the sink
+`held.log`, `cleared.Reset()` in another function, an assignment of
+`bytes.Buffer{}` to `replaced` in another function, and an assignment of
+`state{}` to `whole` there for the sink `whole.log`, and
+`method.rebuild()` in another function for the sink `method.log`.
+Positives: a package-level buffer whose address is taken only as the
+writer of `fmt.Fprint` in another file, a buffer and a `[]byte` that
+another function only appends to, a package-level buffer reset before
+the loop in the loop's own function, and a local buffer whose name
+another function's local `&local` shares.
+
+Each guard was reverted or narrowed in turn, and the fixtures failed
+every time: not searching the package, searching only the first file or
+all but the first, not searching for addresses or for resets, dropping
+`Reset`, dropping assignments, accepting only assignments to the sink
+itself, counting assignments built from the sink, searching the loop's
+own function for resets, indexing objects that are not variables, and
+indexing only one variable per declaration. Two guards only save work
+and do not fail a fixture: indexing only package-level variables, since
+a local appears only in its own function, which the search already
+covers, and listing each declaration once per variable, since a repeat
+only repeats the same search.

@@ -19036,24 +19036,31 @@ None.
   the loop, or that takes the address of the buffer or of a value that holds it anywhere other than
   as the writer of those write functions, as in w := &buf before the loop, is not reported, because
   the goto can rerun a reset the search does not follow and the pointer can reset it under another
-  name. When a goto jumps back to a label after the loop and the span from the label to the goto
-  holds the digest, the whole span is searched for resets, because the goto can run them before the
-  digest runs again. A sort in place of the sink, or of a slice that shares its backing array, after
-  the loop ends the search: slices.Sort, SortFunc or SortStableFunc, also with explicit type
-  arguments, or sort.Slice, SliceStable, Sort, Stable, Strings, Ints or Float64s, applied to the
-  sink, a slice of it, buf.Bytes(), a conversion of one, such as byteOrder(b), sort.Reverse of one,
-  or a variable assigned one after the loop. A sort of only part of the buffer ends the search too,
-  although the rest keeps the iteration order. A sort of a copy, such as slices.Clone(b), is not a
-  reset, and a sort in the loop body is not followed. A variable assigned a view before the loop
-  counts only where the search passes its assignment before the sort, as it does when it searches
-  the whole body of an enclosing loop or a deferred function literal; elsewhere a sort of it is not
-  followed and the digest is still reported. Any other call that takes the buffer by value, a []byte
-  or buf.Bytes() is not treated as a reset, although it can rewrite the contents in place through
-  the shared backing array, so such a digest is still reported. A method with a pointer receiver on
-  a value that holds the sink, such as h.rebuild() for the sink h.log, takes the address of that
-  value, so a function that calls one anywhere is not reported, as for &h; a method with a value
-  receiver, and a method of the sink itself other than Reset or Truncate(0), are not treated as a
-  reset. Flows through other functions, fields, channels or later copies are not followed.
+  name. For a package-level buffer, or a field of one, every top-level declaration of the package
+  that mentions it is searched too, in every file: an address of it or of a value that holds it, in
+  a package-level initializer such as var w = &buf or in any function, or a Reset, a Truncate(0) or
+  an assignment of a value not built from it to the buffer or to a value that holds it, in any
+  function other than the outermost one that holds the loop, drops the candidate, whether or not the
+  loop's function calls that function. A variable of another package that its own package aliases or
+  resets is still reported. When a goto jumps back to a label after the loop and the span from the
+  label to the goto holds the digest, the whole span is searched for resets, because the goto can
+  run them before the digest runs again. A sort in place of the sink, or of a slice that shares its
+  backing array, after the loop ends the search: slices.Sort, SortFunc or SortStableFunc, also with
+  explicit type arguments, or sort.Slice, SliceStable, Sort, Stable, Strings, Ints or Float64s,
+  applied to the sink, a slice of it, buf.Bytes(), a conversion of one, such as byteOrder(b),
+  sort.Reverse of one, or a variable assigned one after the loop. A sort of only part of the buffer
+  ends the search too, although the rest keeps the iteration order. A sort of a copy, such as
+  slices.Clone(b), is not a reset, and a sort in the loop body is not followed. A variable assigned
+  a view before the loop counts only where the search passes its assignment before the sort, as it
+  does when it searches the whole body of an enclosing loop or a deferred function literal;
+  elsewhere a sort of it is not followed and the digest is still reported. Any other call that takes
+  the buffer by value, a []byte or buf.Bytes() is not treated as a reset, although it can rewrite
+  the contents in place through the shared backing array, so such a digest is still reported. A
+  method with a pointer receiver on a value that holds the sink, such as h.rebuild() for the sink
+  h.log, takes the address of that value, so a function that calls one anywhere is not reported, as
+  for &h; a method with a value receiver, and a method of the sink itself other than Reset or
+  Truncate(0), are not treated as a reset. Flows through other functions, fields, channels or later
+  copies are not followed.
 - A map range is a range over a value whose type is a map, or over maps.All, maps.Keys or
   maps.Values of one. A range over a type parameter whose type set holds only maps is not
   recognized.
