@@ -18,11 +18,11 @@ import (
 // targets' records into the facts every target agrees on.
 type VariantFacts struct {
 	functions map[string]*variantFunction
-	// packages holds the ID of every package the target analyzed, so a
-	// function missing from functions is known not to be defined there
-	// only when every package that defines it elsewhere is listed. IDs,
-	// unlike paths, tell a package from its test variant.
-	packages map[string]bool
+	// packages holds, by path, every package the target analyzed and
+	// whether it analyzed the package's test variants too, so a function
+	// missing from functions is known not to be defined there only when
+	// its package was analyzed as completely as where it is defined.
+	packages map[string]variantPackage
 }
 
 // variantFunction records one variant function: the identity its target
@@ -30,10 +30,17 @@ type VariantFacts struct {
 // and cgo, and the facts of each analysis that observed it.
 type variantFunction struct {
 	identity string
-	// packageIDs holds the IDs of the packages that define the function.
-	packageIDs map[string]bool
+	packagePath string
+	// testOnly marks a function that only test variants define, which
+	// a target loaded without tests would not see.
+	testOnly bool
 	eligible bool
 	families map[variantFamily]map[variantAtom]struct{}
+}
+
+// variantPackage records how a target loaded one package path.
+type variantPackage struct {
+	tests bool
 }
 
 // variantFamily names the analysis an atom comes from. Each analysis
@@ -72,7 +79,7 @@ type variantAtom struct {
 func newVariantFacts() *VariantFacts {
 	return &VariantFacts{
 		functions: make(map[string]*variantFunction),
-		packages: make(map[string]bool),
+		packages: make(map[string]variantPackage),
 	}
 }
 
@@ -107,7 +114,7 @@ func intersectVariantFacts(targets []*VariantFacts) *VariantFacts {
 			existing.eligible = existing.eligible &&
 				function.eligible &&
 				existing.identity == function.identity
-			maps.Copy(existing.packageIDs, function.packageIDs)
+			existing.testOnly = existing.testOnly || function.testOnly
 			for family, atoms := range existing.families {
 				observed := function.families[family]
 				maps.DeleteFunc(
@@ -124,22 +131,20 @@ func intersectVariantFacts(targets []*VariantFacts) *VariantFacts {
 		merged.packages = maps.Clone(targets[0].packages)
 	}
 	for _, target := range targets {
-		maps.DeleteFunc(
-			merged.packages,
-			func(path string, _ bool) bool {
-				return !target.packages[path]
-			},
-		)
+		for path, loaded := range merged.packages {
+			other, found := target.packages[path]
+			if !found {
+				delete(merged.packages, path)
+				continue
+			}
+			merged.packages[path] = variantPackage{tests: loaded.tests && other.tests}
+		}
 	}
 	maps.DeleteFunc(
 		merged.functions,
 		func(_ string, function *variantFunction) bool {
-			for id := range function.packageIDs {
-				if !merged.packages[id] {
-					return true
-				}
-			}
-			return !function.eligible
+			loaded, found := merged.packages[function.packagePath]
+			return !function.eligible || !found || function.testOnly && !loaded.tests
 		},
 	)
 	return merged
@@ -148,7 +153,8 @@ func intersectVariantFacts(targets []*VariantFacts) *VariantFacts {
 func (f *variantFunction) clone() *variantFunction {
 	cloned := &variantFunction{
 		identity: f.identity,
-		packageIDs: maps.Clone(f.packageIDs),
+		packagePath: f.packagePath,
+		testOnly: f.testOnly,
 		eligible: f.eligible,
 		families: make(map[variantFamily]map[variantAtom]struct{}, len(f.families)),
 	}
@@ -166,7 +172,10 @@ func (v *VariantFacts) noteLayer(packages_ []*packages.Package) {
 		if pkg == nil || pkg.TypesInfo == nil {
 			continue
 		}
-		v.packages[pkg.ID] = true
+		test := pkg.ForTest != ""
+		v.packages[pkg.PkgPath] = variantPackage{
+			tests: v.packages[pkg.PkgPath].tests || test,
+		}
 		for _, file := range pkg.Syntax {
 			variant, known := sourceVariant(pkg, file)
 			if known && variant == "" {
@@ -180,24 +189,25 @@ func (v *VariantFacts) noteLayer(packages_ []*packages.Package) {
 				}
 				if object, _ := pkg.TypesInfo.Defs[function.Name].(*types.Func);
 					object != nil {
-					v.note(pkg.ID, object, eligible)
+					v.note(test, object, eligible)
 				}
 			}
 		}
 	}
 }
 
-func (v *VariantFacts) note(packageID string, function *types.Func, eligible bool) {
+func (v *VariantFacts) note(test bool, function *types.Func, eligible bool) {
 	key := variantFunctionKey(function)
 	identity := stableFunctionIdentity(function)
 	if existing := v.functions[key]; existing != nil {
 		existing.eligible = existing.eligible && eligible && existing.identity == identity
-		existing.packageIDs[packageID] = true
+		existing.testOnly = existing.testOnly && test
 		return
 	}
 	v.functions[key] = &variantFunction{
 		identity: identity,
-		packageIDs: map[string]bool{packageID: true},
+		packagePath: function.Pkg().Path(),
+		testOnly: test,
 		eligible: eligible,
 		families: make(map[variantFamily]map[variantAtom]struct{}),
 	}
