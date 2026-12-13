@@ -22,11 +22,11 @@ import (
 func TestMainModuleFilesListsEachMainGoModOnce(t *testing.T) {
 	t.Parallel()
 
-	owned := func(module *packages.Module) ownedPackageSource {
-		return ownedPackageSource{package_: &packages.Package{Module: module}}
+	owned := func(module *packages.Module) *packages.Package {
+		return &packages.Package{Module: module}
 	}
 	paths := mainModuleFiles(
-		[]ownedPackageSource{
+		[]*packages.Package{
 			owned(&packages.Module{Main: true, GoMod: "/work/b/go.mod"}),
 			owned(nil),
 			owned(&packages.Module{GoMod: "/cache/dependency/go.mod"}),

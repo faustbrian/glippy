@@ -2292,3 +2292,147 @@ func decodeFrames(t *testing.T, input []byte) []map[string]any {
 		result = append(result, message)
 	}
 }
+
+type workspaceFoldersBackend struct {
+	testBackend
+	folders chan []string
+}
+
+func (b *workspaceFoldersBackend) SetWorkspaceFolders(folders []string) {
+	b.folders <- folders
+}
+
+// TestServeHandsWorkspaceFoldersToBackend covers the local folders the server
+// passes on: the folder list wins over the root URI, the root URI stands in
+// for a missing list, neither means no folder, a folder without a local file
+// URI is skipped, and a folder change replaces the folders.
+func TestServeHandsWorkspaceFoldersToBackend(t *testing.T) {
+	t.Parallel()
+
+	folder := func(uri string) map[string]any {
+		return map[string]any{"uri": uri, "name": uri}
+	}
+	tests := []struct {
+		name string
+		params map[string]any
+		change any
+		want []string
+		wantErr string
+	}{
+		{name: "no folder", params: map[string]any{"rootUri": nil}, want: []string{}},
+		{
+			name: "root URI",
+			params: map[string]any{"rootUri": "file:///project"},
+			want: []string{"/project"},
+		},
+		{
+			name: "folder list",
+			params: map[string]any{
+				"rootUri": "file:///project",
+				"workspaceFolders": []any{
+					folder("file:///project/a"),
+					folder("https://example.com/project"),
+					folder("file:///project/b/"),
+				},
+			},
+			want: []string{"/project/a", "/project/b"},
+		},
+		{
+			name: "folder change",
+			params: map[string]any{
+				"workspaceFolders": []any{
+					folder("file:///project/a"),
+					folder("file:///project/b"),
+				},
+			},
+			change: map[string]any{
+				"added": []any{
+					folder("file:///project/c"),
+					folder("file:///project/b"),
+					folder("https://example.com/project"),
+				},
+				"removed": []any{folder("file:///project/a")},
+			},
+			want: []string{"/project/b", "/project/c"},
+		},
+		{
+			name: "invalid folder change",
+			params: map[string]any{"rootUri": "file:///project"},
+			change: "broken",
+			want: []string{"/project"},
+			wantErr: "decode request parameters",
+		},
+	}
+	for _, test := range tests {
+		t.Run(
+			test.name,
+			func(t *testing.T) {
+				t.Parallel()
+
+				backend := &workspaceFoldersBackend{folders: make(chan []string, 2)}
+				reader, writer := io.Pipe()
+				defer reader.Close()
+				output := newWaitBuffer()
+				serveDone := make(chan error, 1)
+				ctx, cancel := context.WithTimeout(
+					context.Background(),
+					5 * time.Second,
+				)
+				defer cancel()
+				go func() {
+					serveDone <- lsp.Serve(ctx, reader, output, backend)
+				}()
+				messages := []map[string]any{
+					{
+						"jsonrpc": "2.0",
+						"id": 1,
+						"method": "initialize",
+						"params": test.params,
+					},
+				}
+				if test.change != nil {
+					messages = append(
+						messages,
+						map[string]any{
+							"jsonrpc": "2.0",
+							"method": "workspace/didChangeWorkspaceFolders",
+							"params": map[string]any{
+								"event": test.change,
+							},
+						},
+					)
+				}
+				writeLSPMessages(t, writer, messages...)
+				if !output.waitContains(ctx, []byte(`"changeNotifications":true`)) {
+					t.Fatalf(
+						"initialize did not advertise folder changes: %s",
+						output.bytes(),
+					)
+				}
+				if err := writer.Close(); err != nil {
+					t.Fatal(err)
+				}
+				if err := <-serveDone;
+					(err == nil) != (test.wantErr == "") ||
+						(err != nil &&
+							!strings.Contains(
+								err.Error(),
+								test.wantErr,
+							)) {
+					t.Fatalf("Serve() error = %v, want %q", err, test.wantErr)
+				}
+				var got []string
+				for len(backend.folders) > 0 {
+					got = <-backend.folders
+				}
+				if got == nil || !slices.Equal(got, test.want) {
+					t.Fatalf(
+						"workspace folders = %#v, want %#v",
+						got,
+						test.want,
+					)
+				}
+			},
+		)
+	}
+}

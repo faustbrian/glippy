@@ -1455,9 +1455,15 @@ func (entry packageSessionEntry) reload(
 		packages_ = append(packages_, root)
 	}
 	effectFacts := cloneNativeEffectFacts(entry.effectFacts)
-	if options.LoadEffectFacts && len(changedDependencies) > 0 {
+	// A newly imported package may be named by contracts and library
+	// models that the session's facts, resolved against its first import
+	// graph, never bound, such as a model's noreturn for a logger's Fatal,
+	// and a newly imported local package has no facts yet, so the facts
+	// are loaded again as a cold run loads them (DEVELOP-7380).
+	fullEffects := len(dependencyImports) > 0 || len(missingSet) > 0
+	if options.LoadEffectFacts && (len(changedDependencies) > 0 || fullEffects) {
 		var effectErr error
-		if len(dependencyImports) > 0 {
+		if fullEffects {
 			effectFacts, effectErr = loadNativeEffectFacts(
 				ctx,
 				options,
@@ -1476,7 +1482,7 @@ func (entry packageSessionEntry) reload(
 			if contextErr := ctx.Err(); contextErr != nil {
 				return PackageLoadResult{}, false, contextErr
 			}
-			if len(dependencyImports) > 0 {
+			if fullEffects {
 				return PackageLoadResult{}, false, nil
 			}
 			return PackageLoadResult{}, false, effectErr
