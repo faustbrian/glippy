@@ -2,6 +2,7 @@ package analysis
 
 import (
 	"context"
+	"fmt"
 	"maps"
 	"os"
 	"path/filepath"
@@ -10,22 +11,38 @@ import (
 	"testing"
 
 	"github.com/faustbrian/glippy/internal/rules"
+	"golang.org/x/tools/go/packages"
 )
 
 // TestPackageSessionDependencyEditRebuildsFactsAsAColdLoad edits a
 // dependency without adding an import. The session rebuilds its effect
 // facts, which must equal a cold load's:
 //
-//   - d.Die calls log.Fatal, which only d imports, so its noreturn comes
-//     from the model bound in d's own layer;
-//   - w writes d.Default, a package variable of another package;
-//   - r has an internal test, a test variant of its own;
-//   - the layers' digest and the layers whose nilability they solved.
+//   - d.Die calls log.Fatal, a noreturn bound through the library models;
+//   - w writes d.Default, and the root r writes d.Other, which d.GetOther
+//     returns, both package variables of another package;
+//   - r has an internal test, a test variant of its own, and with a
+//     recompiled helper its external test imports b, which imports r;
+//   - every fact, through the facts' digest, the layers' digest and the
+//     layers whose nilability they solved.
 func TestPackageSessionDependencyEditRebuildsFactsAsAColdLoad(t *testing.T) {
 	t.Parallel()
 
+	for _, recompiled := range []bool{false, true} {
+		t.Run(
+			fmt.Sprintf("recompiled helper %t", recompiled),
+			func(t *testing.T) {
+				t.Parallel()
+				assertDependencyEditRebuild(t, recompiled)
+			},
+		)
+	}
+}
+
+func assertDependencyEditRebuild(t *testing.T, recompiled bool) {
+	t.Helper()
 	root := t.TempDir()
-	writeDependencyEditFixture(t, root)
+	writeDependencyEditFixture(t, root, recompiled)
 	dependency := filepath.Join(root, "d", "d.go")
 	options := PackageLoadOptions{
 		Dir: root,
@@ -52,13 +69,15 @@ func TestPackageSessionDependencyEditRebuildsFactsAsAColdLoad(t *testing.T) {
 	writePackageSessionFixture(
 		t,
 		dependency,
-		"package d\n\nimport \"log\"\n\nvar Default = new(int)\n\n// Die stops.\nfunc Die() { log.Fatal(\"die\") }\n",
+		"package d\n\nimport \"log\"\n\nvar Default = new(int)\n\nvar Other = new(int)\n\nfunc GetOther() *int { return Other }\n\n// Die stops.\nfunc Die() { log.Fatal(\"die\") }\n",
 	)
 	rebuilt, err := session.load(context.Background(), "1.26", options)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if statistics := session.Statistics(); statistics.IncrementalLoads != 1 {
+	// A session whose roots' test recompiles a local package loads in full
+	// today; either way the facts must match a cold load's.
+	if statistics := session.Statistics(); !recompiled && statistics.IncrementalLoads != 1 {
 		t.Fatalf("session statistics = %#v, want an incremental rebuild", statistics)
 	}
 	cold, err := LoadPackages(context.Background(), options)
@@ -76,6 +95,9 @@ func TestPackageSessionDependencyEditRebuildsFactsAsAColdLoad(t *testing.T) {
 			got.foreignWrittenGlobals,
 			want.foreignWrittenGlobals,
 		)
+	}
+	if got.digest() != want.digest() {
+		t.Errorf("effect facts digest differs from a cold load's")
 	}
 	if got.layers != want.layers {
 		t.Errorf("layers digest differs from a cold load's")
@@ -108,8 +130,8 @@ func TestPackageSessionDependencyEditRebuildsFactsAsAColdLoad(t *testing.T) {
 	}
 }
 
-func writeDependencyEditFixture(t *testing.T, root string) {
-	for _, directory := range []string{"r", "d", "w"} {
+func writeDependencyEditFixture(t *testing.T, root string, recompiled bool) {
+	for _, directory := range []string{"r", "d", "w", "b"} {
 		if err := os.MkdirAll(filepath.Join(root, directory), 0o755); err != nil {
 			t.Fatal(err)
 		}
@@ -123,7 +145,7 @@ func writeDependencyEditFixture(t *testing.T, root string) {
 	writePackageSessionFixture(
 		t,
 		dependency,
-		"package d\n\nimport \"log\"\n\nvar Default = new(int)\n\nfunc Die() { log.Fatal(\"die\") }\n",
+		"package d\n\nimport \"log\"\n\nvar Default = new(int)\n\nvar Other = new(int)\n\nfunc GetOther() *int { return Other }\n\nfunc Die() { log.Fatal(\"die\") }\n",
 	)
 	writePackageSessionFixture(
 		t,
@@ -134,11 +156,56 @@ func writeDependencyEditFixture(t *testing.T, root string) {
 		t,
 		filepath.Join(root, "r", "r.go"),
 		"package r\n\nimport (\n\t\"example.com/m/d\"\n\t_ \"example.com/m/w\"\n)\n\n" +
-			"func Use() int {\n\tif d.Default == nil {\n\t\td.Die()\n\t}\n\treturn *d.Default\n}\n",
+			"func init() { d.Other = nil }\n\n" +
+			"func Use() int {\n\tif d.Default == nil {\n\t\td.Die()\n\t}\n\treturn *d.Default + *d.GetOther()\n}\n",
 	)
 	writePackageSessionFixture(
 		t,
 		filepath.Join(root, "r", "r_internal_test.go"),
 		"package r\n\nfunc helper() int { return Use() }\n",
 	)
+	if recompiled {
+		// r's external test imports b, which imports r, so b is recompiled
+		// for r's test.
+		writePackageSessionFixture(
+			t,
+			filepath.Join(root, "b", "b.go"),
+			"package b\n\nimport \"example.com/m/r\"\n\nfunc Value() int { return r.Use() }\n",
+		)
+		writePackageSessionFixture(
+			t,
+			filepath.Join(root, "r", "r_test.go"),
+			"package r_test\n\nimport \"example.com/m/b\"\n\nvar _ = b.Value\n",
+		)
+	}
+}
+
+// TestFreshLayersMatchColdLoad covers the rebuild's guard: a fresh local
+// package recompiled for a root's test is not a layer a cold load loads.
+func TestFreshLayersMatchColdLoad(t *testing.T) {
+	t.Parallel()
+
+	root := &packages.Package{
+		ID: "example.com/m/r [example.com/m/r.test]",
+		ForTest: "example.com/m/r",
+	}
+	ordinary := &packages.Package{ID: "example.com/m/d", PkgPath: "example.com/m/d"}
+	recompiled := &packages.Package{
+		ID: "example.com/m/b [example.com/m/r.test]",
+		PkgPath: "example.com/m/b",
+		ForTest: "example.com/m/r",
+	}
+	roots := []*packages.Package{root}
+	if !freshLayersMatchColdLoad(
+		roots,
+		map[string]*packages.Package{root.ID: root, ordinary.ID: ordinary},
+	) {
+		t.Error("ordinary fresh packages and a test root do not match a cold load")
+	}
+	if freshLayersMatchColdLoad(
+		roots,
+		map[string]*packages.Package{recompiled.ID: recompiled},
+	) {
+		t.Error("a recompiled fresh package matches a cold load")
+	}
 }
