@@ -332,3 +332,7 @@ dropping `Encode`, `Marshal` or `MarshalIndent`; counting any
 or embedded non-struct types; skipping unexported embedded structs;
 looking through types with json methods; and not following pointers,
 slices, arrays or map values.
+
+A read-only run of persisted-iota-enum over the Golib modules and nine
+private application modules found 14 findings, the same as main, with
+no new or dropped finding.
