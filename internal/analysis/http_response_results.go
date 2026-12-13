@@ -316,9 +316,11 @@ func (a *httpResponseResultAnalysis) localOwned(
 					consumers = append(consumers, current.Pos())
 				}
 			case *ast.CallExpr:
-				index := slices.Index(parent.Args, ast.Expr(current))
-				if !rules.FormattingBorrow(info, parent, index) &&
-					!a.borrowsHTTPResponse(info, parent, index) {
+				if !rules.FormattingBorrow(
+					info,
+					parent,
+					slices.Index(parent.Args, ast.Expr(current)),
+				) {
 					consumers = append(consumers, current.Pos())
 				}
 			default:
@@ -336,22 +338,6 @@ func (a *httpResponseResultAnalysis) localOwned(
 		}
 	}
 	return true
-}
-
-// borrowsHTTPResponse reports whether argument index of a call is a
-// *http.Response parameter whose summary proves that the callee neither
-// closes nor hands on the body on any path.
-func (a *httpResponseResultAnalysis) borrowsHTTPResponse(
-	info *types.Info,
-	call *ast.CallExpr,
-	index int,
-) bool {
-	callee, parameter, response := rules.HTTPResponseParameter(info, call, index)
-	if !response {
-		return false
-	}
-	summary := a.effects.ParameterEffect(callee, parameter)
-	return summary.Known && summary.Kinds == 0
 }
 
 // bindingOwned reports whether an assignment or specification binds the

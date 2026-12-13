@@ -27,7 +27,7 @@ amd64 and arm64.
 | HTTP | local values with `Close() error` | Retain `resource-not-closed` | The conservative general ownership rule covers direct call results whose own static type has `Close() error`; `*http.Response` itself does not satisfy that contract. |
 | HTTP | direct response-body ownership | Admit `http-response-body-not-closed` | The CFG rule recognizes exact package and Client acquisitions after a successful error guard, distinguishes body consumption from closer-typed ownership transfer, and reports partial cleanup and reassignment. |
 | HTTP | noncanonical direct header keys | Admit `http-canonical-header-key` | Constant direct map access bypasses method canonicalization; public fixes and Staticcheck SA1008 establish the defect and exception boundary. |
-| HTTP | interprocedural response-body ownership | Partly admitted 2026-12-13 | Returned responses, body and response helpers, and `*http.Transport` RoundTrip are followed through effect facts; interface RoundTrip, dynamic calls and body replacement stay boundaries, see the dated section below. |
+| HTTP | interprocedural response-body ownership | Partly admitted 2026-12-13 | Returned responses and body and response helpers are followed through effect facts; transports, middleware, dynamic calls and body replacement stay boundaries, see the dated section below. |
 | atomic | update result assigned back through the same pointer | Retain adapted `atomic-update-assignment` | The standard atomic analyzer proves the second non-atomic write and resulting race hazard. |
 | atomic | 64-bit alignment on 32-bit targets | Defer outside v0.2 support | Staticcheck SA1027 is target-sensitive and applies to 32-bit architectures, while Glippy v0.2 supports amd64 and arm64 runtimes only. Revisit if 32-bit analysis targets are admitted. |
 | atomic | typed wrapper analogues | Reject as currently redundant | `atomic.Int64`, `atomic.Uint64`, and related wrapper methods return scalar values, so the legacy pointer double-write shape does not type-check as an assignment back to the wrapper. Other ignored-return patterns can be intentional. |
@@ -55,6 +55,5 @@ transfer semantics.
 
 The deferred row is now partly admitted; the
 `http-response-body-not-closed` admission record has the details.
-Helpers and `*http.Transport` RoundTrip are followed through effect
-facts, while interface RoundTrip, dynamic calls and body replacement
-stay boundaries.
+Helpers are followed through effect facts, while transports, middleware,
+dynamic calls and body replacement stay boundaries.

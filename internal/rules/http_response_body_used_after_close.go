@@ -370,37 +370,25 @@ func httpResponseBodyIOConsumer(info *types.Info, call *ast.CallExpr, response t
 	if info == nil || call == nil {
 		return false
 	}
-	name, reader := ioReaderCall(info, call)
-	return reader >= 0 &&
-		reader < len(call.Args) &&
-		directResponseBody(info, call.Args[reader], response) &&
-		!httpResponseBodyIOCallSkipsRead(info, name, call)
-}
-
-// IOReaderArgument returns the index of the reader argument of io.ReadAll,
-// ReadAtLeast, ReadFull, Copy, CopyN or CopyBuffer, which read from the
-// reader without closing it, or -1 for any other call.
-func IOReaderArgument(info *types.Info, call *ast.CallExpr) int {
-	_, reader := ioReaderCall(info, call)
-	return reader
-}
-
-func ioReaderCall(info *types.Info, call *ast.CallExpr) (string, int) {
 	selector, _ := ast.Unparen(call.Fun).(*ast.SelectorExpr)
 	if selector == nil {
-		return "", -1
+		return false
 	}
 	function, _ := info.ObjectOf(selector.Sel).(*types.Func)
 	if function == nil || function.Pkg() == nil || function.Pkg().Path() != ioPackagePath {
-		return "", -1
+		return false
 	}
+	reader := -1
 	switch function.Name() {
 	case "ReadAll", "ReadAtLeast", "ReadFull":
-		return function.Name(), 0
+		reader = 0
 	case "Copy", "CopyN", "CopyBuffer":
-		return function.Name(), 1
+		reader = 1
 	}
-	return "", -1
+	return reader >= 0 &&
+		reader < len(call.Args) &&
+		directResponseBody(info, call.Args[reader], response) &&
+		!httpResponseBodyIOCallSkipsRead(info, function.Name(), call)
 }
 
 func httpResponseBodyIOCallSkipsRead(info *types.Info, name string, call *ast.CallExpr) bool {

@@ -966,7 +966,7 @@ func closedInside(client *remote.Client, request *http.Request) error {
 		t.Fatalf("imported wrapper result = %#v", result.Files)
 	}
 	got := httpResponseDiagnosticFunctions(t, input, result.Files[0].Diagnostics)
-	want := []string{"leaked", "leakedFunction", "passedInside"}
+	want := []string{"leaked", "leakedFunction"}
 	if !reflect.DeepEqual(got, want) {
 		t.Fatalf("imported wrapper diagnostics = %#v, want %#v", got, want)
 	}
@@ -1079,36 +1079,17 @@ func Erase(value any) { _ = value }
 func EraseVia(response *http.Response) { Erase(response) }
 func Dynamic(response *http.Response, use func(*http.Response)) { use(response) }
 func Body(response *http.Response, use func(io.ReadCloser)) { use(response.Body) }
-type Transport struct{ Base *http.Transport }
-func (t Transport) RoundTrip(request *http.Request) (*http.Response, error) {
-	return t.Base.RoundTrip(request)
-}
-type Middleware struct{ Next http.RoundTripper }
-func (m Middleware) RoundTrip(request *http.Request) (*http.Response, error) {
-	return m.Next.RoundTrip(request)
-}
-type Fresh struct{}
-func (Fresh) RoundTrip(*http.Request) (*http.Response, error) {
-	return &http.Response{StatusCode: http.StatusOK, Body: http.NoBody}, nil
+func Wrap(response *http.Response) *http.Response {
+	Status(response)
+	return response
 }
 func Format(response *http.Response) { fmt.Println(response.Body) }
 func CloseAll(bodies ...io.ReadCloser) {
 	for _, body := range bodies { body.Close() }
 }
 func CloseAllVia(response *http.Response) { CloseAll(response.Body) }
-func FetchErased(request *http.Request) (*http.Response, error) {
-	response, err := http.DefaultClient.Do(request)
-	if err != nil { return nil, err }
-	Erase(response)
-	return response, nil
-}
-func Fetch(request *http.Request) (*http.Response, error) {
-	response, err := http.DefaultClient.Do(request)
-	if err != nil { return nil, err }
-	Status(response)
-	return response, nil
-}
 func Forward(response *http.Response) { http.Post("u", "t", response.Body) }
+func ForwardClient(response *http.Response, client *http.Client) { client.Post("u", "t", response.Body) }
 func ForwardRequest(response *http.Response) error {
 	request, err := http.NewRequest(http.MethodPost, "u", response.Body)
 	if err != nil { return err }
@@ -1118,7 +1099,7 @@ func ForwardRequest(response *http.Response) error {
 func ForwardContext(response *http.Response, ctx context.Context) {
 	http.NewRequestWithContext(ctx, http.MethodPost, "u", response.Body)
 }
-func Decode(response *http.Response) { json.NewDecoder(response.Body).Decode(nil) }
+func Decode(response *http.Response) { json.NewDecoder(io.NopCloser(response.Body)).Decode(nil) }
 func finish(body io.Reader) { if closer, ok := body.(io.Closer); ok { closer.Close() } }
 func Finish(response *http.Response) { finish(response.Body) }
 func finishVar(body io.ReadCloser) { var closer io.Closer = body; closer.Close() }
@@ -1126,13 +1107,13 @@ func FinishVar(response *http.Response) { finishVar(response.Body) }
 func closeQuietly(close func() error) { close() }
 func closeValue(body io.ReadCloser) { defer closeQuietly(body.Close) }
 func FinishValue(response *http.Response) { closeValue(response.Body) }
+func CloseByAddress(body io.ReadCloser) { closePointer(&body) }
 func closeCalled(body io.ReadCloser) { closer := body.Close; closer() }
 func FinishCalled(response *http.Response) { closeCalled(response.Body) }
 func closePointer(body *io.ReadCloser) { (*body).Close() }
 func closeAddress(body io.ReadCloser) { closePointer(&body) }
 func FinishAddress(response *http.Response) { closeAddress(response.Body) }
-func StoreValue(value http.Response) { _ = value }
-func readBody(body io.ReadCloser) { io.ReadAll(body) }
+func readBody(body io.ReadCloser) { for body != nil { io.ReadAll(body) } }
 func ReadBody(response *http.Response) { readBody(response.Body) }
 func CloseAsync(response *http.Response) { go response.Body.Close() }
 func CloseLater(response *http.Response) { func() { response.Body.Close() }() }
@@ -1163,11 +1144,6 @@ import (
 
 func closeLocal(response *http.Response) { defer response.Body.Close() }
 func readLocal(response *http.Response) { io.ReadAll(response.Body) }
-func dereferenced() (http.Response, error) {
-	response, err := http.Get("https://example.com")
-	if err != nil { return http.Response{}, err }
-	return *response, nil
-}
 `
 	want := make([]string, 0)
 	for index, current := range
@@ -1187,23 +1163,9 @@ func dereferenced() (http.Response, error) {
 			{"", "remote.ReadVia(response)", true},
 			{"", "remote.Status(response)", true},
 			{"", "readLocal(response)", true},
+			{"", "remote.Wrap(response)", false},
 			{"", "remote.CloseAll(response.Body)", false},
 			{"", "remote.Format(response)", true},
-			{"base.RoundTrip(request)", "_ = response.StatusCode", true},
-			{
-				"remote.Transport{Base: base}.RoundTrip(request)",
-				"_ = response.StatusCode",
-				true,
-			},
-			{"next.RoundTrip(request)", "_ = response.StatusCode", false},
-			{
-				"remote.Middleware{Next: next}.RoundTrip(request)",
-				"_ = response.StatusCode",
-				false,
-			},
-			{"remote.Fresh{}.RoundTrip(request)", "_ = response.StatusCode", false},
-			{"remote.Fetch(request)", "_ = response.StatusCode", true},
-			{"remote.FetchErased(request)", "_ = response.StatusCode", false},
 			{"fetch(request)", "_ = response.StatusCode", false},
 			{"", "remote.Keep(response)", false},
 			{"", "remote.Replace(response)", false},
@@ -1223,6 +1185,7 @@ func dereferenced() (http.Response, error) {
 			{"", "remote.CloseAllVia(response)", false},
 			{"", "remote.Erase(response)", false},
 			{"", "remote.Forward(response)", false},
+			{"", "remote.ForwardClient(response, nil)", false},
 			{"", "remote.ForwardRequest(response)", false},
 			{"", "remote.ForwardContext(response, nil)", false},
 			{"", "remote.Decode(response)", false},
@@ -1237,17 +1200,13 @@ func dereferenced() (http.Response, error) {
 			{"", "(&remote.Holder{}).Done(response)", false},
 			{"", "remote.CloseGeneric(response, 0)", false},
 			{"", "remote.Box[int]{}.Done(response)", false},
-			{"", "http.Post(\"u\", \"t\", response.Body)", false},
-			{"", "clone := *response; _ = &clone", false},
-			{"", "var clone = *response; _ = clone", false},
-			{"", "_ = []http.Response{*response}", false},
 			{"", "remote.FinishValue(response)", false},
+			{"", "remote.CloseByAddress(response.Body)", false},
 			{"", "remote.FinishCalled(response)", false},
 			{"", "remote.FinishAddress(response)", false},
-			{"", "remote.StoreValue(*response)", false},
-			{"", "make(chan http.Response, 1) <- *response", false},
 			{"", "fmt.Println(*response)", true},
 			{"", "remote.ReadBody(response)", true},
+			{"", "use(response)", false},
 			{"", "(&remote.Holder{}).Peek(response)", true},
 			{"", "remote.PeekGeneric(response, 0)", true},
 			{"", "remote.Box[int]{}.Peek(response)", true},

@@ -250,8 +250,8 @@ The response lifecycle track now also admits
 acquisitions after a conventional error guard, requires close or transfer on
 every normal return, and does not mistake body reads for ownership transfer.
 Since 2026-12-13, effect facts follow helpers that close or borrow a
-response or its body and the RoundTrip method of `*http.Transport`;
-interface RoundTrip, dynamic calls and body replacement remain boundaries.
+response or its body; transports, dynamic calls and body replacement
+remain boundaries.
 
 The HTTP response state track now admits
 `http-response-body-used-after-close` as an opt-in suspicious rule. The same

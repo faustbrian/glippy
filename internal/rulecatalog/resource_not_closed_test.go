@@ -1030,10 +1030,6 @@ func (value *resource) MaybeShutdown(closeNow bool) error {
 	if closeNow { return value.Close() }
 	return nil
 }
-var current *resource
-func registered(target *resource) bool { return current == target }
-func (value *resource) TrackedShutdown() error { registered(value); return value.Close() }
-func tracked() error { value, _ := open(); return value.TrackedShutdown() }
 
 type dynamicResource interface {
 	Close() error

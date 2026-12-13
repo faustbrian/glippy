@@ -82,6 +82,9 @@ func RunControlFlow(
 			return nil, err
 		}
 		effects.addCleanupManagedResults(managedResults)
+		httpBodies := newHTTPBodyAnalysis(ctx, packages_, effects, noReturns)
+		httpBodies.buildAll()
+		effects.addHTTPBodies(httpBodies)
 		httpResponses := newHTTPResponseResultAnalysis(ctx, packages_, effects, noReturns)
 		httpResponses.buildAll()
 		effects.addHTTPResponseResults(httpResponses)
