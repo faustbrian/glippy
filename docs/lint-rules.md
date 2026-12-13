@@ -7433,7 +7433,7 @@ detects new errors returned where the context is known to be done, dropping ctx.
 Why it matters: returning a new error drops `ctx.Err()`, so callers cannot tell cancellation from a
 real failure.
 
-After <-ctx.Done(), or inside if ctx.Err() != nil or if errors.Is(err, context.Canceled), the
+After <-ctx.Done(), or inside if ctx.Err() != nil or if errors.Is(ctx.Err(), context.Canceled), the
 operation failed because its caller gave up or its deadline passed. Returning errors.New("stopped")
 or a package sentinel there drops that fact: errors.Is(err, context.Canceled) is false up the stack,
 so a client hang-up is logged, counted and alerted on as a server failure, and retry logic cannot
@@ -7482,21 +7482,23 @@ None.
   may rightly report the expiry of its own budget as its own timeout; a condition that also checks
   the operation's context, as in budget.Err() != nil && ctx.Err() != nil, tells them apart and
   counts. Neither does a then branch whose condition has X.Err() == nil for any context.Context X as
-  an operand of its && chain, as in errors.Is(err, context.DeadlineExceeded) && budget.Err() == nil.
-  A context from WithCancel counts even when the function cancels it itself, so a function that
-  stops its own work that way and returns a package error is reported. A component's own lifetime
-  context, such as a struct field or the result of a method other than (*http.Request).Context, does
-  not, because when it is done the component is closed and returning a package error such as
-  ErrClosed is right.
+  an operand of its && chain, as in ctx.Err() != nil && budget.Err() == nil. A context from
+  WithCancel counts even when the function cancels it itself, so a function that stops its own work
+  that way and returns a package error is reported. A component's own lifetime context, such as a
+  struct field or the result of a method other than (*http.Request).Context, does not, because when
+  it is done the component is closed and returning a package error such as ErrClosed is right.
 - A path counts as cancelled only inside the body of a select case that receives from the Done
   method of context.Context, or inside the then branch of an if whose condition, or one operand of
-  && in it, is X.Err() != nil for a context.Context X, a comparison with context.Canceled or
-  context.DeadlineExceeded, errors.Is with one of them as the target (unless the error tested is
-  Err() of a context other than the operation's), or v != nil where the if's init statement assigns
-  v from X.Err(). errors.Is(err, context.DeadlineExceeded) and err == context.DeadlineExceeded on an
-  error variable count whatever context produced the error, so a check after a call that ran under
-  the function's own WithTimeout budget is reported; such a function is worth a suppression or a
-  check of budget.Err() instead, which the rule recognises as a foreign context. Code after such a
+  && in it, is v != nil, a comparison of v with context.Canceled or context.DeadlineExceeded, or
+  errors.Is with v as the error and one of them as the target, where v is the operation context's
+  Err() or context.Cause, a variable the if's init statement assigns from one of them, or a variable
+  the function declares and assigns only once, from one of them. Any other error, such as one a call
+  returned, may come from the function's own WithTimeout budget or from a budget inside the callee,
+  so errors.Is(err, context.DeadlineExceeded) or err == context.Canceled alone does not count,
+  whatever the function passed to the call, even when the callee's error does reflect the caller's
+  cancellation; a condition that also checks ctx.Err() != nil counts, and so does such a check
+  nested inside a cancelled branch. A variable assigned from ctx.Err() more than once, captured by a
+  closure or whose address is taken is not followed, so a check of it is missed. Code after such a
   statement, and branches of || conditions, are not treated as cancelled.
 - Only the last result of a return in a function whose last result is error is checked, and only
   when it is a new error: a call to errors.New, a call to fmt.Errorf that wraps nothing with %w, or
@@ -10085,7 +10087,10 @@ CombinedOutput all call Start; a second Output or CombinedOutput fails earlier, 
 already set", because the first one set Stdout. A retry loop or a second Run on the same Cmd
 therefore never runs the command again. This rule reports a Run, Start, Output or CombinedOutput
 call on a local Cmd variable that a path reaches after an earlier one of these calls on the same
-variable, with no assignment to the variable in between.
+variable, with no assignment to the variable in between. A *exec.Cmd that is a parameter, or a local
+that may share its command with another name, may be overwritten through that name or by any code
+the function runs, so its earlier run counts only across statements made entirely of forms that
+cannot overwrite a command.
 
 - Default severity: `warn`
 - Presets: `correctness`
@@ -10115,9 +10120,16 @@ None.
   replaced where the path does not show it.
 - Each iteration of a range loop over Cmd values gets a new Cmd, so the range key and value
   variables reset the path, as does a var declaration of the variable.
-- A *exec.Cmd parameter is assumed not to share its command with another name; overwriting the whole
-  struct through such a name, as in *other = *exec.Command(...), lets the second run succeed, and
-  the rule still reports it (DEVELOP-7404).
+- A *exec.Cmd parameter, or a local that is assigned anything but a new command or is used other
+  than through its methods and fields, may share its command with another name, so its earlier run
+  survives only statements made entirely of harmless forms: expressions that run no code,
+  assignments to new variables or to targets that cannot hold an exec.Cmd in place, ranges over
+  integers, strings, slices, arrays, pointers to arrays and maps, control flow, conversions,
+  builtins other than append, copy, clear and close, the os/exec functions Command, CommandContext,
+  LookPath, StdinPipe, StdoutPipe, StderrPipe, String and Environ, time.Sleep, and the starting
+  calls on the variable itself. A command declared in an enclosing function counts as shared inside
+  a function literal. Any other call, a send, receive or select, a go or defer statement, or a range
+  over a function or channel forgets it, so a second run after such a statement is not reported.
 - Before Go 1.26, Start allowed a retry after a call that created no process, so the rule applies
   only to Go 1.26 and later.
 - Generated files and packages with type errors are excluded.
@@ -17837,13 +17849,21 @@ None.
   followed out of it, a bare return of named results is not followed, and a log call in a helper is
   not recognized.
 - A log in a branch is reported only when no path from it to the later return contains a return,
-  break, continue, goto, or fallthrough statement, a call to panic or a selector call named Exit,
-  Fatal*, Panic*, FailNow, Skip*, or Goexit, a loop without a condition, an empty select, or a write
-  to the variable outside function literals; any of these suppresses the report even when it cannot
-  change the outcome.
-- A log in a branch is never followed for a variable that may change out of sight: a package-level
-  variable, a variable whose address is taken anywhere in the file, or a variable that a function
-  literal in the file assigns.
+  continue, goto, or fallthrough statement, a labeled break, a break that leaves a loop or the block
+  holding the return, a call to panic or a selector call named Exit, Fatal*, Panic*, FailNow, Skip*,
+  or Goexit, a loop without a condition, an empty select, or a write to the variable outside
+  function literals; any of these suppresses the report even when it cannot change the outcome.
+- A variable may change out of sight when it is package-level, its address is taken anywhere in the
+  file, or a function literal in the file assigns it. A log of such a variable in a branch is never
+  followed. In the same block it is not reported when the variable is a named result of a function
+  in the file, since a deferred call such as ignoreClosed(&err) or func() { err = nil }() may clear
+  it after the return, or when a call other than a conversion, a channel receive or send, a select
+  with cases, or a range over a channel or a function runs between the log and the return, including
+  a call in the return results that does not take the variable; any of these suppresses the report,
+  even when it cannot change the variable. A log in the same block or a branch is also not reported
+  when the return writes the error into a result variable of the enclosing function that may change
+  out of sight, such as a named result that a deferred func() { err = nil }() or ignoreClosed(&err)
+  may clear, whatever variable is logged.
 - Logs in the init statement or condition of an if or switch, and logs in defer or go statements,
   are not followed out of a branch.
 - Logging calls are the log and log/slog functions, the log.Logger and slog.Logger methods, and
@@ -17856,8 +17876,9 @@ None.
   then returning it is reported too.
 - Error-typed struct fields are not followed, and an error variable that is reassigned or has its
   address taken between the logging call and the return is treated as a different error.
-- A returned result counts when it has an error type and mentions the logged error variable, so a
-  return that converts the error into a different error built from it is reported.
+- A returned result counts when it has an error type and mentions the logged error variable, and the
+  result variable it is written into cannot change out of sight, so a return that converts the error
+  into a different error built from it is reported.
 - No fix is offered because whether to keep the log or the return is a design decision.
 
 ### Example: Return the error with context instead of logging it
@@ -18981,20 +19002,33 @@ None.
 - A buffer built in map order is a *strings.Builder or *bytes.Buffer written in the loop, or a
   []byte variable that the loop assigns from its own contents, as in x = append(x, ...), x =
   strconv.AppendInt(x, ...) or x, err = encode(x), declared outside the loop and not reset in it: a
-  Reset of the buffer, or an assignment of x[:0] or of a value that does not mention the []byte,
-  such as nil, a fresh literal or make, builds each entry on its own. Such a buffer digested after
-  the loop holds only the last entry, and is reported only when the last reset is a statement of the
-  loop body itself rather than inside a condition, a write that mentions the range's key or value,
-  or a variable the loop defines from them, follows that reset, and the body has no goto, no labeled
-  break or continue, no break that ends the range itself and no continue to it before the reset: a
-  reset under a condition or after a continue guard picks a chosen entry, such as the highest key,
-  and breaking at a chosen entry would be deterministic too. Sinks are identified by their full
-  path, such as s.log, not only their root variable. It is reported when a call after the loop in
-  the same function, before any Reset of the buffer or assignment to it of a value not built from
-  it, passes an expression that mentions it to a Sum function of crypto/md5, crypto/sha1,
-  crypto/sha256, crypto/sha512 or crypto/sha3, to Write on a hash, or to ed25519.Sign,
-  rsa.SignPKCS1v15, rsa.SignPSS, ecdsa.Sign or ecdsa.SignASN1. Flows through other functions,
-  fields, channels or later copies are not followed.
+  Reset of the buffer, or an assignment of x[:0], of append(x[:0], ...) whose appended values do not
+  mention x, or of a value that does not mention the []byte, such as nil, a fresh literal or make,
+  builds each entry on its own. Such a buffer digested after the loop holds only the last entry, and
+  is reported only when the last reset is a statement of the loop body itself rather than inside a
+  condition, a write that mentions the range's key or value, or a variable the loop defines from
+  them, follows that reset, and the body has no goto, no labeled break or continue, no break that
+  ends the range itself and no continue to it before the reset: a reset under a condition or after a
+  continue guard picks a chosen entry, such as the highest key, and breaking at a chosen entry would
+  be deterministic too. Sinks are identified by their full path, such as s.log, not only their root
+  variable. It is reported when a call that can run after the loop completes, in the same function
+  and before any Reset of the buffer or assignment to it of a value not built from it, passes an
+  expression that mentions it to a Sum function of crypto/md5, crypto/sha1, crypto/sha256,
+  crypto/sha512 or crypto/sha3, to Write on a hash, or to ed25519.Sign, rsa.SignPKCS1v15,
+  rsa.SignPSS, ecdsa.Sign or ecdsa.SignASN1. Such a call is one in a statement that follows the
+  loop, or a statement that encloses it, in its block or clause; a break or continue resumes after
+  the statement it leaves, and a return, goto or fallthrough ends the search. The arguments of a
+  defer or go statement, which are evaluated at once, count, but the deferred or started call itself
+  and the function literals in it are not searched for digests, and neither are the else branch of
+  an if whose then branch holds the loop, another clause of the switch or select that holds it, or
+  earlier statements of an enclosing loop that run again on its next iteration. Resets are searched
+  more widely than digests: in the function literals of defer and go statements, and anywhere in an
+  enclosing loop that the search leaves, other than the map range itself, because that loop may run
+  its body again before the digest. An assignment of append(y[:0], ...) counts as a reset of the
+  []byte it assigns and as a write to it for any y, not only for that []byte itself. A write that
+  copies another sink the loop writes without a reset for each entry, as in x = append(x[:0],
+  acc...) after acc = append(acc, k...), counts as building x in iteration order. Flows through
+  other functions, fields, channels or later copies are not followed.
 - A map range is a range over a value whose type is a map, or over maps.All, maps.Keys or
   maps.Values of one. A range over a type parameter whose type set holds only maps is not
   recognized.

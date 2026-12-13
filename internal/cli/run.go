@@ -757,7 +757,7 @@ func exitCodeForError(fallback int, err error) int {
 	if errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded) {
 		return ExitCanceled
 	}
-	if errors.Is(err, source.ErrTooLarge) {
+	if errors.Is(err, source.ErrTooLarge) || errors.Is(err, config.ErrWorkspace) {
 		return ExitSourceError
 	}
 	return fallback
@@ -1086,7 +1086,7 @@ func prepareFormatTasks(
 		}
 		selection, err := config.Discover(input, invocation.configPath)
 		if err != nil {
-			return nil, ExitFilesystemError, err
+			return nil, exitCodeForError(ExitFilesystemError, err), err
 		}
 		if _, err := goversion.Resolve(input, selection.Root); err != nil {
 			return nil, sourceVersionErrorExitCode(err), err
@@ -1123,7 +1123,7 @@ func prepareFormatTasks(
 		}
 		selection, err := config.Discover(path, invocation.configPath)
 		if err != nil {
-			return nil, ExitFilesystemError, err
+			return nil, exitCodeForError(ExitFilesystemError, err), err
 		}
 		if _, err := goversion.Resolve(path, selection.Root); err != nil {
 			return nil, sourceVersionErrorExitCode(err), err
@@ -1626,6 +1626,9 @@ func configParseOptions(registry *rules.Registry) config.ParseOptions {
 }
 
 func configurationErrorExitCode(err error) int {
+	if errors.Is(err, config.ErrWorkspace) {
+		return ExitSourceError
+	}
 	var pathError *os.PathError
 	if errors.As(err, &pathError) {
 		return ExitFilesystemError

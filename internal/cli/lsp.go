@@ -646,7 +646,10 @@ func captureLSPWorkspaceFilesystem(
 	if task.options.baseline.Path != "" {
 		controlFiles = append(
 			controlFiles,
-			filepath.Join(task.root, filepath.FromSlash(task.options.baseline.Path)),
+			filepath.Join(
+				task.options.baselineRoot,
+				filepath.FromSlash(task.options.baseline.Path),
+			),
 		)
 	}
 	if err := lspSnapshotFiles(files, controlFiles); err != nil {
