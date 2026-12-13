@@ -543,3 +543,7 @@ exempting no writer, not searching a cycle that holds the digest,
 searching cycles that do not hold it, searching nodes that only overlap
 the cycle, and not setting the found digest aside while the cycle is
 searched.
+
+A read-only run of map-order-hash and map-order-output over the Golib
+modules and nine private application modules reports no finding, as on
+main.
