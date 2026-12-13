@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"io"
 	"os"
 	"path/filepath"
@@ -11,6 +12,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/faustbrian/glippy/internal/analysis"
 	"github.com/faustbrian/glippy/internal/lsp"
 	glippyreport "github.com/faustbrian/glippy/internal/report"
 	"github.com/faustbrian/glippy/internal/rulecatalog"
@@ -428,6 +430,13 @@ func TestLSPGoModDocumentAnalysis(t *testing.T) {
 					disk = test.disk
 				}
 				writeChangedCLIFile(t, path, disk)
+				// glippy check reaches only the go.mod of a module with a
+				// package.
+				writeChangedCLIFile(
+					t,
+					filepath.Join(root, "sample.go"),
+					"package sample\n",
+				)
 				writeChangedCLIFile(
 					t,
 					filepath.Join(root, ".glippy.toml"),
@@ -493,5 +502,253 @@ func TestLSPGoModDocumentAnalysis(t *testing.T) {
 				}
 			},
 		)
+	}
+}
+
+// lspModuleFileSelectionConfiguration requires a module that no fixture
+// go.mod requires, so each go.mod that is analyzed has one finding.
+const lspModuleFileSelectionConfiguration = "version = 1\n[lint]\npresets = []\n\n" +
+	"[lint.rules]\n\"architecture/module-require\" = \"warn\"\n\n" +
+	"[[lint.policy.required-modules]]\nmodule = \"example.com/telemetry\"\n" +
+	"reason = \"shared observability\"\n"
+
+// lspModuleFileLayout is a repository of modules for the workspace folder
+// cases. Each go.mod lacks the required module, so each one analyzed has one
+// finding.
+var lspModuleFileLayout = map[string]string{
+	".git/HEAD": "ref: refs/heads/main\n",
+	".glippy.toml": lspModuleFileSelectionConfiguration,
+	"main/go.mod": "module example.com/main\n\ngo 1.26.0\n\n" +
+		"require example.com/dependency v1.0.0\n\nreplace example.com/dependency => ../dependency\n",
+	"main/main.go": "package main\n",
+	"main/cmd/tool/tool.go": "package main\n",
+	"main/testdata/fixture/go.mod": "module example.com/fixture\n\ngo 1.26.0\n",
+	"main/testdata/fixture/fixture.go": "package fixture\n",
+	"main/nested/go.mod": "module example.com/nested\n\ngo 1.26.0\n",
+	"main/nested/nested.go": "package nested\n",
+	"empty/go.mod": "module example.com/empty\n\ngo 1.26.0\n",
+	"dependency/go.mod": "module example.com/dependency\n\ngo 1.26.0\n",
+	"dependency/dependency.go": "package dependency\n",
+	"work/go.work": "go 1.26.0\n\nuse (\n\t.\n\t./member\n)\n",
+	"work/go.mod": "module example.com/work\n\ngo 1.26.0\n",
+	"work/work.go": "package work\n",
+	"work/member/go.mod": "module example.com/member\n\ngo 1.26.0\n",
+	"work/member/member.go": "package member\n",
+	"work/outsider/go.mod": "module example.com/outsider\n\ngo 1.26.0\n",
+	"work/outsider/outsider.go": "package outsider\n",
+	"multi/a/go.mod": "module example.com/a\n\ngo 1.26.0\n",
+	"multi/a/a.go": "package a\n",
+	"multi/b/go.mod": "module example.com/b\n\ngo 1.26.0\n",
+	"multi/b/b.go": "package b\n",
+}
+
+// TestLSPGoModDocumentFollowsWorkspaceFolderChecks covers which go.mod
+// files glippy check ./... from the workspace folders reaches, and the
+// go.mod's own directory standing in when no folder is named or a folder's
+// check cannot run.
+func TestLSPGoModDocumentFollowsWorkspaceFolderChecks(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name string
+		folders []string
+		open string
+		discoverErr error
+		want int
+	}{
+		{name: "main module", folders: []string{"main"}, open: "main/go.mod", want: 1},
+		{
+			name: "testdata fixture",
+			folders: []string{"main"},
+			open: "main/testdata/fixture/go.mod",
+		},
+		{name: "nested module", folders: []string{"main"}, open: "main/nested/go.mod"},
+		{
+			name: "nested folders",
+			folders: []string{"main", "main/nested"},
+			open: "main/nested/go.mod",
+			want: 1,
+		},
+		{
+			name: "folder inside the module",
+			folders: []string{"main/cmd/tool"},
+			open: "main/go.mod",
+			want: 1,
+		},
+		{name: "module without packages", folders: []string{"empty"}, open: "empty/go.mod"},
+		{
+			name: "replaced dependency outside every folder",
+			folders: []string{"main"},
+			open: "dependency/go.mod",
+		},
+		{
+			name: "go.work root module",
+			folders: []string{"work"},
+			open: "work/go.mod",
+			want: 1,
+		},
+		// Like go list, check ./... stops at a member module's boundary.
+		{name: "go.work member", folders: []string{"work"}, open: "work/member/go.mod"},
+		{
+			name: "go.work non-member",
+			folders: []string{"work"},
+			open: "work/outsider/go.mod",
+		},
+		{
+			name: "parent folder without go.work",
+			folders: []string{"multi"},
+			open: "multi/a/go.mod",
+			want: 1,
+		},
+		{name: "no workspace folder", open: "main/nested/go.mod", want: 1},
+		{
+			name: "no check can run",
+			folders: []string{"multi"},
+			open: "multi/a/go.mod",
+			discoverErr: errors.New("listing failed"),
+		},
+	}
+	for _, test := range tests {
+		t.Run(
+			test.name,
+			func(t *testing.T) {
+				t.Parallel()
+
+				root := t.TempDir()
+				for name, contents := range lspModuleFileLayout {
+					path := filepath.Join(root, filepath.FromSlash(name))
+					if err := os.MkdirAll(filepath.Dir(path), 0o755);
+						err != nil {
+						t.Fatal(err)
+					}
+					writeChangedCLIFile(t, path, contents)
+				}
+				registry, err := rulecatalog.NewRegistry()
+				if err != nil {
+					t.Fatal(err)
+				}
+				backend := &lspBackend{registry: registry}
+				if test.discoverErr != nil {
+					backend.runMainModuleDiscovery = func(
+						context.Context,
+						analysis.PackageLoadOptions,
+					) ([]string, error) {
+						return nil, test.discoverErr
+					}
+				}
+				folders := make([]string, len(test.folders))
+				for index, folder := range test.folders {
+					folders[index] = filepath.Join(
+						root,
+						filepath.FromSlash(folder),
+					)
+				}
+				backend.SetWorkspaceFolders(folders)
+				path := filepath.Join(root, filepath.FromSlash(test.open))
+				results, err := backend.AnalyzeWorkspace(
+					context.Background(),
+					[]lsp.Document{
+						{
+							URI: "file://" + filepath.ToSlash(path),
+							Path: path,
+							Version: 1,
+							Text: []byte(
+								lspModuleFileLayout[test.open],
+							),
+						},
+					},
+				)
+				if err != nil ||
+					results[0].Err != nil ||
+					len(results[0].Analysis.Diagnostics) != test.want {
+					t.Fatalf(
+						"AnalyzeWorkspace() = %+v, %+v, %v",
+						results[0].Analysis.Diagnostics,
+						results[0].Err,
+						err,
+					)
+				}
+			},
+		)
+	}
+}
+
+// TestLSPGoModDocumentKeepsCheckedModuleFiles covers the kept go.mod set of a
+// check run: reused while its go.mod files hold, listed again after a go.mod
+// changes on disk or the editor reports a file change, and dropped by a
+// canceled analysis.
+func TestLSPGoModDocumentKeepsCheckedModuleFiles(t *testing.T) {
+	t.Parallel()
+
+	root := t.TempDir()
+	goModPath := filepath.Join(root, "go.mod")
+	goMod := "module example.com/kept\n\ngo 1.26.0\n"
+	writeChangedCLIFile(t, goModPath, goMod)
+	writeChangedCLIFile(t, filepath.Join(root, "kept.go"), "package kept\n")
+	writeChangedCLIFile(
+		t,
+		filepath.Join(root, ".glippy.toml"),
+		lspModuleFileSelectionConfiguration,
+	)
+	registry, err := rulecatalog.NewRegistry()
+	if err != nil {
+		t.Fatal(err)
+	}
+	listings := 0
+	backend := &lspBackend{
+		registry: registry,
+		runMainModuleDiscovery: func(
+			ctx context.Context,
+			options analysis.PackageLoadOptions,
+		) ([]string, error) {
+			listings++
+			return analysis.DiscoverMainModuleFiles(ctx, options)
+		},
+	}
+	analyze := func(ctx context.Context, wantListings int) {
+		t.Helper()
+		checked, err := backend.checkedModuleFile(ctx, goModPath)
+		if !checked || err != nil || listings != wantListings {
+			t.Fatalf(
+				"checkedModuleFile() = %v, %v after %d listings",
+				checked,
+				err,
+				listings,
+			)
+		}
+	}
+	analyze(context.Background(), 1)
+	analyze(context.Background(), 1)
+	writeChangedCLIFile(t, goModPath, goMod + "\n")
+	analyze(context.Background(), 2)
+	analyze(context.Background(), 2)
+	if err := backend.WorkspaceFilesChanged(
+		context.Background(),
+		lsp.WorkspaceFileChanges{InvalidateAll: true},
+	);
+		err != nil {
+		t.Fatal(err)
+	}
+	analyze(context.Background(), 3)
+	canceled, cancel := context.WithCancel(context.Background())
+	cancel()
+	if _, err := backend.analyzeModuleFileDocument(
+		canceled,
+		lsp.Document{Path: goModPath, Text: []byte(goMod)},
+	);
+		!errors.Is(err, context.Canceled) {
+		t.Fatalf("canceled analyzeModuleFileDocument() error = %v", err)
+	}
+}
+
+// TestLSPSnapshotFilesReportsUnreadableFile covers a control file path that
+// exists but cannot be read as a file.
+func TestLSPSnapshotFilesReportsUnreadableFile(t *testing.T) {
+	t.Parallel()
+
+	directory := t.TempDir()
+	files := make(map[string]lspWorkspaceFileSnapshot)
+	if err := lspSnapshotFiles(files, []string{directory}); err == nil {
+		t.Fatalf("lspSnapshotFiles() = %v, want an error", files)
 	}
 }

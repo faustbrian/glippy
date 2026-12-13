@@ -51,6 +51,16 @@ func TestContractEffectDescriptionListsNilabilityFields(t *testing.T) {
 	if got != want {
 		t.Fatalf("contractEffectDescription() =\n%s\nwant\n%s", got, want)
 	}
+	beside := contractEffectDescription(
+		contracts.Function{
+			NonNilBeside: []contracts.SentinelRelation{
+				{Result: 0, Error: 3, Sentinel: "example.com/p.ErrRejected"},
+			},
+		},
+	)
+	if beside != "non-nil-beside=0/3:example.com/p.ErrRejected" {
+		t.Errorf("contractEffectDescription(non-nil-beside) = %q", beside)
+	}
 	if got := contractEffectDescription(contracts.Function{Returns: true}); got != "returns" {
 		t.Errorf("contractEffectDescription(returns) = %q, want returns", got)
 	}

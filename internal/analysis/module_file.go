@@ -8,6 +8,7 @@ import (
 	"slices"
 
 	"golang.org/x/mod/modfile"
+	"golang.org/x/tools/go/packages"
 
 	"github.com/faustbrian/glippy/internal/policy"
 	"github.com/faustbrian/glippy/internal/policy/modulefile"
@@ -104,13 +105,13 @@ type moduleFileSource struct {
 	syntax *modfile.File
 }
 
-// mainModuleFiles returns the go.mod file of every main module that owns an
-// analyzed package, in path order.
-func mainModuleFiles(files []ownedPackageSource) []string {
+// mainModuleFiles returns the go.mod file of every main module that owns one
+// of the analyzed packages, in path order.
+func mainModuleFiles(owners []*packages.Package) []string {
 	paths := make([]string, 0)
 	seen := make(map[string]bool)
-	for _, work := range files {
-		module := work.package_.Module
+	for _, owner := range owners {
+		module := owner.Module
 		if module == nil || !module.Main || module.GoMod == "" || seen[module.GoMod] {
 			continue
 		}

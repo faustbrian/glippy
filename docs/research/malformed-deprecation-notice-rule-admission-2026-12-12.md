@@ -143,3 +143,37 @@ application monorepo reports none.
 This is a new rule in the `suspicious` preset, which the strict and
 pedantic profiles enable; it does not change the default preset or any
 existing rule, so it is a minor change.
+
+## Tab After The Marker, 2026-12-13
+
+A notice written as `Deprecated:` followed by a tab and its text is now
+reported. go/ast's `CommentGroup.Text` drops the `//` and at most one
+following space, strips only trailing white space from each line, and
+leaves the rest of the line unchanged, so the tab survives into the
+text. Staticcheck's deprecated facts
+(`analysis/facts/deprecated/deprecated.go`) and gopls's
+`astutil.Deprecation` (`internal/astutil/comment.go`) split that text
+into paragraphs and test each with
+`strings.HasPrefix(p, "Deprecated: ")`, so the tab form is never
+recognized and callers are never warned. Before this change the rule
+compared the first twelve characters with `Deprecated: ` and missed it.
+Part of DEVELOP-7398.
+
+The tab form is matched in any case, at the start of any line outside
+code blocks and outside a recognized notice's paragraph. Where it starts
+a paragraph it is reported with its own message: the notice separates
+`Deprecated:` from its text with a tab, but pkgsite, gopls and
+Staticcheck need a space. Inside a paragraph it is reported with the
+message that `Deprecated: ` does not start a paragraph, since a space
+alone would not make tools recognize it there. A marker followed by a
+space and then a tab still starts with `Deprecated: `, which tools
+recognize, so it is not reported. An exactly-cased `Deprecated:`
+followed only by a tab is an empty notice, which
+`empty-deprecation-notice` reports; a lower case `deprecated:` followed
+only by a tab is reported by neither rule.
+
+Positive fixtures cover a tab, a tab followed by a space, the lower
+case form, the tab form inside the first paragraph, and the tab form
+after a code block. Near misses cover the recognized `Deprecated: `
+form, a space followed by a tab, the tab form in a code block, and a
+marker followed only by a tab, in exact and in lower case.

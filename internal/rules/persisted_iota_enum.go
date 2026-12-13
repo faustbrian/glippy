@@ -20,9 +20,11 @@ func NewPersistedIotaEnumRule() Rule {
 
 // encodingTagMethods maps each struct tag key whose encoder writes an
 // integer enum as its number to the methods that make the encoder write the
-// type some other way.
+// type some other way. For json, encoding/json/v2 honors each method on
+// the type or its pointer; the v1 API honors a pointer method only on an
+// addressable value.
 var encodingTagMethods = map[string][]string{
-	"json": {"MarshalJSON", "MarshalText"},
+	"json": {"MarshalJSON", "MarshalJSONTo", "MarshalText", "AppendText"},
 	"xml": {"MarshalXML", "MarshalXMLAttr", "MarshalText"},
 	"yaml": {"MarshalYAML", "MarshalText"},
 	"toml": {"MarshalTOML", "MarshalText"},
@@ -51,10 +53,10 @@ func (persistedIotaEnumRule) Metadata() Metadata {
 		Categories: []Category{CategoryCorrectness, CategoryMaintainability},
 		KnownLimitations: []string{
 			"Only struct tags count as evidence that a value is stored or sent: values passed to database/sql, encoders or caches directly, and untagged fields of encoded structs, are not seen.",
-			"The field's type counts after removing pointers, slices, arrays and map values. Map keys count only under a json tag, where encoding/json writes an integer key as its number; a key type with MarshalText, AppendText, MarshalJSON or MarshalJSONTo on the type or its pointer is not reported, because encoding/json/v2 writes it as text. The v1 API ignores MarshalJSON, MarshalJSONTo and a pointer MarshalText on keys and still writes those as numbers, which is a missed case. Keys under the other tags, whose encoders treat them differently, and types nested inside other named types are not followed.",
+			"The field's type counts after removing pointers, slices, arrays and map values. Map keys count only under a json tag, where encoding/json writes an integer key as its number; a key type with MarshalText, AppendText, MarshalJSON or MarshalJSONTo on the type or its pointer is not reported, because encoding/json/v2 writes it as text. The v1 API ignores MarshalJSON, MarshalJSONTo and a pointer MarshalText or AppendText on keys, and in a build with GOEXPERIMENT=nojsonv2 also AppendText on keys, and still writes those as numbers, which is a missed case. Keys under the other tags, whose encoders treat them differently, and types nested inside other named types are not followed.",
 			"The enum type must be declared in the field's own module, and its declaring package must be in the load with its syntax; enums from other modules are not checked.",
 			"A type is an iota enum when at least two of its constants are declared in its own package and at least one takes its value from an expression that uses iota, including implicit repetition of such a specification.",
-			"A type with a method that changes how the tag's encoder writes it, such as MarshalJSON or MarshalText for json, or Value for db, is not reported for that tag. The methods are matched by name, on the type or its pointer.",
+			"A type with a method that changes how the tag's encoder writes it, such as MarshalJSON, MarshalJSONTo, MarshalText or AppendText for json, or Value for db, is not reported for that tag. The methods are matched by name, on the type or its pointer. The v1 json API honors a pointer method only when the field is addressable, so a struct marshaled by value still writes such a field as its number, and the legacy v1 encoder in a build with GOEXPERIMENT=nojsonv2 ignores AppendText and MarshalJSONTo; both are missed cases.",
 			"A tag whose value for the key is exactly \"-\" excludes the field from that encoder and is not reported; \"-,\" names the field \"-\" and is reported. Test files are not checked.",
 			"No fix is offered: whether to freeze the current numbers or switch to names depends on what is already stored.",
 		},
@@ -162,9 +164,9 @@ func (f *iotaEnumFinder) check(file PackageFile, field *ast.Field) (PackageFindi
 	// encoding/json writes an integer map key as its decimal number unless
 	// the key type has a method that writes it as text. The v2 API honors
 	// MarshalText, AppendText, MarshalJSON and MarshalJSONTo on the key or
-	// its pointer; the v1 API honors only MarshalText on the value and
-	// AppendText, so keys exempt here still reach v1 callers as numbers, a
-	// missed case.
+	// its pointer; the v1 API honors only MarshalText and AppendText on the
+	// value, and in a build with GOEXPERIMENT=nojsonv2 only MarshalText, so
+	// keys exempt here still reach v1 callers as numbers, a missed case.
 	if value, present := reflect.StructTag(tag).Lookup("json"); present && value != "-" {
 		for _, mapKey := range mapKeys {
 			constant := f.iotaConstant(mapKey)

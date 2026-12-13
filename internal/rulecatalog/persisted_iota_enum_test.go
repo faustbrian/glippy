@@ -108,6 +108,33 @@ const (
 
 func (Appended) AppendText(b []byte) ([]byte, error) { return b, nil }
 
+type PointerAppended int
+
+const (
+	Queued PointerAppended = iota
+	Sent
+)
+
+func (*PointerAppended) AppendText(b []byte) ([]byte, error) { return b, nil }
+
+type Streamed int
+
+const (
+	Idle Streamed = iota
+	Busy
+)
+
+func (Streamed) MarshalJSONTo(any) error { return nil }
+
+type PointerStreamed int
+
+const (
+	Cold PointerStreamed = iota
+	Warm
+)
+
+func (*PointerStreamed) MarshalJSONTo(any) error { return nil }
+
 type KindAlias = Kind
 
 type Single int
@@ -232,6 +259,24 @@ type Order struct {
 	OmitKeys map[Kind]int ` +
 	"`json:\",omitempty\"`" +
 	`
+	AppendValue Appended ` +
+	"`json:\"append_value\"`" +
+	`
+	AppendPointer PointerAppended ` +
+	"`json:\"append_pointer\"`" +
+	`
+	StreamValue Streamed ` +
+	"`json:\"stream_value\"`" +
+	`
+	StreamPointer []PointerStreamed ` +
+	"`json:\"stream_pointer\"`" +
+	`
+	AppendRow Appended ` +
+	"`db:\"append_row\"`" +
+	`
+	StreamRow PointerStreamed ` +
+	"`db:\"stream_row\"`" +
+	`
 }
 `
 
@@ -306,6 +351,8 @@ func TestPersistedIotaEnumReportsEncodedIotaEnums(t *testing.T) {
 		{"AliasKeys", "json", "Kind", "Small", true},
 		{"PointerMap", "json", "Kind", "Small", true},
 		{"OmitKeys", "json", "Kind", "Small", true},
+		{"AppendRow", "db", "Appended", "Opened", false},
+		{"StreamRow", "db", "PointerStreamed", "Cold", false},
 	}
 	diagnostics := make([]rules.Diagnostic, 0)
 	var source string

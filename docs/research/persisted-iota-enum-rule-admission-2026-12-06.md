@@ -184,3 +184,60 @@ existing `map[Kind]string` fixture, which was a near miss before, is now
 a positive. Dropping key following, narrowing the exemption to the v1
 `MarshalText` rule, dropping `AppendText` from it, and ignoring
 `json:"-"` each fail the fixtures.
+
+## 2026-12-13: JSON Field Value Methods
+
+DEVELOP-7401. A field value under a `json` tag was exempt only when its
+type or pointer had `MarshalJSON` or `MarshalText`. Go 1.27 also writes
+a value by name through `AppendText` and `MarshalJSONTo`, so a type with
+only one of those was reported although it is not stored as a number.
+
+A probe built with Go 1.27.5 marshaled a struct whose four fields used
+four iota-style integer types, each with one method, holding 1. It
+called `json.Marshal` from `encoding/json` (v1) and from
+`encoding/json/v2`, once on the struct value and once on its pointer:
+
+| Method | v1 value | v1 pointer | v2 value | v2 pointer |
+| --- | --- | --- | --- | --- |
+| `AppendText` on the value | `"name"` | `"name"` | `"name"` | `"name"` |
+| `AppendText` on the pointer | `1` | `"name"` | `"name"` | `"name"` |
+| `MarshalJSONTo` on the value | `"name"` | `"name"` | `"name"` | `"name"` |
+| `MarshalJSONTo` on the pointer | `1` | `"name"` | `"name"` | `"name"` |
+
+The v1 API honors a pointer method only when the field is addressable,
+which it is when the struct is marshaled through a pointer. The v2 API
+honors it either way. With `GOEXPERIMENT=nojsonv2`, `encoding/json/v2`
+and `encoding/json/jsontext` cannot be imported, and the v1 API printed
+`1` for `AppendText` on the value and on the pointer, through either
+call.
+
+Since a type can be written through either API, the `json` method list
+is now `MarshalJSON`, `MarshalJSONTo`, `MarshalText` and `AppendText`,
+matched on the type or its pointer as before. Two cases still write a
+number and are not reported, which is a missed case: a pointer method
+reached through the v1 API on a non-addressable struct, and the legacy
+v1 encoder in a build with `GOEXPERIMENT=nojsonv2`, which ignores
+`AppendText` and `MarshalJSONTo`. The other tags keep their lists; this
+change does not verify `AppendText` for them.
+
+This corrects the 2026-12-06 map-key entry, which says the
+`GOEXPERIMENT=nojsonv2` output matched the v1 column. A probe of
+`json.Marshal` on maps keyed by an `AppendText`-only type printed:
+
+| Key type | v1, default build | v1, `nojsonv2` |
+| --- | --- | --- |
+| `AppendText` on the value | `{"a":1}` | `{"1":1}` |
+| `AppendText` on the pointer | `{"1":1}` | `{"1":1}` |
+
+So the legacy v1 encoder writes an `AppendText`-only key as its number,
+and the default v1 API does the same for a pointer `AppendText`. Both
+are missed cases; the exemption is unchanged because v2 writes these
+keys as text.
+
+Fixtures. Near misses under a `json` tag: `AppendText` on the value and
+on the pointer, `MarshalJSONTo` on the value and, through a slice, on
+the pointer. Positives: the `AppendText` value type and the
+`MarshalJSONTo` pointer type under a `db` tag, so the exemption stays
+specific to `json`. Dropping `AppendText` from the list reports both
+`AppendText` fixtures, and dropping `MarshalJSONTo` reports both
+`MarshalJSONTo` fixtures.
