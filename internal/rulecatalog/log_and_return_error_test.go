@@ -237,6 +237,67 @@ func message() (string, error) {
 	}
 }
 
+func TestLogAndReturnErrorIgnoresSameListLogsOfErrorsChangedOutOfSight(t *testing.T) {
+	t.Parallel()
+
+	input := `package sample
+
+import (
+	"errors"
+	"io"
+	"log"
+)
+
+var errLast error
+
+func load() error { return errors.New("load") }
+
+func ignoreClosed(err *error) {
+	if errors.Is(*err, io.ErrClosedPipe) {
+		*err = nil
+	}
+}
+
+func reset() { errLast = nil }
+
+func deferredNamed() (err error) {
+	defer ignoreClosed(&err)
+	err = load()
+	log.Print(err)
+	return err
+}
+
+func deferredLiteral() (err error) {
+	defer func() { err = nil }()
+	err = load()
+	log.Print(err)
+	return err
+}
+
+func packageLevel() error {
+	errLast = load()
+	log.Print(errLast)
+	reset()
+	return errLast
+}
+
+func doubleHandled() error {
+	err := load()
+	log.Println(err)
+	return err
+}
+`
+	result := runOnePedanticRule(t, "log-and-return-error", input)
+	assertRuleRanges(
+		t,
+		input,
+		result,
+		"log-and-return-error",
+		"log-and-return-error",
+		[]string{`log.Println(err)`},
+	)
+}
+
 func TestLogAndReturnErrorReportsBranchLogsBeforeALaterReturn(t *testing.T) {
 	t.Parallel()
 

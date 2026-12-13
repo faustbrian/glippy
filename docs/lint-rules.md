@@ -17845,9 +17845,10 @@ None.
   Fatal*, Panic*, FailNow, Skip*, or Goexit, a loop without a condition, an empty select, or a write
   to the variable outside function literals; any of these suppresses the report even when it cannot
   change the outcome.
-- A log in a branch is never followed for a variable that may change out of sight: a package-level
-  variable, a variable whose address is taken anywhere in the file, or a variable that a function
-  literal in the file assigns.
+- A log is never followed, in the same block or out of a branch, for a variable that may change out
+  of sight: a package-level variable, a variable whose address is taken anywhere in the file, or a
+  variable that a function literal in the file assigns, such as one cleared by defer
+  ignoreClosed(&err) or defer func() { err = nil }().
 - Logs in the init statement or condition of an if or switch, and logs in defer or go statements,
   are not followed out of a branch.
 - Logging calls are the log and log/slog functions, the log.Logger and slog.Logger methods, and

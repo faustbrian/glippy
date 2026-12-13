@@ -201,3 +201,28 @@ case or a `select` clause.
 
 A read-only run over 248 Golib modules and nine private application
 modules after the change reports no finding, as before.
+
+## Update, 2026-12-13: Same-List Logs Of Errors Changed Out Of Sight
+
+A log followed by a return of the same error in one statement list was
+reported even when the error could change between them without a write
+the walk sees. In `defer ignoreClosed(&err)` or
+`defer func() { err = nil }()` earlier in the function, followed by
+`log.Print(err)` and `return err`, the deferred call can clear `err`
+after the return, so the caller may get `nil` and the error is handled
+only once. A package-level error that a named function resets between
+the log and the return has the same gap.
+
+Same-list candidates now use the exclusion set that branch logs already
+use. A logged variable is dropped when it is package-level, when its
+address is taken anywhere in the file, or when a function literal in the
+file assigns it. A log of a local error that nothing else in the file
+can reach is still reported, so the plain double handling the rule
+targets is unchanged.
+
+New near misses cover a deferred named function that takes `&err`, a
+deferred function literal that writes `err`, and a package-level error
+reset by a call between the log and the return. A fixture in the same
+file still reports true double handling of a local error in one list.
+The known limitation for out-of-sight variables now covers same-list
+logs as well as branch logs.
