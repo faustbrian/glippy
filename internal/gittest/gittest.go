@@ -33,6 +33,10 @@ func Run(t testing.TB, root string, arguments ...string) string {
 		"user.name=Glippy Test",
 		"-c",
 		"user.email=glippy@example.invalid",
+		"-c",
+		"core.excludesFile=" + os.DevNull,
+		"-c",
+		"core.attributesFile=" + os.DevNull,
 	}
 	command := exec.CommandContext(context.Background(), "git", append(prefix, arguments...)...)
 	command.Env = append(

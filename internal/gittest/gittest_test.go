@@ -13,10 +13,10 @@ import (
 
 // The machine's own git setup must not reach a fixture repository. A
 // global or home config whose hooks reject every commit message and whose
-// signing always fails, config and a repository injected through GIT_*
-// variables, and a git wrapper on PATH that forces its own hooks
-// directory, as some developer setups do, must still leave fixture commits
-// working under the fixture identity.
+// signing always fails, default global ignore and attributes files, config
+// and a repository injected through GIT_* variables, and a git wrapper on
+// PATH that forces its own hooks directory, as some developer setups do,
+// must still leave fixture commits working under the fixture identity.
 func TestRunIgnoresMachineGitConfiguration(t *testing.T) {
 	realGit, err := exec.LookPath("git")
 	if err != nil {
@@ -43,6 +43,24 @@ func TestRunIgnoresMachineGitConfiguration(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Setenv("HOME", home)
+	// Default global ignore and attributes files apply even when the global
+	// config is empty.
+	userGit := filepath.Join(home, ".config", "git")
+	if err := os.MkdirAll(userGit, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(userGit, "ignore"), []byte("*.txt\n"), 0o600);
+		err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(
+		filepath.Join(userGit, "attributes"),
+		[]byte("*.txt machine\n"),
+		0o600,
+	);
+		err != nil {
+		t.Fatal(err)
+	}
 	t.Setenv("XDG_CONFIG_HOME", filepath.Join(home, ".config"))
 	wrappers := t.TempDir()
 	wrapper := "#!/bin/sh\nexec '" + realGit + "' -c core.hooksPath='" + hooks + "' \"$@\"\n"
@@ -69,7 +87,22 @@ func TestRunIgnoresMachineGitConfiguration(t *testing.T) {
 
 	root := t.TempDir()
 	Run(t, root, "init", "--quiet")
-	Run(t, root, "commit", "--allow-empty", "--quiet", "-m", "baseline")
+	if err := os.WriteFile(filepath.Join(root, "fixture.txt"), []byte("fixture\n"), 0o600);
+		err != nil {
+		t.Fatal(err)
+	}
+	if output, err := plainGitResult(control, "check-ignore", "--no-index", "fixture.txt");
+		err != nil || strings.TrimSpace(output) != "fixture.txt" {
+		t.Fatalf("control check-ignore = %q, %v", output, err)
+	}
+	if attributes := Run(t, root, "check-attr", "-a", "fixture.txt"); attributes != "" {
+		t.Fatalf("fixture attributes = %q", attributes)
+	}
+	Run(t, root, "add", "fixture.txt")
+	Run(t, root, "commit", "--quiet", "-m", "baseline")
+	if files := strings.TrimSpace(Run(t, root, "ls-files")); files != "fixture.txt" {
+		t.Fatalf("fixture files = %q", files)
+	}
 	author := strings.TrimSpace(Run(t, root, "log", "-1", "--format=%an <%ae>"))
 	if author != "Glippy Test <glippy@example.invalid>" {
 		t.Fatalf("fixture author = %q", author)
