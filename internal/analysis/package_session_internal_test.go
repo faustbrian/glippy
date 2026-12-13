@@ -689,11 +689,13 @@ func writePackageSessionFixture(t *testing.T, path, contents string) {
 }
 
 // TestPackageSessionDeclaresSelectedNilability checks that an incremental
-// rebuild declares a selected package's nilability as a full load does
-// (DEVELOP-7388): a session type-checks selected packages from source, so
-// the roots' resolution reaches what their source imports, and a wrapper
-// around errors.Unwrap may return nil unless a contract declaring
-// errors.Unwrap non-nil wins.
+// rebuild with dependency syntax declares a selected package's nilability
+// from what its imports declare (DEVELOP-7388): selected packages are
+// type-checked from source there, so the roots' resolution already reaches
+// their imports, and a wrapper around errors.Unwrap may return nil unless
+// a contract declaring errors.Unwrap non-nil wins. It guards that
+// assumption; a rebuild whose selected packages came from export data
+// would need the layers' merge too.
 func TestPackageSessionDeclaresSelectedNilability(t *testing.T) {
 	t.Parallel()
 
