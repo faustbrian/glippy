@@ -55,6 +55,40 @@ func TestPackageImportPathsListsOnlyTheRequestedPath(t *testing.T) {
 	}
 }
 
+// TestPackageImportIdentitiesTellVariantsApart identifies each package of
+// a closure by the package the load lists, so a test variant and the
+// package it recompiles, which share a path, differ, while two closures
+// that reach the same package agree, and a path outside the closure is
+// not listed (DEVELOP-7449).
+func TestPackageImportIdentitiesTellVariantsApart(t *testing.T) {
+	t.Parallel()
+
+	leaf := &packages.Package{ID: "example.com/leaf", PkgPath: "example.com/leaf"}
+	variant := &packages.Package{
+		ID: "example.com/leaf [example.com/leaf.test]",
+		PkgPath: "example.com/leaf",
+	}
+	root := func(id string, imported *packages.Package) *packages.Package {
+		return &packages.Package{
+			ID: id,
+			PkgPath: id,
+			Imports: map[string]*packages.Package{"example.com/leaf": imported},
+		}
+	}
+	first := packageImportIdentities(packageGraph(root("example.com/a", leaf)))
+	second := packageImportIdentities(packageGraph(root("example.com/b", leaf)))
+	tested := packageImportIdentities(packageGraph(root("example.com/c", variant)))
+	shared, listed := first("example.com/leaf")
+	again, _ := second("example.com/leaf")
+	other, _ := tested("example.com/leaf")
+	if !listed || shared != again || shared == other {
+		t.Fatalf("leaf = %v, %v, %v, listed %t", shared, again, other, listed)
+	}
+	if identity, listed := first("example.com/elsewhere"); listed || identity != nil {
+		t.Fatalf("a path outside the closure = %v, %t", identity, listed)
+	}
+}
+
 // TestImportSourceReaderPrefersOverlayThenCaptureThenDisk reads each file
 // once per run, from the overlay before the captured source before the
 // disk, and fails on a file it cannot read.

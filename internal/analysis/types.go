@@ -119,8 +119,12 @@ func runTypes(
 	importPathsByPackage := make(map[string]func(string) ([]string, bool))
 	importSourcesByPackage := make(map[string]func(string) ([]rules.ImportSource, bool, error))
 	importResolvers := make(map[string]func(string, string) (rules.ImportedPackage, bool))
+	importIdentities := make(map[string]func(string) (any, bool))
 	declarationFileSets := make(map[string]func(*types.Package) (*token.FileSet, bool))
 	importSourceReader := newImportSourceReader(loaded)
+	// The analyzed packages share what rules derive from the load, such as
+	// the reduced check of an imported package's sources, for this run only.
+	loadScope := rules.NewLoadScope()
 	for _, work := range files {
 		if err := ctx.Err(); err != nil {
 			return nil, nil, err
@@ -144,6 +148,7 @@ func runTypes(
 			importSources = packageImportSources(graph, importSourceReader)
 			importSourcesByPackage[pkg.ID] = importSources
 			importResolvers[pkg.ID] = packageImportResolver(graph)
+			importIdentities[pkg.ID] = packageImportIdentities(graph)
 			declarationFileSets[pkg.ID] = packageDeclarationFileSets(pkg)
 		}
 		var runErr error
@@ -202,6 +207,10 @@ func runTypes(
 								).
 								WithDeclarationFileSets(
 									declarationFileSets[pkg.ID],
+								).
+								WithLoadScope(
+									loadScope,
+									importIdentities[pkg.ID],
 								)
 						}
 						ruleContexts[active.metadata.ID] = ruleContext
@@ -1058,6 +1067,22 @@ func packageImportResolver(
 			return rules.ImportedPackage{}, false
 		}
 		return rules.ImportedPackage{Path: imported.PkgPath, Name: imported.Name}, true
+	}
+}
+
+// packageImportIdentities returns a lookup of the package the load lists
+// under a path in a closure, as an identity: the listed package itself,
+// so two closures that reach the same package agree, and a test variant
+// differs from the package it recompiles.
+func packageImportIdentities(
+	graph func(string) (*packages.Package, bool),
+) func(path string) (any, bool) {
+	return func(path string) (any, bool) {
+		found, listed := graph(path)
+		if !listed {
+			return nil, false
+		}
+		return found, true
 	}
 }
 
