@@ -53,12 +53,8 @@ transfer semantics.
 
 ## 2026-12-13 Interprocedural Response-Body Ownership
 
-The deferred row is now partly admitted to
-`http-response-body-not-closed`; its admission record has the details.
-Returned responses, helpers that close, hand on or only read a response
-or its body on every path, and the RoundTrip method of `*http.Transport`
-are followed through effect facts.
-
-RoundTrip through an `http.RoundTripper` interface, function values and
-other dynamic calls stay boundaries, because a test double or a fresh
-response may stand behind them, and so does a body replaced in place.
+The deferred row is now partly admitted; the
+`http-response-body-not-closed` admission record has the details.
+Helpers and `*http.Transport` RoundTrip are followed through effect
+facts, while interface RoundTrip, dynamic calls and body replacement
+stay boundaries.

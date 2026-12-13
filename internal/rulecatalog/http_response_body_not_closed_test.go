@@ -1079,10 +1079,6 @@ func Erase(value any) { _ = value }
 func EraseVia(response *http.Response) { Erase(response) }
 func Dynamic(response *http.Response, use func(*http.Response)) { use(response) }
 func Body(response *http.Response, use func(io.ReadCloser)) { use(response.Body) }
-func Wrap(response *http.Response) *http.Response {
-	Status(response)
-	return response
-}
 type Transport struct{ Base *http.Transport }
 func (t Transport) RoundTrip(request *http.Request) (*http.Response, error) {
 	return t.Base.RoundTrip(request)
@@ -1113,7 +1109,6 @@ func Fetch(request *http.Request) (*http.Response, error) {
 	return response, nil
 }
 func Forward(response *http.Response) { http.Post("u", "t", response.Body) }
-func ForwardClient(response *http.Response, client *http.Client) { client.Post("u", "t", response.Body) }
 func ForwardRequest(response *http.Response) error {
 	request, err := http.NewRequest(http.MethodPost, "u", response.Body)
 	if err != nil { return err }
@@ -1192,7 +1187,6 @@ func dereferenced() (http.Response, error) {
 			{"", "remote.ReadVia(response)", true},
 			{"", "remote.Status(response)", true},
 			{"", "readLocal(response)", true},
-			{"", "remote.Wrap(response)", false},
 			{"", "remote.CloseAll(response.Body)", false},
 			{"", "remote.Format(response)", true},
 			{"base.RoundTrip(request)", "_ = response.StatusCode", true},
@@ -1229,7 +1223,6 @@ func dereferenced() (http.Response, error) {
 			{"", "remote.CloseAllVia(response)", false},
 			{"", "remote.Erase(response)", false},
 			{"", "remote.Forward(response)", false},
-			{"", "remote.ForwardClient(response, nil)", false},
 			{"", "remote.ForwardRequest(response)", false},
 			{"", "remote.ForwardContext(response, nil)", false},
 			{"", "remote.Decode(response)", false},

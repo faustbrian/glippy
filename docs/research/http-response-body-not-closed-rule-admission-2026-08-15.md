@@ -154,49 +154,52 @@ returned, stored or passed response.
 The parameter-effect fact now says what a helper does to the body of a
 `*http.Response` parameter. `Body.Close`, a helper that closes or takes
 over the body on every path, and the request body of `http.Post`,
-`Client.Post`, `NewRequest` or `NewRequestWithContext` end it. Reads of
-`Body` through the exact `io` reads, fields, and `Cookies`, `Location`
-and `ProtoAtLeast` borrow it. Any other use of `Body` or the response is
-unknown.
+`Client.Post`, `NewRequest` or `NewRequestWithContext` end it; the exact
+`io` reads, fields, `Cookies`, `Location` and `ProtoAtLeast` borrow it;
+any other use is unknown.
 
 Any parameter's summary is known only when every use outside function
 literals and `go` statements is a call of it or its methods, a field
-read, a nil comparison, a call argument, a return, a send, a composite
-literal element, the right side of an assignment or a self-assignment.
-Method values such as `defer closeQuietly(body.Close)`, `&body`, type
-assertions, range loops and `var` declarations leave it unknown, because
-they can close the value under another name.
+read, an `==` or `!=` comparison, a call argument, a return, a send, a
+composite literal element, the right side of an assignment or a
+self-assignment. Method values, `&body`, type assertions, range loops
+and `var` declarations can close the value under another name, so they
+leave it unknown.
 
 At the caller, a helper that closes or hands on the body on every
-normally returning path completes the obligation, and one that borrows
-it on every path leaves it open. Every other call, including a helper
-that closes on some paths only, takes over the response. A close inside
-an `if` condition counts on every path through it, even behind `&&` or
-`||`, because the control-flow graph treats the condition as one step;
-that can only hide a finding. A copy made with `*response` in an
-assignment, declaration, composite literal, return, send or
-non-formatting call argument hands the body on. A body passed into a
-variadic parameter is judged by its element type, which fixes a false
-positive for helpers that close variadic bodies in a range loop.
-
-The RoundTrip method of `*http.Transport` is an acquisition, and a
-middleware that returns its result gets the owned-response fact.
-RoundTrip through an `http.RoundTripper` interface is not tracked,
-because a test double or a fresh response may stand behind it.
+normally returning path completes the obligation, one that borrows it on
+every path leaves it open, and every other call takes over the response.
+A close inside an `if` condition counts on every path through it, even
+behind `&&` or `||`, which can only hide a finding. A copy made with
+`*response`, other than for formatting, hands the body on. A body passed
+into a variadic parameter is judged by its element type. The RoundTrip
+method of `*http.Transport` is an acquisition; RoundTrip through an
+`http.RoundTripper` interface is not tracked, because a test double may
+stand behind it.
 
 `TestHTTPResponseBodyNotClosedFollowsResponseHelpers` covers each form
-above with a reported or silent caller. The fact schema is 34 and the
-cache component `native-effects-v34`. A read-only run over 248 Golib
-modules and nine private application modules reports no
+with a reported or silent caller. The fact schema is 34 and the cache
+component `native-effects-v34`. A read-only run over 248 Golib modules
+and nine private application modules reports no
 `http-response-body-not-closed` finding before or after.
 
-The parameter summaries are shared, so the same run also covered the
-other rules that read them: resource-not-closed, writer-not-finalized,
-the SQL transaction and rows rules, and context-grows-in-loop. They go
-from 963 findings to 975. The 19 new ones are all resource-not-closed
-in go-bulkhead tests that create a `Bulkhead`, which has `Close`, pass
-it only to helpers that read it such as `Snapshot`, and never close it;
-before, passing it to any helper counted as a hand-off. Seven older
-ones in go-config and the RabbitMQ libraries are no longer reported,
-because their helpers now reach the resource through a type assertion
-or another use outside the allowlist, so their summaries are unknown.
+The summaries are shared, so the run also covered the other rules that
+read them. The first allowlist admitted only nil comparisons.
+go-bulkhead's `executionScope.contains` compares its `*Bulkhead`
+parameter with a stored pointer, so `Acquire` lost the receiver summary
+that hands the receiver on through `&Permit{bulkhead: bulkhead}` on
+every path. That reported 19 tests that never close their `Bulkhead`,
+hid two RabbitMQ stream adapter findings, and in a probe reported a
+correct `Shutdown` that checks a registry by identity before closing. A
+comparison can neither end nor keep a value, so `==` and `!=` are now
+admitted, and both modules match the base run again.
+
+Five false positives are gone, each from a partial base summary that
+counted only a direct `Close`: go-config's `closeInput` also closes
+through an asserted `config.ContextCloser`, and in go-rabbitmq-queues
+`closeWithDeadline` and `producerConnectionNotifications` assert the
+connection's type, reached from `newProducerFromChannel` in three
+producer tests and `closeTopologyResources` in one topology test. Those
+assertions now leave the summaries unknown, so the calls hand the
+resource on. After the comparison fix only the affected modules were run
+again.

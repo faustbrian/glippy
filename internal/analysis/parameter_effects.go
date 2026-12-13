@@ -281,12 +281,8 @@ func parameterUseFollowed(info *types.Info, identifier *ast.Ident, stack []ast.N
 		call, _ := httpResponseAncestor(stack, 2).(*ast.CallExpr)
 		return call != nil && call.Fun == parent
 	case *ast.BinaryExpr:
-		other := parent.X
-		if other == identifier {
-			other = parent.Y
-		}
-		return (parent.Op == token.EQL || parent.Op == token.NEQ) &&
-			info.Types[other].IsNil()
+		// Comparing identity neither ends nor keeps the value.
+		return parent.Op == token.EQL || parent.Op == token.NEQ
 	case *ast.AssignStmt:
 		// A target may only take the parameter's own value back.
 		target := slices.Index(parent.Lhs, ast.Expr(identifier))
