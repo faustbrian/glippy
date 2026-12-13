@@ -707,7 +707,7 @@ func TestLSPGoModDocumentKeepsCheckedModuleFiles(t *testing.T) {
 	}
 	analyze := func(ctx context.Context, wantListings int) {
 		t.Helper()
-		checked, err := backend.checkedModuleFile(ctx, goModPath)
+		_, checked, err := backend.checkedModuleFile(ctx, goModPath)
 		if !checked || err != nil || listings != wantListings {
 			t.Fatalf(
 				"checkedModuleFile() = %v, %v after %d listings",
