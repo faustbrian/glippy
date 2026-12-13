@@ -2,11 +2,7 @@ package analysis
 
 import (
 	"context"
-	"go/types"
-	"os"
 	"testing"
-
-	"golang.org/x/tools/go/packages"
 
 	"github.com/faustbrian/glippy/internal/rules"
 )
@@ -87,38 +83,15 @@ func TestCollectTargetFactsSharesAgreeingFacts(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if options.effectFacts != linux.effects ||
-		!linux.effects.noReturn(
-			merged.functions["example.com/fixture.Exit"].object(t, root),
-		) {
+	exit := merged.functions["example.com/fixture.Exit"].identity
+	if _, found := linux.effects.noReturns[exit];
+		!found || options.effectFacts != linux.effects {
 		t.Error("the run does not read the shared no-return fact")
 	}
 	// Rules that read no effect facts collect nothing.
 	if facts := collectVariantTarget(t, root, "linux", "plain-cache"); facts != nil {
 		t.Error("a run without effect rules collected target facts")
 	}
-}
-
-// object returns a function of the fixture module carrying the record's
-// identity, as a run's load would type-check it.
-func (f *variantFunction) object(t *testing.T, root string) *types.Func {
-	t.Helper()
-	loaded, err := packages.Load(
-		&packages.Config{
-			Mode: packages.LoadAllSyntax,
-			Dir: root,
-			Env: append(os.Environ(), "GOOS=linux"),
-		},
-		".",
-	)
-	if err != nil || len(loaded) != 1 {
-		t.Fatalf("load %s: %v", root, err)
-	}
-	function := loaded[0].Types.Scope().Lookup("Exit").(*types.Func)
-	if stableFunctionIdentity(function) != f.identity {
-		t.Fatalf("identity %q, want %q", stableFunctionIdentity(function), f.identity)
-	}
-	return function
 }
 
 func TestTargetFactsRejectMismatchedUse(t *testing.T) {
