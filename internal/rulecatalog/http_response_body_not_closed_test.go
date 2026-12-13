@@ -1025,46 +1025,29 @@ import (
 
 var kept *http.Response
 func Close(response *http.Response) { response.Body.Close() }
-func Drain(response *http.Response) error {
-	defer response.Body.Close()
-	_, err := io.Copy(io.Discard, response.Body)
-	return err
-}
+func Drain(response *http.Response) error { defer response.Body.Close(); _, err := io.Copy(io.Discard, response.Body); return err }
 func CloseVia(response *http.Response) { Close(response) }
 func CloseBody(body io.ReadCloser) { body.Close() }
 func CloseBodyVia(response *http.Response) { CloseBody(response.Body) }
 func CloseOnFailure(response *http.Response) error {
-	if response.StatusCode != http.StatusOK {
-		response.Body.Close()
-		return errors.New("status")
-	}
+	if response.StatusCode != http.StatusOK { response.Body.Close(); return errors.New("status") }
 	return nil
 }
-func CloseUnlessNil(response *http.Response) {
-	if response == nil { return }
-	response.Body.Close()
-}
+func CloseUnlessNil(response *http.Response) { if response == nil { return }; response.Body.Close() }
 func Read(response *http.Response) ([]byte, error) {
-	defer fmt.Println(response.Status)
-	response.Body.Read(nil)
-	return io.ReadAll(response.Body)
+	defer fmt.Println(response.Status); response.Body.Read(nil); return io.ReadAll(response.Body)
 }
 func ReadVia(response *http.Response) { Read(response) }
 func Status(response *http.Response) {
 	log.Println(response.StatusCode, response.Cookies(), response.ProtoAtLeast(1, 1))
 }
 func Keep(response *http.Response) { kept = response }
-func Replace(response *http.Response) {
-	response.Body = io.NopCloser(strings.NewReader(""))
-}
+func Replace(response *http.Response) { response.Body = io.NopCloser(strings.NewReader("")) }
 func Write(response *http.Response, writer io.Writer) { response.Write(writer) }
 func Address(response *http.Response) { _ = &response }
 func Copy(response *http.Response) { copied := *response; _ = copied }
 func Alias(response *http.Response) { body := response.Body; _ = body }
-func Rebind(response *http.Response, other *http.Response) {
-	response = other
-	response.Body.Close()
-}
+func Rebind(response *http.Response, other *http.Response) { response = other; response.Body.Close() }
 func Keeper(body io.ReadCloser) { go body.Close() }
 func KeepBody(response *http.Response) { Keeper(response.Body) }
 func Limit(response *http.Response) { http.MaxBytesReader(nil, response.Body, 1) }

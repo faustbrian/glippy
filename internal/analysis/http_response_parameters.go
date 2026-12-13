@@ -236,7 +236,7 @@ func (a *httpBodyAnalysis) bodyEffect(
 	case *ast.CallExpr:
 		index := slices.Index(parent.Args, body)
 		switch {
-		case rules.IOReaderArgument(info, parent) == index:
+		case index >= 0 && rules.IOReaderArgument(info, parent) == index:
 			return rules.HTTPBodyBorrowed
 		}
 		return a.argumentEffect(info, parent, body)

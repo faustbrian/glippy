@@ -489,7 +489,7 @@ func TestPackageSessionFallsBackWhenIncrementalImportLoadFails(t *testing.T) {
 	}
 }
 
-func TestRebuildPackageSessionEffectFactsIncludesWriterBorrows(t *testing.T) {
+func TestRebuildPackageSessionEffectFactsIncludesWriterBorrowsAndBodies(t *testing.T) {
 	t.Parallel()
 
 	root := t.TempDir()
@@ -505,7 +505,8 @@ func TestRebuildPackageSessionEffectFactsIncludesWriterBorrows(t *testing.T) {
 		t,
 		filepath.Join(root, "sink", "sink.go"),
 		"package sink\n\nimport \"io\"\n\n" +
-			"func Display(output io.Writer) { _, _ = output.Write(nil) }\n",
+			"func Display(output io.Writer) { _, _ = output.Write(nil) }\n" +
+			"func Close(body io.ReadCloser) { _ = body.Close() }\n",
 	)
 	writePackageSessionFixture(
 		t,
@@ -529,11 +530,12 @@ func TestRebuildPackageSessionEffectFactsIncludesWriterBorrows(t *testing.T) {
 		t.Fatal(err)
 	}
 	freshByID := make(map[string]*packages.Package, len(graph))
-	var display *types.Func
+	var display, closer *types.Func
 	for _, pkg := range graph {
 		freshByID[pkg.ID] = pkg
 		if pkg.PkgPath == "example.com/sample/sink" && pkg.Types != nil {
 			display, _ = pkg.Types.Scope().Lookup("Display").(*types.Func)
+			closer, _ = pkg.Types.Scope().Lookup("Close").(*types.Func)
 		}
 	}
 	if display == nil {
@@ -550,6 +552,9 @@ func TestRebuildPackageSessionEffectFactsIncludesWriterBorrows(t *testing.T) {
 	}
 	if !facts.WriterBorrow(display, 0) {
 		t.Fatal("incremental effect rebuild omitted sink.Display writer borrow")
+	}
+	if facts.HTTPBodyEffect(closer, 0) != rules.HTTPBodyEnded {
+		t.Fatal("incremental effect rebuild omitted sink.Close body effect")
 	}
 }
 
