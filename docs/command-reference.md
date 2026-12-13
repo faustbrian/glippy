@@ -69,6 +69,29 @@ target-specific output. Syntax-only lint and the LSP continue using their
 single file or base-analysis policy. Fix and fix-preview modes reject a target
 matrix.
 
+### Workspace Members
+
+The project root of an input is the nearest directory above it that holds
+`go.work`, `go.mod`, or `.git`. Package loading, file discovery, and source
+writes use that root. The baseline path, baseline entry keys, relative
+`contract-files` paths, and `[[lint.overrides]]` paths use the go.work
+directory instead when all of these hold, so `glippy check` run from the
+workspace, from inside the member, `glippy config show`, and the language
+server key the member's entries alike, as `a/x.go`, and an override for
+`a/**` matches the member's files:
+
+- the project root holds `go.mod` and no `go.work`;
+- the nearest `go.work` on disk above the module lists the module in a `use`
+  directive; the `GOWORK` environment variable is ignored, so CI and editors
+  agree whatever it is set to;
+- no `.glippy.toml`, legacy `.gox.toml`, or `.git` exists in the module or in
+  a directory between it and the go.work directory;
+- `--config` was not given.
+
+Otherwise the module directory is used. A `go.work` that cannot be parsed is a
+source error. Baseline generation rejects a selection whose files resolve to
+different baseline roots.
+
 ## Format
 
 ### Standard input and one file
@@ -160,7 +183,9 @@ but lets only `error` diagnostics fail the run, the advisory model used by the
 organization policy rules. The legacy singular `lint.preset` remains
 accepted for v0.1 configuration compatibility but cannot be combined with
 `lint.presets`. Ordered `[[lint.overrides]]` entries apply exact rule
-severities to matching project-relative paths before command-line lint levels:
+severities to matching project-relative paths before command-line lint levels;
+for a [workspace member](#workspace-members) without its own configuration the
+paths are relative to the go.work directory:
 
 ```toml
 [[lint.overrides]]
@@ -629,13 +654,14 @@ glippy config show .
 glippy config show --config ./policy/glippy.toml ./module
 ```
 
-The deterministic text output identifies the project root, selection origin,
-source language, formatter widths, profile, presets, warning escalation,
-enabled rules and their enablement reasons, resolved options, maximum analysis
-tier, file and type-error policies, base build selection, canonical analysis
-targets, project semantic contract files and effects, baseline status,
-suppression policy, and cache limits. The migration target is reported as unset
-until migration rules have an explicit target contract.
+The deterministic text output identifies the project root, the policy root
+when a [workspace member](#workspace-members) uses the go.work directory,
+selection origin, source language, formatter widths, profile, presets, warning
+escalation, enabled rules and their enablement reasons, resolved options,
+maximum analysis tier, file and type-error policies, base build selection,
+canonical analysis targets, project semantic contract files and effects,
+baseline status, suppression policy, and cache limits. The migration target is
+reported as unset until migration rules have an explicit target contract.
 
 ## Memory Limit
 

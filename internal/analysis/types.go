@@ -1008,7 +1008,8 @@ func packageImportPaths(
 // packageImportResolver returns a lookup of the package that an import
 // path written in a closure package's source binds to, as the go command
 // lists it, so a standard-library import of a vendored package resolves
-// to its vendor/ package path.
+// to its vendor/ package path. An import the go command could not resolve,
+// which it lists with errors or without a name, resolves to nothing.
 func packageImportResolver(
 	graph func(string) (*packages.Package, bool),
 ) func(from, path string) (rules.ImportedPackage, bool) {
@@ -1018,7 +1019,7 @@ func packageImportResolver(
 			return rules.ImportedPackage{}, false
 		}
 		imported, bound := found.Imports[path]
-		if !bound {
+		if !bound || len(imported.Errors) > 0 || imported.Name == "" {
 			return rules.ImportedPackage{}, false
 		}
 		return rules.ImportedPackage{Path: imported.PkgPath, Name: imported.Name}, true

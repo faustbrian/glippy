@@ -67,6 +67,8 @@ type lintTaskOptions struct {
 	configurationDigest cache.Digest
 	sourceGoVersion string
 	baseline config.Baseline
+	// baselineRoot anchors the baseline path and its entry keys.
+	baselineRoot string
 }
 
 type lintTask struct {
@@ -773,17 +775,17 @@ func runLintGenerateBaseline(
 	if err != nil {
 		return report(stderr, exitCode, "glippy lint: generate baseline: %v\n", err)
 	}
-	if len(plans) == 0 || plans[0].selection.Root == "" {
+	if len(plans) == 0 || plans[0].selection.PolicyRoot() == "" {
 		return report(
 			stderr,
 			ExitInvalidInvocation,
 			"glippy lint: generate baseline: a project root is required\n",
 		)
 	}
-	root := plans[0].selection.Root
+	root := plans[0].selection.PolicyRoot()
 	configurationPath := plans[0].selection.Path
 	for _, plan := range plans[1:] {
-		if plan.selection.Root != root || plan.selection.Path != configurationPath {
+		if plan.selection.PolicyRoot() != root || plan.selection.Path != configurationPath {
 			return report(
 				stderr,
 				ExitInvalidInvocation,
@@ -857,6 +859,16 @@ func runLintGenerateBaseline(
 			return report(stderr, exitCode, "glippy lint: generate baseline: %v\n", err)
 		}
 		for _, task := range tasks {
+			if task.options.baselineRoot != root {
+				return report(
+					stderr,
+					ExitInvalidInvocation,
+					"glippy lint: generate baseline: %q resolves to baseline root %q, not %q\n",
+					task.file.Path,
+					task.options.baselineRoot,
+					root,
+				)
+			}
 			input, err := source.ReadFile(task.file.Path)
 			if err != nil {
 				return report(
@@ -1147,7 +1159,7 @@ func applyConfiguredBaselinesMode(
 		if policy.Path == "" {
 			continue
 		}
-		key := task.root +
+		key := task.options.baselineRoot +
 			"\x00" +
 			policy.Path +
 			"\x00" +
@@ -1156,7 +1168,7 @@ func applyConfiguredBaselinesMode(
 			fmt.Sprint(policy.ReportStale)
 		current, found := groups[key]
 		if !found {
-			current = &group{root: task.root, policy: policy}
+			current = &group{root: task.options.baselineRoot, policy: policy}
 			groups[key] = current
 			keys = append(keys, key)
 		}
@@ -1283,7 +1295,7 @@ func prepareLintInputPlans(
 		}
 		selection, err := config.Discover(anchor, invocation.configPath)
 		if err != nil {
-			return nil, ExitFilesystemError, err
+			return nil, exitCodeForError(ExitFilesystemError, err), err
 		}
 		language, err := goversion.Resolve(anchor, selection.Root)
 		if err != nil {
@@ -1530,7 +1542,7 @@ func prepareLintTasksFromPlans(
 		}
 		selection, err := config.Discover(path, configPath)
 		if err != nil {
-			return nil, ExitFilesystemError, err
+			return nil, exitCodeForError(ExitFilesystemError, err), err
 		}
 		language, err := goversion.Resolve(path, selection.Root)
 		if err != nil {
@@ -1563,7 +1575,13 @@ func prepareLintTasksFromPlans(
 }
 
 func lintOptionsKey(selection config.Selection, sourceGoVersion string) string {
-	return selection.Root + "\x00" + selection.Path + "\x00" + sourceGoVersion
+	return selection.Root +
+		"\x00" +
+		selection.PolicyRoot() +
+		"\x00" +
+		selection.Path +
+		"\x00" +
+		sourceGoVersion
 }
 
 func lintOptionsForSelection(
@@ -1582,7 +1600,7 @@ func lintOptionsForSelection(
 	if len(targets) != 0 {
 		loaded.Analysis.Targets = slices.Clone(targets)
 	}
-	pathRoot := selection.Root
+	pathRoot := selection.PolicyRoot()
 	if pathRoot == "" && selection.Path != "" {
 		pathRoot = filepath.Dir(selection.Path)
 	}
@@ -1623,6 +1641,7 @@ func lintOptionsForSelection(
 		configurationDigest: lintConfigurationDigest(loaded),
 		sourceGoVersion: sourceGoVersion,
 		baseline: loaded.Lint.Baseline,
+		baselineRoot: selection.PolicyRoot(),
 	}, ExitSuccess, nil
 }
 

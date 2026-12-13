@@ -210,7 +210,9 @@ type Metadata struct {
 	// its findings for a package depend on whether its imports were
 	// type-checked from source, or that reads imported packages' source
 	// text through TypesContext.ImportSources, which the types tier gives
-	// only to such a rule. A run that would load only some roots loads
+	// only to such a rule, together with TypesContext.ResolveImport, which
+	// binds an import path in that source to its package, and
+	// TypesContext.Sizes, the analysis target's type sizes. A run that would load only some roots loads
 	// every root while such a rule is selected, unless the rule is tested to
 	// report the same in a partial load.
 	ReadsImportSource bool
@@ -1971,7 +1973,7 @@ func (c *TypesContext) WithImportResolution(
 // ResolveImport returns the package an import path written in the source
 // of the loaded package from refers to. Only types-tier rules that
 // declare ReadsImportSource receive it; it reports false for any other
-// rule and for an import the load did not list.
+// rule and for an import the load did not list or could not resolve.
 func (c *TypesContext) ResolveImport(from, path string) (ImportedPackage, bool) {
 	if c == nil || c.resolveImport == nil {
 		return ImportedPackage{}, false

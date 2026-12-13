@@ -1,9 +1,12 @@
 package config
 
 import (
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
+
+	"golang.org/x/mod/modfile"
 )
 
 // Selection identifies the project boundary and configuration for one input.
@@ -11,7 +14,24 @@ type Selection struct {
 	Root string
 	Path string
 	Explicit bool
+	// BaselineRoot anchors the configured baseline path, its entry keys,
+	// relative contract-files paths, and [[lint.overrides]] paths. It is
+	// Root, or the go.work directory of a workspace member module that has
+	// no configuration of its own.
+	BaselineRoot string
 }
+
+// PolicyRoot returns the directory that baseline, contract-files, and
+// [[lint.overrides]] paths are relative to.
+func (s Selection) PolicyRoot() string {
+	if s.BaselineRoot != "" {
+		return s.BaselineRoot
+	}
+	return s.Root
+}
+
+// ErrWorkspace marks a go.work file that cannot be parsed.
+var ErrWorkspace = errors.New("malformed workspace")
 
 // Discover selects one project configuration for an input path.
 func Discover(inputPath, explicitPath string) (Selection, error) {
@@ -66,7 +86,12 @@ func discover(inputPath, explicitPath string, requireInput bool) (Selection, err
 				absoluteConfiguration,
 			)
 		}
-		return Selection{Root: root, Path: absoluteConfiguration, Explicit: true}, nil
+		return Selection{
+			Root: root,
+			Path: absoluteConfiguration,
+			Explicit: true,
+			BaselineRoot: root,
+		}, nil
 	}
 	if root == "" {
 		return Selection{}, nil
@@ -75,7 +100,80 @@ func discover(inputPath, explicitPath string, requireInput bool) (Selection, err
 	if err != nil {
 		return Selection{}, err
 	}
-	return Selection{Root: root, Path: configurationPath}, nil
+	baselineRoot, err := workspaceBaselineRoot(root)
+	if err != nil {
+		return Selection{}, err
+	}
+	return Selection{Root: root, Path: configurationPath, BaselineRoot: baselineRoot}, nil
+}
+
+// inspectWorkspacePath inspects the markers that keep a module its own
+// baseline root; tests replace it to inject inspection failures.
+var inspectWorkspacePath = os.Lstat
+
+// workspaceBaselineRoot returns the directory of the nearest go.work on disk
+// above a module root when it uses the module, and root otherwise. It ignores
+// GOWORK so CI and editors agree, and keeps root when a Glippy configuration
+// or .git lies in the module or a directory between it and the go.work.
+func workspaceBaselineRoot(root string) (string, error) {
+	for _, marker := range []string{"go.work", "go.mod"} {
+		_, err := os.Lstat(filepath.Join(root, marker))
+		if (err == nil) != (marker == "go.mod") {
+			return root, nil
+		}
+	}
+	for directory := root; ; {
+		for _, marker := range []string{Filename, LegacyFilename, ".git"} {
+			_, err := inspectWorkspacePath(filepath.Join(directory, marker))
+			switch {
+			case err == nil:
+				return root, nil
+			case !os.IsNotExist(err):
+				return "", fmt.Errorf(
+					"inspect %q: %w",
+					filepath.Join(directory, marker),
+					err,
+				)
+			}
+		}
+		parent := filepath.Dir(directory)
+		if parent == directory {
+			return root, nil
+		}
+		directory = parent
+		workspacePath := filepath.Join(directory, "go.work")
+		contents, err := os.ReadFile(workspacePath)
+		switch {
+		case err == nil:
+			return usedWorkspaceRoot(root, directory, workspacePath, contents)
+		case !os.IsNotExist(err):
+			return "", fmt.Errorf("read workspace %q: %w", workspacePath, err)
+		}
+	}
+}
+
+// usedWorkspaceRoot returns workspace when its go.work uses module, and
+// module otherwise.
+func usedWorkspaceRoot(module, workspace, workspacePath string, contents []byte) (string, error) {
+	parsed, err := modfile.ParseWork(workspacePath, contents, nil)
+	if err != nil {
+		return "", fmt.Errorf(
+			"%w: parse workspace %q: %w",
+			ErrWorkspace,
+			workspacePath,
+			err,
+		)
+	}
+	for _, use := range parsed.Use {
+		path := filepath.FromSlash(use.Path)
+		if !filepath.IsAbs(path) {
+			path = filepath.Join(workspace, path)
+		}
+		if filepath.Clean(path) == module {
+			return workspace, nil
+		}
+	}
+	return module, nil
 }
 
 func findProjectRoot(start string) (string, error) {
