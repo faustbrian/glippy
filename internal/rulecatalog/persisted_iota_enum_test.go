@@ -570,12 +570,39 @@ func writePersistedIotaEnumKeyModule(t *testing.T) string {
 				"type byID map[string]Payload\n\n" +
 				"type Embedded struct{ byID }\n\n" +
 				"func Any(v any) ([]byte, error) { return json.Marshal(v) }\n\n" +
+				"type Tree map[string]Tree\n\ntype List []List\n\n" +
+				"type Ptr *Ptr\n\ntype Chain []*Chain\n\n" +
+				"type Legacy struct{}\n\n" +
+				"func (Legacy) MarshalJSON() ([]byte, error) { return nil, nil }\n\n" +
+				"type Base struct {\n\tShadowed map[keys.Jsoned]int `json:\"Counts\"`\n}\n\n" +
+				"type Wire struct {\n\tBase\n\tCounts map[string]int\n}\n\n" +
+				"type Box struct {\n\tClash map[keys.Jsoned]int `json:\"clash\"`\n}\n\n" +
+				"type Boxed struct {\n\tBox `json:\"box\"`\n\tOuter map[string]int `json:\"clash\"`\n}\n\n" +
+				"type First struct {\n\tWinner map[keys.Jsoned]int `json:\"Keys\"`\n}\n\n" +
+				"type Second struct {\n\tKeys map[keys.Streamed]int `json:\",omitempty\"`\n}\n\n" +
+				"type Left struct {\n\tTie map[keys.Jsoned]int `json:\"tie\"`\n}\n\n" +
+				"type Right struct {\n\tTie map[keys.Jsoned]int `json:\"tie\"`\n}\n\n" +
+				"type Shared struct {\n\tTwice map[keys.Jsoned]int `json:\"twice\"`\n}\n\n" +
+				"type ViaA struct{ Shared }\n\ntype ViaB struct{ Shared }\n\n" +
+				"type Loop struct {\n\t*Loop\n\tFirst\n\tSecond\n\tLeft\n\tRight\n\tViaA\n\tViaB\n}\n\n" +
+				"type quiet struct {\n\tcounts map[keys.Plain]int `json:\"counts\"`\n" +
+				"\tlevel keys.Plain `db:\"level\"`\n}\n\n" +
 				"func Write(w io.Writer) {\n" +
 				"\t_, _ = json.Marshal(Skipped{})\n" +
 				"\t_, _ = json.Marshal(private{})\n" +
 				"\t_, _ = json.Marshal(Custom{})\n" +
 				"\t_, _ = json.Marshal(Embedded{})\n" +
 				"\t_ = json.NewEncoder(w)\n" +
+				"\t_, _ = json.Marshal(Tree{})\n" +
+				"\t_, _ = json.Marshal(List{})\n" +
+				"\t_, _ = json.Marshal(Ptr(nil))\n" +
+				"\t_, _ = json.Marshal(Chain{})\n" +
+				"\t_, _ = json.Marshal(struct {\n\t\tLegacy\n" +
+				"\t\tPromoted map[keys.Jsoned]int `json:\"promoted\"`\n\t}{})\n" +
+				"\t_, _ = json.Marshal(Wire{})\n" +
+				"\t_, _ = json.Marshal(Boxed{})\n" +
+				"\t_, _ = json.Marshal(Loop{})\n" +
+				"\t_, _ = json.Marshal(quiet{})\n" +
 				"\t_, _ = Any(Payload{})\n" +
 				"\tfunc() {}()\n" +
 				"\tfunc(int) {}(1)\n" +
@@ -672,7 +699,7 @@ func TestPersistedIotaEnumFollowsTheJSONAPIForMapKeys(t *testing.T) {
 		"indented": v1,
 		"mixed": v1,
 		"unrelated": {"PlainKeys"},
-		"hidden": {"PlainKeys"},
+		"hidden": {"PlainKeys", "Clash", "Winner"},
 		"modern": {"PlainKeys"},
 		"decoded": {"PlainKeys"},
 	}

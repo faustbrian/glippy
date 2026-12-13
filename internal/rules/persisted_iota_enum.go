@@ -9,6 +9,8 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+
+	"golang.org/x/tools/go/types/typeutil"
 )
 
 type persistedIotaEnumRule struct{}
@@ -54,11 +56,11 @@ func (persistedIotaEnumRule) Metadata() Metadata {
 		Categories: []Category{CategoryCorrectness, CategoryMaintainability},
 		KnownLimitations: []string{
 			"Only struct tags count as evidence that a value is stored or sent: values passed to database/sql, encoders or caches directly, and untagged fields of encoded structs, are not seen.",
-			"The field's type counts after removing pointers, slices, arrays and map values. Map keys count only under a json tag, where encoding/json writes an integer key as its number unless a method writes it as text. When the field's package passes encoding/json's Marshal, MarshalIndent or Encoder.Encode a value whose static type reaches the field's struct, through pointers, slices, arrays, map values and the fields v1 encodes, a key type is not reported only when it has MarshalText on the value, or AppendText on the value in a build whose v1 API is built on v2; the v1 API ignores pointer methods, MarshalJSON and MarshalJSONTo on keys, and its legacy encoder in a build with GOEXPERIMENT=nojsonv2 also ignores AppendText. For any other field a key type with MarshalText, AppendText, MarshalJSON or MarshalJSONTo on the type or its pointer is not reported, because encoding/json/v2 writes it as text. A struct the v1 API writes from another package, through an interface value such as an any parameter, or through a type with a json method, is therefore a missed case. Keys under the other tags, whose encoders treat them differently, and types nested inside other named types are not followed.",
+			"The field's type counts after removing pointers, slices, arrays and map values. Map keys count only under a json tag, where encoding/json writes an integer key as its number unless a method writes it as text. When the field's package passes encoding/json's Marshal, MarshalIndent or Encoder.Encode a value whose static type reaches the field, through pointers, slices, arrays, map values and the struct fields v1 writes under its embedding and duplicate-name rules, a key type is not reported only when it has MarshalText on the value, or AppendText on the value in a build whose v1 API is built on v2; the v1 API ignores pointer methods, MarshalJSON and MarshalJSONTo on keys, and its legacy encoder in a build with GOEXPERIMENT=nojsonv2 also ignores AppendText. For any other field a key type with MarshalText, AppendText, MarshalJSON or MarshalJSONTo on the type or its pointer is not reported, because encoding/json/v2 writes it as text. A struct the v1 API writes from another package, through an interface value such as an any parameter, or through a type with a json method, including one promoted from an embedded field, is therefore a missed case, as is a key in an embedded field. Keys under the other tags, whose encoders treat them differently, and types nested inside other named types are not followed.",
 			"The enum type must be declared in the field's own module, and its declaring package must be in the load with its syntax; enums from other modules are not checked.",
 			"A type is an iota enum when at least two of its constants are declared in its own package and at least one takes its value from an expression that uses iota, including implicit repetition of such a specification.",
 			"A type with a method that changes how the tag's encoder writes it, such as MarshalJSON, MarshalJSONTo, MarshalText or AppendText for json, or Value for db, is not reported for that tag. The methods are matched by name, on the type or its pointer. The v1 json API honors a pointer method only when the field is addressable, so a struct marshaled by value still writes such a field as its number, and the legacy v1 encoder in a build with GOEXPERIMENT=nojsonv2 ignores AppendText and MarshalJSONTo; both are missed cases.",
-			"A tag whose value for the key is exactly \"-\" excludes the field from that encoder and is not reported; \"-,\" names the field \"-\" and is reported. Test files are not checked.",
+			"A tag whose value for the key is exactly \"-\" excludes the field from that encoder and is not reported; \"-,\" names the field \"-\" and is reported. An unexported field that is not embedded is not reported, because no encoder writes it. Test files are not checked.",
 			"No fix is offered: whether to freeze the current numbers or switch to names depends on what is already stored.",
 		},
 		Examples: []Example{
@@ -102,9 +104,8 @@ func (persistedIotaEnumRule) RunPackage(ctx *PackageContext) ([]PackageFinding, 
 				if !ok || failure != nil {
 					return failure == nil
 				}
-				holder, _ := ctx.Info().TypeOf(structure).(*types.Struct)
 				for _, field := range structure.Fields.List {
-					finding, found, err := finder.check(file, holder, field)
+					finding, found, err := finder.check(file, field)
 					if err != nil {
 						failure = err
 						return false
@@ -133,20 +134,20 @@ type iotaEnumFinder struct {
 	// the type is not an iota enum.
 	enums map[*types.TypeName]*types.Const
 	// jsonV1 is encoding/json when the package passes a value to one of
-	// its encoders, and jsonV1Structs holds the struct types those values
-	// write, once jsonResolved is set.
+	// its encoders, and jsonV1Fields holds the struct fields those values
+	// write, once jsonResolved is set. jsonV1Types holds the types already
+	// followed.
 	jsonV1 *types.Package
-	jsonV1Structs map[*types.Struct]bool
+	jsonV1Fields map[*types.Var]bool
+	jsonV1Types typeutil.Map
 	jsonResolved bool
 }
 
 // check reports a field whose tag encodes an iota enum by its number.
-func (f *iotaEnumFinder) check(
-	file PackageFile,
-	holder *types.Struct,
-	field *ast.Field,
-) (PackageFinding, bool, error) {
-	if field.Tag == nil {
+func (f *iotaEnumFinder) check(file PackageFile, field *ast.Field) (PackageFinding, bool, error) {
+	// No encoder writes an unexported field that is not embedded.
+	if field.Tag == nil ||
+		len(field.Names) > 0 && !slices.ContainsFunc(field.Names, (*ast.Ident).IsExported) {
 		return PackageFinding{}, false, nil
 	}
 	// A tag that parsed is a valid string literal, so unquoting it succeeds.
@@ -176,7 +177,7 @@ func (f *iotaEnumFinder) check(
 	if value, present := reflect.StructTag(tag).Lookup("json"); present && value != "-" {
 		for _, mapKey := range mapKeys {
 			constant := f.iotaConstant(mapKey)
-			if constant == nil || f.jsonKeyAsText(holder, mapKey) {
+			if constant == nil || f.jsonKeyAsText(field, mapKey) {
 				continue
 			}
 			return iotaEnumFinding(
@@ -194,21 +195,28 @@ func (f *iotaEnumFinder) check(
 }
 
 // jsonKeyAsText reports whether the json encoder writes the map key type
-// of a field of the holder struct as text. The v2 API honors MarshalText,
+// of the field as text. The v2 API honors MarshalText,
 // AppendText, MarshalJSON and MarshalJSONTo on the key or its pointer. The
 // v1 API never takes a key's address and ignores MarshalJSON and
 // MarshalJSONTo, so it honors only MarshalText on the value and, when it
 // is built on v2, AppendText on the value. The v1 rules apply when the
 // package passes encoding/json a value whose static type reaches the
-// holder, which proves that v1 writes it; otherwise v2's apply, so a
-// value passed as an interface or written from another package is missed.
-func (f *iotaEnumFinder) jsonKeyAsText(holder *types.Struct, key *types.Named) bool {
+// field, which proves that v1 writes it; otherwise v2's apply, so a value
+// passed as an interface or written from another package is missed.
+func (f *iotaEnumFinder) jsonKeyAsText(field *ast.Field, key *types.Named) bool {
 	if !f.jsonResolved {
 		f.jsonResolved = true
-		f.jsonV1Structs = make(map[*types.Struct]bool)
+		f.jsonV1Fields = make(map[*types.Var]bool)
 		f.findJSONV1Writes()
 	}
-	if !f.jsonV1Structs[holder] {
+	written := slices.ContainsFunc(
+		field.Names,
+		func(name *ast.Ident) bool {
+			variable, _ := f.ctx.Info().Defs[name].(*types.Var)
+			return f.jsonV1Fields[variable]
+		},
+	)
+	if !written {
 		return hasAnyMethod(key, jsonMapKeyMethods)
 	}
 	methods := types.NewMethodSet(key)
@@ -263,13 +271,16 @@ func (f *iotaEnumFinder) findJSONV1Writes() {
 	}
 }
 
-// addJSONV1Structs records the structs the v1 API writes for a value of
-// the type: through pointers, slices, arrays and map values, and through
-// the fields it encodes. It stops at a defined type
-// with a json method, whose output it cannot see.
+// addJSONV1Structs records the struct fields the v1 API writes for a
+// value of the type, through pointers, slices, arrays and map values. It
+// stops at a type with a json method, also one promoted from an embedded
+// field, whose output it cannot see, and at a type it already followed.
 func (f *iotaEnumFinder) addJSONV1Structs(type_ types.Type) {
-	for {
-		switch current := types.Unalias(type_).(type) {
+	for f.jsonV1Types.At(type_) == nil {
+		f.jsonV1Types.Set(type_, true)
+		switch current := type_.(type) {
+		case *types.Alias:
+			type_ = types.Unalias(current)
 		case *types.Named:
 			if hasAnyMethod(current, jsonMapKeyMethods) {
 				return
@@ -284,31 +295,107 @@ func (f *iotaEnumFinder) addJSONV1Structs(type_ types.Type) {
 		case *types.Map:
 			type_ = current.Elem()
 		case *types.Struct:
-			if f.jsonV1Structs[current] {
-				return
+			methods := types.NewMethodSet(types.NewPointer(current))
+			for _, name := range jsonMapKeyMethods {
+				if methods.Lookup(nil, name) != nil {
+					return
+				}
 			}
-			f.jsonV1Structs[current] = true
-			for index := range current.NumFields() {
-				field := current.Field(index)
-				if reflect.StructTag(current.Tag(index)).Get("json") == "-" {
-					continue
-				}
-				// v1 skips an unexported field unless it embeds a struct or
-				// a pointer to one.
-				embedded := field.Type()
-				if pointer, ok := embedded.(*types.Pointer); ok {
-					embedded = pointer.Elem()
-				}
-				_, structure := embedded.Underlying().(*types.Struct)
-				if field.Exported() || field.Embedded() && structure {
-					f.addJSONV1Structs(field.Type())
-				}
+			for _, field := range jsonV1StructFields(current) {
+				f.jsonV1Fields[field] = true
+				f.addJSONV1Structs(field.Type())
 			}
 			return
 		default:
 			return
 		}
 	}
+}
+
+// jsonV1Field is a field the v1 API may write under a name, with the
+// depth of embedding it is promoted from.
+type jsonV1Field struct {
+	field *types.Var
+	depth int
+	tagged bool
+}
+
+// jsonV1StructFields returns the fields the v1 API writes for the struct.
+// Like encoding/json, it flattens untagged embedded structs level by
+// level, skipping a struct already flattened at a shallower level, skips
+// fields tagged "-", unexported non-embedded fields and unexported
+// embedded non-structs, and for each name keeps the shallowest field,
+// else the one shallowest field whose tag names it, else none.
+func jsonV1StructFields(structure *types.Struct) []*types.Var {
+	candidates := make(map[string][]jsonV1Field)
+	names := make([]string, 0)
+	visited := make(map[*types.Struct]bool)
+	level := []*types.Struct{structure}
+	for depth := 0; len(level) > 0; depth++ {
+		next := make([]*types.Struct, 0)
+		for _, current := range level {
+			if visited[current] {
+				continue
+			}
+			for index := range current.NumFields() {
+				field := current.Field(index)
+				tag := reflect.StructTag(current.Tag(index)).Get("json")
+				name, _, _ := strings.Cut(tag, ",")
+				embedded := field.Type()
+				if pointer, ok := embedded.(*types.Pointer); ok {
+					embedded = pointer.Elem()
+				}
+				inner, isStruct := embedded.Underlying().(*types.Struct)
+				switch {
+				case tag == "-",
+					!field.Exported() && !(field.Embedded() && isStruct):
+					continue
+				case field.Embedded() && name == "" && isStruct:
+					next = append(next, inner)
+					continue
+				}
+				tagged := name != ""
+				if !tagged {
+					name = field.Name()
+				}
+				if candidates[name] == nil {
+					names = append(names, name)
+				}
+				candidates[name] = append(
+					candidates[name],
+					jsonV1Field{field: field, depth: depth, tagged: tagged},
+				)
+			}
+		}
+		// A struct embedded twice at one level is flattened twice, so its
+		// fields tie, as encoding/json makes them.
+		for _, current := range level {
+			visited[current] = true
+		}
+		level = next
+	}
+	fields := make([]*types.Var, 0, len(names))
+	for _, name := range names {
+		// Candidates are appended level by level, so the first is shallowest.
+		group := candidates[name]
+		shallowest := make([]jsonV1Field, 0)
+		tagged := make([]jsonV1Field, 0)
+		for _, candidate := range group {
+			if candidate.depth == group[0].depth {
+				shallowest = append(shallowest, candidate)
+				if candidate.tagged {
+					tagged = append(tagged, candidate)
+				}
+			}
+		}
+		switch {
+		case len(shallowest) == 1:
+			fields = append(fields, shallowest[0].field)
+		case len(tagged) == 1:
+			fields = append(fields, tagged[0].field)
+		}
+	}
+	return fields
 }
 
 // nonTestSyntax reports whether the file has syntax and is not a test file.

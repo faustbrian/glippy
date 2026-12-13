@@ -274,12 +274,18 @@ written only through v2. The chosen signal is a v1 write of the struct
 itself. A key of a field is judged by the v1 rules when the field's
 package, in a non-test file, passes `Marshal` or `MarshalIndent` from
 `encoding/json`, or `Encode` of its `Encoder`, an argument whose static
-type reaches the field's struct. Reaching follows pointers, slices,
-arrays, map values and the struct fields v1 encodes: exported fields,
-and unexported embedded structs or pointers to them, but not fields
-tagged `json:"-"`. It stops at a defined type with `MarshalJSON`,
-`MarshalJSONTo`, `MarshalText` or `AppendText` on the type or its
-pointer, whose output it cannot see.
+type reaches the field. Reaching follows pointers, slices, arrays, map
+values and the struct fields v1 encodes. Those follow v1's field rules:
+untagged embedded structs are flattened level by level, fields tagged
+`json:"-"`, unexported non-embedded fields and unexported embedded
+non-structs are skipped, and among fields with one JSON name the
+shallowest wins, else the one shallowest field whose tag names it, else
+none, as when a struct is embedded twice at one level. The walk stops
+at a type with `MarshalJSON`, `MarshalJSONTo`, `MarshalText` or
+`AppendText` on it or its pointer, including a method an unnamed struct
+promotes from an embedded field, whose output it cannot see, and at a
+type it already followed, so recursive types such as
+`type Tree map[string]Tree` end.
 
 Under the v1 rules a key is exempt only when its type has
 `MarshalText` on the value, or `AppendText` on the value when the v1
@@ -304,8 +310,8 @@ such a build.
 
 Missed cases remain: a value passed to the v1 API as an interface, such
 as an `any` parameter, a write from another package, a struct reached
-only through a type with a json method, v2 called with v1 options, and
-the encoders of other packages.
+only through a type with a json method, a key in an embedded field,
+v2 called with v1 options, and the encoders of other packages.
 
 Fixtures, in a module whose packages share one payload of seven map
 keys. `legacy` (`json.Marshal` of a one-payload array), `streaming`
@@ -323,6 +329,19 @@ map type, and of an `any` parameter), `modern` (v2 only) and `decoded`
 (v1 `Unmarshal` and `Decoder.Decode` of the payload). Loading `legacy`
 with `GOEXPERIMENT=nojsonv2` also reports the value `AppendText` key.
 
+`hidden` also passes v1 `Marshal` values of `map[string]Tree`-style
+recursive types (`map`, slice, pointer and slice-of-pointer recursion),
+which end; an unnamed struct embedding a `MarshalJSON` type beside a
+`MarshalJSON` key field, which is not reported; a `MarshalJSON` key
+field hidden by a shallower untagged field of the same JSON name, which
+is not reported; an embedded struct with a name tag, written as its own
+object, whose key field is reported beside an outer field with the same
+JSON name; a tagged key field that wins over an untagged one at the same
+depth, which is reported, while the untagged one is not; two tagged
+fields that tie, and a field of a struct embedded twice at one level,
+neither reported; and unexported fields under `json` and `db` tags,
+which no encoder writes and are no longer reported for any tag.
+
 Counterfactuals, each failing the fixtures: judging every field of a
 package with a v1 call by the v1 rules; keeping the v2 exemption
 everywhere; matching v1 methods on the pointer; accepting value
@@ -331,7 +350,12 @@ dropping `Encode`, `Marshal` or `MarshalIndent`; counting any
 `encoding/json` call; following `json:"-"` fields, unexported fields
 or embedded non-struct types; skipping unexported embedded structs;
 looking through types with json methods; and not following pointers,
-slices, arrays or map values.
+slices, arrays or map values. For the review fixes: no type memo hangs;
+dropping the promoted-method stop, letting every same-name field win,
+ignoring tags or depth in the tie break, marking a struct visited
+within its own level, flattening a tagged embedded struct, skipping
+unexported embedded structs, following unexported embedded non-structs
+or `json:"-"`, and checking unexported fields each fail the fixtures.
 
 A read-only run of persisted-iota-enum over the Golib modules and nine
 private application modules found 14 findings, the same as main, with
