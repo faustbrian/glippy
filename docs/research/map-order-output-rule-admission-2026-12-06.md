@@ -309,9 +309,10 @@ search, so a digest after that `if` is still followed.
 
 The search for digests is conservative and leaves out:
 
-- the function literals in a `defer` or `go` statement, because they
-  run later and may see the buffer after a `Reset`. The call and its
-  arguments are evaluated at once, so they are searched, and
+- the call of a `defer` or `go` statement and the function literals in
+  it, because they run later and may see the buffer after a `Reset`, so
+  `defer h.Write(buf.Bytes())` is not a digest. The arguments are
+  evaluated at once, so they are searched, and
   `defer log(sha256.Sum256(buf.Bytes()))` is still a digest;
 - the `else` branch of an `if` whose `then` branch holds the loop;
 - the other clauses of the `switch`, type switch or `select` that holds
@@ -361,6 +362,7 @@ before the digest also hides a report.
 Fixtures. Near misses: the pick-the-best `[]byte` loop with
 `append(chosen[:0], data...)`; a digest in a deferred closure and in a
 goroutine before the buffer is reset and rebuilt in sorted order; a
+hash's `Write` as the call of a `defer` and of a `go` statement; a
 digest in the `else` branch of the `if` that holds the loop, in another
 `case` of its `switch` and in the `default` clause of its `select`; a
 digest after an `if` whose branch holds the loop and then returns; a
@@ -387,5 +389,6 @@ scanning later `switch` cases or `select` clauses, continuing past a
 including in it the map range's own resets, skipping it for a
 `continue` or a labeled `continue`, not searching `defer` and `go`
 literals for resets, searching them for digests, not searching `defer`
-arguments, and ignoring copies of a built sink or counting copies of a
-sink reset for each entry.
+arguments, counting the deferred call itself as a digest, and ignoring
+copies of a built sink or counting copies of a sink reset for each
+entry.

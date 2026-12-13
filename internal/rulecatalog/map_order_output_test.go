@@ -809,6 +809,14 @@ finish:
 		acc = append(acc, k...)
 		copied = append(copied[:0], acc...)
 	}
+	var queued, started bytes.Buffer
+	for k := range m {
+		queued.WriteString(k)
+		started.WriteString(k)
+	}
+	sealer := sha256.New()
+	defer sealer.Write(queued.Bytes())
+	go sealer.Write(started.Bytes())
 	return ed25519.Sign(key, copied)
 }
 `

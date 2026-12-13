@@ -86,7 +86,7 @@ func mapOrderHashMetadata() Metadata {
 			[]string{
 				"A hash is a value with Sum, Reset and BlockSize methods, such as a hash.Hash. A write is its Write or WriteString method, or fmt.Fprint, Fprintf, Fprintln, io.WriteString or binary.Write to it. The hash must be a variable declared outside the range statement, or a field of one; an element of a slice or map of hashes, such as hashes[key], is a hash per entry and is not reported.",
 				"A loop that calls Reset on the same hash anywhere in its body hashes each entry on its own and is not reported, even when the per-entry digests are then combined in a way that depends on order. Sum, Sum32 and Sum64 without Reset read a digest of every entry written so far, so a loop that only reads them is reported.",
-				"A buffer built in map order is a *strings.Builder or *bytes.Buffer written in the loop, or a []byte variable that the loop assigns from its own contents, as in x = append(x, ...), x = strconv.AppendInt(x, ...) or x, err = encode(x), declared outside the loop and not reset in it: a Reset of the buffer, or an assignment of x[:0], of append(x[:0], ...) whose appended values do not mention x, or of a value that does not mention the []byte, such as nil, a fresh literal or make, builds each entry on its own. Such a buffer digested after the loop holds only the last entry, and is reported only when the last reset is a statement of the loop body itself rather than inside a condition, a write that mentions the range's key or value, or a variable the loop defines from them, follows that reset, and the body has no goto, no labeled break or continue, no break that ends the range itself and no continue to it before the reset: a reset under a condition or after a continue guard picks a chosen entry, such as the highest key, and breaking at a chosen entry would be deterministic too. Sinks are identified by their full path, such as s.log, not only their root variable. It is reported when a call that can run after the loop completes, in the same function and before any Reset of the buffer or assignment to it of a value not built from it, passes an expression that mentions it to a Sum function of crypto/md5, crypto/sha1, crypto/sha256, crypto/sha512 or crypto/sha3, to Write on a hash, or to ed25519.Sign, rsa.SignPKCS1v15, rsa.SignPSS, ecdsa.Sign or ecdsa.SignASN1. Such a call is one in a statement that follows the loop, or a statement that encloses it, in its block or clause; a break or continue resumes after the statement it leaves, and a return, goto or fallthrough ends the search. The call and arguments of a defer or go statement count, but the function literals in it are not searched for digests, and neither are the else branch of an if whose then branch holds the loop, another clause of the switch or select that holds it, or earlier statements of an enclosing loop that run again on its next iteration. Resets are searched more widely than digests: in the function literals of defer and go statements, and anywhere in an enclosing loop that the search leaves, other than the map range itself, because that loop may run its body again before the digest. An assignment of append(y[:0], ...) counts as a reset of the []byte it assigns and as a write to it for any y, not only for that []byte itself. A write that copies another sink the loop writes without a reset for each entry, as in x = append(x[:0], acc...) after acc = append(acc, k...), counts as building x in iteration order. Flows through other functions, fields, channels or later copies are not followed.",
+				"A buffer built in map order is a *strings.Builder or *bytes.Buffer written in the loop, or a []byte variable that the loop assigns from its own contents, as in x = append(x, ...), x = strconv.AppendInt(x, ...) or x, err = encode(x), declared outside the loop and not reset in it: a Reset of the buffer, or an assignment of x[:0], of append(x[:0], ...) whose appended values do not mention x, or of a value that does not mention the []byte, such as nil, a fresh literal or make, builds each entry on its own. Such a buffer digested after the loop holds only the last entry, and is reported only when the last reset is a statement of the loop body itself rather than inside a condition, a write that mentions the range's key or value, or a variable the loop defines from them, follows that reset, and the body has no goto, no labeled break or continue, no break that ends the range itself and no continue to it before the reset: a reset under a condition or after a continue guard picks a chosen entry, such as the highest key, and breaking at a chosen entry would be deterministic too. Sinks are identified by their full path, such as s.log, not only their root variable. It is reported when a call that can run after the loop completes, in the same function and before any Reset of the buffer or assignment to it of a value not built from it, passes an expression that mentions it to a Sum function of crypto/md5, crypto/sha1, crypto/sha256, crypto/sha512 or crypto/sha3, to Write on a hash, or to ed25519.Sign, rsa.SignPKCS1v15, rsa.SignPSS, ecdsa.Sign or ecdsa.SignASN1. Such a call is one in a statement that follows the loop, or a statement that encloses it, in its block or clause; a break or continue resumes after the statement it leaves, and a return, goto or fallthrough ends the search. The arguments of a defer or go statement, which are evaluated at once, count, but the deferred or started call itself and the function literals in it are not searched for digests, and neither are the else branch of an if whose then branch holds the loop, another clause of the switch or select that holds it, or earlier statements of an enclosing loop that run again on its next iteration. Resets are searched more widely than digests: in the function literals of defer and go statements, and anywhere in an enclosing loop that the search leaves, other than the map range itself, because that loop may run its body again before the digest. An assignment of append(y[:0], ...) counts as a reset of the []byte it assigns and as a write to it for any y, not only for that []byte itself. A write that copies another sink the loop writes without a reset for each entry, as in x = append(x[:0], acc...) after acc = append(acc, k...), counts as building x in iteration order. Flows through other functions, fields, channels or later copies are not followed.",
 			},
 			mapOrderCommonLimitations...,
 		),
@@ -840,8 +840,9 @@ func branchResume(path []ast.Node, index int, branch *ast.BranchStmt) (int, bool
 // visitor returns an ast.Inspect function that stops the search at a
 // reset of the sink and, when digests is set, records a digest of it. A
 // defer or go statement evaluates its call's function and arguments at
-// once, so they are searched as usual, but a function literal in it runs
-// later: it is searched only for resets, which may run before a digest.
+// once, so they are searched as usual, but the call itself and a function
+// literal in it run later: they are searched only for resets, which may
+// run before a digest.
 func (s *digestSearch) visitor(digests, deferred bool) func(ast.Node) bool {
 	return func(child ast.Node) bool {
 		if s.done() || child == s.loop {
@@ -854,10 +855,10 @@ func (s *digestSearch) visitor(digests, deferred bool) func(ast.Node) bool {
 				return false
 			}
 		case *ast.DeferStmt:
-			ast.Inspect(child.Call, s.visitor(digests, true))
+			s.inspectLater(child.Call, digests)
 			return false
 		case *ast.GoStmt:
-			ast.Inspect(child.Call, s.visitor(digests, true))
+			s.inspectLater(child.Call, digests)
 			return false
 		case *ast.AssignStmt:
 			// x = append(x, trailer) keeps the order already written;
@@ -883,6 +884,16 @@ func (s *digestSearch) visitor(digests, deferred bool) func(ast.Node) bool {
 			}
 		}
 		return !s.stopped
+	}
+}
+
+// inspectLater searches the call of a defer or go statement: the call
+// runs later, so it is searched only for a reset of the sink, while its
+// function and arguments are evaluated at once and are searched as usual.
+func (s *digestSearch) inspectLater(call *ast.CallExpr, digests bool) {
+	s.stopped = s.stopped || resetsSink(s.info, call, s.sink)
+	for _, node := range append([]ast.Expr{call.Fun}, call.Args...) {
+		ast.Inspect(node, s.visitor(digests, true))
 	}
 }
 
