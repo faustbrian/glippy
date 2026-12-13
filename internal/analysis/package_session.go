@@ -540,7 +540,7 @@ func newPackageSessionEntry(
 		directoryNames: directoryNames,
 		controlFiles: controlFiles,
 		accountedBytes: accounted,
-	}, true
+	}, !retainsStaleRootCopy(variants)
 }
 
 func (entry packageSessionEntry) refreshed(
@@ -644,7 +644,7 @@ func (entry packageSessionEntry) refreshed(
 	entry.variants = variants
 	entry.effectFacts = cloneNativeEffectFacts(loaded.effectFacts)
 	entry.accountedBytes = accounted
-	return entry, true
+	return entry, !retainsStaleRootCopy(variants)
 }
 
 // packageSessionAccount adds weight to the bytes an entry accounts for,
@@ -1266,13 +1266,6 @@ func (entry packageSessionEntry) reload(
 	}
 	if err := ctx.Err(); err != nil {
 		return PackageLoadResult{}, false, err
-	}
-	// A dependency recompiled for a root's test, such as helper [p.test],
-	// holds its own copy of the root, which re-type-checking only the
-	// roots would leave as it was before the edit, with its types and
-	// facts. Such a session loads in full (DEVELOP-7454).
-	if entry.retainsRecompiledDependency() {
-		return PackageLoadResult{}, false, nil
 	}
 	currentControls := make(map[string]packageSessionFileIdentity)
 	for directory, expected := range entry.directoryNames {
@@ -2770,15 +2763,27 @@ func packageSessionPathWithin(root, path string) bool {
 		!strings.HasPrefix(relative, ".." + string(filepath.Separator))
 }
 
-// retainsRecompiledDependency reports whether a root imports a package
-// other than the one under test that was recompiled for a root's test.
-// The package under test's own test variant is a root, which the reload
-// type-checks again.
-func (entry packageSessionEntry) retainsRecompiledDependency() bool {
-	for _, variant := range entry.variants {
+// retainsStaleRootCopy reports whether a package the roots import, other
+// than a root, imports a root, as a helper that a root's test recompiles
+// (helper [p.test]) or a helper that p's external test imports does. A
+// session re-type-checks only the roots after a root edit, so such a
+// package would keep the root from before the edit, with its types and
+// facts. A session with one is not kept, so every run loads in full
+// (DEVELOP-7454).
+func retainsStaleRootCopy(variants []packageSessionVariant) bool {
+	roots := make(map[string]bool, len(variants))
+	for _, variant := range variants {
+		roots[variant.root.ID] = true
+	}
+	for _, variant := range variants {
 		for _, imported := range variant.availableImports {
-			if imported.ForTest != "" && imported.PkgPath != imported.ForTest {
-				return true
+			if roots[imported.ID] {
+				continue
+			}
+			for _, dependency := range imported.Imports {
+				if roots[dependency.ID] {
+					return true
+				}
 			}
 		}
 	}

@@ -95,7 +95,7 @@ func assertDependencyEditRebuild(t *testing.T, recompiled bool) {
 		t.Fatal(err)
 	}
 	// A session whose roots' test recompiles a local package loads in full
-	// today, so the recompiled case only guards a future incremental path
+	// today, so the recompiled case guards the full load such sessions take
 	// (freshLayersMatchColdLoad); either way the facts must match a cold
 	// load's.
 	if statistics := session.Statistics(); !recompiled && statistics.IncrementalLoads != 1 {
@@ -596,62 +596,83 @@ func TestPackageSessionRechecksFunctionContractsOnARootEdit(t *testing.T) {
 	}
 }
 
-// TestPackageSessionLoadsRetainedRecompiledDependenciesInFull edits a
-// root whose external test imports a helper the root's internal test
-// recompiles, so the session retains helper [p.test] with its own copy
-// of the root. The session loads in full and gives a cold load's
+// TestPackageSessionLoadsRetainedRootCopiesInFull edits a root whose
+// external test imports a helper that imports the root, so the session
+// would retain the helper with its own copy of the root: helper [p.test]
+// when p's internal test recompiles it, or plain helper when p has no
+// internal test. The session loads in full and gives a cold load's
 // diagnostics and facts (DEVELOP-7454).
-func TestPackageSessionLoadsRetainedRecompiledDependenciesInFull(t *testing.T) {
+func TestPackageSessionLoadsRetainedRootCopiesInFull(t *testing.T) {
 	t.Parallel()
 
-	root := t.TempDir()
-	original := "package p\n\n// Config is a link.\ntype Config struct{ Next *Config }\n"
-	writeRecheckProject(t, root, original, true)
-	configPath := filepath.Join(root, "p", "config.go")
-	options := PackageLoadOptions{
-		Dir: root,
-		Patterns: []string{"./p"},
-		Requirement: rules.RequireControlFlow,
-		Tests: true,
-		LoadEffectFacts: true,
-		LoadNilabilityFacts: true,
-		ModuleMode: ModuleReadonly,
-		Overlay: map[string][]byte{configPath: []byte(original)},
-	}
-	session := NewPackageSession()
-	first, err := session.load(context.Background(), "1.26", options)
-	if err != nil {
-		t.Fatal(err)
-	}
-	recompiled := false
-	packages.Visit(
-		first.Packages,
-		nil,
-		func(pkg *packages.Package) {
-			recompiled = recompiled ||
-				pkg.PkgPath == "example.com/project/helper" && pkg.ForTest != ""
-		},
-	)
-	if !recompiled {
-		t.Fatal(
-			"the load does not recompile helper for p's test, so the test proves nothing",
+	for _, internalTest := range []bool{true, false} {
+		root := t.TempDir()
+		original := "package p\n\n// Config is a link.\ntype Config struct{ Next *Config }\n"
+		writeRecheckProject(t, root, original, true)
+		if !internalTest {
+			if err := os.Remove(filepath.Join(root, "p", "p_internal_test.go"));
+				err != nil {
+				t.Fatal(err)
+			}
+		}
+		configPath := filepath.Join(root, "p", "config.go")
+		options := PackageLoadOptions{
+			Dir: root,
+			Patterns: []string{"./p"},
+			Requirement: rules.RequireControlFlow,
+			Tests: true,
+			LoadEffectFacts: true,
+			LoadNilabilityFacts: true,
+			ModuleMode: ModuleReadonly,
+			Overlay: map[string][]byte{configPath: []byte(original)},
+		}
+		session := NewPackageSession()
+		first, err := session.load(context.Background(), "1.26", options)
+		if err != nil {
+			t.Fatal(err)
+		}
+		recompiled := false
+		packages.Visit(
+			first.Packages,
+			nil,
+			func(pkg *packages.Package) {
+				recompiled = recompiled ||
+					pkg.PkgPath == "example.com/project/helper" &&
+						pkg.ForTest != ""
+			},
 		)
-	}
-	options.Overlay = map[string][]byte{configPath: []byte(original + "\nfunc G() {}\n")}
-	rebuilt, err := session.load(context.Background(), "1.26", options)
-	if err != nil {
-		t.Fatal(err)
-	}
-	cold, err := LoadPackages(context.Background(), options)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if statistics := session.Statistics();
-		statistics.FullLoads != 2 || statistics.IncrementalLoads != 0 {
-		t.Fatalf("session statistics = %#v, want a full reload", statistics)
-	}
-	if !reflect.DeepEqual(rebuilt.Diagnostics, cold.Diagnostics) ||
-		rebuilt.effectFacts.digest() != cold.effectFacts.digest() {
-		t.Error("the session's diagnostics or facts differ from a cold load's")
+		if recompiled != internalTest {
+			t.Fatalf(
+				"internal test %t: helper recompiled = %t",
+				internalTest,
+				recompiled,
+			)
+		}
+		options.Overlay = map[string][]byte{
+			configPath: []byte(original + "\nfunc G() {}\n"),
+		}
+		rebuilt, err := session.load(context.Background(), "1.26", options)
+		if err != nil {
+			t.Fatal(err)
+		}
+		cold, err := LoadPackages(context.Background(), options)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if statistics := session.Statistics();
+			statistics.FullLoads != 2 || statistics.IncrementalLoads != 0 {
+			t.Fatalf(
+				"internal test %t: session statistics = %#v, want a full reload",
+				internalTest,
+				statistics,
+			)
+		}
+		if !reflect.DeepEqual(rebuilt.Diagnostics, cold.Diagnostics) ||
+			rebuilt.effectFacts.digest() != cold.effectFacts.digest() {
+			t.Errorf(
+				"internal test %t: the session's diagnostics or facts differ from a cold load's",
+				internalTest,
+			)
+		}
 	}
 }
