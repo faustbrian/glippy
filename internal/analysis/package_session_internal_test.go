@@ -1,6 +1,7 @@
 package analysis
 
 import (
+	"bytes"
 	"context"
 	"errors"
 	"go/token"
@@ -8,6 +9,7 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"strconv"
 	"testing"
 	"time"
 
@@ -910,5 +912,221 @@ func TestPackageSessionRefreshesContractsForAddedImports(t *testing.T) {
 	}
 	if !loaded.effectFacts.noReturn(trimSpace) {
 		t.Error("the reload kept effect facts without the added import's contract")
+	}
+}
+
+// TestPackageSessionFileSetBytesCountsRetainedFileSets counts each file of
+// the retained dependencies' file sets once and each distinct line table
+// once, however many files share it, and leaves out root files and
+// packages without a file set (DEVELOP-7418).
+func TestPackageSessionFileSetBytesCountsRetainedFileSets(t *testing.T) {
+	t.Parallel()
+
+	shared := []int{0, 1, 2, 3}
+	loaded, other := token.NewFileSet(), token.NewFileSet()
+	addFile := func(fileSet *token.FileSet, name string, lines []int) {
+		t.Helper()
+		if !fileSet.AddFile(name, -1, 8).SetLines(lines) {
+			t.Fatalf("SetLines(%s) failed", name)
+		}
+	}
+	addFile(loaded, "/work/dep/a.go", shared[:2])
+	addFile(loaded, "/work/dep/b.go", shared)
+	addFile(loaded, "/work/dep/d.go", shared[:3])
+	addFile(loaded, "/work/dep/empty.go", []int{})
+	addFile(loaded, "/work/root/root.go", []int{0, 1, 2, 3, 4})
+	addFile(other, "/work/other/c.go", []int{0, 4})
+	dependency := func(path string, fileSet *token.FileSet) *packages.Package {
+		return &packages.Package{ID: path, PkgPath: path, Fset: fileSet}
+	}
+	variants := []packageSessionVariant{
+		{
+			root: packages.Package{
+				ID: "root",
+				Imports: map[string]*packages.Package{
+					"dep": dependency("dep", loaded),
+					"other": dependency("other", other),
+					"unchecked": dependency("unchecked", nil),
+				},
+			},
+		},
+		{
+			root: packages.Package{
+				ID: "root [root.test]",
+				Imports: map[string]*packages.Package{
+					"dep": dependency("dep2", loaded),
+				},
+			},
+		},
+	}
+	got := packageSessionFileSetBytes(variants, map[string]struct{}{"/work/root/root.go": {}})
+	// a.go, b.go, d.go, empty.go and c.go, the shared table at its longest
+	// of 4 lines and c.go's table of 2.
+	want := 5 * packageSessionFileWeight + 6 * strconv.IntSize / 8
+	if got != want {
+		t.Fatalf("file set bytes = %d, want %d", got, want)
+	}
+}
+
+// TestPackageSessionAccountRejectsWeightPastTheBound adds weight within
+// the bound and refuses weight past it.
+func TestPackageSessionAccountRejectsWeightPastTheBound(t *testing.T) {
+	t.Parallel()
+
+	if accounted, ok := packageSessionAccount(1, maximumPackageSessionBytes - 1);
+		!ok || accounted != maximumPackageSessionBytes {
+		t.Fatalf("account within the bound = %d, %t", accounted, ok)
+	}
+	if accounted, ok := packageSessionAccount(1, maximumPackageSessionBytes);
+		ok || accounted != 1 {
+		t.Fatalf("account past the bound = %d, %t", accounted, ok)
+	}
+}
+
+// TestPackageSessionEntryAccountsRetainedFileSets requires a new and a
+// refreshed entry to account for the retained dependencies' file sets,
+// here strconv's, on top of the root sources and the packages
+// (DEVELOP-7418).
+func TestPackageSessionEntryAccountsRetainedFileSets(t *testing.T) {
+	t.Parallel()
+
+	root := t.TempDir()
+	for name, content := range
+		map[string]string{
+			"go.mod": "module example.com/accounting\n\ngo 1.26.0\n",
+			"use/use.go": "package use\n\nimport \"strconv\"\n\nconst Used = strconv.IntSize\n",
+		} {
+		path := filepath.Join(root, name)
+		if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(path, []byte(content), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	use := filepath.Join(root, "use", "use.go")
+	options := PackageLoadOptions{
+		Dir: root,
+		Patterns: []string{"file=" + use},
+		Requirement: rules.RequireTypes,
+		ModuleMode: ModuleReadonly,
+	}
+	session := NewPackageSession()
+	loaded, err := session.load(context.Background(), "1.26", options)
+	if err != nil {
+		t.Fatal(err)
+	}
+	key, err := packageSessionIdentity("1.26", options)
+	if err != nil {
+		t.Fatal(err)
+	}
+	entry, retained := session.entries[key]
+	if !retained {
+		t.Fatal("package session entry was not retained")
+	}
+	fileSetBytes := packageSessionFileSetBytes(entry.variants, entry.rootFiles)
+	if fileSetBytes == 0 {
+		t.Fatal("the retained dependency has no file set to account for")
+	}
+	file, found := loaded.Sources.Lookup(use)
+	if !found {
+		t.Fatal("use.go is not among the loaded sources")
+	}
+	packageCount := 0
+	for _, variant := range entry.variants {
+		_, _, _, _, _, _, count, ok := compactPackageSessionRoot(&variant.root, root)
+		if !ok {
+			t.Fatal("retained root does not compact")
+		}
+		packageCount += count
+	}
+	want := file.ByteSize() * packageSessionSourceFactor +
+		int64(packageCount) * packageSessionPackageWeight +
+		fileSetBytes
+	if entry.accountedBytes != want {
+		t.Fatalf("accounted bytes = %d, want %d", entry.accountedBytes, want)
+	}
+	refreshed, retained := entry.refreshed(loaded, root)
+	if !retained || refreshed.accountedBytes != want {
+		t.Fatalf(
+			"refreshed accounted bytes = %d, %t, want %d",
+			refreshed.accountedBytes,
+			retained,
+			want,
+		)
+	}
+}
+
+// TestPackageSessionEntryRefusesFileSetsPastTheBound fills the bound with
+// a root's source and its one dependency: without a file set the entry
+// is retained, and the dependency's file set takes a new and a refreshed
+// entry past the bound (DEVELOP-7418).
+func TestPackageSessionEntryRefusesFileSetsPastTheBound(t *testing.T) {
+	t.Parallel()
+
+	root := t.TempDir()
+	path := filepath.Join(root, "source.go")
+	// The root and its dependency weigh two packages.
+	size := (maximumPackageSessionBytes - 2 * packageSessionPackageWeight) /
+		packageSessionSourceFactor
+	content := []byte("package sample\n\n//")
+	content = append(content, bytes.Repeat([]byte("x"), int(size) - len(content) - 1)...)
+	content = append(content, '\n')
+	writePackageSessionFixture(t, path, string(content))
+	file, err := source.Load(path, content)
+	if err != nil {
+		t.Fatal(err)
+	}
+	fileSet := token.NewFileSet()
+	fileSet.AddFile("/elsewhere/dep/dep.go", -1, 1)
+	load := func(dependencyFileSet *token.FileSet) PackageLoadResult {
+		return PackageLoadResult{
+			Packages: []*packages.Package{
+				{
+					ID: "example.com/sample",
+					Name: "sample",
+					PkgPath: "example.com/sample",
+					Dir: root,
+					GoFiles: []string{path},
+					CompiledGoFiles: []string{path},
+					Fset: token.NewFileSet(),
+					Types: types.NewPackage("example.com/sample", "sample"),
+					TypesInfo: &types.Info{},
+					TypesSizes: types.SizesFor("gc", "amd64"),
+					Imports: map[string]*packages.Package{
+						"example.com/dep": {
+							ID: "example.com/dep",
+							Name: "dep",
+							PkgPath: "example.com/dep",
+							Dir: "/elsewhere/dep",
+							Types: types.NewPackage(
+								"example.com/dep",
+								"dep",
+							),
+							Fset: dependencyFileSet,
+						},
+					},
+				},
+			},
+			Sources: PackageSourceSet{
+				paths: []string{path},
+				files: map[string]*source.File{path: file},
+			},
+		}
+	}
+	options := PackageLoadOptions{Dir: root}
+	entry, retained := newPackageSessionEntry(load(nil), options)
+	if !retained || entry.accountedBytes != maximumPackageSessionBytes {
+		t.Fatalf(
+			"entry without a file set = %d, %t, want the bound retained",
+			entry.accountedBytes,
+			retained,
+		)
+	}
+	if _, retained := newPackageSessionEntry(load(fileSet), options); retained {
+		t.Fatal("a new entry past the bound was retained")
+	}
+	if _, retained := entry.refreshed(load(fileSet), root); retained {
+		t.Fatal("a refreshed entry past the bound was retained")
 	}
 }

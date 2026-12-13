@@ -24549,13 +24549,19 @@ None.
 - Only struct tags count as evidence that a value is stored or sent: values passed to database/sql,
   encoders or caches directly, and untagged fields of encoded structs, are not seen.
 - The field's type counts after removing pointers, slices, arrays and map values. Map keys count
-  only under a json tag, where encoding/json writes an integer key as its number; a key type with
-  MarshalText, AppendText, MarshalJSON or MarshalJSONTo on the type or its pointer is not reported,
-  because encoding/json/v2 writes it as text. The v1 API ignores MarshalJSON, MarshalJSONTo and a
-  pointer MarshalText or AppendText on keys, and in a build with GOEXPERIMENT=nojsonv2 also
-  AppendText on keys, and still writes those as numbers, which is a missed case. Keys under the
-  other tags, whose encoders treat them differently, and types nested inside other named types are
-  not followed.
+  only under a json tag, where encoding/json writes an integer key as its number unless a method
+  writes it as text. When the field's package passes encoding/json's Marshal, MarshalIndent or
+  Encoder.Encode a value whose static type reaches the field, through pointers, slices, arrays, map
+  values and the struct fields v1 writes under its embedding and duplicate-name rules, a key type is
+  not reported only when it has MarshalText on the value, or AppendText on the value in a build
+  whose v1 API is built on v2; the v1 API ignores pointer methods, MarshalJSON and MarshalJSONTo on
+  keys, and its legacy encoder in a build with GOEXPERIMENT=nojsonv2 also ignores AppendText. For
+  any other field a key type with MarshalText, AppendText, MarshalJSON or MarshalJSONTo on the type
+  or its pointer is not reported, because encoding/json/v2 writes it as text. A struct the v1 API
+  writes from another package, through an interface value such as an any parameter, or through a
+  type with a json method, including one promoted from an embedded field, is therefore a missed
+  case, as is a key in an embedded field. Keys under the other tags, whose encoders treat them
+  differently, and types nested inside other named types are not followed.
 - The enum type must be declared in the field's own module, and its declaring package must be in the
   load with its syntax; enums from other modules are not checked.
 - A type is an iota enum when at least two of its constants are declared in its own package and at
@@ -24568,7 +24574,10 @@ None.
   field as its number, and the legacy v1 encoder in a build with GOEXPERIMENT=nojsonv2 ignores
   AppendText and MarshalJSONTo; both are missed cases.
 - A tag whose value for the key is exactly "-" excludes the field from that encoder and is not
-  reported; "-," names the field "-" and is reported. Test files are not checked.
+  reported; "-," names the field "-" and is reported. An unexported field that is not embedded is
+  not reported, because the standard library and the common encoders do not write it; one written by
+  a tool that does, such as tinylib/msgp with -unexported, is a missed case. Test files are not
+  checked.
 - No fix is offered: whether to freeze the current numbers or switch to names depends on what is
   already stored.
 

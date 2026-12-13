@@ -379,6 +379,10 @@ type TypesContext struct {
 	// resolveImport maps an import path written in a loaded package's
 	// source to the package the load binds it to.
 	resolveImport func(from, path string) (ImportedPackage, bool)
+	// declarationFileSet returns the file set that resolves the positions
+	// of a loaded package's objects, or false when the load did not list
+	// the package.
+	declarationFileSet func(*types.Package) (*token.FileSet, bool)
 	sizes types.Sizes
 	memoLock sync.Mutex
 	memo map[string]any
@@ -1910,6 +1914,7 @@ func (c *TypesContext) WithModulePath(path string) *TypesContext {
 		importPaths: c.importPaths,
 		importSources: c.importSources,
 		resolveImport: c.resolveImport,
+		declarationFileSet: c.declarationFileSet,
 		sizes: c.sizes,
 	}
 }
@@ -1934,6 +1939,7 @@ func (c *TypesContext) WithImportPaths(lookup func(path string) ([]string, bool)
 		importPaths: lookup,
 		importSources: c.importSources,
 		resolveImport: c.resolveImport,
+		declarationFileSet: c.declarationFileSet,
 		sizes: c.sizes,
 	}
 }
@@ -1979,6 +1985,37 @@ func (c *TypesContext) WithImportResolution(
 	copied.resolveImport = resolve
 	copied.sizes = sizes
 	return copied
+}
+
+// WithDeclarationFileSets returns a copy of the context that answers
+// DeclarationFileSet from the load's packages. An editor session keeps
+// the dependencies of a reloaded package from an earlier load, so their
+// positions resolve against that load's file set, not the package's.
+func (c *TypesContext) WithDeclarationFileSets(
+	lookup func(*types.Package) (*token.FileSet, bool),
+) *TypesContext {
+	if c == nil {
+		return nil
+	}
+	copied := c.WithImportPaths(c.importPaths)
+	copied.declarationFileSet = lookup
+	return copied
+}
+
+// DeclarationFileSet returns the file set that resolves the positions of
+// the objects declared in pkg: the one the load recorded for it, or the
+// analyzed package's when the load does not list pkg, as for a context
+// whose packages share one file set.
+func (c *TypesContext) DeclarationFileSet(pkg *types.Package) *token.FileSet {
+	if c == nil {
+		return nil
+	}
+	if c.declarationFileSet != nil {
+		if fileSet, listed := c.declarationFileSet(pkg); listed {
+			return fileSet
+		}
+	}
+	return c.fileSet
 }
 
 // ResolveImport returns the package an import path written in the source
