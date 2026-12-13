@@ -35,6 +35,38 @@ func fresh() []byte { return nil }
 
 func two() ([]byte, error) { return nil, nil }
 
+func wrap(order sort.Interface) sort.Interface { return order }
+
+func instantiated(m map[string]string) {
+	var generic []byte
+	for k := range m {
+		generic = append(generic, k...)
+	}
+	slices.Sort[[]byte](generic)
+	_ = sha256.Sum256(generic)
+	var listed []byte
+	for k := range m {
+		listed = append(listed, k...)
+	}
+	slices.SortFunc[[]byte, byte](listed, less)
+	_ = sha256.Sum256(listed)
+	var descending []byte
+	for k := range m {
+		descending = append(descending, k...)
+	}
+	sort.Sort(sort.Reverse(byteOrder(descending)))
+	_ = sha256.Sum256(descending)
+}
+
+func wrapped(m map[string]string) {
+	var hidden []byte
+	for k := range m {
+		hidden = append(hidden, k...)
+	}
+	sort.Sort(wrap(byteOrder(hidden)))
+	_ = sha256.Sum256(hidden)
+}
+
 func sorted(m map[string]string) {
 	var tags []byte
 	for k := range m {
@@ -189,6 +221,7 @@ func TestMapOrderHashSkipsInPlaceReordersAndPointerMethods(t *testing.T) {
 			" in iteration order, and sha256.Sum256 then digests it, so the result differs between runs"
 	}
 	want := []string{
+		built("hidden"),
 		built("tags"),
 		built("reversed"),
 		built("early"),

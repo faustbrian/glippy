@@ -584,8 +584,19 @@ ends the search too, although the rest keeps the iteration order. That
 trades a possible missed report for no false one. A sort of a copy,
 such as `c := slices.Clone(tags)` and then `slices.Sort(c)`, or
 `slices.Reverse(tags)`, which keeps an order that depends on the map,
-is still reported. A sort in the loop body itself, or of a variable
-assigned before the loop, is not followed.
+is still reported. A sort in the loop body itself is not followed. A
+variable that takes a view before the loop counts only where the search
+passes its assignment before the sort, as it does when it searches the
+whole body of an enclosing loop, or a deferred function literal, for
+resets. There it only ends the search, so it can hide a report but
+never add one; elsewhere a sort of it is not followed and the digest is
+still reported.
+
+`slices.Sort[[]byte](tags)` and `slices.SortFunc[[]byte, byte](...)`,
+with explicit type arguments, are recognized too, and so is a sort of
+`sort.Reverse(byteOrder(tags))`, which wraps its argument. A sort of
+another wrapper, such as a function that returns a `sort.Interface`, is
+not looked through and is still reported.
 
 ### A pointer-receiver method can reset the sink
 
@@ -615,23 +626,25 @@ Near misses: `slices.Sort`, `slices.SortFunc` over a slice of the sink,
 `slices.SortStableFunc`, `sort.Slice`, `sort.SliceStable`, `sort.Sort`
 over a conversion, `sort.Stable` over a conversion of a slice of
 `buf.Bytes()`, a sort of a `:=` view of `buf.Bytes()` and of a `var`
-view of a slice of it, and `rebuild` on a pointer holder, on a nested
-addressable holder, before the loop, and as a method value. Positives:
-a sort of `slices.Clone`, `slices.Reverse`, a sort before the loop, a
-sort of a conversion of `b.String()`, a value-receiver method and a
-pointer method of the sink itself, and a sort of an unrelated slice.
-The positive function also holds after-loop shapes that must not
-crash or match: a sort of a call result, a method `Sort` with no
-arguments, `error.Error`, multi-value assignments and declarations, a
-declaration without values, and a pointer method on an unrelated
-holder.
+view of a slice of it, `slices.Sort` and `slices.SortFunc` with explicit
+type arguments, `sort.Sort(sort.Reverse(...))`, and `rebuild` on a
+pointer holder, on a nested addressable holder, before the loop, and as
+a method value. Positives: a sort through a local wrapper function, a
+sort of `slices.Clone`, `slices.Reverse`, a sort before the loop, a sort
+of a conversion of `b.String()`, a value-receiver method and a pointer
+method of the sink itself, and a sort of an unrelated slice. The
+positive function also holds after-loop shapes that must not crash or
+match: a sort of a call result, a method `Sort` with no arguments,
+`error.Error`, multi-value assignments and declarations, a declaration
+without values, and a pointer method on an unrelated holder.
 
 Each guard was reverted or narrowed in turn, and the fixtures failed
 every time: not stopping at a sort, dropping each function from the
 list, dropping the argument count or function checks, not looking
-through a slice, a conversion or `Bytes`, accepting any method in place
-of `Bytes`, not recording views from assignments or declarations, or
-not checking that values and names line up, not treating a pointer
-method as taking the address, accepting a value receiver, a selection
-that is not a method, a value that does not hold the sink, or the sink
-itself.
+through an index expression, an index list expression, a slice, a
+conversion, `sort.Reverse` or `Bytes`, looking through any call,
+accepting any method in place of `Bytes`, not recording views from
+assignments or declarations, or not checking that values and names line
+up, not treating a pointer method as taking the address, accepting a
+value receiver, a selection that is not a method, a value that does not
+hold the sink, or the sink itself.
