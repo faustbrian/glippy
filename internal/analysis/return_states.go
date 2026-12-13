@@ -123,9 +123,9 @@ func returnStateSourceIsBuildInvariant(pkg *packages.Package, file *ast.File) bo
 		}
 	}
 	// Importing "C" builds the file only with cgo, so a !cgo variant may
-	// implement the same function with another contract. A dependency's
-	// syntax is cgo's output, which no longer imports "C" but keeps the
-	// header.
+	// implement the same function with another contract. Typed analysis
+	// parses compiled files, and a cgo file's compiled form is cgo's
+	// output, which no longer imports "C" but keeps the header.
 	for _, spec := range file.Imports {
 		if spec.Path.Value == `"C"` {
 			return false
