@@ -74,6 +74,33 @@ func sortedSometimes(m map[string]string) {
 		slices.Sort(view(viewed))
 	}
 	_ = sha256.Sum256(viewed)
+	var reset []byte
+	for k := range m {
+		reset = append(reset[:0], k...)
+		slices.Sort(reset)
+	}
+	_ = sha256.Sum256(reset)
+	var resetBuf bytes.Buffer
+	for k := range m {
+		resetBuf.Reset()
+		resetBuf.WriteString(k)
+		slices.Sort(resetBuf.Bytes())
+	}
+	_ = sha256.Sum256(resetBuf.Bytes())
+	var copiedSort []byte
+	for k := range m {
+		copiedSort = append(copiedSort, k...)
+		slices.Sort([]byte(string(copiedSort)))
+	}
+	_ = sha256.Sum256(copiedSort)
+	var viewedLater []byte
+	for k := range m {
+		viewedLater = append(viewedLater, k...)
+		alias := viewedLater
+		slices.Sort(viewedLater)
+		alias[0] = k[0]
+	}
+	_ = sha256.Sum256(viewedLater)
 	var called []byte
 	for k := range m {
 		called = append(called, k...)
@@ -107,6 +134,12 @@ func cleared(m map[string]string) {
 	}
 	clear(slices.Clone(copied))
 	_ = sha256.Sum256(copied)
+	var throughString []byte
+	for k := range m {
+		throughString = append(throughString, k...)
+	}
+	clear([]byte(string(throughString)))
+	_ = sha256.Sum256(throughString)
 }
 `
 
@@ -119,14 +152,24 @@ func TestMapOrderHashSkipsSortsInTheLoopAndClears(t *testing.T) {
 			name +
 			" in iteration order, and sha256.Sum256 then digests it, so the result differs between runs"
 	}
+	resetEach := func(name string) string {
+		return "this map range resets " +
+			name +
+			" for each entry, so after the loop it holds only the last entry in iteration order, and sha256.Sum256 then digests it, so the result differs between runs"
+	}
 	want := []string{
 		built("part"),
 		built("guarded"),
 		built("later"),
 		built("skipped"),
 		built("viewed"),
+		resetEach("reset"),
+		resetEach("resetBuf"),
+		built("copiedSort"),
+		built("viewedLater"),
 		built("called"),
 		built("copied"),
+		built("throughString"),
 	}
 	diagnostics := result.Files[0].Diagnostics
 	got := make([]string, 0, len(diagnostics))
