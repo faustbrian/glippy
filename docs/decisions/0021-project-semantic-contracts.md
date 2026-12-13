@@ -148,8 +148,10 @@ On 2026-12-13 field declarations were accepted on a type defined from an
 instance of a generic type, such as `type A G[int]`, but never applied,
 because the lookup compared the instance's field with the generic one.
 The spec names any struct type of the package, so they now apply: a
-declaration of `A.Next` covers `G[int]`'s field and one of `G.Next`
-covers every instance. A type defined from or aliased to another
+declaration of `A.Next` covers the field read through `A`, and through
+`G[int]` in the same package, and one of `G.Next` covers every instance;
+the two must agree. A generic type defined over its own type parameters,
+as `type A[T any] G[T]`, is rejected in favour of `G`. A type defined from or aliased to another
 package's struct shares that package's fields, which the lookup cannot
 attribute to the declaring package, so such a declaration now fails
 strict loading and names the package to declare it in, instead of being

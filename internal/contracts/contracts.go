@@ -1463,6 +1463,19 @@ func resolveField(declaration Field, packages []*types.Package) ([]*types.Var, e
 					field.Pkg().Path(),
 				)
 			}
+			// A generic type defined from or aliased to an instance over
+			// its own type parameters, as type A[T any] G[T], gets fresh
+			// fields in each instance, whose origin is the generic
+			// type's, so only a declaration on that type can apply.
+			if field.Origin() != field &&
+				genericOwner(object) &&
+				mentionsTypeParameter(field.Type()) {
+				return nil, sourceError(
+					declaration.Source,
+					"field symbol %q names a field of an instance over its type parameters; declare it on the generic type whose field it is",
+					declaration.Symbol,
+				)
+			}
 			fields = append(fields, field)
 			break
 		}
@@ -1530,6 +1543,10 @@ func Resolve(set Set, packages []*types.Package) (Resolved, error) {
 	resolved.fields = make(map[string]FieldState, len(set.fields))
 	resolved.fieldPaths = make(map[string]bool)
 	declaredStates := make(map[*types.Var]FieldState, len(set.fields))
+	// instanceStates holds, by generic field, the states declared on its
+	// instances' fields, which a declaration on the generic field also
+	// covers.
+	instanceStates := make(map[*types.Var]map[FieldState]bool)
 	for _, declaration := range set.fields {
 		fields, err := resolveField(declaration, packages)
 		if err != nil {
@@ -1546,8 +1563,25 @@ func Resolve(set Set, packages []*types.Package) (Resolved, error) {
 			// Two declarations can name one field, as through a defined
 			// type whose underlying type is another's struct, in any one
 			// loaded copy of the package.
+			// A declaration on a generic type's field also covers the field
+			// of each of its instances.
+			conflict := false
 			if previous, seen := declaredStates[field];
 				seen && previous != declaration.State {
+				conflict = true
+			}
+			if origin := field.Origin(); origin != field {
+				previous, seen := declaredStates[origin]
+				conflict = conflict || seen && previous != declaration.State
+				if instanceStates[origin] == nil {
+					instanceStates[origin] = make(map[FieldState]bool)
+				}
+				instanceStates[origin][declaration.State] = true
+			}
+			for state := range instanceStates[field] {
+				conflict = conflict || state != declaration.State
+			}
+			if conflict {
 				return Resolved{}, sourceError(
 					declaration.Source,
 					"field %q is declared both nilable and non-nil",
@@ -2110,4 +2144,58 @@ func WireTypeString(type_ types.Type) string {
 // equal whichever spelling wrote it.
 func NormalizeWireType(text string) string {
 	return strings.ReplaceAll(text, "interface{}", "any")
+}
+
+// genericOwner reports whether a type name declares type parameters.
+func genericOwner(object *types.TypeName) bool {
+	// Both *types.Named and *types.Alias carry their own type parameters.
+	generic, _ := object.Type().(interface {
+		TypeParams() *types.TypeParamList
+	})
+	return generic != nil && generic.TypeParams().Len() > 0
+}
+
+// mentionsTypeParameter reports whether type_ refers to a type parameter.
+func mentionsTypeParameter(type_ types.Type) bool {
+	switch type_ := type_.(type) {
+	case *types.TypeParam:
+		return true
+	case *types.Pointer:
+		return mentionsTypeParameter(type_.Elem())
+	case *types.Slice:
+		return mentionsTypeParameter(type_.Elem())
+	case *types.Array:
+		return mentionsTypeParameter(type_.Elem())
+	case *types.Chan:
+		return mentionsTypeParameter(type_.Elem())
+	case *types.Map:
+		return mentionsTypeParameter(type_.Key()) || mentionsTypeParameter(type_.Elem())
+	case *types.Named:
+		for index := range type_.TypeArgs().Len() {
+			if mentionsTypeParameter(type_.TypeArgs().At(index)) {
+				return true
+			}
+		}
+	case *types.Signature:
+		for _, tuple := range []*types.Tuple{type_.Params(), type_.Results()} {
+			for index := range tuple.Len() {
+				if mentionsTypeParameter(tuple.At(index).Type()) {
+					return true
+				}
+			}
+		}
+	case *types.Struct:
+		for index := range type_.NumFields() {
+			if mentionsTypeParameter(type_.Field(index).Type()) {
+				return true
+			}
+		}
+	case *types.Interface:
+		for index := range type_.NumMethods() {
+			if mentionsTypeParameter(type_.Method(index).Type()) {
+				return true
+			}
+		}
+	}
+	return false
 }

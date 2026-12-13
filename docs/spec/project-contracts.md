@@ -271,8 +271,12 @@ field MUST be able to hold nil, and two declarations that name one field, as
 through a defined type with the same struct, MUST NOT disagree. A type
 defined from or aliased to an instance of a generic type of the same
 package, such as `type A G[int]`, owns that instance's fields, so a
-declaration of `A.Next` covers every read of `G[int]`'s `Next`, while a
-declaration of `G.Next` covers the field in every instance. A type
+declaration of `A.Next` covers `Next` read through `A`, and through
+`G[int]` in the declaring package, while a declaration of `G.Next` covers
+the field in every instance; declarations on both MUST NOT disagree. A
+generic type defined from or aliased to an instance over its own type
+parameters, as `type A[T any] G[T]`, gets new fields in each instance,
+so a declaration of `A.Next` fails strict loading and names `G` instead. A type
 defined from or aliased to a struct of another package shares that
 package's fields, so a declaration through it fails strict loading and
 names the package whose type to declare instead. Field

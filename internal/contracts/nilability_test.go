@@ -1695,3 +1695,145 @@ func TestFieldDeclarationsRejectFieldsOfAnotherPackage(t *testing.T) {
 		}
 	}
 }
+
+func TestFieldDeclarationsRejectInstancesOverTheirOwnTypeParameters(t *testing.T) {
+	t.Parallel()
+
+	const path = "example.com/project/config"
+	for definition, rejected := range
+		map[string]bool{
+			"type A[T any] G[T]": true,
+			"type A[T any] = G[T]": true,
+			// The instance is fixed, so A's field is the same in every A.
+			"type A[T any] G[int]": false,
+		} {
+		packages := checkFieldPackages(
+			t,
+			[][2]string{
+				{
+					path,
+					"package config\ntype G[T any] struct{ Next *T }\n" +
+						definition +
+						"\n",
+				},
+			},
+		)
+		resolved, err := Resolve(fieldContract(t, path + ".A.Next"), packages)
+		if (err != nil) != rejected {
+			t.Errorf(
+				"%s: Resolve() error = %v, want rejected %t",
+				definition,
+				err,
+				rejected,
+			)
+			continue
+		}
+		if err == nil {
+			if _, declared := resolved.Field(structField(packages[0], "A", "Next"));
+				!declared {
+				t.Errorf("%s: the declaration does not apply", definition)
+			}
+		}
+	}
+}
+
+func TestFieldDeclarationsOnAGenericAndItsInstanceMustAgree(t *testing.T) {
+	t.Parallel()
+
+	const path = "example.com/project/config"
+	packages := checkFieldPackages(
+		t,
+		[][2]string{
+			{
+				path,
+				"package config\ntype G[T any] struct{ Next *T }\ntype A G[int]\ntype B G[string]\n",
+			},
+		},
+	)
+	for _, order := range [][2]string{{"G", "A"}, {"A", "G"}} {
+		set, err := ParseFiles(
+			[]File{
+				{
+					Path: "c.toml",
+					Bytes: []byte(
+						"version = 1\n[[fields]]\nsymbol = \"" +
+							path +
+							"." +
+							order[0] +
+							".Next\"\nstate = \"nilable\"\n" +
+							"[[fields]]\nsymbol = \"" +
+							path +
+							"." +
+							order[1] +
+							".Next\"\nstate = \"non-nil\"\n",
+					),
+				},
+			},
+		)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := Resolve(set, packages);
+			err == nil || !strings.Contains(err.Error(), "both nilable and non-nil") {
+			t.Errorf(
+				"%s then %s: Resolve() error = %v, want a conflict",
+				order[0],
+				order[1],
+				err,
+			)
+		}
+	}
+	// Two instances may differ.
+	set, err := ParseFiles(
+		[]File{
+			{
+				Path: "c.toml",
+				Bytes: []byte(
+					"version = 1\n[[fields]]\nsymbol = \"" +
+						path +
+						".A.Next\"\nstate = \"nilable\"\n" +
+						"[[fields]]\nsymbol = \"" +
+						path +
+						".B.Next\"\nstate = \"non-nil\"\n",
+				),
+			},
+		},
+	)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := Resolve(set, packages); err != nil {
+		t.Errorf("declarations on two instances: %v", err)
+	}
+}
+
+func TestMentionsTypeParameterFollowsEveryTypeForm(t *testing.T) {
+	t.Parallel()
+
+	packages := checkFieldPackages(
+		t,
+		[][2]string{
+			{
+				"example.com/project/config",
+				"package config\ntype G[T any] struct{ Next *T }\ntype N int\n" +
+					"type H[T comparable] struct{ a *T; b []T; c [2]T; d chan T; e map[T]int; f map[int]T; g G[T]; " +
+					"h func(T); i func() T; j struct{ x T }; k interface{ M(T) }; l int; m G[int]; n N; " +
+					"o func(); p struct{ x int }; q interface{ M() } }\n",
+			},
+		},
+	)
+	structure := packages[0].Scope().Lookup("H").Type().Underlying().(*types.Struct)
+	for index := range structure.NumFields() {
+		field := structure.Field(index)
+		want := field.Name() < "l"
+		if got := mentionsTypeParameter(field.Type()); got != want {
+			t.Errorf(
+				"%s %s mentions a type parameter = %t, want %t",
+				field.Name(),
+				field.Type(),
+				got,
+				want,
+			)
+		}
+	}
+}
