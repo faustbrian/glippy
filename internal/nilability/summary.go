@@ -1,7 +1,10 @@
 package nilability
 
 import (
+	"cmp"
 	"math/bits"
+	"slices"
+	"strings"
 )
 
 // ResultState is a function result's place in the summary order: Bottom <
@@ -201,6 +204,40 @@ type Result struct {
 	reasons reasonSet
 }
 
+// Beside states that result Result is not nil whenever error result Error
+// is the package variable Sentinel, named package/path.Name.
+type Beside struct {
+	Result int
+	Error int
+	Sentinel string
+}
+
+// mergeBesides returns two relation lists' union, sorted and without
+// repeats, as a fact requires.
+// The declared relations of left come first, and right's are added only
+// while the list stays within what a fact holds.
+func mergeBesides(left, right []Beside) []Beside {
+	merged := slices.Clone(left)
+	for _, beside := range right {
+		if len(merged) < maxFactBesides && !slices.Contains(merged, beside) {
+			merged = append(merged, beside)
+		}
+	}
+	slices.SortFunc(merged, compareBesides)
+	return slices.Compact(merged)
+}
+
+// compareBesides orders relations by result, error and sentinel.
+func compareBesides(left, right Beside) int {
+	if left.Result != right.Result {
+		return cmp.Compare(left.Result, right.Result)
+	}
+	if left.Error != right.Error {
+		return cmp.Compare(left.Error, right.Error)
+	}
+	return strings.Compare(left.Sentinel, right.Sentinel)
+}
+
 // JoinResult returns the least upper bound of two result summaries.
 func JoinResult(left, right Result) Result {
 	if left.State == ResultBottom {
@@ -326,6 +363,9 @@ const (
 	// it is an argument whose elements may be nil passed to such a
 	// parameter.
 	SinkElements
+	// SinkDeclaredField is a value stored into a struct field a project
+	// contract declares non-nil (DEVELOP-7093).
+	SinkDeclaredField
 	maxSinkKind
 )
 
@@ -415,6 +455,9 @@ const (
 // contracts.
 type Summary struct {
 	Results []Result
+	// Besides lists results that are not nil beside a named sentinel
+	// error, which only project contracts declare (DEVELOP-7123).
+	Besides []Beside
 	Receiver Param
 	Params []Param
 	// NoReturn marks a call that never returns.

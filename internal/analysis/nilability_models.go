@@ -4,7 +4,11 @@ import (
 	"context"
 	"fmt"
 	"go/types"
+	"os"
+	"os/exec"
+	"path/filepath"
 	"strings"
+	"sync"
 
 	"golang.org/x/tools/go/packages"
 
@@ -13,25 +17,12 @@ import (
 	"github.com/faustbrian/glippy/internal/nilability/models"
 )
 
-// resolveNilabilityModels binds the embedded library models to the loaded
-// packages: the standard-library file against the go command's version,
-// and each third-party file against the version of its module that is
-// loaded. A file whose range does not cover that version is skipped, so its
-// entries fall back to the convention and Unknown.
-func resolveNilabilityModels(
-	ctx context.Context,
-	options PackageLoadOptions,
-	roots []*packages.Package,
-) (models.Resolved, error) {
-	goVersion, err := goCommandVersion(ctx, options)
-	if err != nil {
-		return models.Resolved{}, err
-	}
-	return resolveNilabilityModelsFor(goVersion, roots)
-}
-
 // resolveNilabilityModelsFor binds the embedded library models to the
-// packages reachable from roots, with goVersion as the go command's version.
+// packages reachable from roots: the standard-library file against goVersion,
+// the go command's version, and each third-party file against the version
+// of its module that is loaded. A file whose range does not cover that
+// version is skipped, so its entries fall back to the convention and
+// Unknown.
 func resolveNilabilityModelsFor(
 	goVersion string,
 	roots []*packages.Package,
@@ -74,9 +65,36 @@ func resolveNilabilityModelsFor(
 // goCommandVersion returns the version of the go command whose standard
 // library the load type-checks, such as go1.27.4, asked under the load's
 // own environment so it names the same toolchain. A suffix such as
-// " X:boringcrypto" is dropped.
+// " X:boringcrypto" is dropped. A process asks once per go binary,
+// directory and environment; a failed ask is not kept, so the next load
+// asks again.
 func goCommandVersion(ctx context.Context, options PackageLoadOptions) (string, error) {
-	values, err := goEnvironmentPaths(ctx, options, "GOVERSION")
+	directory, err := filepath.Abs(options.Dir)
+	if err != nil {
+		return "", fmt.Errorf("resolve go command directory: %w", err)
+	}
+	binary, identity, err := goBinaryIdentity()
+	if err != nil {
+		return "", err
+	}
+	key := identity +
+		"\x00" +
+		directory +
+		"\x00" +
+		strings.Join(packageLoadEnvironment(options), "\x00")
+	goVersions.mutex.Lock()
+	entry := goVersions.entries[key]
+	if entry == nil {
+		entry = &goVersionEntry{}
+		goVersions.entries[key] = entry
+	}
+	goVersions.mutex.Unlock()
+	entry.mutex.Lock()
+	defer entry.mutex.Unlock()
+	if entry.version != "" {
+		return entry.version, nil
+	}
+	values, err := goEnvironmentValues(ctx, options, binary, "GOVERSION")
 	if err != nil {
 		return "", err
 	}
@@ -84,7 +102,45 @@ func goCommandVersion(ctx context.Context, options PackageLoadOptions) (string, 
 	if len(fields) == 0 {
 		return "", fmt.Errorf("the go command reported no version")
 	}
-	return fields[0], nil
+	entry.version = fields[0]
+	return entry.version, nil
+}
+
+// goBinaryIdentity resolves the go command as exec.Command does, from the
+// process PATH, and identifies the file by its path, size, modification
+// time and inode, so a binary replaced in place gets a fresh ask.
+func goBinaryIdentity() (string, string, error) {
+	binary, err := exec.LookPath("go")
+	if err != nil {
+		return "", "", fmt.Errorf("find the go command: %w", err)
+	}
+	info, err := os.Stat(binary)
+	if err != nil {
+		return "", "", fmt.Errorf("inspect the go command: %w", err)
+	}
+	identity := fmt.Sprintf(
+		"%s\x00%d\x00%d\x00%d",
+		binary,
+		info.Size(),
+		info.ModTime().UnixNano(),
+		fileInode(info),
+	)
+	return binary, identity, nil
+}
+
+// goVersions holds the go command's version for each directory and
+// environment this process has asked under, keyed with the binary.
+var goVersions = struct {
+	mutex sync.Mutex
+	entries map[string]*goVersionEntry
+}{entries: make(map[string]*goVersionEntry)}
+
+// goVersionEntry is one asked version. Its mutex makes concurrent loads
+// under the same key wait for one ask instead of each running the go
+// command.
+type goVersionEntry struct {
+	mutex sync.Mutex
+	version string
 }
 
 // standardImportPath reports whether an import path belongs to the
@@ -108,6 +164,16 @@ func declaredNilability(source models.Declared) (nilability.Declared, bool) {
 	}
 	for index, result := range source.Results {
 		declared.Results[index] = declaredResult(result)
+	}
+	for _, relation := range source.Besides {
+		declared.Besides = append(
+			declared.Besides,
+			nilability.Beside{
+				Result: relation.Result,
+				Error: relation.Error,
+				Sentinel: relation.Sentinel,
+			},
+		)
 	}
 	for index, param := range source.Params {
 		if param.RequiresNonNil {
@@ -248,6 +314,22 @@ func (f *nativeEffectFacts) NilabilityDeclared(function *types.Func) (nilability
 	declared, found := declaredNilability(models.Lookup(f.contracts, f.models, function))
 	f.nilabilityDeclared[function] = declaredEntry{declared: declared, found: found}
 	return declared, found
+}
+
+// NilabilityField returns the state a project contract declares for a
+// struct field: MayNil for nilable and NonNil for non-nil (DEVELOP-7093).
+func (f *nativeEffectFacts) NilabilityField(field *types.Var) (nilability.State, bool) {
+	if f == nil {
+		return nilability.Unknown, false
+	}
+	switch state, declared := f.contracts.Field(field); {
+	case !declared:
+		return nilability.Unknown, false
+	case state == contracts.FieldNilable:
+		return nilability.MayNil, true
+	default:
+		return nilability.NonNil, true
+	}
 }
 
 type declaredEntry struct {
