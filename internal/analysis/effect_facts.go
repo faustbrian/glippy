@@ -1504,6 +1504,13 @@ func loadNativeEffectFacts(
 			return nil, err
 		}
 		facts.addModelNoReturns(layerModels, layerContracts)
+		// The layer solver reads declared nilability through the same
+		// merged sets, so a layer's own imports are declared as they are
+		// for a root (DEVELOP-7388); Lookup still puts a contract first.
+		if options.LoadNilabilityFacts {
+			facts.contracts = facts.contracts.Merge(layerContracts)
+			facts.models = facts.models.Merge(layerModels)
+		}
 	}
 	var layerPaths []string
 	for _, layer := range layers {

@@ -2010,7 +2010,11 @@ func rebuildPackageSessionEffectFacts(
 		return nil, fmt.Errorf("resolve incremental project semantic contracts: %w", err)
 	}
 	facts.addContracts(resolved)
-	modelSet, err := resolveNilabilityModels(ctx, options, roots)
+	goVersion, err := goCommandVersion(ctx, options)
+	if err != nil {
+		return nil, err
+	}
+	modelSet, err := resolveNilabilityModelsFor(goVersion, roots)
 	if err != nil {
 		return nil, err
 	}
@@ -2052,6 +2056,26 @@ func rebuildPackageSessionEffectFacts(
 	)
 	if len(selected) == 0 {
 		return facts, nil
+	}
+	// The selected packages' own imports are declared for their
+	// nilability as they are for a root (DEVELOP-7388).
+	if options.LoadNilabilityFacts {
+		selectedContracts, err := contracts.Resolve(
+			options.Contracts,
+			effectTypePackages(selected),
+		)
+		if err != nil {
+			return nil, fmt.Errorf(
+				"resolve incremental project semantic contracts: %w",
+				err,
+			)
+		}
+		selectedModels, err := resolveNilabilityModelsFor(goVersion, selected)
+		if err != nil {
+			return nil, err
+		}
+		facts.contracts = facts.contracts.Merge(selectedContracts)
+		facts.models = facts.models.Merge(selectedModels)
 	}
 	noReturns := newNoReturnAnalysis(ctx, selected, facts)
 	noReturns.buildAll()
