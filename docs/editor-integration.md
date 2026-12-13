@@ -121,9 +121,13 @@ workspace folder would check it: the go.mod of a main module that owns a
 package of that run. Glippy asks every folder that contains the go.mod or lies
 in its directory, so a testdata fixture, a nested module, a go.work member
 below its root, a module without packages, and a dependency's go.mod outside
-every folder get none. When a folder's check cannot run, or the client names
-no local folder, the check runs from the go.mod's own directory; a go.mod
-whose check cannot run gets none.
+every folder get none. When no folder's check reaches the go.mod because a
+check cannot run, or the client names no local folder, the check runs from the go.mod's own directory; a go.mod
+whose check cannot run gets none. The check that reaches the go.mod supplies
+its rules, configuration and baseline, so a configuration nested in that folder
+applies to the go.mod as it does for `glippy check`. When several folders'
+checks reach it, the innermost folder wins, whatever order the client lists
+the folders in; among folders at the same depth, the first by path wins.
 
 Analysis runs asynchronously from protocol message handling. Full-document
 changes are briefly debounced, supersede and cancel older analysis, and can
@@ -186,8 +190,9 @@ result.
 
 Each document resolves the configuration, baseline, and `[[lint.overrides]]`
 paths that `glippy check` uses for its path, including the go.work directory
-root of a [workspace member](command-reference.md#workspace-members). The
-server does not use the client's workspace folders for this.
+root of a [workspace member](command-reference.md#workspace-members). For Go
+documents, the server does not use the client's workspace folders for this;
+go.mod buffers follow the workspace-folder check above.
 
 The server rediscovers configuration for each analysis or formatting request,
 so later requests observe a changed configuration without weakening an

@@ -48,7 +48,7 @@ func unusedStructWriteRule() (rules.Rule, error) {
 					"Test files are not checked unless include-tests is set: tests often change a returned copy on purpose to prove that the original is unaffected.",
 					"A write to a range value variable inside the loop body is left to suspicious-range, in both the := and the = form.",
 					"As upstream, any other read or write of the same field anywhere in the function counts as a use, so two dead writes to one field hide each other.",
-					"A dependency that a test recompiles is analyzed against the non-test package, so whether one of its functions never returns can differ from go vet's when an internal test file adds a method that shadows a promoted one.",
+					"A dependency that a test recompiles and that is built with cgo is analyzed against the non-test package, so whether one of its functions never returns can differ from go vet's when an internal test file adds a method that shadows a promoted one.",
 				},
 				Examples: []rules.Example{
 					{
