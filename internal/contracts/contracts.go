@@ -1293,18 +1293,27 @@ func (r Resolved) Field(field *types.Var) (FieldState, bool) {
 	if field == nil || len(r.fields) == 0 {
 		return 0, false
 	}
-	field = field.Origin()
 	if field.Pkg() == nil || !r.fieldPaths[field.Pkg().Path()] {
 		return 0, false
 	}
-	for _, owner := range fieldOwners(field.Pkg(), field) {
-		if state, declared := r.fields[field.Pkg().Path() +
-			"." +
-			owner +
-			"." +
-			field.Name()];
-			declared {
-			return state, true
+	// A field of an instantiated generic, such as G[int]'s, is owned by the
+	// types defined from that instance, such as type A G[int]; a
+	// declaration on the generic type G covers every instance through the
+	// field's origin.
+	candidates := []*types.Var{field}
+	if origin := field.Origin(); origin != field {
+		candidates = append(candidates, origin)
+	}
+	for _, candidate := range candidates {
+		for _, owner := range fieldOwners(candidate.Pkg(), candidate) {
+			if state, declared := r.fields[candidate.Pkg().Path() +
+				"." +
+				owner +
+				"." +
+				candidate.Name()];
+				declared {
+				return state, true
+			}
 		}
 	}
 	return 0, false
@@ -1439,10 +1448,23 @@ func resolveField(declaration Field, packages []*types.Package) ([]*types.Var, e
 			continue
 		}
 		for index := range structure.NumFields() {
-			if field := structure.Field(index); field.Name() == fieldName {
-				fields = append(fields, field)
-				break
+			field := structure.Field(index)
+			if field.Name() != fieldName {
+				continue
 			}
+			// A type defined from or aliased to another package's struct
+			// shares that package's fields, which only a declaration
+			// naming that package's type can reach.
+			if field.Pkg().Path() != longest {
+				return nil, sourceError(
+					declaration.Source,
+					"field symbol %q names a field of package %q; declare it on that package's type",
+					declaration.Symbol,
+					field.Pkg().Path(),
+				)
+			}
+			fields = append(fields, field)
+			break
 		}
 	}
 	if len(fields) != 0 {

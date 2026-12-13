@@ -2,6 +2,8 @@ package contracts
 
 import (
 	"bytes"
+	"go/ast"
+	"go/parser"
 	"go/token"
 	"go/types"
 	"reflect"
@@ -1527,5 +1529,169 @@ func TestResolvedMergeKeepsFieldDeclarations(t *testing.T) {
 	}
 	if state, found := roots.Merge(layer).Field(next); !found || state != FieldNilable {
 		t.Errorf("merged Field(Next) = %v, %t, want nilable", state, found)
+	}
+}
+
+// checkFieldPackages type-checks one source per package path, in order,
+// each importing the earlier ones.
+func checkFieldPackages(t *testing.T, sources [][2]string) []*types.Package {
+	t.Helper()
+	fileSet := token.NewFileSet()
+	checked := make(map[string]*types.Package)
+	result := make([]*types.Package, 0, len(sources))
+	for _, source := range sources {
+		file, err := parser.ParseFile(fileSet, source[0] + "/x.go", source[1], 0)
+		if err != nil {
+			t.Fatal(err)
+		}
+		config := &types.Config{
+			Importer: importerFunc(
+				func(path string) (*types.Package, error) {
+					return checked[path], nil
+				},
+			),
+		}
+		package_, err := config.Check(source[0], fileSet, []*ast.File{file}, nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		checked[source[0]] = package_
+		result = append(result, package_)
+	}
+	return result
+}
+
+type importerFunc func(string) (*types.Package, error)
+
+func (f importerFunc) Import(path string) (*types.Package, error) {
+	return f(path)
+}
+
+func fieldContract(t *testing.T, symbol string) Set {
+	t.Helper()
+	set, err := ParseFiles(
+		[]File{
+			{
+				Path: "c.toml",
+				Bytes: []byte(
+					"version = 1\n[[fields]]\nsymbol = \"" +
+						symbol +
+						"\"\nstate = \"non-nil\"\n",
+				),
+			},
+		},
+	)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return set
+}
+
+// structField returns field name of the named type name's struct.
+func structField(package_ *types.Package, name, field string) *types.Var {
+	structure := package_.Scope().Lookup(name).Type().Underlying().(*types.Struct)
+	for index := range structure.NumFields() {
+		if structure.Field(index).Name() == field {
+			return structure.Field(index)
+		}
+	}
+	return nil
+}
+
+func TestFieldDeclarationsApplyToInstantiatedGenericTypes(t *testing.T) {
+	t.Parallel()
+
+	const path = "example.com/project/config"
+	for _, definition := range []string{"type A G[int]", "type A = G[int]"} {
+		packages := checkFieldPackages(
+			t,
+			[][2]string{
+				{
+					path,
+					"package config\ntype G[T any] struct{ Next *T }\n" +
+						definition +
+						"\ntype B G[string]\nvar Direct G[int]\n",
+				},
+			},
+		)
+		resolved, err := Resolve(fieldContract(t, path + ".A.Next"), packages)
+		if err != nil {
+			t.Fatalf("%s: %v", definition, err)
+		}
+		config := packages[0]
+		direct := config.Scope().Lookup("Direct").Type().Underlying().(*types.Struct).Field(
+			0,
+		)
+		for name, test := range
+			map[string]struct {
+				field *types.Var
+				declared bool
+			}{
+				"A.Next": {structField(config, "A", "Next"), true},
+				// G[int] is A's struct, so a read through it is declared too.
+				"G[int].Next": {direct, true},
+				"B.Next": {structField(config, "B", "Next"), false},
+				"G.Next": {structField(config, "G", "Next"), false},
+			} {
+			if _, declared := resolved.Field(test.field); declared != test.declared {
+				t.Errorf(
+					"%s: %s declared = %t, want %t",
+					definition,
+					name,
+					declared,
+					test.declared,
+				)
+			}
+		}
+	}
+}
+
+func TestFieldDeclarationsOnAGenericTypeApplyToItsInstances(t *testing.T) {
+	t.Parallel()
+
+	const path = "example.com/project/config"
+	packages := checkFieldPackages(
+		t,
+		[][2]string{
+			{path, "package config\ntype G[T any] struct{ Next *T }\ntype A G[int]\n"},
+		},
+	)
+	resolved, err := Resolve(fieldContract(t, path + ".G.Next"), packages)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, declared := resolved.Field(structField(packages[0], "A", "Next")); !declared {
+		t.Error("a declaration on G does not cover the field of an instance")
+	}
+}
+
+func TestFieldDeclarationsRejectFieldsOfAnotherPackage(t *testing.T) {
+	t.Parallel()
+
+	for _, definition := range
+		[]string{"type A lib.G[int]", "type A lib.Config", "type A = lib.Config"} {
+		packages := checkFieldPackages(
+			t,
+			[][2]string{
+				{
+					"example.com/project/lib",
+					"package lib\ntype G[T any] struct{ Next *T }\ntype Config struct{ Next *Config }\n",
+				},
+				{
+					"example.com/project/app",
+					"package app\nimport \"example.com/project/lib\"\n" +
+						definition +
+						"\n",
+				},
+			},
+		)
+		_, err := Resolve(fieldContract(t, "example.com/project/app.A.Next"), packages)
+		if err == nil || !strings.Contains(err.Error(), "example.com/project/lib") {
+			t.Errorf(
+				"%s: Resolve() error = %v, want one naming the field's package",
+				definition,
+				err,
+			)
+		}
 	}
 }
