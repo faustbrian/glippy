@@ -98,11 +98,13 @@ type Config struct {
 	// NonNil or MayNil, and whether one is known. Nil means no dependency
 	// variable is known.
 	DependencyGlobal func(*types.Var) (State, bool)
-	// Withheld reports a function defined in a build-variant or cgo file.
-	// Another target may build a sibling with a different contract, so
-	// callers read no summary for it, only what is declared, and it
-	// exports no fact. Nil withholds nothing.
-	Withheld func(*types.Func) bool
+	// BuildVariant reports whether a function is defined in a
+	// build-variant or cgo file, and whether its summary is withheld from
+	// callers. Another target may build a sibling with a different
+	// contract, so a variant exports no fact, and a withheld one leaves
+	// callers only the convention its signature gives and what is
+	// declared. Nil marks nothing.
+	BuildVariant func(*types.Func) (variant bool, withheld bool)
 	// MaxInstructions and MaxPasses default to the design note's limits.
 	MaxInstructions int
 	MaxPasses int
@@ -212,7 +214,7 @@ func (p *Package) Summary(function *types.Func) (Summary, bool) {
 	}
 	var base Summary
 	found := false
-	if !p.withheld(function) {
+	if _, withheld := p.variant(function); !withheld {
 		if local := p.pkg.Prog.FuncValue(function);
 			local != nil && local.Pkg == p.pkg && local.Blocks != nil {
 			base, found = p.summaries[local]
@@ -220,9 +222,9 @@ func (p *Package) Summary(function *types.Func) (Summary, bool) {
 		if !found && p.config.Dependency != nil {
 			base, found = p.config.Dependency(function)
 		}
-		if !found {
-			base, found = convention(function)
-		}
+	}
+	if !found {
+		base, found = convention(function)
 	}
 	if p.config.Declared != nil {
 		if declared, declares := p.config.Declared(function); declares {
@@ -366,10 +368,13 @@ func (p *Package) resolveFunction(callee *ssa.Function) (Callee, bool) {
 	return Callee{Summary: summary, Object: object}, found
 }
 
-// withheld reports whether the configuration withholds function's
-// summary.
-func (p *Package) withheld(function *types.Func) bool {
-	return p.config.Withheld != nil && p.config.Withheld(function)
+// variant reports whether function is a build variant and whether its
+// summary is withheld.
+func (p *Package) variant(function *types.Func) (variant bool, withheld bool) {
+	if p.config.BuildVariant == nil {
+		return false, false
+	}
+	return p.config.BuildVariant(function)
 }
 
 // Export is one fact a package exports: the summary of an exported function
@@ -387,7 +392,10 @@ func (p *Package) Export() ([]Export, error) {
 	exports := make([]Export, 0)
 	for _, function := range p.functions {
 		object, isFunc := function.Object().(*types.Func)
-		if !isFunc || !object.Exported() || function.Parent() != nil || p.withheld(object) {
+		if !isFunc || !object.Exported() || function.Parent() != nil {
+			continue
+		}
+		if variant, _ := p.variant(object); variant {
 			continue
 		}
 		summary, _ := p.Summary(object)

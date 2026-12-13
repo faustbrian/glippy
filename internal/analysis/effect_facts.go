@@ -20,7 +20,7 @@ import (
 	"golang.org/x/tools/go/packages"
 )
 
-const nativeEffectFactSchemaVersion = 35
+const nativeEffectFactSchemaVersion = 36
 
 type returnStateKey struct {
 	value int
@@ -75,9 +75,9 @@ type nativeEffectFacts struct {
 	// sees depends only on the variant it imports, never on which
 	// variants the run loads or the order they are solved in.
 	testVariants map[*types.Package]string
-	// buildVariants holds the functions defined in build-variant or cgo
-	// files, whose nilability summaries are withheld.
-	buildVariants map[*types.Func]bool
+	// buildVariants classifies the functions defined in build-variant or
+	// cgo files, for nilability.
+	buildVariants map[*types.Func]buildVariantUse
 	// nilabilityIdentities memoizes fact identities for lookups.
 	nilabilityMutex sync.Mutex
 	nilabilityIdentities map[*types.Func]string
@@ -114,7 +114,7 @@ func newNativeEffectFacts() *nativeEffectFacts {
 		foreignWrittenGlobals: make(map[string]bool),
 		nilabilityIdentities: make(map[*types.Func]string),
 		testVariants: make(map[*types.Package]string),
-		buildVariants: make(map[*types.Func]bool),
+		buildVariants: make(map[*types.Func]buildVariantUse),
 		nilabilityDeclared: make(map[*types.Func]declaredEntry),
 	}
 }
@@ -615,10 +615,10 @@ func (f *nativeEffectFacts) addNoReturns(analysis *noReturnAnalysis) {
 	testingFailures := make(map[string]bool)
 	for function, definition := range analysis.definitions {
 		identity := stableFunctionIdentity(function)
-		if identity == "" {
+		if identity == "" || definition == nil || definition.variant {
 			continue
 		}
-		if definition != nil && definition.noReturn {
+		if definition.noReturn {
 			f.noReturns[identity] = struct{}{}
 		}
 		candidate := definition != nil && definition.noReturn && definition.testingSkip
@@ -658,7 +658,7 @@ func (f *nativeEffectFacts) addParameterEffects(analysis *parameterEffectAnalysi
 	}
 	for function, definition := range analysis.definitions {
 		identity := stableFunctionIdentity(function)
-		if identity == "" || definition == nil {
+		if identity == "" || definition == nil || definition.variant {
 			continue
 		}
 		parameters := make(map[int]rules.ParameterEffectSummary)

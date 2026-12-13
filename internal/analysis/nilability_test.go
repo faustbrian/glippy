@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"go/types"
+	"os"
 	"path/filepath"
 	"reflect"
 	"strings"
@@ -844,5 +845,87 @@ func TestRunSSAOrdersThroughTestCopies(t *testing.T) {
 	}
 	if reported != 1 {
 		t.Errorf("use reports %d sinks for a nil result of a test helper, want 1", reported)
+	}
+}
+
+// TestRunSSAWithholdsBuildVariantFacts loads two root packages for
+// windows. The importer reads neither the nilability nor the no-return
+// fact of a dep function defined in dep_windows.go, while a caller in
+// that same file keeps both, and dep's unconstrained functions keep
+// theirs everywhere.
+func TestRunSSAWithholdsBuildVariantFacts(t *testing.T) {
+	t.Parallel()
+
+	root := t.TempDir()
+	for path, contents := range
+		map[string]string{
+			"go.mod": "module example.com/project\n\ngo 1.26.0\n",
+			"dep/dep.go": "package dep\n\ntype T struct{ F int }\n\n" +
+				"func Shared() *T { return nil }\n\nfunc Stop() { panic(\"stop\") }\n",
+			"dep/dep_windows.go": "package dep\n\n" +
+				"func Get() *T { return nil }\n\nfunc Fail() { panic(\"fail\") }\n\n" +
+				"func get() *T { return nil }\n\nfunc fail() { panic(\"fail\") }\n\n" +
+				"func Local() int { return get().F }\n\nfunc Halt() { fail() }\n",
+			"project.go": "package project\n\nimport \"example.com/project/dep\"\n\n" +
+				"func shared() int { return dep.Shared().F }\n\n" +
+				"func variant() int { return dep.Get().F }\n\n" +
+				"func halt() { dep.Stop(); dep.Fail() }\n",
+		} {
+		writeTypesFixture(t, filepath.Join(root, path), contents)
+	}
+	loaded, err := analysis.LoadPackages(
+		context.Background(),
+		analysis.PackageLoadOptions{
+			Dir: root,
+			Patterns: []string{"./..."},
+			Requirement: rules.RequireSSA,
+			LoadEffectFacts: true,
+			LoadNilabilityFacts: true,
+			Env: append(os.Environ(), "GOOS=windows", "GOARCH=amd64", "CGO_ENABLED=0"),
+		},
+	)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var mutex sync.Mutex
+	sinks := make(map[string]int)
+	noReturns := make(map[string]bool)
+	metadata := ssaMetadata("build-variant-nilability")
+	metadata.RequiresEffectFacts = true
+	metadata.RequiresNilabilityFacts = true
+	rule := ssaRule{
+		metadata: metadata,
+		run: func(ctx *rules.SSAContext) ([]rules.Finding, error) {
+			mutex.Lock()
+			defer mutex.Unlock()
+			sinks[ctx.Function().Name()] += len(ctx.Nilability().Sinks())
+			for _, function := range []string{"Stop", "Fail", "fail"} {
+				if scope := ctx.Package().Scope(); ctx.Package().Name() == "dep" {
+					noReturns[function] = ctx.NoReturn(
+						scope.Lookup(function).(*types.Func),
+					)
+				}
+			}
+			return nil, nil
+		},
+	}
+	registry, err := rules.NewRegistry(rule)
+	if err != nil {
+		t.Fatal(err)
+	}
+	selection, err := registry.Resolve(rules.PresetCorrectness, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := analysis.RunSSA(context.Background(), loaded, registry, selection);
+		err != nil {
+		t.Fatal(err)
+	}
+	if sinks["shared"] != 1 || sinks["variant"] != 0 || sinks["Local"] != 1 {
+		t.Errorf("sinks = %v, want shared and Local only", sinks)
+	}
+	want := map[string]bool{"Stop": true, "Fail": false, "fail": true}
+	if !reflect.DeepEqual(noReturns, want) {
+		t.Errorf("no-returns = %v, want %v", noReturns, want)
 	}
 }

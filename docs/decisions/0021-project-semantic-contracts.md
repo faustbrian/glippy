@@ -135,11 +135,12 @@ different contract. Declared project contracts are unaffected.
 
 On 2026-12-13 inferred no-return, testing-skip, testing-failure,
 parameter, receiver, owned HTTP response, HTTP body and nilability facts
-are also withheld from build-constrained, GOOS/GOARCH-suffixed and cgo
-files, and the active representation advances to version 35 and
-`native-effects-v35`. No-op Close, writer-borrow and cleanup-managed
-facts are kept, because they only hide reports. Declared project
-contracts are unaffected.
+are also no longer exported from build-constrained, GOOS/GOARCH-suffixed
+and cgo files, and the active representation advances to version 36 and
+`native-effects-v36`. Inside the loaded packages they still apply when
+every static reference comes from a file with the same constraint. No-op
+Close, writer-borrow and cleanup-managed facts are kept, because they
+only hide reports. Declared project contracts are unaffected.
 
 Contract files are data only. They do not execute code, provide replacement Go
 types, load runtime plugins, or grant write authority. Syntax-only lint does

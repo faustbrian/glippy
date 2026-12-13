@@ -290,24 +290,27 @@ misses are unknown. The owned-response fact accepts calls that borrow
 the response, and the RoundTrip method of `*http.Transport` is an
 acquisition. The general parameter summary is unchanged.
 
-On 2026-12-13 the build-variant guard covers every inferred fact family,
-and the active schema becomes 35 and the cache component
-`native-effects-v35`. A function defined in a build-constrained,
-GOOS/GOARCH-suffixed or cgo file exports no no-return, testing-skip or
-testing-failure fact, no parameter or receiver effect, no owned HTTP
-response result, no HTTP body effect and no nilability summary. Callers
-in its own package and in importers treat it as unknown, as they already
-do for return states, purity and typedness, so a shared caller of a
+On 2026-12-13 the build-variant guard covers every inferred fact family;
+the active schema becomes 36 and the cache component
+`native-effects-v36`. A function defined in a build-constrained,
+GOOS/GOARCH-suffixed or cgo file exports no no-return, testing-skip,
+testing-failure, parameter, receiver, owned HTTP response, HTTP body or
+nilability fact. Its no-return, parameter, receiver and nilability facts
+still apply inside the loaded packages when every static reference to it
+is in a file with the same //go:build lines, file-name suffix and cgo
+status; any other reference withholds them from every caller, because
+SSA's no-return predicate sees only the callee. So a shared caller of a
 `foo_windows.go` helper that calls `os.Exit` no longer becomes a
-no-return function. Three facts only hide reports and stay: a no-op
-Close method, a synchronous writer borrow and a cleanup-managed result;
-withholding them could only add reports. The withheld facts mostly
-remove reports, but some also suppressed one. Past a variant helper that
-never returns, `nilness`, the nilability rules and path rules such as
-`resource-not-closed` can report a path the helper ended. A rule that
-counts a proven close in a variant helper as a hand-off, such as
-`http-response-body-not-closed`, may report the value passed to it.
-Declared project contracts and library models still apply.
+no-return function, while a caller in `foo_windows.go` still does. A
+withheld nilability summary falls back to the error convention of its
+signature, which a sibling shares. No-op Close, writer-borrow and
+cleanup-managed facts only hide reports and stay. Withholding mostly
+removes reports, but past a withheld helper that never returns,
+`nilness`, the nilability rules and path rules such as
+`resource-not-closed` can report a path the helper ended, and
+`http-response-body-not-closed` may report a value passed to a withheld
+helper that closes it. Declared contracts and library models still
+apply.
 
 ## Alternatives
 

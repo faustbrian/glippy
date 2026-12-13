@@ -20,8 +20,11 @@ type parameterEffectDefinition struct {
 	closeMethod bool
 	noOpClose bool
 	// variant marks a definition in a build-variant or cgo file. It
-	// keeps only its no-op Close fact, which can only hide a report.
+	// exports only its no-op Close fact, which can only hide a report.
 	variant bool
+	// withheld marks a variant definition referenced from another
+	// variant, whose summaries no caller reads.
+	withheld bool
 	summaries map[int]rules.ParameterEffectSummary
 	started map[int]bool
 	receiver rules.ParameterEffectSummary
@@ -50,6 +53,7 @@ func newParameterEffectAnalysis(
 		effects: effects,
 		noReturns: noReturns,
 	}
+	variants := buildVariantUses(packages_)
 	for _, pkg := range packages_ {
 		if ctx.Err() != nil {
 			break
@@ -58,7 +62,6 @@ func newParameterEffectAnalysis(
 			continue
 		}
 		for _, file := range pkg.Syntax {
-			variant := !sourceIsBuildInvariant(pkg, file)
 			for _, declaration := range file.Decls {
 				function, ok := declaration.(*ast.FuncDecl)
 				if !ok || function.Body == nil {
@@ -73,7 +76,8 @@ func newParameterEffectAnalysis(
 					continue
 				}
 				definition := &parameterEffectDefinition{
-					variant: variant,
+					variant: variants[object] != buildInvariant,
+					withheld: variants[object] == variantWithheld,
 					function: function,
 					body: function.Body,
 					info: pkg.TypesInfo,
@@ -146,7 +150,7 @@ func (a *parameterEffectAnalysis) buildAll() {
 		if a.ctx.Err() != nil {
 			return
 		}
-		if definition == nil || definition.signature == nil || definition.variant {
+		if definition == nil || definition.signature == nil || definition.withheld {
 			continue
 		}
 		if definition.signature.Recv() != nil {
@@ -167,7 +171,7 @@ func (a *parameterEffectAnalysis) receiverSummary(
 	if a == nil || function == nil {
 		return rules.ParameterEffectSummary{}
 	}
-	if definition := a.definitions[function]; definition != nil && !definition.variant {
+	if definition := a.definitions[function]; definition != nil && !definition.withheld {
 		return a.buildReceiver(definition)
 	}
 	return a.effects.ReceiverEffect(function)
@@ -210,7 +214,7 @@ func (a *parameterEffectAnalysis) summary(
 	if a == nil || function == nil || index < 0 {
 		return rules.ParameterEffectSummary{}
 	}
-	if definition := a.definitions[function]; definition != nil && !definition.variant {
+	if definition := a.definitions[function]; definition != nil && !definition.withheld {
 		return a.build(definition, index)
 	}
 	return a.effects.ParameterEffect(function, index)

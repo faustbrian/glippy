@@ -18,6 +18,9 @@ type noReturnDefinition struct {
 	noReturn bool
 	testingSkip bool
 	testingFailure bool
+	// variant marks a definition of a build-variant file, whose facts
+	// are not exported.
+	variant bool
 	// callers holds the definitions whose graphs asked about this one.
 	callers []*noReturnDefinition
 }
@@ -53,6 +56,8 @@ func newNoReturnAnalysis(
 		panicObject: types.Universe.Lookup("panic"),
 		effects: effects,
 	}
+	// A build variant's sibling may return on another target.
+	variants := buildVariantUses(packages_)
 	for _, pkg := range packages_ {
 		if ctx.Err() != nil {
 			break
@@ -61,9 +66,8 @@ func newNoReturnAnalysis(
 			continue
 		}
 		for _, file := range pkg.Syntax {
-			// A build variant's sibling may return on another target.
-			if ctx.Err() != nil || !sourceIsBuildInvariant(pkg, file) {
-				continue
+			if ctx.Err() != nil {
+				break
 			}
 			for _, declaration := range file.Decls {
 				if ctx.Err() != nil {
@@ -74,12 +78,13 @@ func newNoReturnAnalysis(
 					continue
 				}
 				object, _ := pkg.TypesInfo.Defs[function.Name].(*types.Func)
-				if object == nil {
+				if object == nil || variants[object] == variantWithheld {
 					continue
 				}
 				definition := &noReturnDefinition{
 					body: function.Body,
 					info: pkg.TypesInfo,
+					variant: variants[object] == variantLocal,
 				}
 				analysis.definitions[object] = definition
 				analysis.ordered = append(analysis.ordered, definition)

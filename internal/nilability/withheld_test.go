@@ -2,28 +2,34 @@ package nilability
 
 import (
 	"go/types"
+	"slices"
 	"testing"
 )
 
-// TestWithheldSummaries covers a function defined in a build-variant
-// file: another target may build a sibling with a different contract, so
-// callers read no summary for it, not even the error convention, and its
-// fact is not exported. A declaration still applies.
+// TestWithheldSummaries covers functions defined in build-variant files:
+// another target may build a sibling with a different contract, so none
+// exports a fact. A withheld one leaves callers only the convention its
+// signature gives, which a sibling shares, and what is declared; a local
+// one, referenced only from files of its own variant, keeps its summary.
 func TestWithheldSummaries(t *testing.T) {
 	body := `
 func Variant() *T { return nil }
 func Fetch() (*T, error) { return nil, nil }
 func Declared() *T { return nil }
+func Local() *T { return nil }
 func Shared() *T { return nil }
 func reportedShared() int { return Shared().f }
+func reportedLocal() int { return Local().f }
 func silentVariant() int { return Variant().f }
 `
-	withheld := func(function *types.Func) bool {
+	variant := func(function *types.Func) (bool, bool) {
 		switch function.Name() {
 		case "Variant", "Fetch", "Declared":
-			return true
+			return true, true
+		case "Local":
+			return true, false
 		}
-		return false
+		return false, false
 	}
 	declared := func(function *types.Func) (Declared, bool) {
 		if function.Name() != "Declared" {
@@ -31,12 +37,14 @@ func silentVariant() int { return Variant().f }
 		}
 		return Declared{Results: map[int]Result{0: {State: ResultNonNil}}}, true
 	}
-	solved, pkg := solveTest(t, body, Config{Withheld: withheld, Declared: declared})
-	for _, name := range []string{"Variant", "Fetch"} {
-		object := pkg.Pkg.Scope().Lookup(name).(*types.Func)
-		if summary, found := solved.Summary(object); found {
-			t.Errorf("%s: withheld summary %+v", name, summary)
-		}
+	solved, pkg := solveTest(t, body, Config{BuildVariant: variant, Declared: declared})
+	object := pkg.Pkg.Scope().Lookup("Variant").(*types.Func)
+	if summary, found := solved.Summary(object); found {
+		t.Errorf("Variant: withheld summary %+v", summary)
+	}
+	if summary := summaryOf(t, solved, pkg, "Fetch");
+		summary.Results[0].Reason != FollowsConvention {
+		t.Errorf("Fetch: %+v, want the error convention", summary.Results[0])
 	}
 	if summary := summaryOf(t, solved, pkg, "Declared");
 		summary.Results[0].State != ResultNonNil {
@@ -45,18 +53,20 @@ func silentVariant() int { return Variant().f }
 	if sinks := Analyze(pkg.Func("silentVariant"), solved).Sinks(); len(sinks) != 0 {
 		t.Errorf("silentVariant: %v", sinkLabels(sinks))
 	}
-	if sinks := Analyze(pkg.Func("reportedShared"), solved).Sinks(); len(sinks) != 1 {
-		t.Errorf("reportedShared: %v, want one dereference", sinkLabels(sinks))
+	for _, name := range []string{"reportedShared", "reportedLocal"} {
+		if sinks := Analyze(pkg.Func(name), solved).Sinks(); len(sinks) != 1 {
+			t.Errorf("%s: %v, want one dereference", name, sinkLabels(sinks))
+		}
 	}
 	exports, err := solved.Export()
 	if err != nil {
 		t.Fatal(err)
 	}
-	names := make(map[string]bool)
+	names := make([]string, 0, len(exports))
 	for _, export := range exports {
-		names[export.Object.Name()] = true
+		names = append(names, export.Object.Name())
 	}
-	if !names["Shared"] || names["Variant"] || names["Fetch"] || names["Declared"] {
-		t.Errorf("exports = %v, want Shared and no withheld function", names)
+	if slices.Sort(names); !slices.Equal(names, []string{"M", "Shared"}) {
+		t.Errorf("exports = %v, want M and Shared", names)
 	}
 }

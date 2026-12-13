@@ -53,7 +53,7 @@ func addNilabilityFacts(
 					Dependency: facts.Nilability,
 					Declared: facts.NilabilityDeclared,
 					DependencyGlobal: facts.DependencyGlobalState,
-					Withheld: facts.BuildVariant,
+					BuildVariant: facts.BuildVariant,
 				},
 			)
 			if err := facts.addPackageNilability(solved); err != nil {
@@ -470,27 +470,21 @@ func recordedNoReturn(facts *nativeEffectFacts) func(*types.Func) bool {
 	}
 }
 
-// noteBuildVariants records the functions packages_ define in
-// build-variant or cgo files.
+// noteBuildVariants classifies the functions packages_ define in
+// build-variant or cgo files. A function withheld in any run stays so.
 func (f *nativeEffectFacts) noteBuildVariants(packages_ []*packages.Package) {
-	for _, pkg := range packages_ {
-		for _, file := range pkg.Syntax {
-			if sourceIsBuildInvariant(pkg, file) {
-				continue
-			}
-			for _, declaration := range file.Decls {
-				if function, ok := declaration.(*ast.FuncDecl); ok {
-					object, _ := pkg.TypesInfo.Defs[function.Name].(*types.Func)
-					f.buildVariants[object] = true
-				}
-			}
-		}
+	for function, use := range buildVariantUses(packages_) {
+		f.buildVariants[function] = max(f.buildVariants[function], use)
 	}
 }
 
-// BuildVariant reports whether function is defined in a build-variant or
-// cgo file, so its nilability summary is withheld: another target may
-// build a sibling with a different contract.
-func (f *nativeEffectFacts) BuildVariant(function *types.Func) bool {
-	return f != nil && f.buildVariants[function]
+// BuildVariant implements rules.EffectFacts: whether function is defined
+// in a build-variant or cgo file, so its nilability fact is not exported,
+// and whether its summary is withheld from callers in its package too.
+func (f *nativeEffectFacts) BuildVariant(function *types.Func) (variant bool, withheld bool) {
+	if f == nil {
+		return false, false
+	}
+	use := f.buildVariants[function]
+	return use != buildInvariant, use == variantWithheld
 }
