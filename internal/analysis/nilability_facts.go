@@ -14,6 +14,7 @@ import (
 	"golang.org/x/tools/go/ssa"
 	"golang.org/x/tools/go/types/objectpath"
 
+	"github.com/faustbrian/glippy/internal/contracts"
 	"github.com/faustbrian/glippy/internal/nilability"
 )
 
@@ -30,6 +31,7 @@ func addNilabilityFacts(
 	ctx context.Context,
 	packages_ []*packages.Package,
 	facts *nativeEffectFacts,
+	fieldOwners *contracts.FieldOwners,
 	noReturn func(*types.Func) bool,
 ) error {
 	facts.noteTestVariants(packages_)
@@ -39,6 +41,11 @@ func addNilabilityFacts(
 	// package's identity; solving it would join a test's view into the
 	// facts its ordinary importers read.
 	packages_ = slices.DeleteFunc(slices.Clone(packages_), recompiledForTest)
+	// The caller's index spans its whole solve, so each declaring package
+	// is walked once however many waves read it (DEVELOP-7389).
+	declaredField := func(field *types.Var) (nilability.State, bool) {
+		return facts.NilabilityField(fieldOwners, field)
+	}
 	for _, wave := range purityWaves(packages_) {
 		if err := ctx.Err(); err != nil {
 			return err
@@ -57,7 +64,7 @@ func addNilabilityFacts(
 					Declared: facts.NilabilityDeclared,
 					DependencyGlobal: facts.DependencyGlobalState,
 					WrittenElsewhere: facts.WrittenElsewhere,
-					DeclaredField: facts.NilabilityField,
+					DeclaredField: declaredField,
 					BuildVariant: facts.BuildVariant,
 				},
 			)

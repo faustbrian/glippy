@@ -12,6 +12,7 @@ import (
 	"slices"
 	"sort"
 	"strings"
+	"sync"
 	"unicode"
 
 	"github.com/pelletier/go-toml/v2"
@@ -1285,11 +1286,14 @@ type Resolved struct {
 	fieldPaths map[string]bool
 }
 
-// Field returns the declared nilability of one struct field. It keeps no
-// state: a caller that asks about many fields remembers the answers for
-// as long as it keeps the packages, as the nilability engine does per
-// solve.
-func (r Resolved) Field(field *types.Var) (FieldState, bool) {
+// Field returns the declared nilability of one struct field. Resolved
+// keeps no state; owners holds the run's index of which named types own
+// each field, so a caller that asks about many fields of one package walks
+// that package's scope once (DEVELOP-7389).
+func (r Resolved) Field(owners *FieldOwners, field *types.Var) (FieldState, bool) {
+	if owners == nil {
+		panic("contracts: field lookup without a field owner index")
+	}
 	if field == nil || len(r.fields) == 0 {
 		return 0, false
 	}
@@ -1305,7 +1309,7 @@ func (r Resolved) Field(field *types.Var) (FieldState, bool) {
 		candidates = append(candidates, origin)
 	}
 	for _, candidate := range candidates {
-		for _, owner := range fieldOwners(candidate.Pkg(), candidate) {
+		for _, owner := range owners.owners(candidate) {
 			if state, declared := r.fields[candidate.Pkg().Path() +
 				"." +
 				owner +
@@ -1319,10 +1323,49 @@ func (r Resolved) Field(field *types.Var) (FieldState, bool) {
 	return 0, false
 }
 
-// fieldOwners lists, in name order, the package's named struct types that
-// own field.
-func fieldOwners(package_ *types.Package, field *types.Var) []string {
-	var owners []string
+// FieldOwners indexes, for each package it is asked about, the named
+// struct types that own each of the package's fields. A caller creates one
+// for a run and lets it go with the run, never storing it in facts that
+// outlive the run, so it keeps no package copy alive past an editor
+// reload. It is safe for concurrent use.
+type FieldOwners struct {
+	mutex sync.Mutex
+	packages map[*types.Package]map[*types.Var][]string
+	// walks counts the package scopes walked, for tests.
+	walks int
+}
+
+// Walks reports how many package scopes the index has walked.
+func (o *FieldOwners) Walks() int {
+	o.mutex.Lock()
+	defer o.mutex.Unlock()
+	return o.walks
+}
+
+// NewFieldOwners returns an empty index.
+func NewFieldOwners() *FieldOwners {
+	return &FieldOwners{packages: make(map[*types.Package]map[*types.Var][]string)}
+}
+
+// owners lists, in name order, the named struct types of field's package
+// that own field. The first lookup in a package walks its scope and
+// indexes every field of its named struct types.
+func (o *FieldOwners) owners(field *types.Var) []string {
+	o.mutex.Lock()
+	defer o.mutex.Unlock()
+	index, built := o.packages[field.Pkg()]
+	if !built {
+		index = fieldOwnerIndex(field.Pkg())
+		o.packages[field.Pkg()] = index
+		o.walks++
+	}
+	return index[field]
+}
+
+// fieldOwnerIndex maps each field of the package's named struct types to
+// the names, in name order, of the types that own it.
+func fieldOwnerIndex(package_ *types.Package) map[*types.Var][]string {
+	index := make(map[*types.Var][]string)
 	scope := package_.Scope()
 	for _, name := range scope.Names() {
 		typeName, isType := scope.Lookup(name).(*types.TypeName)
@@ -1333,14 +1376,11 @@ func fieldOwners(package_ *types.Package, field *types.Var) []string {
 		if !isStruct {
 			continue
 		}
-		for index := range structure.NumFields() {
-			if structure.Field(index) == field {
-				owners = append(owners, name)
-				break
-			}
+		for field := range structure.Fields() {
+			index[field] = append(index[field], name)
 		}
 	}
-	return owners
+	return index
 }
 
 // Merge returns the declarations of r and other together, as resolved
@@ -2207,7 +2247,8 @@ func mentionsTypeParameter(type_ types.Type) bool {
 // its owner's type parameters, naming the generic type's field, origin,
 // through the first type of its package that owns it.
 func instanceFieldError(declaration Field, origin *types.Var) error {
-	owners := fieldOwners(origin.Pkg(), origin)
+	// An error path walks the package once on its own index.
+	owners := NewFieldOwners().owners(origin)
 	if len(owners) == 0 {
 		return sourceError(
 			declaration.Source,
