@@ -2771,11 +2771,13 @@ func packageSessionPathWithin(root, path string) bool {
 }
 
 // retainsRecompiledDependency reports whether a root imports a package
-// recompiled for a root's test.
+// other than the one under test that was recompiled for a root's test.
+// The package under test's own test variant is a root, which the reload
+// type-checks again.
 func (entry packageSessionEntry) retainsRecompiledDependency() bool {
 	for _, variant := range entry.variants {
 		for _, imported := range variant.availableImports {
-			if imported.ForTest != "" {
+			if imported.ForTest != "" && imported.PkgPath != imported.ForTest {
 				return true
 			}
 		}
