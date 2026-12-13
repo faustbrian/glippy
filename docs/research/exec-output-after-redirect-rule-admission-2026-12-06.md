@@ -191,3 +191,35 @@ lives in another package is still not followed; the types tier has no
 cross-package facts. The fixture reports `Output` and
 `CombinedOutput` on commands from a helper, declared with `:=` and
 `var`, and keeps a two-result helper as a near miss.
+
+## Helpers In Other Packages, 2026-12-13
+
+A helper in another package that always returns a new command is now
+followed too (DEVELOP-7405). The analysis layer exports a new-command
+fact for each such function, under the same rule as a same-package
+helper, and the rule reads it. A helper defined in a
+build-constrained, GOOS/GOARCH-suffixed or cgo file exports no fact,
+and neither does one that some package variant defines differently.
+
+Reading the fact needs the control-flow tier, so the rule moves there
+from the types tier and requires effect facts. The rule body is
+unchanged: it still walks each function declaration and literal. A
+cold `glippy lint ./...` over this repository (2,070 Go files,
+`GOMAXPROCS=4`) measured:
+
+| Run | Before | After |
+| --- | --- | --- |
+| this rule only | 2.1 s, 1,134 MiB | 2.6 s, 1,230 MiB |
+| default rules | 10.1 to 11.7 s | 9.9 to 13.4 s |
+
+Run alone, the rule now loads the effect layers, which costs about
+0.5 s and 95 MiB. The default rule set already runs control-flow
+rules that require effect facts, so the move costs nothing
+measurable there; the spread is run-to-run noise. The cost is
+accepted.
+
+`internal/rulecatalog/exec_helper_facts_test.go` reports `Output`
+after a redirect on a command from an imported helper, with the helper
+package loaded as a root and as a dependency. A helper that returns a
+stored command and one in a `//go:build` file stay near misses, and a
+cached result is not restored after the helper changes.

@@ -328,6 +328,19 @@ helper ended, and `http-response-body-not-closed` may report a value
 passed to a helper in a build-variant file that closes it. Declared
 contracts and library models still apply.
 
+The 2026-12-13 new-command refinement advances the active schema to 37
+and the cache component to `native-effects-v37`. A new fact records
+each function whose one unnamed `*exec.Cmd` result every return
+statement builds with `exec.Command` or `exec.CommandContext` and
+hands back unchanged, so `exec-start-not-waited` and
+`exec-output-after-redirect` follow such a helper in another package.
+It is kept only when every package variant proves it, and a function
+defined in a build-constrained, GOOS/GOARCH-suffixed or cgo file
+exports none. `exec-output-after-redirect` moves from the types tier
+to the control-flow tier to read it, and both rules now require
+effect facts. The fact takes no part in a target matrix's variant
+facts, so a helper in a build-variant file stays unfollowed.
+
 ## Alternatives
 
 - Load the complete dependency syntax closure with `packages.NeedDeps`:
