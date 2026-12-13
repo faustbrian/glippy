@@ -454,6 +454,31 @@ func lookup(m map[int]*int, n map[int]*int) {
 	}
 }
 
+func lookupMissed(m map[int]*int, n map[int]*int) {
+	n[1] = m[0]
+	v, ok := n[1]
+	if !ok {
+		_ = *v
+	}
+}
+
+func storedNil(c chan *int) {
+	c <- nil
+	v, ok := <-c
+	if ok {
+		_ = *v
+	}
+}
+
+func returned(m map[int]*int, n map[int]*int) *int {
+	n[1] = m[0]
+	v, ok := n[1]
+	if ok {
+		return v
+	}
+	return new(int)
+}
+
 func receiveMissed(m map[int]*int, c chan *int) {
 	c <- m[0]
 	v, ok := <-c
@@ -478,9 +503,25 @@ func receiveMissed(m map[int]*int, c chan *int) {
 			)
 		}
 	}
-	// Where ok failed, the closed channel's nil still explains the value.
-	sinks := Analyze(pkg.Func("receiveMissed"), deepResolver).Sinks()
-	if len(sinks) != 1 || !sinkHasOrigin(sinks[0], ClosedChannel) {
-		t.Errorf("receiveMissed: %v, want the closed channel's nil", sinkLabels(sinks))
+	// Where ok failed, the miss still explains the value.
+	for name, origin := range
+		map[string]OriginKind{"receiveMissed": ClosedChannel, "lookupMissed": MapMiss} {
+		sinks := Analyze(pkg.Func(name), deepResolver).Sinks()
+		if len(sinks) != 1 || !sinkHasOrigin(sinks[0], origin) {
+			t.Errorf("%s: %v, want the miss's nil", name, sinkLabels(sinks))
+		}
+	}
+	// A nil sent, not read from a map, is still reported past ok.
+	sinks := Analyze(pkg.Func("storedNil"), deepResolver).Sinks()
+	if len(sinks) != 1 ||
+		sinks[0].Value.OnlyMapRead() ||
+		sinkHasOrigin(sinks[0], ClosedChannel) {
+		t.Errorf("storedNil: %v, want the sent nil alone", sinkLabels(sinks))
+	}
+	// A read returned past ok gives the map read's reason, not the miss's.
+	solved, solvedPkg := solveTest(t, body, Config{})
+	summary := summaryOf(t, solved, solvedPkg, "returned")
+	if summary.Results[0].Reason != ReturnsMapRead {
+		t.Errorf("returned: reason %v, want the map read's", summary.Results[0].Reason)
 	}
 }

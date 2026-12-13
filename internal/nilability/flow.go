@@ -1974,11 +1974,10 @@ func (f *flow) extract(value *ssa.Extract, current *facts) Value {
 	return Value{State: Unknown}
 }
 
-// guarded returns the NilWithError state of result 0 of tuple, guarded by
-// result 1. A discarded guard makes the value MayNil.
 // noteGuardedRead remembers a comma-ok read's guard when what was written
 // into its collection may be nil, so the join with the guarded miss no
-// longer hides that a passed ok rules the miss out.
+// longer hides that a passed ok rules the miss out. Like a definition, the
+// remembered state only rises across passes, so lookups stay monotone.
 func (f *flow) noteGuardedRead(read ssa.Value, miss, written Value) {
 	if miss.State != NilWithError || !written.Nilable() {
 		return
@@ -1986,9 +1985,14 @@ func (f *flow) noteGuardedRead(read ssa.Value, miss, written Value) {
 	if f.guardedReads == nil {
 		f.guardedReads = make(map[ssa.Value]guardedRead)
 	}
+	if earlier, known := f.guardedReads[read]; known {
+		written = Join(earlier.written, written)
+	}
 	f.guardedReads[read] = guardedRead{guards: miss.Guards, written: written}
 }
 
+// guarded returns the NilWithError state of result 0 of tuple, guarded by
+// result 1. A discarded guard makes the value MayNil.
 func (f *flow) guarded(tuple ssa.Value, origin Origin) Value {
 	value := Value{State: NilWithError}.withOrigin(origin)
 	guard := extractOf(tuple, 1)
