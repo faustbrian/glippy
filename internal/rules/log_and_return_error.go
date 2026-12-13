@@ -89,7 +89,7 @@ func (logAndReturnErrorRule) Metadata() Metadata {
 		KnownLimitations: []string{
 			"A logging call is followed to a return in the same block, or out of if, switch, select, and nested blocks to a return in an enclosing block; a log inside a loop or a labeled statement is not followed out of it, a bare return of named results is not followed, and a log call in a helper is not recognized.",
 			"A log in a branch is reported only when no path from it to the later return contains a return, break, continue, goto, or fallthrough statement, a call to panic or a selector call named Exit, Fatal*, Panic*, FailNow, Skip*, or Goexit, a loop without a condition, an empty select, or a write to the variable outside function literals; any of these suppresses the report even when it cannot change the outcome.",
-			"A variable may change out of sight when it is package-level, its address is taken anywhere in the file, or a function literal in the file assigns it. A log of such a variable in a branch is never followed. In the same block it is not reported when the variable is a named result of a function in the file, since a deferred call such as ignoreClosed(&err) or func() { err = nil }() may clear it after the return, or when a call other than a conversion runs between the log and the return, including a call in the return results that does not take the variable; any such call suppresses the report, even one that cannot change the variable.",
+			"A variable may change out of sight when it is package-level, its address is taken anywhere in the file, or a function literal in the file assigns it. A log of such a variable in a branch is never followed. In the same block it is not reported when the variable is a named result of a function in the file, since a deferred call such as ignoreClosed(&err) or func() { err = nil }() may clear it after the return, or when a call other than a conversion, a channel receive or send, a select with cases, or a range over a channel or a function runs between the log and the return, including a call in the return results that does not take the variable; any of these suppresses the report, even when it cannot change the variable.",
 			"Logs in the init statement or condition of an if or switch, and logs in defer or go statements, are not followed out of a branch.",
 			"Logging calls are the log and log/slog functions, the log.Logger and slog.Logger methods, and leveled methods such as Error, Errorf, Errorln, Errorw, Warn, Info, Debug, and Trace on types or interfaces named Logger, SugaredLogger, or Entry, including an error passed earlier in the chain as in logger.With(\"err\", err).Error(...); third-party package-level functions such as logrus.Errorf, interfaces that only embed another logger interface, and builders such as zerolog events are not recognized.",
 			"Any statement list is checked, not only an if err != nil body, so logging a possibly nil error and then returning it is reported too.",
@@ -461,7 +461,9 @@ func logAndReturnNamedResult(ctx *TypesContext, object types.Object) bool {
 }
 
 // logAndReturnCallsIn reports whether the node contains a call, other than
-// a conversion, outside function literals. With an object, a call whose
+// a conversion, outside function literals, or a step that lets other code
+// run as a call does: a channel receive or send, a select with cases, or a
+// range over a channel or a function. With an object, a call whose
 // arguments or receiver use the object is skipped, because the value is
 // read before that call runs, but calls nested inside it still count.
 func logAndReturnCallsIn(info *types.Info, node ast.Node, object types.Object) bool {
@@ -472,6 +474,17 @@ func logAndReturnCallsIn(info *types.Info, node ast.Node, object types.Object) b
 			switch value := child.(type) {
 			case *ast.FuncLit:
 				return false
+			case *ast.UnaryExpr:
+				found = found || value.Op == token.ARROW
+			case *ast.SendStmt:
+				found = true
+			case *ast.SelectStmt:
+				found = found || len(value.Body.List) != 0
+			case *ast.RangeStmt:
+				switch info.TypeOf(value.X).Underlying().(type) {
+				case *types.Chan, *types.Signature:
+					found = true
+				}
 			case *ast.CallExpr:
 				if info.Types[value.Fun].IsType() {
 					return true

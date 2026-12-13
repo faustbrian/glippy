@@ -318,6 +318,54 @@ func literalBetween() error {
 	return errLast
 }
 
+func receiveBetween(ch chan int) error {
+	log.Print(errLast)
+	<-ch
+	return errLast
+}
+
+func sendBetween(ch chan int) error {
+	log.Print(errLast)
+	ch <- 1
+	return errLast
+}
+
+func selectBetween() error {
+	log.Print(errLast)
+	select {
+	default:
+	}
+	return errLast
+}
+
+func rangeChannelBetween(ch chan int) error {
+	log.Print(errLast)
+	for range ch {
+	}
+	return errLast
+}
+
+func rangeFunctionBetween(seq func(func() bool)) error {
+	log.Print(errLast)
+	for range seq {
+	}
+	return errLast
+}
+
+func rangeSliceBetween(values []int) error {
+	log.Printf("slice: %v", errLast)
+	for range values {
+	}
+	return errLast
+}
+
+func negationBetween() error {
+	log.Printf("negated: %v", errLast)
+	negated := -1
+	_ = negated
+	return errLast
+}
+
 func addressedAdjacent(fill func(*error)) error {
 	err := load()
 	fill(&err)
@@ -338,6 +386,8 @@ func addressedAdjacent(fill func(*error)) error {
 			`log.Printf("%v", ErrInvalid)`,
 			`log.Println("wrapped", errLast)`,
 			`log.Printf("literal: %v", errLast)`,
+			`log.Printf("slice: %v", errLast)`,
+			`log.Printf("negated: %v", errLast)`,
 			`log.Printf("addressed: %v", err)`,
 		},
 	)

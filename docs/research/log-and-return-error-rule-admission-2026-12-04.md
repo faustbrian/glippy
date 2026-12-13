@@ -222,7 +222,10 @@ return:
 
 - a call other than a conversion runs in a statement between them, or
   in the return results without taking the variable, as in
-  `return errors.Join(errLast, load())`; or
+  `return errors.Join(errLast, load())`;
+- a channel receive or send, a `select` with cases, or a `range` over a
+  channel or a function runs between them, since each lets other code
+  run as a call does; or
 - the variable is a named result of a function in the file, which a
   deferred call may change after the return sets it.
 
@@ -236,14 +239,18 @@ set are still reported too.
 
 New near misses cover a deferred named function that takes `&err`, a
 deferred function literal that writes `err`, a package-level error
-reset by a call between the log and the return, and a return that
-calls another function beside the logged error.
+reset by a call between the log and the return, a return that calls
+another function beside the logged error, and a receive, a send, a
+`select`, and a `range` over a channel or a function between the log
+and the return. A `range` over a slice or a negation between them
+still leaves the report.
 
 Cases still lost, all in the safe direction of no report:
 
-- Any call between the log and the return drops an out-of-sight
-  candidate, even one that cannot change it, such as a second log
-  call or `fmt.Sprint`.
+- Any call, channel operation, `select` with cases, or `range` over a
+  channel or a function between the log and the return drops an
+  out-of-sight candidate, even one that cannot change it, such as a
+  second log call, `fmt.Sprint`, or a `select` with only a `default`.
 - A named result in the out-of-sight set is never reported in the same
   list, even when no deferred call in its function touches it.
 - Branch logs of out-of-sight variables are still never followed; the
