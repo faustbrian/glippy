@@ -22,7 +22,7 @@ func (execOutputAfterRedirectRule) Metadata() Metadata {
 	return Metadata{
 		ID: "exec-output-after-redirect",
 		Summary: "detects Cmd.Output or CombinedOutput after Stdout or Stderr was set",
-		Documentation: "Cmd.Output captures standard output itself and returns the error \"exec: Stdout already set\" without starting the command when Cmd.Stdout is not nil. Cmd.CombinedOutput does the same for Cmd.Stdout and also returns \"exec: Stderr already set\" when Cmd.Stderr is not nil. StdoutPipe and StderrPipe set those fields too. This rule reports Output after Stdout or StdoutPipe, and CombinedOutput after Stdout, Stderr or either pipe, on the same local Cmd variable when the redirect runs on every path to the call. A *exec.Cmd parameter may point to the same command as another parameter, a field or a package variable, so its redirect holds only across statements made entirely of forms that cannot reach a command through another name. Only values that are never nil count as a redirect: a nil assignment, or a value of interface type that may hold nil, does not.",
+		Documentation: "Cmd.Output captures standard output itself and returns the error \"exec: Stdout already set\" without starting the command when Cmd.Stdout is not nil. Cmd.CombinedOutput does the same for Cmd.Stdout and also returns \"exec: Stderr already set\" when Cmd.Stderr is not nil. StdoutPipe and StderrPipe set those fields too. This rule reports Output after Stdout or StdoutPipe, and CombinedOutput after Stdout, Stderr or either pipe, on the same local Cmd variable when the redirect runs on every path to the call. A command returned by a same-package helper whose every return statement hands back a new command from exec.Command or exec.CommandContext unchanged counts as a new command. A *exec.Cmd parameter may point to the same command as another parameter, a field or a package variable, so its redirect holds only across statements made entirely of forms that cannot reach a command through another name. Only values that are never nil count as a redirect: a nil assignment, or a value of interface type that may hold nil, does not.",
 		DefaultSeverity: SeverityWarn,
 		Presets: []Preset{PresetCorrectness},
 		MinimumGoVersion: "1.25",
@@ -33,7 +33,7 @@ func (execOutputAfterRedirectRule) Metadata() Metadata {
 			"The command must be a local variable or parameter of type *exec.Cmd or exec.Cmd; commands held in fields, package variables or containers are not tracked.",
 			"A redirect counts only when it runs on every path to the call: one set inside an if, switch, select or loop is forgotten after that statement, and one set in a loop body does not carry into the next iteration.",
 			"A loop's condition and body are checked only for commands the loop never changes, since a later iteration may run after a reset; a call that fails on the first iteration of such a loop is not reported. A label that a goto names forgets every command, since a goto may reach it from before or after.",
-			"A command is not tracked at all when the function names it other than as the receiver of a method call or field selection or as an assignment or declaration target, such as passing it to a call, copying it to an alias or using it as a range variable; when it is named inside a nested function literal or, for a function literal, declared outside it; when the address of its Stdout or Stderr field is taken; or when a *exec.Cmd variable is assigned anything but exec.Command, exec.CommandContext or the address of an exec.Cmd literal, since it may then alias a command held in a field.",
+			"A command is not tracked at all when the function names it other than as the receiver of a method call or field selection or as an assignment or declaration target, such as passing it to a call, copying it to an alias or using it as a range variable; when it is named inside a nested function literal or, for a function literal, declared outside it; when the address of its Stdout or Stderr field is taken; or when a *exec.Cmd variable is assigned anything but exec.Command, exec.CommandContext, the address of an exec.Cmd literal or a same-package helper that returns a new command from the first two unchanged, since it may then alias a command held in a field. A helper in another package, or one that changes the command or may return another command, is not followed.",
 			"A *exec.Cmd parameter may point to the same command as another parameter, a receiver field, a container or a package variable, so its redirect survives only statements made entirely of harmless forms: expressions that run no code, assignments to variables of the function or to fields of the parameter or of a new local command, ranges over integers, strings, slices, arrays, pointers to arrays and maps, control flow, conversions, builtins other than append, copy, clear and close, and the os/exec functions Command, CommandContext, LookPath, StdinPipe, StdoutPipe, StderrPipe, String and Environ. Any other call, a send, receive or select, a go or defer statement, a range over a function or channel, or a write through any other name forgets it. A redirect set through another name is never carried to the parameter, because the two need not point to the same command.",
 			"Assigning to or taking the address of the Stdout or Stderr field inside a branch or loop forgets that redirect after the statement.",
 			"A value of interface type assigned to Stdout or Stderr may be nil and is not treated as a redirect.",
@@ -99,7 +99,7 @@ func (execOutputAfterRedirectRule) RunTypes(ctx *TypesContext, node ast.Node) ([
 	}
 	walker := &execRedirectWalker{
 		ctx: ctx,
-		escaped: execEscapedCommands(ctx.Info(), node, body),
+		escaped: execEscapedCommands(ctx.Info(), ctx.PackageSyntax(), node, body),
 		parameters: execPointerParameters(ctx.Info(), node),
 		function: node,
 		gotoTargets: execGotoTargets(body),
@@ -498,6 +498,7 @@ func execCommandChanges(
 //     may alias a command held elsewhere.
 func execEscapedCommands(
 	info *types.Info,
+	syntax *PackageSyntax,
 	function ast.Node,
 	body *ast.BlockStmt,
 ) map[types.Object]bool {
@@ -518,7 +519,7 @@ func execEscapedCommands(
 			}
 			escaped[object] = escaped[object] ||
 				outside ||
-				execCommandEscapes(info, identifier, stack)
+				execCommandEscapes(info, syntax, identifier, stack)
 			return true
 		},
 	)
@@ -527,7 +528,12 @@ func execEscapedCommands(
 
 // execCommandEscapes reports whether the use of identifier, a command, at the
 // top of stack lets something other than the walker change it.
-func execCommandEscapes(info *types.Info, identifier *ast.Ident, stack []ast.Node) bool {
+func execCommandEscapes(
+	info *types.Info,
+	syntax *PackageSyntax,
+	identifier *ast.Ident,
+	stack []ast.Node,
+) bool {
 	switch parent := stack[len(stack) - 1].(type) {
 	case *ast.SelectorExpr:
 		// A local variable is never the selected name, so identifier is
@@ -547,7 +553,7 @@ func execCommandEscapes(info *types.Info, identifier *ast.Ident, stack []ast.Nod
 		for index, target := range parent.Lhs {
 			if target == identifier {
 				return len(parent.Lhs) != len(parent.Rhs) ||
-					!execNewCommand(info, identifier, parent.Rhs[index])
+					!execNewCommand(info, syntax, identifier, parent.Rhs[index])
 			}
 		}
 	case *ast.ValueSpec:
@@ -557,6 +563,7 @@ func execCommandEscapes(info *types.Info, identifier *ast.Ident, stack []ast.Nod
 					(len(parent.Values) != len(parent.Names) ||
 						!execNewCommand(
 							info,
+							syntax,
 							identifier,
 							parent.Values[index],
 						))
@@ -568,9 +575,14 @@ func execCommandEscapes(info *types.Info, identifier *ast.Ident, stack []ast.Nod
 
 // execNewCommand reports whether value, assigned to identifier, cannot alias
 // a command held elsewhere: identifier holds an exec.Cmd value, or value is
-// a call to exec.Command or exec.CommandContext or the address of an exec.Cmd
-// literal.
-func execNewCommand(info *types.Info, identifier *ast.Ident, value ast.Expr) bool {
+// a call to exec.Command, exec.CommandContext or a helper in syntax that
+// returns one unchanged, or the address of an exec.Cmd literal.
+func execNewCommand(
+	info *types.Info,
+	syntax *PackageSyntax,
+	identifier *ast.Ident,
+	value ast.Expr,
+) bool {
 	if _, pointer := types.Unalias(info.ObjectOf(identifier).Type()).(*types.Pointer);
 		!pointer {
 		return true
@@ -580,11 +592,8 @@ func execNewCommand(info *types.Info, identifier *ast.Ident, value ast.Expr) boo
 		_, literal := ast.Unparen(value.X).(*ast.CompositeLit)
 		return value.Op == token.AND && literal
 	case *ast.CallExpr:
-		function := typeutil.StaticCallee(info, value)
-		return function != nil &&
-			function.Pkg() != nil &&
-			function.Pkg().Path() == "os/exec" &&
-			(function.Name() == "Command" || function.Name() == "CommandContext")
+		return execCommandConstructor(info, value) ||
+			execHelperCommandCall(info, syntax, value)
 	}
 	return false
 }
