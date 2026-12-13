@@ -111,8 +111,10 @@ The rule now follows a `Cmd` returned by a helper declared in the same
 package, closing the "built by a helper" false negative. A helper
 counts when it has one unnamed `*exec.Cmd` result and every return
 statement, outside function literals, yields an `exec.Command` or
-`exec.CommandContext` call, or a local of the helper that holds only
-such calls and is used for nothing but being returned. The caller then
+`exec.CommandContext` call, or a local defined in the helper with
+one and used for nothing but being returned. The walk stops at the
+first return that yields anything else, so a later `return local`
+cannot accept the helper. The caller then
 holds a new command that nothing else references, exactly as after a
 direct `exec.Command`, so every report keeps the existing contract: a
 process that is never reaped. Helpers are found once per package
@@ -125,7 +127,9 @@ may return a cached command or nil, mutates the command, hands it to a
 call or a function literal, recurses, calls another helper, returns it
 with an error or through a named result, returns an `exec.Cmd`
 literal or a parameter, declares the local without a value, or
-replaces it with another command, and a helper in another package.
+replaces it with another command, returns a field, a package
+variable, a parameter or nil before `return local`, or returns a type
+switch variable, and a helper in another package.
 
 Helpers in other packages stay a boundary of this change. The
 control-flow tier has cross-package effect facts, such as
