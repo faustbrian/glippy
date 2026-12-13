@@ -90,8 +90,47 @@ func mutualA(n int) (*int, bool) {
 	return mutualB(n - 1)
 }
 func mutualB(n int) (*int, bool) { return mutualA(n) }
+func twoFlags() (*int, bool, bool) {
+	if dummy {
+		return nil, false, true
+	}
+	return new(int), true, false
+}
+func passKnownFalse() (*int, bool) {
+	v, a, b := twoFlags()
+	if !a {
+		return v, a
+	}
+	println(b)
+	return new(int), true
+}
+func reportedMutualChecked() int {
+	if v, ok := mutualB(1); ok {
+		return *v
+	}
+	return 0
+}
 func reportedThroughPassthrough() int {
 	if v, ok := passNilWithTrue(); ok {
+		return *v
+	}
+	return 0
+}
+func nilOnTrue() (*int, bool) {
+	if dummy {
+		return nil, true
+	}
+	return new(int), false
+}
+func passInverted() (*int, bool) { return nilOnTrue() }
+func reportedInvertedPassthrough() int {
+	if v, ok := passInverted(); ok {
+		return *v
+	}
+	return 0
+}
+func silentInvertedPassthroughChecked() int {
+	if v, ok := passInverted(); !ok {
 		return *v
 	}
 	return 0
@@ -125,21 +164,58 @@ func silentGuardedPassthrough() int {
 			t.Errorf("%s result 0 = %v, want nil-with-error", name, state)
 		}
 	}
-	if sinks := Analyze(pkg.Func("reportedThroughPassthrough"), solved).Sinks();
-		len(sinks) != 1 {
-		t.Errorf("reportedThroughPassthrough: %v, want one finding", sinkLabels(sinks))
+	for _, name := range []string{"reportedThroughPassthrough", "reportedInvertedPassthrough"} {
+		if sinks := Analyze(pkg.Func(name), solved).Sinks(); len(sinks) != 1 {
+			t.Errorf("%s: %v, want one finding", name, sinkLabels(sinks))
+		}
+	}
+	// A passthrough whose guard is known false keeps the plain mapping.
+	if result := summaryOf(t, solved, pkg, "passKnownFalse").Results[0];
+		result.State != ResultNilWithError ||
+			result.Guards != 1 << 1 ||
+			result.Inverted != 0 {
+		t.Errorf(
+			"passKnownFalse result 0 = %+v, want nil-with-error on plain guard g2",
+			result,
+		)
+	}
+	// A passthrough keeps the callee's inverted guard (DEVELOP-7318).
+	if result := summaryOf(t, solved, pkg, "passInverted").Results[0];
+		result.State != ResultNilWithError ||
+			result.Inverted != result.Guards ||
+			result.Guards == 0 {
+		t.Errorf(
+			"passInverted result 0 = %+v, want nil-with-error on an inverted guard",
+			result,
+		)
 	}
 	for _, name := range
-		[]string{"silentGuardedPassthrough", "silentWrappedError", "silentWrappedFailure"} {
+		[]string{
+			"silentGuardedPassthrough",
+			"silentWrappedError",
+			"silentWrappedFailure",
+			"silentInvertedPassthroughChecked",
+		} {
 		if sinks := Analyze(pkg.Func(name), solved).Sinks(); len(sinks) != 0 {
 			t.Errorf("%s: %v", name, sinkLabels(sinks))
 		}
 	}
-	// A cycle whose function returns nil beside true stays may-nil.
+	// A cycle whose function returns nil beside true is nil exactly where
+	// ok is true, which the passthrough now keeps as an inverted guard
+	// (DEVELOP-7318), so a caller checking ok is still reported.
 	for _, name := range []string{"mutualA", "mutualB"} {
-		if state := summaryOf(t, solved, pkg, name).Results[0].State;
-			state != ResultMayNil {
-			t.Errorf("%s result 0 = %v, want may-nil", name, state)
+		result := summaryOf(t, solved, pkg, name).Results[0]
+		if result.State != ResultNilWithError ||
+			result.Inverted != result.Guards ||
+			result.Guards == 0 {
+			t.Errorf(
+				"%s result 0 = %+v, want nil-with-error on an inverted guard",
+				name,
+				result,
+			)
 		}
+	}
+	if sinks := Analyze(pkg.Func("reportedMutualChecked"), solved).Sinks(); len(sinks) != 1 {
+		t.Errorf("reportedMutualChecked: %v, want one finding", sinkLabels(sinks))
 	}
 }
