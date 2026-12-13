@@ -138,6 +138,12 @@ type WorkspaceFileBackend interface {
 	WorkspaceFilesChanged(context.Context, WorkspaceFileChanges) error
 }
 
+// WorkspaceFoldersBackend receives the editor's local workspace folders, as
+// cleaned absolute paths, at initialization and after each folder change.
+type WorkspaceFoldersBackend interface {
+	SetWorkspaceFolders([]string)
+}
+
 type rpcMessage struct {
 	JSONRPC string `json:"jsonrpc"`
 	ID json.RawMessage `json:"id,omitempty"`
@@ -225,7 +231,20 @@ type cancelRequestParams struct {
 	ID json.RawMessage `json:"id"`
 }
 
+type workspaceFolder struct {
+	URI string `json:"uri"`
+}
+
+type didChangeWorkspaceFoldersParams struct {
+	Event struct {
+		Added []workspaceFolder `json:"added"`
+		Removed []workspaceFolder `json:"removed"`
+	} `json:"event"`
+}
+
 type initializeParams struct {
+	RootURI *string `json:"rootUri"`
+	WorkspaceFolders *[]workspaceFolder `json:"workspaceFolders"`
 	Capabilities struct {
 		Workspace struct {
 			DidChangeWatchedFiles struct {
@@ -233,6 +252,31 @@ type initializeParams struct {
 			} `json:"didChangeWatchedFiles"`
 		} `json:"workspace"`
 	} `json:"capabilities"`
+}
+
+// folders returns the workspace folders, or the root when the client sends
+// no folder list.
+func (p initializeParams) folders() []string {
+	switch {
+	case p.WorkspaceFolders != nil:
+		return localFolders(*p.WorkspaceFolders)
+	case p.RootURI != nil:
+		return localFolders([]workspaceFolder{{URI: *p.RootURI}})
+	default:
+		return []string{}
+	}
+}
+
+// localFolders returns the paths of the folders with local file URIs. Glippy
+// analyzes only local files, so no document lies in another folder.
+func localFolders(folders []workspaceFolder) []string {
+	paths := make([]string, 0, len(folders))
+	for _, folder := range folders {
+		if path, err := filePath(folder.URI); err == nil {
+			paths = append(paths, path)
+		}
+	}
+	return paths
 }
 
 type protocolPosition struct {
@@ -320,6 +364,7 @@ type server struct {
 	pendingWorkspaceChanges WorkspaceFileChanges
 	pendingAnalysisRequests []rpcMessage
 	initialized bool
+	workspaceFolders []string
 	shutdown bool
 	watchingDynamicRegistration bool
 	watchingRegistered bool
@@ -446,6 +491,10 @@ func (s *server) handle(message rpcMessage) (bool, error) {
 		if err := decodeParams(message.Params, &params); err != nil {
 			return false, err
 		}
+		s.workspaceFolders = params.folders()
+		if backend, supported := s.backend.(WorkspaceFoldersBackend); supported {
+			backend.SetWorkspaceFolders(slices.Clone(s.workspaceFolders))
+		}
 		s.watchingDynamicRegistration = params.
 			Capabilities.
 			Workspace.
@@ -459,6 +508,12 @@ func (s *server) handle(message rpcMessage) (bool, error) {
 					"textDocumentSync": 1,
 					"codeActionProvider": true,
 					"documentFormattingProvider": true,
+					"workspace": map[string]any{
+						"workspaceFolders": map[string]any{
+							"supported": true,
+							"changeNotifications": true,
+						},
+					},
 				},
 				"serverInfo": map[string]any{"name": "Glippy"},
 			},
@@ -560,6 +615,27 @@ func (s *server) handle(message rpcMessage) (bool, error) {
 			if err := s.scheduleAnalysis(next, false); err != nil {
 				return false, err
 			}
+		}
+		return false, nil
+	case "workspace/didChangeWorkspaceFolders":
+		var params didChangeWorkspaceFoldersParams
+		if err := decodeParams(message.Params, &params); err != nil {
+			return false, err
+		}
+		removed := localFolders(params.Event.Removed)
+		s.workspaceFolders = slices.DeleteFunc(
+			s.workspaceFolders,
+			func(folder string) bool {
+				return slices.Contains(removed, folder)
+			},
+		)
+		for _, folder := range localFolders(params.Event.Added) {
+			if !slices.Contains(s.workspaceFolders, folder) {
+				s.workspaceFolders = append(s.workspaceFolders, folder)
+			}
+		}
+		if backend, supported := s.backend.(WorkspaceFoldersBackend); supported {
+			backend.SetWorkspaceFolders(slices.Clone(s.workspaceFolders))
 		}
 		return false, nil
 	case "workspace/didChangeWatchedFiles":
