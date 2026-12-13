@@ -30,6 +30,7 @@ func TestIntersectTargetMatrixFindingsIntersectsFactRulesByDefault(t *testing.T)
 						"",
 						"windows/amd64",
 					),
+					finding("exec-cmd-reused", "cmd-reused", "windows/amd64"),
 					finding("nilness", "cond", both...),
 				},
 			},
