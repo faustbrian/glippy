@@ -356,6 +356,9 @@ const (
 	// it is an argument whose elements may be nil passed to such a
 	// parameter.
 	SinkElements
+	// SinkDeclaredField is a value stored into a struct field a project
+	// contract declares non-nil (DEVELOP-7093).
+	SinkDeclaredField
 	maxSinkKind
 )
 
