@@ -903,8 +903,6 @@ func (c *packageRunCache) rejectedGroups(rejected []rejectedRootEntry) ([]packag
 var partialRootInvariant = map[string]bool{
 	"callee-drops-context": true,
 	"deprecated-identifier-use": true,
-	"missing-enum-map-key": true,
-	"missing-enum-switch-case": true,
 	"odd-pair-argument": true,
 }
 

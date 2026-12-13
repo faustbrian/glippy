@@ -33,6 +33,10 @@ func TestPartialRootInvariantRulesReportAsInAFullRun(t *testing.T) {
 			dep string
 			user func(int) string
 			contract string
+			// fallback marks a rule that still loads every root: with
+			// members on one line, an enum read from export data loses
+			// the columns that order its missing members.
+			fallback bool
 		}{
 			{
 				rule: "callee-drops-context",
@@ -64,18 +68,20 @@ func TestPartialRootInvariantRulesReportAsInAFullRun(t *testing.T) {
 			},
 			{
 				rule: "missing-enum-map-key",
-				dep: "package dep\n\n// Color is a color.\ntype Color int\n\nconst (\n\t// Red is red.\n\tRed Color = iota\n\t// Blue is blue.\n\tBlue\n)\n",
+				dep: "package dep\n\n// Color is a color.\ntype Color int\n\n// Red, Green and Blue are colors.\nconst Red, Green, Blue Color = 0, 1, 2\n",
+				fallback: true,
 				user: func(edit int) string {
-					return "package user\n\nimport \"example.com/invariant/dep\"\n\n// Names misses Blue.\nvar Names = map[dep.Color]string{dep.Red: \"red\"}\n\nvar _ = " +
+					return "package user\n\nimport \"example.com/invariant/dep\"\n\n// Names misses Green and Blue.\nvar Names = map[dep.Color]string{dep.Red: \"red\"}\n\nvar _ = " +
 						itoa(edit) +
 						"\n"
 				},
 			},
 			{
 				rule: "missing-enum-switch-case",
-				dep: "package dep\n\n// Color is a color.\ntype Color int\n\nconst (\n\t// Red is red.\n\tRed Color = iota\n\t// Blue is blue.\n\tBlue\n)\n",
+				dep: "package dep\n\n// Color is a color.\ntype Color int\n\n// Red, Green and Blue are colors.\nconst Red, Green, Blue Color = 0, 1, 2\n",
+				fallback: true,
 				user: func(edit int) string {
-					return "package user\n\nimport \"example.com/invariant/dep\"\n\n// Name misses Blue.\nfunc Name(c dep.Color) string {\n\t_ = " +
+					return "package user\n\nimport \"example.com/invariant/dep\"\n\n// Name misses Green and Blue.\nfunc Name(c dep.Color) string {\n\t_ = " +
 						itoa(edit) +
 						"\n\tswitch c {\n\tcase dep.Red:\n\t\treturn \"red\"\n\t}\n\treturn \"\"\n}\n"
 				},
@@ -101,6 +107,7 @@ func TestPartialRootInvariantRulesReportAsInAFullRun(t *testing.T) {
 					test.dep,
 					test.user,
 					test.contract,
+					test.fallback,
 				)
 			},
 		)
@@ -116,6 +123,7 @@ func assertPartialInvariance(
 	rule, dep string,
 	user func(int) string,
 	contract string,
+	fallback bool,
 ) {
 	t.Helper()
 	root := t.TempDir()
@@ -180,7 +188,9 @@ func assertPartialInvariance(
 		t.Helper()
 		statistics := analysis.NewStatistics()
 		options := analysis.RunOptions{
-			Presets: []rules.Preset{},
+			// The correctness preset's effect-fact rules make the run derive
+			// effect layers too.
+			Presets: []rules.Preset{rules.PresetCorrectness},
 			Overrides: map[string]rules.Severity{rule: rules.SeverityWarn},
 			SourceGoVersion: "go1.26",
 			Statistics: statistics,
@@ -221,11 +231,12 @@ func assertPartialInvariance(
 	write("user/user.go", user(2))
 	partial, statistics := run(true)
 	full, fullStatistics := run(false)
-	if statistics.Files >= fullStatistics.Files {
+	if fallback != (statistics.Files >= fullStatistics.Files) {
 		t.Fatalf(
-			"the edit loaded %d files, a run of every root %d",
+			"the edit loaded %d files, a run of every root %d, want every root %t",
 			statistics.Files,
 			fullStatistics.Files,
+			fallback,
 		)
 	}
 	reported := 0
