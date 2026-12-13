@@ -135,6 +135,23 @@ func silentInvertedPassthroughChecked() int {
 	}
 	return 0
 }
+type box struct{ ok bool }
+func knownFalseByLoad(c bool) (*int, bool) {
+	v, ok := nilOnTrue()
+	bx := &box{ok: ok}
+	b := bx.ok
+	if c {
+		if b {
+			return new(int), true
+		}
+		if !ok {
+			return new(int), false
+		}
+	} else if b {
+		return new(int), true
+	}
+	return v, b
+}
 func silentGuardedPassthrough() int {
 	if v, ok := passGuarded(); ok {
 		return *v
@@ -200,6 +217,18 @@ func silentGuardedPassthrough() int {
 		if sinks := Analyze(pkg.Func(name), solved).Sinks(); len(sinks) != 0 {
 			t.Errorf("%s: %v", name, sinkLabels(sinks))
 		}
+	}
+	// A load that forwards to ok, known false only on a merge whose other
+	// edge is dead, keeps v's guard on ok inverted: the mapping stays
+	// sound where the returned bool is known false.
+	if result := summaryOf(t, solved, pkg, "knownFalseByLoad").Results[0];
+		result.State != ResultNilWithError ||
+			result.Guards != 1 << 1 ||
+			result.Inverted != 1 << 1 {
+		t.Errorf(
+			"knownFalseByLoad result 0 = %+v, want nil-with-error on g2 inverted",
+			result,
+		)
 	}
 	// A cycle whose function returns nil beside true is nil exactly where
 	// ok is true, which the passthrough now keeps as an inverted guard
@@ -280,19 +309,21 @@ func fieldBesideOk() (*int, bool) {
 type failed struct{}
 func (failed) Error() string { return "" }
 var errFailed error = failed{}
-func nilOnTrueOrError() (*int, bool, error) {
+func fieldNilOnTrueOrError() (*S, bool, error) {
 	if dummy {
-		return nil, true, nil
+		return &S{}, true, nil
 	}
 	if !dummy {
-		return nil, true, errFailed
+		return &S{}, true, errFailed
 	}
-	return new(int), false, nil
+	return &S{F: new(int)}, false, nil
 }
+var lastErr error
 func errorNotReturned() (*int, bool) {
-	v, ok, err := nilOnTrueOrError()
-	println(err)
-	return v, ok
+	s, ok, err := fieldNilOnTrueOrError()
+	f := s.F
+	lastErr = err
+	return f, ok
 }
 func fieldMutualA(n int) (*S, bool) {
 	if n == 0 {
@@ -348,18 +379,25 @@ func reportedFieldMutualChecked() int {
 	}
 	// A value also guarded by an error it is not returned beside cannot
 	// keep its guards, so it is may-nil.
-	if result := summaryOf(t, solved, pkg, "nilOnTrueOrError").Results[0];
-		result.State != ResultNilWithError ||
-			result.Guards != 1 << 1 | 1 << 2 ||
-			result.Inverted != 1 << 1 {
+	if summary := summaryOf(t, solved, pkg, "fieldNilOnTrueOrError"); len(summary.Shapes) == 0 {
+		t.Errorf("fieldNilOnTrueOrError: no shape, want an entry for F")
+	} else if entry, found := summary.Shapes[0].entry(field);
+		!found ||
+			entry.State != ResultNilWithError ||
+			entry.Guards != 1 << 1 | 1 << 2 ||
+			entry.Inverted != 1 << 1 {
 		t.Errorf(
-			"nilOnTrueOrError result 0 = %+v, want nil-with-error on g2 inverted and g3",
-			result,
+			"fieldNilOnTrueOrError field F = %+v (found %v), want nil-with-error on g2 inverted and g3",
+			entry,
+			found,
 		)
 	}
 	if state := summaryOf(t, solved, pkg, "errorNotReturned").Results[0].State;
 		state != ResultMayNil {
-		t.Errorf("errorNotReturned result 0 = %v, want may-nil", state)
+		t.Errorf(
+			"errorNotReturned result 0 = %+v, want may-nil",
+			summaryOf(t, solved, pkg, "errorNotReturned").Results[0],
+		)
 	}
 	// A cycle that returns a struct with a nil field beside true settles
 	// with the field nil exactly where ok is true.
