@@ -736,3 +736,120 @@ func TestPersistedIotaEnumReportsAppendTextKeysForTheLegacyEncoder(t *testing.T)
 		t.Fatalf("reported = %v", reported)
 	}
 }
+
+const persistedIotaEnumEmbedded = `package embedded
+
+import "example.com/embedded/model"
+
+type level int
+
+const (
+	lowLevel level = iota
+	highLevel
+)
+
+type Kind int
+
+const (
+	Small Kind = iota
+	Large
+)
+
+type kindAlias = Kind
+
+type Hidden struct {
+	level "json:\"level\""
+}
+
+type HiddenPointer struct {
+	*level "json:\"level\""
+}
+
+type HiddenAlias struct {
+	kindAlias "json:\"kind\""
+}
+
+type Both struct {
+	level "json:\"level\" xml:\"level\""
+}
+
+type Shown struct {
+	Kind "json:\"kind\""
+}
+
+type ShownPointer struct {
+	*Kind "json:\"kind\""
+}
+
+type Imported struct {
+	model.Status "json:\"status\""
+}
+
+type Named struct {
+	Level level "json:\"level\""
+}
+`
+
+func TestPersistedIotaEnumSkipsUnexportedEmbeddedFieldsForJSON(t *testing.T) {
+	t.Parallel()
+
+	root := t.TempDir()
+	writeFixture(t, filepath.Join(root, "go.mod"), "module example.com/embedded\n\ngo 1.25.0\n")
+	writeFixture(t, filepath.Join(root, "embedded.go"), persistedIotaEnumEmbedded)
+	writeFixture(t, filepath.Join(root, "model", "model.go"), persistedIotaEnumModel)
+	registry, err := rulecatalog.NewRegistry()
+	if err != nil {
+		t.Fatal(err)
+	}
+	result, err := runFixturePackages(
+		context.Background(),
+		registry,
+		analysis.RunOptions{
+			Presets: []rules.Preset{},
+			Overrides: map[string]rules.Severity{
+				"persisted-iota-enum": rules.SeverityWarn,
+			},
+			SourceGoVersion: "go1.25",
+		},
+		analysis.PackageLoadOptions{
+			Dir: root,
+			Patterns: []string{"./..."},
+			ModuleMode: analysis.ModuleReadonly,
+		},
+	)
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := []struct {
+		label, covered, key, type_, first string
+	}{
+		{"embedded field", "level", "xml", "level", "lowLevel"},
+		{"embedded field", "Kind", "json", "Kind", "Small"},
+		{"embedded field", "*Kind", "json", "Kind", "Small"},
+		{"embedded field", "model.Status", "json", "Status", "Pending"},
+		{"field Level", "Level", "json", "level", "lowLevel"},
+	}
+	diagnostics := make([]rules.Diagnostic, 0)
+	for _, file := range result.Files {
+		diagnostics = append(diagnostics, file.Diagnostics...)
+	}
+	if len(diagnostics) != len(want) {
+		t.Fatalf("persisted-iota-enum diagnostics = %#v", diagnostics)
+	}
+	for index, diagnostic := range diagnostics {
+		reported := persistedIotaEnumEmbedded[diagnostic.Range.Start:diagnostic.Range.End]
+		message := want[index].label +
+			" is encoded under its " +
+			want[index].key +
+			" tag as a number, but " +
+			want[index].type_ +
+			" numbers its constants with iota from " +
+			want[index].first +
+			", so inserting or reordering a constant changes values already stored or sent"
+		if diagnostic.RuleID != "persisted-iota-enum" ||
+			reported != want[index].covered ||
+			diagnostic.Message != message {
+			t.Fatalf("diagnostic[%d] = %#v covering %q", index, diagnostic, reported)
+		}
+	}
+}
