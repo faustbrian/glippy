@@ -1267,6 +1267,13 @@ func (entry packageSessionEntry) reload(
 	if err := ctx.Err(); err != nil {
 		return PackageLoadResult{}, false, err
 	}
+	// A dependency recompiled for a root's test, such as helper [p.test],
+	// holds its own copy of the root, which re-type-checking only the
+	// roots would leave as it was before the edit, with its types and
+	// facts. Such a session loads in full (DEVELOP-7454).
+	if entry.retainsRecompiledDependency() {
+		return PackageLoadResult{}, false, nil
+	}
 	currentControls := make(map[string]packageSessionFileIdentity)
 	for directory, expected := range entry.directoryNames {
 		currentNames, err := packageSessionGoNames(directory)
@@ -2761,4 +2768,17 @@ func packageSessionPathWithin(root, path string) bool {
 	return err == nil &&
 		relative != ".." &&
 		!strings.HasPrefix(relative, ".." + string(filepath.Separator))
+}
+
+// retainsRecompiledDependency reports whether a root imports a package
+// recompiled for a root's test.
+func (entry packageSessionEntry) retainsRecompiledDependency() bool {
+	for _, variant := range entry.variants {
+		for _, imported := range variant.availableImports {
+			if imported.ForTest != "" {
+				return true
+			}
+		}
+	}
+	return false
 }
