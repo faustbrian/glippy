@@ -202,8 +202,8 @@ func (f *iotaEnumFinder) check(file PackageFile, field *ast.Field) (PackageFindi
 // unexported name, which is the name of its type or alias after removing
 // one pointer and any type arguments. encoding/json v1 ignores such a
 // field when that type is not a struct, and v2 refuses to marshal it, so
-// neither writes it; check asks only about integer types and maps, which
-// are never structs. encoding/xml writes it. An embedded type from another
+// neither writes it; check asks only about non-struct types.
+// encoding/xml writes it. An embedded type from another
 // package is always exported.
 func unexportedEmbedded(field *ast.Field) bool {
 	if len(field.Names) > 0 {
