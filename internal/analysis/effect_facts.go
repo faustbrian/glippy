@@ -88,6 +88,10 @@ type nativeEffectFacts struct {
 	// layerNilability holds the IDs of the packages whose nilability the
 	// effect layers solved; the rule tier solves and exports the others.
 	layerNilability map[string]bool
+	// nilabilityPrograms counts the SSA programs built to solve these facts'
+	// nilability. It describes how they were solved, not what they say, so
+	// neither the digest nor a clone carries it.
+	nilabilityPrograms int
 }
 
 func newNativeEffectFacts() *nativeEffectFacts {
@@ -1567,6 +1571,9 @@ func solveNativeEffectLayers(
 	facts *nativeEffectFacts,
 	rootsCoverLayers bool,
 ) error {
+	// On the session rebuild's incremental path every package is
+	// type-checked from source, so the roots' and the layers' type graphs
+	// agree, which the skip below relies on.
 	// The roots' types reach only what their imports' export data names, so
 	// a package that only an effect layer's source uses, such as a
 	// third-party logger behind a local wrapper that is not inlined, is
