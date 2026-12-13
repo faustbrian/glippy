@@ -723,6 +723,19 @@ func pairedReset(command, other *exec.Cmd) ([]byte, error) {
 	return command.Output()
 }
 
+func fellThrough(first bool) ([]byte, error) {
+	command := exec.Command("git", "status")
+	command.Stdout = os.Stdout
+	switch {
+	case first:
+		command.Stdout = nil
+		fallthrough
+	case true:
+		return command.Output()
+	}
+	return nil, nil
+}
+
 func escapedLocal(command *exec.Cmd, r runner) ([]byte, error) {
 	command.Stdout = os.Stdout
 	local := r.command

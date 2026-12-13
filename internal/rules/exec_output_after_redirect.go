@@ -180,12 +180,20 @@ func (w *execRedirectWalker) statement(statement ast.Stmt, state execRedirectSta
 }
 
 func (w *execRedirectWalker) clauses(body *ast.BlockStmt, state execRedirectState) {
+	fellThrough := false
 	for index, clause := range body.List {
 		switch clause := clause.(type) {
 		case *ast.CaseClause:
 			// A case body runs after its own and every earlier case
-			// expression, and a default body after all of them.
+			// expression, and a default body after all of them. A
+			// body reached by fallthrough also runs after the previous
+			// body, which the walker does not follow, so nothing is
+			// known there.
 			branch := state.clone()
+			if fellThrough {
+				branch = execRedirectState{}
+			}
+			fellThrough = execFallsThrough(clause.Body)
 			evaluated := body.List[:index + 1]
 			if clause.List == nil {
 				evaluated = body.List
@@ -202,6 +210,16 @@ func (w *execRedirectWalker) clauses(body *ast.BlockStmt, state execRedirectStat
 			w.statements(clause.Body, branch)
 		}
 	}
+}
+
+// execFallsThrough reports whether a case body ends in a fallthrough
+// statement.
+func execFallsThrough(body []ast.Stmt) bool {
+	if len(body) == 0 {
+		return false
+	}
+	branch, _ := body[len(body) - 1].(*ast.BranchStmt)
+	return branch != nil && branch.Tok == token.FALLTHROUGH
 }
 
 // check reports Output and CombinedOutput calls in node, outside function
