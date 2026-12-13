@@ -605,7 +605,18 @@ func TestPackageSessionRechecksFunctionContractsOnARootEdit(t *testing.T) {
 func TestPackageSessionLoadsRetainedRootCopiesInFull(t *testing.T) {
 	t.Parallel()
 
-	for _, internalTest := range []bool{true, false} {
+	for _, layout := range
+		[]struct {
+			name string
+			internalTest bool
+			nested bool
+		}{
+			{"recompiled helper", true, false},
+			{"helper", false, false},
+			{"recompiled internal package of a helper", true, true},
+			{"internal package of a helper", false, true},
+		} {
+		internalTest := layout.internalTest
 		root := t.TempDir()
 		original := "package p\n\n// Config is a link.\ntype Config struct{ Next *Config }\n"
 		writeRecheckProject(t, root, original, true)
@@ -614,6 +625,24 @@ func TestPackageSessionLoadsRetainedRootCopiesInFull(t *testing.T) {
 				err != nil {
 				t.Fatal(err)
 			}
+		}
+		// The helper reaches the root only through its internal package,
+		// which the session's available imports leave out.
+		if layout.nested {
+			nested := filepath.Join(root, "helper", "internal", "x")
+			if err := os.MkdirAll(nested, 0o755); err != nil {
+				t.Fatal(err)
+			}
+			writePackageSessionFixture(
+				t,
+				filepath.Join(nested, "x.go"),
+				"package x\n\nimport \"example.com/project/p\"\n\nvar _ p.Config\n",
+			)
+			writePackageSessionFixture(
+				t,
+				filepath.Join(root, "helper", "helper.go"),
+				"package helper\n\nimport _ \"example.com/project/helper/internal/x\"\n",
+			)
 		}
 		configPath := filepath.Join(root, "p", "config.go")
 		options := PackageLoadOptions{
@@ -631,22 +660,21 @@ func TestPackageSessionLoadsRetainedRootCopiesInFull(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
+		helperPath := "example.com/project/helper"
+		if layout.nested {
+			helperPath = "example.com/project/helper/internal/x"
+		}
 		recompiled := false
 		packages.Visit(
 			first.Packages,
 			nil,
 			func(pkg *packages.Package) {
 				recompiled = recompiled ||
-					pkg.PkgPath == "example.com/project/helper" &&
-						pkg.ForTest != ""
+					pkg.PkgPath == helperPath && pkg.ForTest != ""
 			},
 		)
 		if recompiled != internalTest {
-			t.Fatalf(
-				"internal test %t: helper recompiled = %t",
-				internalTest,
-				recompiled,
-			)
+			t.Fatalf("%s: helper recompiled = %t", layout.name, recompiled)
 		}
 		options.Overlay = map[string][]byte{
 			configPath: []byte(original + "\nfunc G() {}\n"),
@@ -662,16 +690,16 @@ func TestPackageSessionLoadsRetainedRootCopiesInFull(t *testing.T) {
 		if statistics := session.Statistics();
 			statistics.FullLoads != 2 || statistics.IncrementalLoads != 0 {
 			t.Fatalf(
-				"internal test %t: session statistics = %#v, want a full reload",
-				internalTest,
+				"%s: session statistics = %#v, want a full reload",
+				layout.name,
 				statistics,
 			)
 		}
 		if !reflect.DeepEqual(rebuilt.Diagnostics, cold.Diagnostics) ||
 			rebuilt.effectFacts.digest() != cold.effectFacts.digest() {
 			t.Errorf(
-				"internal test %t: the session's diagnostics or facts differ from a cold load's",
-				internalTest,
+				"%s: the session's diagnostics or facts differ from a cold load's",
+				layout.name,
 			)
 		}
 	}

@@ -2763,7 +2763,7 @@ func packageSessionPathWithin(root, path string) bool {
 		!strings.HasPrefix(relative, ".." + string(filepath.Separator))
 }
 
-// retainsStaleRootCopy reports whether a package the roots import, other
+// retainsStaleRootCopy reports whether a package the roots reach, other
 // than a root, imports a root, as a helper that a root's test recompiles
 // (helper [p.test]) or a helper that p's external test imports does. A
 // session re-type-checks only the roots after a root edit, so such a
@@ -2775,17 +2775,20 @@ func retainsStaleRootCopy(variants []packageSessionVariant) bool {
 	for _, variant := range variants {
 		roots[variant.root.ID] = true
 	}
-	for _, variant := range variants {
-		for _, imported := range variant.availableImports {
-			if roots[imported.ID] {
-				continue
-			}
-			for _, dependency := range imported.Imports {
-				if roots[dependency.ID] {
-					return true
+	stale := false
+	for index := range variants {
+		packages.Visit(
+			[]*packages.Package{&variants[index].root},
+			nil,
+			func(pkg *packages.Package) {
+				if roots[pkg.ID] {
+					return
 				}
-			}
-		}
+				for _, dependency := range pkg.Imports {
+					stale = stale || roots[dependency.ID]
+				}
+			},
+		)
 	}
-	return false
+	return stale
 }
