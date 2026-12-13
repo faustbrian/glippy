@@ -7437,7 +7437,7 @@ detects new errors returned where the context is known to be done, dropping ctx.
 Why it matters: returning a new error drops `ctx.Err()`, so callers cannot tell cancellation from a
 real failure.
 
-After <-ctx.Done(), or inside if ctx.Err() != nil or if errors.Is(err, context.Canceled), the
+After <-ctx.Done(), or inside if ctx.Err() != nil or if errors.Is(ctx.Err(), context.Canceled), the
 operation failed because its caller gave up or its deadline passed. Returning errors.New("stopped")
 or a package sentinel there drops that fact: errors.Is(err, context.Canceled) is false up the stack,
 so a client hang-up is logged, counted and alerted on as a server failure, and retry logic cannot
@@ -7486,22 +7486,23 @@ None.
   may rightly report the expiry of its own budget as its own timeout; a condition that also checks
   the operation's context, as in budget.Err() != nil && ctx.Err() != nil, tells them apart and
   counts. Neither does a then branch whose condition has X.Err() == nil for any context.Context X as
-  an operand of its && chain, as in errors.Is(err, context.DeadlineExceeded) && budget.Err() == nil.
-  A context from WithCancel counts even when the function cancels it itself, so a function that
-  stops its own work that way and returns a package error is reported. A component's own lifetime
-  context, such as a struct field or the result of a method other than (*http.Request).Context, does
-  not, because when it is done the component is closed and returning a package error such as
-  ErrClosed is right.
+  an operand of its && chain, as in ctx.Err() != nil && budget.Err() == nil. A context from
+  WithCancel counts even when the function cancels it itself, so a function that stops its own work
+  that way and returns a package error is reported. A component's own lifetime context, such as a
+  struct field or the result of a method other than (*http.Request).Context, does not, because when
+  it is done the component is closed and returning a package error such as ErrClosed is right.
 - A path counts as cancelled only inside the body of a select case that receives from the Done
   method of context.Context, or inside the then branch of an if whose condition, or one operand of
-  && in it, is X.Err() != nil for a context.Context X, a comparison with context.Canceled or
-  context.DeadlineExceeded, errors.Is with one of them as the target (unless the error tested is
-  Err() of a context other than the operation's), or v != nil where the if's init statement assigns
-  v from X.Err(). errors.Is(err, context.DeadlineExceeded) and err == context.DeadlineExceeded on an
-  error variable count whatever context produced the error, so a check after a call that ran under
-  the function's own WithTimeout budget is reported; such a function is worth a suppression or a
-  check of budget.Err() instead, which the rule recognises as a foreign context. Code after such a
-  statement, and branches of || conditions, are not treated as cancelled.
+  && in it, is X.Err() != nil for a context.Context X, v != nil where the if's init statement
+  assigns v from X.Err(), or a comparison with context.Canceled or context.DeadlineExceeded, or
+  errors.Is with one of them as the target, whose tested error is the operation context's Err() or a
+  variable the if's init statement assigns from it. Any other error, such as one a call returned,
+  may come from the function's own WithTimeout budget or from a budget inside the callee, so
+  errors.Is(err, context.DeadlineExceeded) or err == context.Canceled alone does not count, whatever
+  the function passed to the call; a condition that also checks ctx.Err() != nil counts, and so does
+  such a check nested inside a cancelled branch. An error variable assigned from ctx.Err() outside
+  the if's init statement is not followed, so such a check is missed. Code after such a statement,
+  and branches of || conditions, are not treated as cancelled.
 - Only the last result of a return in a function whose last result is error is checked, and only
   when it is a new error: a call to errors.New, a call to fmt.Errorf that wraps nothing with %w, or
   a package-level error variable other than context.Canceled and context.DeadlineExceeded. nil,

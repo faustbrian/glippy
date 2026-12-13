@@ -164,7 +164,7 @@ func chained(ctx context.Context, call func() error, retry bool) error {
 	if ctx.Err() == nil && retry && errors.Is(err, context.DeadlineExceeded) {
 		return ErrStopped
 	}
-	if (retry && err != nil) && errors.Is(err, context.Canceled) {
+	if (retry && err != nil) && errors.Is(err, context.Canceled) && ctx.Err() != nil {
 		return errors.New("chained")
 	}
 	return nil
@@ -276,11 +276,6 @@ func TestDroppedContextCancellationReportsNewErrorsOnCancelledPaths(t *testing.T
 			`fmt.Errorf("stopped: %v", ctx.Err())`,
 			"the context is done here, but fmt.Errorf without %w drops ctx.Err()",
 		},
-		{
-			`errors.New("canceled")`,
-			"the context is done here, but errors.New drops ctx.Err()",
-		},
-		{"ErrStopped", "the context is done here, but ErrStopped drops ctx.Err()"},
 		{"ErrStopped", "the context is done here, but ErrStopped drops ctx.Err()"},
 		{`errors.New("gone")`, "the context is done here, but errors.New drops ctx.Err()"},
 		{
@@ -731,9 +726,9 @@ func (s *service) requestReassigned(response http.ResponseWriter, request *http.
 	return nil
 }
 
-func otherOperands(call func() error, value error) error {
+func otherOperands(ctx context.Context, call func() error, value error) error {
 	err := call()
-	if errors.Is(err, context.Canceled) && value == nil && call() == nil {
+	if errors.Is(err, context.Canceled) && value == nil && call() == nil && ctx.Err() != nil {
 		return errors.New("other operands")
 	}
 	return nil
@@ -797,6 +792,120 @@ func TestDroppedContextCancellationFollowsAliasesOfTheOperationContext(t *testin
 	reported := make([]string, len(diagnostics))
 	for index, diagnostic := range diagnostics {
 		reported[index] = droppedContextCancellationAliasInput[diagnostic.
+			Range.
+			Start:diagnostic.Range.End]
+	}
+	if len(reported) != len(want) {
+		t.Fatalf("dropped-context-cancellation reported %q, want %q", reported, want)
+	}
+	for index := range want {
+		if reported[index] != want[index] {
+			t.Fatalf(
+				"dropped-context-cancellation reported %q, want %q",
+				reported,
+				want,
+			)
+		}
+	}
+}
+
+const droppedContextCancellationErrorValueInput = `package sample
+
+import (
+	"context"
+	"errors"
+	"time"
+)
+
+var ErrUpstreamTimeout = errors.New("upstream timeout")
+
+func budgetMapped(ctx context.Context, call func(context.Context) error) error {
+	budget, stop := context.WithTimeout(ctx, time.Second)
+	defer stop()
+	err := call(budget)
+	if errors.Is(err, context.DeadlineExceeded) {
+		return ErrUpstreamTimeout
+	}
+	if err == context.DeadlineExceeded {
+		return ErrUpstreamTimeout
+	}
+	if context.Canceled == err {
+		return ErrUpstreamTimeout
+	}
+	return err
+}
+
+func budgetNested(ctx context.Context, call func(context.Context) error, retry bool) error {
+	budget, stop := context.WithTimeout(ctx, time.Second)
+	defer stop()
+	err := call(budget)
+	if errors.Is(err, context.DeadlineExceeded) {
+		if retry {
+			return ErrUpstreamTimeout
+		}
+		return errors.New("budget spent")
+	}
+	if err := budget.Err(); errors.Is(err, context.DeadlineExceeded) {
+		return ErrUpstreamTimeout
+	}
+	return err
+}
+
+func calleeGiven(ctx context.Context, call func(context.Context) error) error {
+	if err := call(ctx); errors.Is(err, context.Canceled) {
+		return errors.New("callee canceled")
+	}
+	return nil
+}
+
+func parentChecked(ctx context.Context, call func(context.Context) error) error {
+	budget, stop := context.WithTimeout(ctx, time.Second)
+	defer stop()
+	err := call(budget)
+	if errors.Is(err, context.DeadlineExceeded) && ctx.Err() != nil {
+		return ErrUpstreamTimeout
+	}
+	if ctx.Err() != nil {
+		if errors.Is(err, context.DeadlineExceeded) {
+			return errors.New("parent nested")
+		}
+	}
+	return err
+}
+
+func operationErr(ctx context.Context) error {
+	if err := ctx.Err(); errors.Is(err, context.Canceled) {
+		return errors.New("init canceled")
+	}
+	if err := ctx.Err(); err == context.DeadlineExceeded {
+		return errors.New("init deadline")
+	}
+	if context.DeadlineExceeded == ctx.Err() {
+		return errors.New("sentinel first")
+	}
+	return nil
+}
+`
+
+func TestDroppedContextCancellationNeedsTheOperationContextForErrorValues(t *testing.T) {
+	t.Parallel()
+
+	result := runOnePedanticRule(
+		t,
+		"dropped-context-cancellation",
+		droppedContextCancellationErrorValueInput,
+	)
+	want := []string{
+		"ErrUpstreamTimeout",
+		`errors.New("parent nested")`,
+		`errors.New("init canceled")`,
+		`errors.New("init deadline")`,
+		`errors.New("sentinel first")`,
+	}
+	diagnostics := result.Files[0].Diagnostics
+	reported := make([]string, len(diagnostics))
+	for index, diagnostic := range diagnostics {
+		reported[index] = droppedContextCancellationErrorValueInput[diagnostic.
 			Range.
 			Start:diagnostic.Range.End]
 	}
