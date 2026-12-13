@@ -789,20 +789,17 @@ func nativePackageRulesNeedDependencies(
 	return false, nil
 }
 
-func nativePackageRulesNeedEffects(
-	registry *rules.Registry,
-	selection []rules.Selection,
-) (bool, error) {
-	for _, selected := range selection {
-		metadata, found := registry.Metadata(selected.ID)
-		if !found {
-			return false, fmt.Errorf("selected unknown rule %q", selected.ID)
-		}
-		if metadata.RequiresEffectFacts {
-			return true, nil
-		}
-	}
-	return false, nil
+// nativePackageRulesNeedEffects reports whether a selected rule reads
+// effect facts; nativePackageRulesNeedDependencies has rejected unknown
+// rules.
+func nativePackageRulesNeedEffects(registry *rules.Registry, selection []rules.Selection) bool {
+	return slices.ContainsFunc(
+		selection,
+		func(selected rules.Selection) bool {
+			metadata, _ := registry.Metadata(selected.ID)
+			return metadata.RequiresEffectFacts
+		},
+	)
 }
 
 func selectRequirement(
@@ -950,11 +947,7 @@ func packageRunLoadOptions(
 	loadOptions.LoadDependencySyntax = needsNativeDependencies
 	loadOptions.compactDependencySource = false
 	loadOptions.rootEffectLayer = options.PackageSession == nil
-	needsNativeEffects, err := nativePackageRulesNeedEffects(registry, selection)
-	if err != nil {
-		return PackageLoadOptions{}, err
-	}
-	loadOptions.LoadEffectFacts = needsNativeEffects
+	loadOptions.LoadEffectFacts = nativePackageRulesNeedEffects(registry, selection)
 	loadOptions.LoadPurityFacts = slices.ContainsFunc(
 		selection,
 		func(selected rules.Selection) bool {
