@@ -321,7 +321,7 @@ func nativeEffectCacheDigests(facts *nativeEffectFacts) map[string]cache.Digest 
 		"nilability-models-v1": cache.Digest(models.EmbeddedDigest()),
 	}
 	if facts != nil {
-		digests["native-effects-v38"] = facts.digest()
+		digests["native-effects-v39"] = facts.digest()
 	}
 	return digests
 }

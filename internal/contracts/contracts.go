@@ -1297,18 +1297,27 @@ func (r Resolved) Field(owners *FieldOwners, field *types.Var) (FieldState, bool
 	if field == nil || len(r.fields) == 0 {
 		return 0, false
 	}
-	field = field.Origin()
 	if field.Pkg() == nil || !r.fieldPaths[field.Pkg().Path()] {
 		return 0, false
 	}
-	for _, owner := range owners.owners(field) {
-		if state, declared := r.fields[field.Pkg().Path() +
-			"." +
-			owner +
-			"." +
-			field.Name()];
-			declared {
-			return state, true
+	// A field of an instantiated generic, such as G[int]'s, is owned by the
+	// types defined from that instance, such as type A G[int]; a
+	// declaration on the generic type G covers every instance through the
+	// field's origin.
+	candidates := []*types.Var{field}
+	if origin := field.Origin(); origin != field {
+		candidates = append(candidates, origin)
+	}
+	for _, candidate := range candidates {
+		for _, owner := range owners.owners(candidate) {
+			if state, declared := r.fields[candidate.Pkg().Path() +
+				"." +
+				owner +
+				"." +
+				candidate.Name()];
+				declared {
+				return state, true
+			}
 		}
 	}
 	return 0, false
@@ -1479,10 +1488,32 @@ func resolveField(declaration Field, packages []*types.Package) ([]*types.Var, e
 			continue
 		}
 		for index := range structure.NumFields() {
-			if field := structure.Field(index); field.Name() == fieldName {
-				fields = append(fields, field)
-				break
+			field := structure.Field(index)
+			if field.Name() != fieldName {
+				continue
 			}
+			// A type defined from or aliased to another package's struct
+			// shares that package's fields, which only a declaration
+			// naming that package's type can reach.
+			if field.Pkg().Path() != longest {
+				return nil, sourceError(
+					declaration.Source,
+					"field symbol %q names a field of package %q; declare it on that package's type",
+					declaration.Symbol,
+					field.Pkg().Path(),
+				)
+			}
+			// A generic type defined from or aliased to an instance over
+			// its own type parameters, as type A[T any] G[T], gets fresh
+			// fields in each instance, whose origin is the generic
+			// type's, so only a declaration on that type can apply.
+			if field.Origin() != field &&
+				genericOwner(object) &&
+				mentionsTypeParameter(field.Type()) {
+				return nil, instanceFieldError(declaration, field.Origin())
+			}
+			fields = append(fields, field)
+			break
 		}
 	}
 	if len(fields) != 0 {
@@ -1548,6 +1579,10 @@ func Resolve(set Set, packages []*types.Package) (Resolved, error) {
 	resolved.fields = make(map[string]FieldState, len(set.fields))
 	resolved.fieldPaths = make(map[string]bool)
 	declaredStates := make(map[*types.Var]FieldState, len(set.fields))
+	// instanceStates holds, by generic field, the states declared on its
+	// instances' fields, which a declaration on the generic field also
+	// covers.
+	instanceStates := make(map[*types.Var]map[FieldState]bool)
 	for _, declaration := range set.fields {
 		fields, err := resolveField(declaration, packages)
 		if err != nil {
@@ -1564,8 +1599,25 @@ func Resolve(set Set, packages []*types.Package) (Resolved, error) {
 			// Two declarations can name one field, as through a defined
 			// type whose underlying type is another's struct, in any one
 			// loaded copy of the package.
+			// A declaration on a generic type's field also covers the field
+			// of each of its instances.
+			conflict := false
 			if previous, seen := declaredStates[field];
 				seen && previous != declaration.State {
+				conflict = true
+			}
+			if origin := field.Origin(); origin != field {
+				previous, seen := declaredStates[origin]
+				conflict = conflict || seen && previous != declaration.State
+				if instanceStates[origin] == nil {
+					instanceStates[origin] = make(map[FieldState]bool)
+				}
+				instanceStates[origin][declaration.State] = true
+			}
+			for state := range instanceStates[field] {
+				conflict = conflict || state != declaration.State
+			}
+			if conflict {
 				return Resolved{}, sourceError(
 					declaration.Source,
 					"field %q is declared both nilable and non-nil",
@@ -2128,4 +2180,87 @@ func WireTypeString(type_ types.Type) string {
 // equal whichever spelling wrote it.
 func NormalizeWireType(text string) string {
 	return strings.ReplaceAll(text, "interface{}", "any")
+}
+
+// genericOwner reports whether a type name declares type parameters.
+func genericOwner(object *types.TypeName) bool {
+	// Both *types.Named and *types.Alias carry their own type parameters.
+	generic, _ := object.Type().(interface {
+		TypeParams() *types.TypeParamList
+	})
+	return generic != nil && generic.TypeParams().Len() > 0
+}
+
+// mentionsTypeParameter reports whether type_ refers to a type parameter.
+func mentionsTypeParameter(type_ types.Type) bool {
+	switch type_ := type_.(type) {
+	case *types.TypeParam:
+		return true
+	case *types.Pointer:
+		return mentionsTypeParameter(type_.Elem())
+	case *types.Slice:
+		return mentionsTypeParameter(type_.Elem())
+	case *types.Array:
+		return mentionsTypeParameter(type_.Elem())
+	case *types.Chan:
+		return mentionsTypeParameter(type_.Elem())
+	case *types.Map:
+		return mentionsTypeParameter(type_.Key()) || mentionsTypeParameter(type_.Elem())
+	case *types.Named:
+		for index := range type_.TypeArgs().Len() {
+			if mentionsTypeParameter(type_.TypeArgs().At(index)) {
+				return true
+			}
+		}
+	case *types.Alias:
+		for index := range type_.TypeArgs().Len() {
+			if mentionsTypeParameter(type_.TypeArgs().At(index)) {
+				return true
+			}
+		}
+		return mentionsTypeParameter(type_.Rhs())
+	case *types.Signature:
+		for _, tuple := range []*types.Tuple{type_.Params(), type_.Results()} {
+			for index := range tuple.Len() {
+				if mentionsTypeParameter(tuple.At(index).Type()) {
+					return true
+				}
+			}
+		}
+	case *types.Struct:
+		for index := range type_.NumFields() {
+			if mentionsTypeParameter(type_.Field(index).Type()) {
+				return true
+			}
+		}
+	case *types.Interface:
+		for index := range type_.NumMethods() {
+			if mentionsTypeParameter(type_.Method(index).Type()) {
+				return true
+			}
+		}
+	}
+	return false
+}
+
+// instanceFieldError rejects a declaration of a field of an instance over
+// its owner's type parameters, naming the generic type's field, origin,
+// through the first type of its package that owns it.
+func instanceFieldError(declaration Field, origin *types.Var) error {
+	// An error path walks the package once on its own index.
+	owners := NewFieldOwners().owners(origin)
+	if len(owners) == 0 {
+		return sourceError(
+			declaration.Source,
+			"field symbol %q names a field of an instance whose generic field no type of package %q owns",
+			declaration.Symbol,
+			origin.Pkg().Path(),
+		)
+	}
+	return sourceError(
+		declaration.Source,
+		"field symbol %q names a field of an instance over its type parameters; declare %q instead",
+		declaration.Symbol,
+		origin.Pkg().Path() + "." + owners[0] + "." + origin.Name(),
+	)
 }
