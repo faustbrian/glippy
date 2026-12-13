@@ -202,6 +202,69 @@ case or a `select` clause.
 A read-only run over 248 Golib modules and nine private application
 modules after the change reports no finding, as before.
 
+## Update, 2026-12-13: Same-List Logs Of Errors Changed Out Of Sight
+
+A log followed by a return of the same error in one statement list was
+reported even when the error could change between them without a write
+the walk sees. With `defer ignoreClosed(&err)` or
+`defer func() { err = nil }()` earlier in a function with a named
+`err` result, followed by `log.Print(err)` and `return err`, the
+deferred call can clear `err` after the return, so the caller may get
+`nil` and the error is handled only once. A package-level error that a
+named function resets between the log and the return has the same gap.
+
+Same-list candidates now consult the out-of-sight set that branch logs
+already use: package-level variables, variables whose address is taken
+anywhere in the file, and variables that a function literal in the
+file assigns. Unlike branch logs, a same-list candidate in that set is
+dropped only when something can change it between the log and the
+return:
+
+- a call other than a conversion runs in a statement between them, or
+  in the return results without taking the variable, as in
+  `return errors.Join(errLast, load())`;
+- a channel receive or send, a `select` with cases, or a `range` over a
+  channel or a function runs between them, since each lets other code
+  run as a call does; or
+- the variable is a named result of a function in the file, which a
+  deferred call may change after the return sets it.
+
+A package-level variable is never a named result, so an adjacent
+`log.Printf("%v", ErrInvalid)` and `return ErrInvalid` is still
+reported, as is `return fmt.Errorf("wrapped: %w", errLast)`, whose
+only call takes the variable. An address-taken local logged and
+returned with nothing in between, a function literal between the log
+and the return that is never called, and a named result outside the
+set are still reported too.
+
+New near misses cover a deferred named function that takes `&err`, a
+deferred function literal that writes `err`, a package-level error
+reset by a call between the log and the return, a return that calls
+another function beside the logged error, and a receive, a send, a
+`select`, and a `range` over a channel or a function between the log
+and the return. A `range` over a slice or a negation between them
+still leaves the report.
+
+Cases still lost, all in the safe direction of no report:
+
+- Any call, channel operation, `select` with cases, or `range` over a
+  channel or a function between the log and the return drops an
+  out-of-sight candidate, even one that cannot change it, such as a
+  second log call, `fmt.Sprint`, or a `select` with only a `default`.
+- A named result in the out-of-sight set is never reported in the same
+  list, even when no deferred call in its function touches it.
+- Branch logs of out-of-sight variables are still never followed; the
+  call and named-result refinement applies only to the same list.
+
+A deferred call that clears a named result while a different variable
+is logged and returned is still reported. That false positive is a
+separate follow-up.
+
+A read-only run of `log-and-return-error`,
+`malformed-deprecation-notice`, and `persisted-iota-enum` over 248
+Golib modules and nine private application modules at `e6c39b73` found
+33 findings, the same as main, with no differences.
+
 ## Update, 2026-12-13: Breaks That Leave A Switch Or Select
 
 The branch follow used to stop at any `break`. A `break` that only
@@ -235,4 +298,46 @@ case, `continue`, `goto`, and a `break` path beside a `return nil`.
 
 A read-only run over 248 Golib modules and nine private application
 modules on 7b750120 reports no `log-and-return-error` finding, as on
+main.
+
+## Update, 2026-12-13: Returns Into Named Results Changed Out Of Sight
+
+The follow-up named above is closed. A return copies each result into
+the result variables of its enclosing function before deferred calls
+run, so in `func f() (err error)` with `defer func() { err = nil }()`,
+`cerr := load()`, `log.Print(cerr)`, and `return cerr`, the caller gets
+nil and the error is handled once. The earlier named-result check only
+looked at the logged variable, `cerr`, and so reported it.
+
+The rule now maps every return statement in the file to the result
+variables of its innermost enclosing function declaration or literal.
+An error-typed result counts as returning the logged error only when
+its own result variable is not out of sight: written by a function
+literal in the file or address-taken anywhere in it, the same set the
+same-list and branch checks use. This applies to same-list and branch
+candidates alike, whatever variable is logged. Unnamed results are
+never out of sight, so they keep reporting.
+
+The check is positional. In `func f() (count int, err error)` with a
+deferred literal that only resets `count`, a log of `cerr` and
+`return 1, cerr` is still reported. A function literal's returns use
+the literal's own results, so a literal with an unnamed error result
+inside a function whose named `err` is cleared is still reported.
+
+New near misses cover a deferred literal that clears the named result
+in the same list and in a branch, a deferred named function given
+`&err` in the same list and in a branch, the same shape in a method,
+in a function literal, and as the second result. New fixtures still
+report unnamed results in the same list and in a branch, named results
+nothing touches in the same list and in a branch, a cleared result in
+another position, and an inner literal with unnamed results.
+
+Cases still lost, in the safe direction of no report: a named result
+that a function literal writes or whose address is taken anywhere in
+the file drops every report at that position, even when the write
+cannot run after the return, such as `err = nil` in a literal that is
+only called before the log.
+
+A read-only run over 248 Golib modules and nine private application
+modules on `d458bac0` reports no `log-and-return-error` finding, as on
 main.
