@@ -270,8 +270,14 @@ strict loading; one whose package is not loaded stays deferred. A declared
 field MUST be able to hold nil, and two declarations that name one field, as
 through a defined type with the same struct, MUST NOT disagree. Field
 declarations contribute to the canonical contract identity only when present.
-Until a rule reads them, field declarations are validated and bound into the
-contract identity but change no finding.
+
+`nil-flow` reads a declared field where nothing in the function says more,
+such as an earlier store in it: a read of a `nilable` field may be nil, and a
+read of a `non-nil` field is not nil. A value that may be nil stored into a
+`non-nil` field is reported with the `nil-annotation-contract` class, and a
+parameter stored there is demanded non-nil of the function's callers. A
+composite literal or `new` that leaves a `non-nil` field unset is not
+reported.
 
 ## Wire Types
 
