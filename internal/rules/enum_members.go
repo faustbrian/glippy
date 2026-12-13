@@ -184,16 +184,16 @@ func collectPackageEnums(ctx *enumPass) *packageEnums {
 				if !ok {
 					continue
 				}
-				if ignoreSpec {
+				_, ignoredType := ignoredTypes[constant.Type()]
+				if ignoreSpec || ignoredType {
+					// A constant of an ignored alias names the aliased
+					// type, so importers learn it by name.
 					if constant.Parent() == scope {
 						result.ignores.Members = append(
 							result.ignores.Members,
 							constant.Name(),
 						)
 					}
-					continue
-				}
-				if _, skip := ignoredTypes[constant.Type()]; skip {
 					continue
 				}
 				typeName, member, ok := enumMemberOf(ctx.fileSet, constant)

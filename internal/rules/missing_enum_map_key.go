@@ -30,7 +30,9 @@ func missingEnumMapKeyMetadata() Metadata {
 			"Only constant identifiers and package-qualified constants used as keys count.",
 			"An //exhaustive:ignore on a type or constant declared in another package counts only as the doc comment of that declaration in a file the build compiles; a trailing or detached comment does not, as upstream.",
 			"Directive errors on type and const declarations are reported by missing-enum-switch-case only.",
-			"Generated files and packages with type errors are excluded.",
+			"Findings in generated files and packages with type errors are excluded. Declarations in generated files still count, including those of a package made only of generated files.",
+			"A dependency with type errors exports no fact, so its //exhaustive:ignore declarations do not apply in importing packages.",
+			"An //exhaustive:ignore in a file that uses cgo is not exported, so it applies only within its own package.",
 		},
 		Examples: []Example{
 			{

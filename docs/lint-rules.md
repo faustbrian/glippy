@@ -19597,7 +19597,12 @@ None.
   comment of that declaration in a file the build compiles; a trailing or detached comment does not,
   as upstream.
 - Directive errors on type and const declarations are reported by missing-enum-switch-case only.
-- Generated files and packages with type errors are excluded.
+- Findings in generated files and packages with type errors are excluded. Declarations in generated
+  files still count, including those of a package made only of generated files.
+- A dependency with type errors exports no fact, so its //exhaustive:ignore declarations do not
+  apply in importing packages.
+- An //exhaustive:ignore in a file that uses cgo is not exported, so it applies only within its own
+  package.
 
 ### Example: List every member in an enum lookup table
 
@@ -19675,7 +19680,12 @@ None.
   package-scope-only option.
 - An //exhaustive: directive above a labeled switch attaches to the label, not the switch, so it is
   not seen, as upstream.
-- Generated files and packages with type errors are excluded.
+- Findings in generated files and packages with type errors are excluded. Declarations in generated
+  files still count, including those of a package made only of generated files.
+- A dependency with type errors exports no fact, so its //exhaustive:ignore declarations do not
+  apply in importing packages.
+- An //exhaustive:ignore in a file that uses cgo is not exported, so it applies only within its own
+  package.
 
 ### Example: Name every member instead of relying on default
 

@@ -1361,7 +1361,8 @@ func analyzerDiagnosticURL(
 	analyzer *goanalysis.Analyzer,
 	diagnostic goanalysis.Diagnostic,
 ) (string, error) {
-	if analyzer.URL == "" && diagnostic.URL == "" && diagnostic.Category == "" {
+	// A category alone names no page, so it gives no help link.
+	if analyzer.URL == "" && diagnostic.URL == "" {
 		return "", nil
 	}
 	raw := diagnostic.URL

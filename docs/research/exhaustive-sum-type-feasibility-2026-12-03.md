@@ -8,8 +8,8 @@ from upstream:
 
 | Rule ID | Replaces | Execution |
 | --- | --- | --- |
-| `missing-enum-switch-case` | `exhaustive` with `check = switch` | native types-tier rule |
-| `missing-enum-map-key` | `exhaustive` with `check = map` | native types-tier rule |
+| `missing-enum-switch-case` | `exhaustive` with `check = switch` | native types-tier rule; superseded on 2026-12-13 by an adapted analyzer, see below |
+| `missing-enum-map-key` | `exhaustive` with `check = map` | native types-tier rule; superseded on 2026-12-13 by an adapted analyzer, see below |
 | `missing-sum-type-case` | `gochecksumtype` | Glippy-owned `go/analysis` analyzer with a package fact, run through the typed adapter |
 
 Parity is measured against the versions the monorepo runs today, with the
@@ -345,7 +345,8 @@ Port an unported exhaustive mode when a consumer needs it. Move regular
 expression validation to configuration load if the rule-option contract
 gains per-rule validators. Read imported
 enum directives only if a consumer relies on `//exhaustive:ignore` across
-packages. Promote `missing-sum-type-case` toward `correctness` after corpus
+packages; superseded on 2026-12-13, when the enum rules began reading
+them through package facts. Promote `missing-sum-type-case` toward `correctness` after corpus
 evidence shows its findings are defects. NilAway stays out of scope.
 
 ## Promotion Of missing-sum-type-case, 2026-12-12
@@ -363,9 +364,10 @@ default clauses, remains a project policy choice. The rule stays in
 ## Imported Ignore Directives, 2026-12-13
 
 DEVELOP-6723 closes the semantic boundary that "Adapter Or Native"
-recorded: an `//exhaustive:ignore` doc comment on a type or constant
-declaration now applies to switches and map literals in every package
-that imports it, as upstream's facts make it do.
+recorded and supersedes the native execution in the Decision table: an
+`//exhaustive:ignore` doc comment on a type or constant declaration now
+applies to switches and map literals in every package that imports it,
+as upstream's facts make it do.
 
 Native types-tier rules receive no facts; the effect facts that
 `OwnedHTTPResponseResult` reads exist only for control-flow and SSA
@@ -373,34 +375,54 @@ rules, and moving a restriction rule there would load SSA for its
 dependencies. The typed adapter does carry go/analysis package facts
 in the types tier, as `missing-sum-type-case` shows, so both enum rules
 now run as Glippy-owned analyzers through `AdaptAnalyzer` with a run
-binding for their options. Each package exports one package fact
-listing the package-scope type and constant names its
-`//exhaustive:ignore` doc comments exclude. A dependency fact filter
-with identity `exhaustive-ignore-directive-v1` admits only packages
-whose compiled sources contain the directive, so the fact waves load
-syntax for those packages alone rather than for every package that
-declares a constant, the cost that ruled out upstream's object facts.
-The fact holds exported string fields, so it round-trips through the
-dependency fact cache; a test reads it back from that cache with a
-different root selected.
+binding for their options. Both require one fact-only analyzer that
+exports a package fact listing the package-scope type and constant
+names its `//exhaustive:ignore` doc comments exclude, including every
+constant declared with an ignored alias, since importers see such a
+constant under the aliased type. Dependencies run only that analyzer
+and skip the rules' checks. A dependency fact filter with identity
+`exhaustive-ignore-directive-v1` admits only packages whose compiled
+sources contain the directive, so the fact waves load syntax for those
+packages alone rather than for every package that declares a constant.
+The fact holds exported string fields and round-trips through the
+dependency fact cache: a test reads it back with a different root
+selected, and another changes only the directive between cached runs
+and sees the finding flip.
 
 The tier stays `types` in `testdata/contracts/v1/rules.txt`. The
 declared scope widens from `package` to `closure`, because findings
 now depend on what imported packages declare. The rule-option error
-now names the rule the way every adapted rule's does.
+now names the rule the way every adapted rule's does. The adapter no
+longer turns a diagnostic category into a `#category` help link when
+neither the analyzer nor the diagnostic has a URL, so these findings,
+like those of any adapted rule without a URL, carry no help link.
 
-Fixtures cover the three near misses: a trailing or detached comment is
-not a doc comment and ignores nothing, an ignore on one type of a
-grouped declaration leaves its neighbor checked, and a directive in a
-file the build excludes is not read. A function-local declaration with
-the same name as an exported one is not exported in the fact. The
-`ignore-enum-types` and `ignore-enum-members` options remain for enums
-whose packages cannot be edited.
+Fixtures cover a member, a type, an alias and a whole `type ( ... )`
+group, a test-only enum seen from an external test, and an enum that
+the switch's package reaches only through another package. The near
+misses are a trailing or detached comment, a block comment, an ignore
+on one type of a grouped declaration, which leaves its neighbor
+checked, and a directive in a file the build excludes. A
+function-local declaration with the same name as an exported one is
+not exported in the fact.
+
+Three boundaries remain. A dependency with type errors exports no
+fact. The analyzers see a package's editable files, not its
+cgo-processed ones, so an ignore in a file that uses cgo applies only
+within its own package. An enum whose package the switch's package
+reaches only through another package's export data has only the
+constants that export data carries, which is not new here. The
+`ignore-enum-types` and `ignore-enum-members` options remain for these
+cases and for enums whose packages cannot be edited.
 
 A read-only run of both rules over 248 Golib modules and nine private
 application modules gives the same 1,235 findings before and after the
 change. The run took 116 s against 48 s before, and two timed runs of
-both rules on go-identity took 0.55 s against 0.26 s: the adapter loads
-facts for every package whose compiled files hold the directive and
-runs the analyzers through the shared fact pass. Both rules are opt-in
-restriction rules, so only configurations that select them pay it.
+both rules on go-identity took 0.55 s against 0.26 s, both measured
+before dependencies ran only the fact-only analyzer. The added time is
+the fixed cost of the shared fact pass, which every run that selects
+either rule pays even when no package holds the directive: its go list
+metadata load, the filter stat-reading every dependency's compiled
+sources, and the reload of the roots. Loading packages that hold the
+directive is not the cause. Both rules are opt-in restriction rules, so
+only configurations that select them pay it.

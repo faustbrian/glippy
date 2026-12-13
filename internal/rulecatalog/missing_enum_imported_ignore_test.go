@@ -7,8 +7,10 @@ import (
 	"path/filepath"
 	"reflect"
 	"runtime"
+	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/faustbrian/glippy/internal/analysis"
 	"github.com/faustbrian/glippy/internal/cache"
@@ -17,9 +19,10 @@ import (
 )
 
 // importedIgnoreFixture declares enums whose //exhaustive:ignore doc
-// comments live in a dependency, next to three near misses: a directive
-// that is not a doc comment, a directive on a neighboring type, and a
-// directive in a file the build excludes.
+// comments live in a dependency, on a member, a type, an alias and a whole
+// type group, and in a package use reaches only through mid. Near misses
+// are a directive that is not a doc comment, a block comment, a directive on
+// a neighboring type, and a directive in a file the build excludes.
 var importedIgnoreFixture = map[string]string{
 	"go.mod": "module example.com/enum\n\ngo 1.25.0\n",
 	"dep/dep.go": `package dep
@@ -61,6 +64,72 @@ func local() {
 	type Neighbor int
 	//exhaustive:ignore
 	const MembersA = 0
+}
+
+type Mode int
+
+//exhaustive:ignore
+type M2 = Mode
+
+const ModeA M2 = 0
+
+const ModeB Mode = 1
+
+/*exhaustive:ignore*/
+type Block int
+
+const BlockA Block = 0
+
+//exhaustive:ignore
+type (
+	GroupA int
+	GroupB int
+)
+
+const (
+	GroupAOne GroupA = 0
+	GroupBOne GroupB = 0
+)
+`,
+	"deep/deep.go": `package deep
+
+//exhaustive:ignore
+type Deep int
+
+const DeepA Deep = 0
+
+type Kept int
+
+const KeptA Kept = 0
+`,
+	"mid/mid.go": `package mid
+
+import "example.com/enum/deep"
+
+func Deep() deep.Deep { return deep.DeepA }
+
+func Kept() deep.Kept { return deep.KeptA }
+`,
+	"use/more.go": `package use
+
+import (
+	"example.com/enum/dep"
+	"example.com/enum/mid"
+)
+
+func more(mode dep.Mode, block dep.Block, a dep.GroupA, b dep.GroupB) {
+	switch mode {
+	}
+	switch block {
+	}
+	switch a {
+	}
+	switch b {
+	}
+	switch mid.Deep() {
+	}
+	switch mid.Kept() {
+	}
 }
 `,
 	"off/off.go": "//go:build !never\n\npackage off\n\ntype Mode int\n\nconst ModeA Mode = 0\n",
@@ -110,6 +179,8 @@ func TestMissingEnumRulesHonorImportedDeclarationDirectives(t *testing.T) {
 	t.Parallel()
 
 	switches := []string{
+		"use/more.go:9: missing-cases: missing cases in switch of type dep.Mode: dep.ModeB",
+		"use/more.go:11: missing-cases: missing cases in switch of type dep.Block: dep.BlockA",
 		"use/use.go:18: missing-cases: missing cases in switch of type dep.Neighbor: dep.NeighborA",
 		"use/use.go:23: missing-cases: missing cases in switch of type dep.Members: dep.MembersA",
 		"use/use.go:25: missing-cases: missing cases in switch of type dep.Trailing: dep.TrailingA",
@@ -132,14 +203,29 @@ func TestMissingEnumRulesHonorImportedDeclarationDirectives(t *testing.T) {
 		// "./use" reads dep's facts from the dependency fact waves and
 		// "./..." from dep analyzed as a root.
 		for _, pattern := range []string{"./use", "./..."} {
-			got := runEnumRuleIn(t, root, test.rule, pattern, nil, nil, nil)
-			if !reflect.DeepEqual(got, test.want) {
+			want := test.want
+			if pattern == "./..." && test.rule == "missing-enum-switch-case" {
+				// Only a root load gives deep's whole scope; through mid's
+				// export data deep.KeptA is unknown, so deep.Kept is not
+				// an enum there. With deep's members known, the ignored
+				// deep.Deep stays unreported.
+				want = append(
+					[]string{
+						want[0],
+						want[1],
+						"use/more.go:19: missing-cases: missing cases in switch of type deep.Kept: deep.KeptA",
+					},
+					want[2:]...,
+				)
+			}
+			got, _ := runEnumRuleIn(t, root, test.rule, pattern, enumRun{})
+			if !reflect.DeepEqual(got, want) {
 				t.Errorf(
 					"%s %s diagnostics:\n%s\nwant:\n%s",
 					test.rule,
 					pattern,
 					strings.Join(got, "\n"),
-					strings.Join(test.want, "\n"),
+					strings.Join(want, "\n"),
 				)
 			}
 		}
@@ -161,6 +247,141 @@ func TestMissingEnumSwitchCaseRestoresImportedDirectivesFromTheFactCache(t *test
 		fixture[path] = content
 	}
 	root := writeEnumModule(t, fixture)
+	options := enumCacheOptions(t)
+	// The second run selects another root, so its only cache hits are
+	// the restored facts of dep and deep, which it does not load; only
+	// the roots' sources are observable, so that is all it can show.
+	for run, pattern := range []string{"./use", "./second"} {
+		statistics := analysis.NewStatistics()
+		got, sources := runEnumRuleIn(
+			t,
+			root,
+			"missing-enum-switch-case",
+			pattern,
+			enumRun{cache: options, statistics: statistics},
+		)
+		snapshot := statistics.Snapshot()
+		if len(got) != 7 - 2 * run ||
+			len(sources) != 2 - run ||
+			strings.Contains(strings.Join(got, "\n"), "dep.Ignored") ||
+			strings.Contains(strings.Join(got, "\n"), "dep.MembersB") ||
+			(run == 1 &&
+				(snapshot.Cache.Hits == 0 || snapshot.Cache.Invalidations != 0)) {
+			t.Fatalf(
+				"run %d diagnostics = %q, sources = %q, cache = %#v",
+				run,
+				got,
+				sources,
+				snapshot.Cache,
+			)
+		}
+	}
+}
+
+func TestMissingEnumSwitchCaseRereadsAChangedDirective(t *testing.T) {
+	t.Parallel()
+
+	root := writeEnumModule(t, importedIgnoreFixture)
+	options := enumCacheOptions(t)
+	dep := filepath.Join(root, "dep", "dep.go")
+	directive := "\t//exhaustive:ignore\n\tIgnored int"
+	finding := "use/use.go:16: missing-cases: missing cases in switch of type dep.Ignored: dep.IgnoredA"
+	// Only the comment changes, so the type information stays the same.
+	for run, replacement := range []string{directive, "\tIgnored int", directive} {
+		content := strings.Replace(
+			importedIgnoreFixture["dep/dep.go"],
+			directive,
+			replacement,
+			1,
+		)
+		writeFixture(t, dep, content)
+		backdateEnumModule(t, root, run + 1)
+		got, _ := runEnumRuleIn(
+			t,
+			root,
+			"missing-enum-switch-case",
+			"./use",
+			enumRun{cache: options},
+		)
+		if slices.Contains(got, finding) != (run == 1) {
+			t.Fatalf("run %d diagnostics = %q", run, got)
+		}
+	}
+}
+
+func TestMissingEnumSwitchCaseReadsTestVariantDirectives(t *testing.T) {
+	t.Parallel()
+
+	root := writeEnumModule(
+		t,
+		map[string]string{
+			"go.mod": "module example.com/enum\n\ngo 1.25.0\n",
+			"tv/tv.go": "package tv\n\ntype Plain int\n\nconst PlainA Plain = 0\n",
+			"tv/export_test.go": "package tv\n\n//exhaustive:ignore\ntype TestOnly int\n\nconst TestOnlyA TestOnly = 0\n",
+			"tv/tv_ext_test.go": "package tv_test\n\nimport \"example.com/enum/tv\"\n\nfunc check(only tv.TestOnly, plain tv.Plain) {\n\tswitch only {\n\t}\n\tswitch plain {\n\t}\n}\n",
+		},
+	)
+	got, _ := runEnumRuleIn(t, root, "missing-enum-switch-case", "./tv", enumRun{tests: true})
+	want := []string{
+		"tv/tv_ext_test.go:8: missing-cases: missing cases in switch of type tv.Plain: tv.PlainA",
+	}
+	if !reflect.DeepEqual(got, want) {
+		t.Fatalf("test variant diagnostics = %q", got)
+	}
+}
+
+func TestMissingEnumRulesGiveNoHelpLink(t *testing.T) {
+	t.Parallel()
+
+	root := writeEnumModule(t, importedIgnoreFixture)
+	for _, rule := range []string{"missing-enum-switch-case", "missing-enum-map-key"} {
+		var helps []string
+		_, _ = runEnumRuleIn(t, root, rule, "./use", enumRun{helps: &helps})
+		if len(helps) == 0 ||
+			slices.ContainsFunc(
+				helps,
+				func(help string) bool {
+					return help != ""
+				},
+			) {
+			t.Fatalf("%s helps = %q", rule, helps)
+		}
+	}
+}
+
+// writeEnumModule writes a module whose files predate the run, since the
+// fact cache refuses sources changed within its stamp grace.
+func writeEnumModule(t *testing.T, files map[string]string) string {
+	t.Helper()
+	root := t.TempDir()
+	for path, content := range files {
+		writeFixture(t, filepath.Join(root, filepath.FromSlash(path)), content)
+	}
+	backdateEnumModule(t, root, 1)
+	return root
+}
+
+// backdateEnumModule sets every file's times hours before now; a larger
+// age gives a rewritten file a stamp distinct from its earlier one.
+func backdateEnumModule(t *testing.T, root string, age int) {
+	t.Helper()
+	old := time.Now().Add(-time.Duration(age) * time.Hour)
+	err := filepath.WalkDir(
+		root,
+		func(path string, _ os.DirEntry, err error) error {
+			if err != nil {
+				return err
+			}
+			return os.Chtimes(path, old, old)
+		},
+	)
+	if err != nil {
+		t.Fatal(err)
+	}
+}
+
+func enumCacheOptions(t *testing.T) *analysis.PackageCacheOptions {
+	t.Helper()
 	store, err := cache.Open(filepath.Join(t.TempDir(), "cache"))
 	if err != nil {
 		t.Fatal(err)
@@ -172,7 +393,7 @@ func TestMissingEnumSwitchCaseRestoresImportedDirectivesFromTheFactCache(t *test
 			}
 		},
 	)
-	options := &analysis.PackageCacheOptions{
+	return &analysis.PackageCacheOptions{
 		Store: store,
 		ToolVersion: "v0.1.0",
 		BuildGoVersion: runtime.Version(),
@@ -180,67 +401,26 @@ func TestMissingEnumSwitchCaseRestoresImportedDirectivesFromTheFactCache(t *test
 		Configuration: cache.DigestOf([]byte("configuration")),
 		FormatterMode: "glippy-v1",
 	}
-	// The second run selects another root, so only dep's cached facts
-	// can carry its directives.
-	for run, pattern := range []string{"./use", "./second"} {
-		statistics := analysis.NewStatistics()
-		got := runEnumRuleIn(
-			t,
-			root,
-			"missing-enum-switch-case",
-			pattern,
-			nil,
-			options,
-			statistics,
-		)
-		snapshot := statistics.Snapshot()
-		if len(got) != 5 ||
-			strings.Contains(strings.Join(got, "\n"), "dep.Ignored") ||
-			strings.Contains(strings.Join(got, "\n"), "dep.MembersB") ||
-			(run == 1 &&
-				(snapshot.Cache.Hits == 0 || snapshot.Cache.Invalidations != 0)) {
-			t.Fatalf("run %d diagnostics = %q, cache = %#v", run, got, snapshot.Cache)
-		}
-	}
 }
 
-func writeEnumModule(t *testing.T, files map[string]string) string {
-	t.Helper()
-	root := t.TempDir()
-	for path, content := range files {
-		writeFixture(t, filepath.Join(root, filepath.FromSlash(path)), content)
-	}
-	return root
+// enumRun holds the optional settings of one runEnumRuleIn analysis.
+type enumRun struct {
+	cache *analysis.PackageCacheOptions
+	statistics *analysis.Statistics
+	tests bool
+	helps *[]string
 }
 
 // runEnumRuleIn analyzes the pattern in a written module and renders each
-// diagnostic as "path:line: key: message" in reporting order.
+// diagnostic as "path:line: key: message" in reporting order, with the
+// loaded source paths.
 func runEnumRuleIn(
 	t *testing.T,
 	root string,
 	ruleID string,
 	pattern string,
-	options map[string]rules.OptionValue,
-	cacheOptions *analysis.PackageCacheOptions,
-	statistics *analysis.Statistics,
-) []string {
-	t.Helper()
-	got, err := runEnumRuleInResult(t, root, ruleID, pattern, options, cacheOptions, statistics)
-	if err != nil {
-		t.Fatal(err)
-	}
-	return got
-}
-
-func runEnumRuleInResult(
-	t *testing.T,
-	root string,
-	ruleID string,
-	pattern string,
-	options map[string]rules.OptionValue,
-	cacheOptions *analysis.PackageCacheOptions,
-	statistics *analysis.Statistics,
-) ([]string, error) {
+	settings enumRun,
+) ([]string, []string) {
 	t.Helper()
 	registry, err := rulecatalog.NewRegistry()
 	if err != nil {
@@ -250,8 +430,9 @@ func runEnumRuleInResult(
 		Dir: root,
 		Patterns: []string{pattern},
 		ModuleMode: analysis.ModuleReadonly,
+		Tests: settings.tests,
 	}
-	if cacheOptions != nil {
+	if settings.cache != nil {
 		loadOptions.Env = append(os.Environ(), "CGO_ENABLED=0", "GOENV=off")
 		loadOptions.GOOS = runtime.GOOS
 		loadOptions.GOARCH = runtime.GOARCH
@@ -262,17 +443,15 @@ func runEnumRuleInResult(
 		analysis.RunOptions{
 			Presets: []rules.Preset{},
 			Overrides: map[string]rules.Severity{ruleID: rules.SeverityWarn},
-			RuleOptions: map[string]rules.OptionSet{
-				ruleID: rules.NewOptionSet(options),
-			},
+			RuleOptions: map[string]rules.OptionSet{ruleID: rules.NewOptionSet(nil)},
 			SourceGoVersion: "go1.25",
-			Cache: cacheOptions,
-			Statistics: statistics,
+			Cache: settings.cache,
+			Statistics: settings.statistics,
 		},
 		loadOptions,
 	)
 	if err != nil {
-		return nil, err
+		t.Fatal(err)
 	}
 	if len(result.LoadDiagnostics) != 0 {
 		t.Fatalf("load diagnostics = %#v", result.LoadDiagnostics)
@@ -299,7 +478,10 @@ func runEnumRuleInResult(
 					diagnostic.Message,
 				),
 			)
+			if settings.helps != nil {
+				*settings.helps = append(*settings.helps, diagnostic.Help)
+			}
 		}
 	}
-	return got, nil
+	return got, result.Sources.Paths()
 }

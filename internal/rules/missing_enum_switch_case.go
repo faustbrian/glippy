@@ -65,7 +65,9 @@ func missingEnumSwitchCaseMetadata() Metadata {
 			"Unexported members are required only for enums declared in the switch's own package.",
 			"The three modes apply to this rule only; missing-enum-map-key has no explicit-exhaustive-map or package-scope-only option.",
 			"An //exhaustive: directive above a labeled switch attaches to the label, not the switch, so it is not seen, as upstream.",
-			"Generated files and packages with type errors are excluded.",
+			"Findings in generated files and packages with type errors are excluded. Declarations in generated files still count, including those of a package made only of generated files.",
+			"A dependency with type errors exports no fact, so its //exhaustive:ignore declarations do not apply in importing packages.",
+			"An //exhaustive:ignore in a file that uses cgo is not exported, so it applies only within its own package.",
 		},
 		Examples: []Example{
 			{

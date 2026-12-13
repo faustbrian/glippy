@@ -5,6 +5,7 @@ import (
 	"go/ast"
 	"go/token"
 	"go/types"
+	"reflect"
 	"regexp"
 	"strings"
 
@@ -101,7 +102,7 @@ func newEnumRule(metadata Metadata, check enumCheck) EnumRule {
 		Analyzer: &goanalysis.Analyzer{
 			Name: name,
 			Doc: metadata.Summary,
-			FactTypes: []goanalysis.Fact{new(enumIgnoresFact)},
+			Requires: []*goanalysis.Analyzer{enumIgnoresAnalyzer},
 			Run: defaultRun,
 		},
 		Run: run,
@@ -109,26 +110,39 @@ func newEnumRule(metadata Metadata, check enumCheck) EnumRule {
 	}
 }
 
-// runEnumCheck exports the package's ignored declarations and checks every
-// file against its own and its imports' enums.
+// enumIgnoresAnalyzer only collects and exports a package's enum
+// declarations, so dependencies run it alone and skip the rules' checks.
+var enumIgnoresAnalyzer = &goanalysis.Analyzer{
+	Name: "exhaustiveignores",
+	Doc: "export the enum declarations that //exhaustive:ignore excludes",
+	FactTypes: []goanalysis.Fact{new(enumIgnoresFact)},
+	ResultType: reflect.TypeFor[*enumPass](),
+	Run: func(pass *goanalysis.Pass) (any, error) {
+		ctx := &enumPass{
+			fileSet: pass.Fset,
+			package_: pass.Pkg,
+			info: pass.TypesInfo,
+			files: pass.Files,
+			importedIgnores: func(imported *types.Package) enumIgnoresFact {
+				var fact enumIgnoresFact
+				pass.ImportPackageFact(imported, &fact)
+				return fact
+			},
+			imported: make(map[*types.Package]map[*types.TypeName][]enumMember),
+		}
+		enums := enumsOfPackage(ctx)
+		if len(enums.ignores.Types) + len(enums.ignores.Members) > 0 {
+			fact := enums.ignores
+			pass.ExportPackageFact(&fact)
+		}
+		return ctx, nil
+	},
+}
+
+// runEnumCheck checks every file against the package's own and its
+// imports' enums.
 func runEnumCheck(pass *goanalysis.Pass, check enumCheck, options enumOptions) {
-	ctx := &enumPass{
-		fileSet: pass.Fset,
-		package_: pass.Pkg,
-		info: pass.TypesInfo,
-		files: pass.Files,
-		importedIgnores: func(imported *types.Package) enumIgnoresFact {
-			var fact enumIgnoresFact
-			pass.ImportPackageFact(imported, &fact)
-			return fact
-		},
-		imported: make(map[*types.Package]map[*types.TypeName][]enumMember),
-	}
-	enums := enumsOfPackage(ctx)
-	if len(enums.ignores.Types) + len(enums.ignores.Members) > 0 {
-		fact := enums.ignores
-		pass.ExportPackageFact(&fact)
-	}
+	ctx := pass.ResultOf[enumIgnoresAnalyzer].(*enumPass)
 	report := func(start, end token.Pos, key, message string) {
 		pass.Report(
 			goanalysis.Diagnostic{
