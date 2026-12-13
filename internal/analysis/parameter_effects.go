@@ -93,7 +93,8 @@ func newParameterEffectAnalysis(
 }
 
 // markReboundVariables records each variable that body assigns, ranges into
-// or takes the address of, along with newly declared ones. Increments are left out because they apply only
+// or takes the address of, explicitly or through a method selection, along
+// with newly declared ones. Increments are left out because they apply only
 // to numbers, never to a ranged slice or array.
 func markReboundVariables(info *types.Info, body *ast.BlockStmt, rebound map[types.Object]bool) {
 	mark := func(expressions ...ast.Expr) {
@@ -115,6 +116,13 @@ func markReboundVariables(info *types.Info, body *ast.BlockStmt, rebound map[typ
 				mark(node.Key, node.Value)
 			case *ast.UnaryExpr:
 				if node.Op == token.AND {
+					mark(node.X)
+				}
+			case *ast.SelectorExpr:
+				// A pointer-receiver method takes the address implicitly,
+				// so any method selection counts as a possible rebind.
+				if selection := info.Selections[node];
+					selection != nil && selection.Kind() == types.MethodVal {
 					mark(node.X)
 				}
 			}
@@ -402,12 +410,18 @@ func (a *parameterEffectAnalysis) rangeElementEffect(
 	info *types.Info,
 	loop *ast.RangeStmt,
 ) (rules.ParameterEffectKind, rules.ParameterEffectKind, bool) {
+	parameter := directEffectObject(info, loop.X)
 	switch info.TypeOf(loop.X).Underlying().(type) {
-	case *types.Slice, *types.Array:
+	case *types.Slice:
+		// The body may write to the shared backing array the loop reads.
+		if expressionUsesObjectForEffects(info, loop.Body, parameter) {
+			return 0, 0, true
+		}
+	case *types.Array:
 	default:
 		return 0, 0, true
 	}
-	if a.rebound[directEffectObject(info, loop.X)] {
+	if a.rebound[parameter] {
 		// The loop may range over another slice than the caller passed.
 		return 0, 0, true
 	}

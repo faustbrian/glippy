@@ -48,6 +48,14 @@ func CloseUnlessSkip(skip bool, closers ...io.Closer) {
 	if skip { closers = nil }
 	for _, closer := range closers { _ = closer.Close() }
 }
+type Closers []io.Closer
+
+func (closers *Closers) reset() { *closers = nil }
+func CloseResetting(closers Closers) {
+	closers.reset()
+	for _, closer := range closers { _ = closer.Close() }
+}
+func CloseResettingVia(closers ...io.Closer) { CloseResetting(closers) }
 func ReadAll(closers ...io.Closer) {
 	for _, closer := range closers { Borrow(closer) }
 }
@@ -135,6 +143,14 @@ func skippedClose() error {
 	file, err := os.Open("input")
 	if err != nil { return err }
 	helper.CloseUnlessSkip(true, file)
+	_, err = file.Read(nil)
+	return err
+}
+
+func resetClose() error {
+	file, err := os.Open("input")
+	if err != nil { return err }
+	helper.CloseResettingVia(file)
 	_, err = file.Read(nil)
 	return err
 }

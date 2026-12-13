@@ -145,6 +145,30 @@ func rangeInt(count int) {
 func rangeFunc(sequence func(func(io.Closer) bool)) {
 	for closer := range sequence { _ = closer.Close() }
 }
+type closerList []io.Closer
+
+func (list *closerList) reset() { *list = nil }
+func closeReset(closers closerList) {
+	closers.reset()
+	for _, closer := range closers { _ = closer.Close() }
+}
+func closeResetValue(closers closerList) {
+	reset := closers.reset
+	reset()
+	for _, closer := range closers { _ = closer.Close() }
+}
+func closeOverwriting(other io.Closer, closers ...io.Closer) {
+	for index, closer := range closers {
+		_ = closer.Close()
+		if index + 1 < len(closers) { closers[index + 1] = other }
+	}
+}
+func closeArrayWriting(other io.Closer, closers [2]io.Closer) {
+	for _, closer := range closers {
+		_ = closer.Close()
+		closers[1] = other
+	}
+}
 
 var opaque func(io.Closer)
 
@@ -175,6 +199,10 @@ func inspect() {
 	closeLabeled(nil)
 	rangeInt(1)
 	rangeFunc(nil)
+	closeReset(nil)
+	closeResetValue(nil)
+	closeOverwriting(nil, nil)
+	closeArrayWriting(nil, [2]io.Closer{})
 }
 `,
 	)
@@ -228,6 +256,7 @@ func inspect() {
 			"closeVia": rules.ParameterEffectClose,
 			"closeWithCallback": rules.ParameterEffectClose,
 			"closeCaptured": rules.ParameterEffectTransfer,
+			"closeArrayWriting": rules.ParameterEffectClose,
 			"cancelAll": rules.ParameterEffectCancelInvoke,
 			"rollbackAll": rules.ParameterEffectTransactionComplete,
 		} {
@@ -259,6 +288,9 @@ func inspect() {
 			"closeLabeled",
 			"rangeInt",
 			"rangeFunc",
+			"closeReset",
+			"closeResetValue",
+			"closeOverwriting",
 		} {
 		if summary := summaries[name]; summary.Known {
 			t.Errorf("%s summary = %#v, want an ambiguous summary", name, summary)
