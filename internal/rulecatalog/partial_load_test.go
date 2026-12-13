@@ -166,7 +166,10 @@ func TestRunPackagesLoadsOnlyReachedRootsWithAFullRunsFindings(t *testing.T) {
 				cached.DependencyPackagePaths,
 				uncached.DependencyPackagePaths,
 			) ||
-			!reflect.DeepEqual(cached.Sources.Paths(), uncached.Sources.Paths()) {
+			!reflect.DeepEqual(
+				moduleSources(cached, root),
+				moduleSources(uncached, root),
+			) {
 			t.Fatalf(
 				"after %s a partial run differs from a full run:\n%#v\n%#v",
 				name,
@@ -255,22 +258,29 @@ func TestRunPackagesLoadsOnlyReachedRootsWithAFullRunsFindings(t *testing.T) {
 	backdate()
 	broken, _ := run(true)
 	same("a broken c", broken)
-	// Every rule that reads its imports' source, a rule that reads their
-	// syntax, and partial loading turned off each load every root.
+	// A rule that reads its imports' source or syntax loads only the
+	// reached roots when its findings are tested not to change with the
+	// root set, and every root otherwise; nil-flow, whose layer nilability
+	// binds only the roots' models, and partial loading turned off load
+	// every root.
 	type mode struct {
 		rule string
 		partial bool
+		everyRoot bool
 	}
-	// nil-flow loads nilability facts, whose models need every package's
-	// complete types.
-	modes := []mode{{"deprecated-identifier-use", true}, {"nil-flow", true}, {"", false}}
+	modes := []mode{{"nil-flow", true, true}, {"", false, true}}
 	for _, id := range registry.IDs() {
-		if metadata, _ := registry.Metadata(id); metadata.ReadsImportSource {
-			modes = append(modes, mode{metadata.ID, true})
+		metadata, _ := registry.Metadata(id)
+		if metadata.ReadsImportSource || metadata.RequiresDependencySyntax {
+			modes = append(
+				modes,
+				mode{
+					metadata.ID,
+					true,
+					!analysis.PartialRootInvariant(metadata.ID),
+				},
+			)
 		}
-	}
-	if len(modes) < 3 {
-		t.Fatal("no rule declares ReadsImportSource")
 	}
 	for _, mode := range modes {
 		overrides, partialRoots = nil, mode.partial
@@ -290,12 +300,13 @@ func TestRunPackagesLoadsOnlyReachedRootsWithAFullRunsFindings(t *testing.T) {
 		)
 		backdate()
 		cached, statistics := run(true)
-		if statistics.Files < everyRootFiles {
+		if mode.everyRoot != (statistics.Files >= everyRootFiles) {
 			t.Fatalf(
-				"%s: after editing c the run loaded %d files, a run of every root %d",
+				"%s: after editing c the run loaded %d files, a run of every root %d, want every root %t",
 				name,
 				statistics.Files,
 				everyRootFiles,
+				mode.everyRoot,
 			)
 		}
 		same(name, cached)
@@ -786,4 +797,55 @@ func TestRunPackagesWithPartialRootsLoadsEveryRootBesideACgoRoot(t *testing.T) {
 	}
 	uncached, _ := run(false, "./...")
 	samePartialResult(t, "beside a cgo root", cached, uncached)
+}
+
+// TestRunPackagesWithPartialRootsLoadsEveryRootForPackagePatterns covers a
+// run named by import path rather than by directory: a pattern may select
+// test variants a directory pattern would not, so an edit loads every root
+// and matches a full run.
+func TestRunPackagesWithPartialRootsLoadsEveryRootForPackagePatterns(t *testing.T) {
+	t.Parallel()
+
+	files := map[string]string{
+		"go.mod": "module example.com/named\n\ngo 1.26.0\n",
+		"a/a.go": "package a\n\n// A returns one.\nfunc A() int { return 1 }\n",
+		"b/b.go": "package b\n\n// B returns two.\nfunc B() int { return 2 }\n",
+		"b/b_test.go": "package b\n\nimport \"testing\"\n\nfunc TestB(t *testing.T) {}\n",
+	}
+	edit := func(
+		partial bool,
+		patterns ...string,
+	) (analysis.PackageResult, analysis.StatisticsSnapshot, analysis.PackageResult) {
+		t.Helper()
+		write, run := partialFixture(
+			t,
+			maps.Clone(files),
+			[]string{"CGO_ENABLED=0", "GOENV=off"},
+			partial,
+		)
+		run(true, patterns...)
+		write("a/a.go", "package a\n\n// A returns one.\nfunc A() int { return 1 + 0 }\n")
+		cached, statistics := run(true, patterns...)
+		uncached, _ := run(false, patterns...)
+		return cached, statistics, uncached
+	}
+	// The same edit under a directory pattern loads only a.
+	_, everyRoot, _ := edit(false, "./...")
+	_, directory, _ := edit(true, "./...")
+	if directory.Files >= everyRoot.Files {
+		t.Fatalf(
+			"a directory pattern loaded %d files, a run of every root %d",
+			directory.Files,
+			everyRoot.Files,
+		)
+	}
+	cached, statistics, uncached := edit(true, "example.com/named/...")
+	if statistics.Files < everyRoot.Files {
+		t.Fatalf(
+			"a package pattern loaded %d files, a run of every root %d",
+			statistics.Files,
+			everyRoot.Files,
+		)
+	}
+	samePartialResult(t, "a package pattern", cached, uncached)
 }
