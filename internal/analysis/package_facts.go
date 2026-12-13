@@ -238,6 +238,10 @@ func runPackageFactGraphs(
 	if err != nil {
 		return nil, err
 	}
+	recompiled, err := checkRecompiledPackages(plan, loaded, rootOptions)
+	if err != nil {
+		return nil, err
+	}
 	result := make([][]rules.Diagnostic, len(runs))
 	for index := range runs {
 		run := &runs[index]
@@ -245,6 +249,7 @@ func runPackageFactGraphs(
 		produced, err := run.analyzer.rule.runPackageFactRoots(
 			ctx,
 			plan,
+			recompiled,
 			loaded,
 			rootOptions,
 			cachePlan,
@@ -272,6 +277,7 @@ func runPackageFactGraphs(
 func (r *packageAnalyzerRule) runPackageFactRoots(
 	ctx context.Context,
 	plan packageFactPlan,
+	recompiled *recompiledChecks,
 	loaded PackageLoadResult,
 	rootOptions PackageLoadOptions,
 	cachePlan *packageCachePlan,
@@ -291,7 +297,7 @@ func (r *packageAnalyzerRule) runPackageFactRoots(
 	if err != nil {
 		return nil, err
 	}
-	recompiled := newRecompiledFactRun(plan, loaded)
+	ran := make(map[string]bool)
 	diagnostics := make([]rules.Diagnostic, 0)
 	for _, id := range plan.roots {
 		root := rootsByID[id]
@@ -360,10 +366,10 @@ func (r *packageAnalyzerRule) runPackageFactRoots(
 		if err := r.runRecompiledBefore(
 			ctx,
 			recompiled,
+			ran,
 			root,
 			loaded,
 			rootOptions,
-			limits,
 			cachePlan,
 			severity,
 			store,

@@ -20,6 +20,8 @@ import (
 // and its external test imports helper, which imports p. go vet analyzes
 // helper recompiled for p's test, so helper's package facts include those of
 // p's internal test file: go vet reports h="helper" p="root" t="test".
+// helper also uses image/color and text/tabwriter, which no root imports,
+// so their types come to the check through helper's export data.
 func TestRunPackagesGivesATestRecompiledDependencyItsTestBuildFacts(t *testing.T) {
 	t.Parallel()
 
@@ -29,7 +31,7 @@ func TestRunPackagesGivesATestRecompiledDependencyItsTestBuildFacts(t *testing.T
 			"go.mod": "module example.com/order\n\ngo 1.26.0\n",
 			"p/p.go": "package p\n\nconst _p_ = \"root\"\n",
 			"p/p_internal_test.go": "package p\n\nconst _t_ = \"test\"\n",
-			"helper/helper.go": "package helper\n\nimport _ \"example.com/order/p\"\n\nconst _h_ = \"helper\"\n",
+			"helper/helper.go": "package helper\n\nimport (\n\t_ \"example.com/order/p\"\n\t\"image/color\"\n\t\"text/tabwriter\"\n)\n\nconst _h_ = \"helper\"\n\nfunc f() { _ = color.Black; _ = tabwriter.Debug }\n",
 			"p/p_test.go": "package p_test\n\nimport _ \"example.com/order/helper\"\n",
 		} {
 		writeTypesFixture(t, filepath.Join(root, path), contents)
@@ -190,9 +192,13 @@ func TestRunPackagesGivesRecompiledFactsForFilePatternsAndCachedRuns(t *testing.
 			}
 		},
 	)
-	run := func(pattern string, cached bool) []string {
+	run := func(pattern string, cached bool) ([]string, analysis.StatisticsSnapshot) {
 		t.Helper()
-		runOptions := analysis.RunOptions{Preset: rules.PresetCorrectness}
+		statistics := analysis.NewStatistics()
+		runOptions := analysis.RunOptions{
+			Preset: rules.PresetCorrectness,
+			Statistics: statistics,
+		}
 		if cached {
 			runOptions.Cache = &analysis.PackageCacheOptions{
 				Store: store,
@@ -229,19 +235,24 @@ func TestRunPackagesGivesRecompiledFactsForFilePatternsAndCachedRuns(t *testing.
 				)
 			}
 		}
-		return messages
+		return messages, statistics.Snapshot()
 	}
 	testBuild := `p_test.go: h="helper" p="root" t="test"`
-	if got := run("file=" + filepath.Join(root, "p", "p_test.go"), false);
+	if got, _ := run("file=" + filepath.Join(root, "p", "p_test.go"), false);
 		!slices.Contains(got, testBuild) {
 		t.Errorf("file= pattern = %q, want %q", got, testBuild)
 	}
 	want := []string{`helper.go: p="root"`, testBuild, `q.go: h="helper" p="root"`}
 	for round := 1; round <= 2; round++ {
-		got := run("./...", true)
+		got, statistics := run("./...", true)
 		slices.Sort(got)
 		if !slices.Equal(got, want) {
 			t.Errorf("cached run %d = %q, want %q", round, got, want)
+		}
+		// The second run restores every package's entry, helper's test
+		// build included, and analyzes nothing again.
+		if round == 2 && (statistics.Cache.Misses != 0 || statistics.Cache.Hits == 0) {
+			t.Errorf("cached run 2 statistics = %#v, want only hits", statistics.Cache)
 		}
 	}
 }
