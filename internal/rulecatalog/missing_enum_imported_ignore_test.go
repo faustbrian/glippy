@@ -232,48 +232,36 @@ func TestMissingEnumRulesHonorImportedDeclarationDirectives(t *testing.T) {
 	}
 }
 
-func TestMissingEnumSwitchCaseRestoresImportedDirectivesFromTheFactCache(t *testing.T) {
+func TestMissingEnumSwitchCaseRestoresImportedDirectivesFromTheCache(t *testing.T) {
 	t.Parallel()
 
-	fixture := map[string]string{
-		"second/second.go": strings.Replace(
-			importedIgnoreFixture["use/use.go"],
-			"package use",
-			"package second",
-			1,
-		),
-	}
-	for path, content := range importedIgnoreFixture {
-		fixture[path] = content
-	}
-	root := writeEnumModule(t, fixture)
+	root := writeEnumModule(t, importedIgnoreFixture)
 	options := enumCacheOptions(t)
-	// The second run selects another root, so its only cache hits are
-	// the restored facts of dep and deep, which it does not load; only
-	// the roots' sources are observable, so that is all it can show.
-	for run, pattern := range []string{"./use", "./second"} {
+	var first []string
+	// The second run restores every finding from the cache without
+	// running the rule, so the imported directives survive the round trip.
+	for run := range 2 {
 		statistics := analysis.NewStatistics()
-		got, sources := runEnumRuleIn(
+		got, _ := runEnumRuleIn(
 			t,
 			root,
 			"missing-enum-switch-case",
-			pattern,
+			"./use",
 			enumRun{cache: options, statistics: statistics},
 		)
 		snapshot := statistics.Snapshot()
-		if len(got) != 7 - 2 * run ||
-			len(sources) != 2 - run ||
+		if run == 0 {
+			first = got
+		}
+		if len(got) != 7 ||
+			!reflect.DeepEqual(got, first) ||
 			strings.Contains(strings.Join(got, "\n"), "dep.Ignored") ||
 			strings.Contains(strings.Join(got, "\n"), "dep.MembersB") ||
 			(run == 1 &&
-				(snapshot.Cache.Hits == 0 || snapshot.Cache.Invalidations != 0)) {
-			t.Fatalf(
-				"run %d diagnostics = %q, sources = %q, cache = %#v",
-				run,
-				got,
-				sources,
-				snapshot.Cache,
-			)
+				(snapshot.Cache.Hits == 0 ||
+					snapshot.Cache.Hits != snapshot.Cache.Lookups ||
+					len(snapshot.Rules) != 0)) {
+			t.Fatalf("run %d diagnostics = %q, snapshot = %#v", run, got, snapshot)
 		}
 	}
 }
@@ -286,8 +274,10 @@ func TestMissingEnumSwitchCaseRereadsAChangedDirective(t *testing.T) {
 	dep := filepath.Join(root, "dep", "dep.go")
 	directive := "\t//exhaustive:ignore\n\tIgnored int"
 	finding := "use/use.go:16: missing-cases: missing cases in switch of type dep.Ignored: dep.IgnoredA"
-	// Only the comment changes, so the type information stays the same.
-	for run, replacement := range []string{directive, "\tIgnored int", directive} {
+	// Only the comment text changes, so every position and type stays the
+	// same and only dep's compiled file differs.
+	for run, replacement := range
+		[]string{directive, "\t//exhaustive:keeps\n\tIgnored int", directive} {
 		content := strings.Replace(
 			importedIgnoreFixture["dep/dep.go"],
 			directive,
@@ -349,8 +339,8 @@ func TestMissingEnumRulesGiveNoHelpLink(t *testing.T) {
 	}
 }
 
-// writeEnumModule writes a module whose files predate the run, since the
-// fact cache refuses sources changed within its stamp grace.
+// writeEnumModule writes a module whose files predate the run, so a cache
+// never refuses them as changed within its stamp grace.
 func writeEnumModule(t *testing.T, files map[string]string) string {
 	t.Helper()
 	root := t.TempDir()

@@ -1,14 +1,17 @@
 package rules
 
 import (
+	"bytes"
 	"fmt"
 	"go/ast"
+	"go/parser"
 	"go/token"
 	"go/types"
+	"os"
 	"regexp"
-	"slices"
 	"sort"
 	"strings"
+	"sync"
 )
 
 // Enum exhaustiveness follows nishanths/exhaustive v0.13.0: an enum is a
@@ -35,33 +38,11 @@ type enumDirectiveError struct {
 	message string
 }
 
-// packageEnums holds the members of enums declared in one package's syntax,
-// the declaration directive errors found while collecting them, and the
-// package-scope names an //exhaustive:ignore doc comment excludes.
+// packageEnums holds the members of enums declared in one package's syntax
+// and the declaration directive errors found while collecting them.
 type packageEnums struct {
 	members map[*types.TypeName][]enumMember
 	errors []enumDirectiveError
-	ignores enumIgnoresFact
-}
-
-// enumPass is one package's view for the enum rules: its syntax and types,
-// and the //exhaustive:ignore declarations each imported package exports.
-type enumPass struct {
-	fileSet *token.FileSet
-	package_ *types.Package
-	info *types.Info
-	files []*ast.File
-	importedIgnores func(*types.Package) enumIgnoresFact
-	local *packageEnums
-	imported map[*types.Package]map[*types.TypeName][]enumMember
-}
-
-func (p *enumPass) Info() *types.Info {
-	return p.info
-}
-
-func (p *enumPass) Package() *types.Package {
-	return p.package_
 }
 
 // parseEnumDirectives reads //exhaustive: directives from comment groups.
@@ -112,17 +93,26 @@ func invalidEnumDirectiveMessage(err error) string {
 }
 
 // enumsOfPackage collects enum members from every file of the current
-// package once.
-func enumsOfPackage(ctx *enumPass) *packageEnums {
-	if ctx.local == nil {
-		ctx.local = collectPackageEnums(ctx)
+// package once and shares them between the enum rules.
+func enumsOfPackage(ctx *TypesContext) *packageEnums {
+	build := func() any {
+		return collectPackageEnums(ctx)
 	}
-	return ctx.local
+	if syntax := ctx.PackageSyntax(); syntax != nil {
+		return syntax.memoized("enum-members", build).(*packageEnums)
+	}
+	return ctx.memoized("enum-members", build).(*packageEnums)
 }
 
-func collectPackageEnums(ctx *enumPass) *packageEnums {
+func collectPackageEnums(ctx *TypesContext) *packageEnums {
 	result := &packageEnums{members: make(map[*types.TypeName][]enumMember)}
-	scope := ctx.package_.Scope()
+	files := []*ast.File{ctx.Syntax()}
+	if syntax := ctx.PackageSyntax(); syntax != nil && syntax.Len() > 0 {
+		files = make([]*ast.File, 0, syntax.Len())
+		for index := range syntax.Len() {
+			files = append(files, syntax.At(index))
+		}
+	}
 	ignored := func(group *ast.CommentGroup) bool {
 		directives, err := parseEnumDirectives([]*ast.CommentGroup{group})
 		if err != nil {
@@ -139,7 +129,7 @@ func collectPackageEnums(ctx *enumPass) *packageEnums {
 	}
 	ignoredTypes := make(map[types.Type]struct{})
 	var constants []*ast.GenDecl
-	for _, file := range ctx.files {
+	for _, file := range files {
 		ast.Inspect(
 			file,
 			func(node ast.Node) bool {
@@ -156,14 +146,6 @@ func collectPackageEnums(ctx *enumPass) *packageEnums {
 							if object := ctx.Info().Defs[typeSpec.Name];
 								object != nil {
 								ignoredTypes[object.Type()] = struct{}{}
-								if object.Parent() == scope {
-									result.ignores.Types = append(
-										result.
-											ignores.
-											Types,
-										object.Name(),
-									)
-								}
 							}
 						}
 					}
@@ -175,25 +157,20 @@ func collectPackageEnums(ctx *enumPass) *packageEnums {
 		)
 	}
 	for _, declaration := range constants {
-		ignoreAll := ignored(declaration.Doc)
+		if ignored(declaration.Doc) {
+			continue
+		}
 		for _, spec := range declaration.Specs {
 			valueSpec := spec.(*ast.ValueSpec)
-			ignoreSpec := ignoreAll || ignored(valueSpec.Doc)
+			if ignored(valueSpec.Doc) {
+				continue
+			}
 			for _, name := range valueSpec.Names {
 				constant, ok := ctx.Info().Defs[name].(*types.Const)
 				if !ok {
 					continue
 				}
-				_, ignoredType := ignoredTypes[constant.Type()]
-				if ignoreSpec || ignoredType {
-					// A constant of an ignored alias names the aliased
-					// type, so importers learn it by name.
-					if constant.Parent() == scope {
-						result.ignores.Members = append(
-							result.ignores.Members,
-							constant.Name(),
-						)
-					}
+				if _, skip := ignoredTypes[constant.Type()]; skip {
 					continue
 				}
 				typeName, member, ok := enumMemberOf(ctx.fileSet, constant)
@@ -238,7 +215,7 @@ func enumMemberOf(
 // enumMembersOf returns the members of one enum type. Members of an enum
 // declared in another package come from its type-checked scope, which holds
 // every exported package-level constant.
-func enumMembersOf(ctx *enumPass, typeName *types.TypeName) ([]enumMember, bool) {
+func enumMembersOf(ctx *TypesContext, typeName *types.TypeName) ([]enumMember, bool) {
 	if typeName.Pkg() == nil {
 		return nil, false
 	}
@@ -250,28 +227,155 @@ func enumMembersOf(ctx *enumPass, typeName *types.TypeName) ([]enumMember, bool)
 	return members, found
 }
 
+// importedEnumSets holds, for one analyzed package, the enums of each
+// imported package it uses and the first error reading their sources.
+type importedEnumSets struct {
+	lock sync.Mutex
+	members map[*types.Package]map[*types.TypeName][]enumMember
+	err error
+}
+
 // importedEnums collects the enums of one imported package once per
-// analyzed package, leaving out the types and members its exported fact
-// says an //exhaustive:ignore doc comment excludes.
-func importedEnums(ctx *enumPass, imported *types.Package) map[*types.TypeName][]enumMember {
-	if result, found := ctx.imported[imported]; found {
+// analyzed package, leaving out the types and constants that an
+// //exhaustive:ignore doc comment in the package's compiled files
+// excludes.
+func importedEnums(ctx *TypesContext, imported *types.Package) map[*types.TypeName][]enumMember {
+	sets := importedEnumSetsOf(ctx)
+	sets.lock.Lock()
+	defer sets.lock.Unlock()
+	if result, found := sets.members[imported]; found {
 		return result
 	}
-	ignores := ctx.importedIgnores(imported)
+	ignores, err := importedEnumIgnores(ctx, imported)
+	if err != nil && sets.err == nil {
+		sets.err = err
+	}
 	result := make(map[*types.TypeName][]enumMember)
 	scope := imported.Scope()
 	for _, name := range scope.Names() {
 		constant, ok := scope.Lookup(name).(*types.Const)
-		if !ok || slices.Contains(ignores.Members, name) {
+		if !ok || ignores.members[name] || ignores.typeOf(imported, constant.Type()) {
 			continue
 		}
 		owner, member, ok := enumMemberOf(ctx.fileSet, constant)
-		if ok && !slices.Contains(ignores.Types, owner.Name()) {
+		if ok {
 			result[owner] = append(result[owner], member)
 		}
 	}
-	ctx.imported[imported] = result
+	sets.members[imported] = result
 	return result
+}
+
+func importedEnumSetsOf(ctx *TypesContext) *importedEnumSets {
+	build := func() any {
+		return &importedEnumSets{
+			members: make(map[*types.Package]map[*types.TypeName][]enumMember),
+		}
+	}
+	if syntax := ctx.PackageSyntax(); syntax != nil {
+		return syntax.memoized("imported-enum-members", build).(*importedEnumSets)
+	}
+	return ctx.memoized("imported-enum-members", build).(*importedEnumSets)
+}
+
+// importedEnumError returns the first error reading an imported package's
+// sources for the analyzed package.
+func importedEnumError(ctx *TypesContext) error {
+	sets := importedEnumSetsOf(ctx)
+	sets.lock.Lock()
+	defer sets.lock.Unlock()
+	return sets.err
+}
+
+// enumIgnores names the package-scope types, aliases included, and the
+// constants of one package that an //exhaustive:ignore doc comment
+// excludes.
+type enumIgnores struct {
+	types map[string]bool
+	members map[string]bool
+}
+
+// typeOf reports whether a constant's type, or an alias it is declared
+// with, is an excluded type of the imported package.
+func (i enumIgnores) typeOf(imported *types.Package, typ types.Type) bool {
+	for {
+		var object *types.TypeName
+		switch current := typ.(type) {
+		case *types.Alias:
+			object, typ = current.Obj(), current.Rhs()
+		case *types.Named:
+			object, typ = current.Obj(), nil
+		default:
+			return false
+		}
+		if object.Pkg() == imported && i.types[object.Name()] {
+			return true
+		}
+		if typ == nil {
+			return false
+		}
+	}
+}
+
+// importedEnumIgnores reads the //exhaustive:ignore doc comments of an
+// imported package's top-level type and const declarations. Export data
+// keeps no comments, so it parses the package's compiled files, and only
+// those that contain the directive.
+func importedEnumIgnores(ctx *TypesContext, imported *types.Package) (enumIgnores, error) {
+	result := enumIgnores{types: make(map[string]bool), members: make(map[string]bool)}
+	files, _ := ctx.ImportFiles(imported.Path())
+	ignored := func(group *ast.CommentGroup) bool {
+		directives, err := parseEnumDirectives([]*ast.CommentGroup{group})
+		return err == nil && directives & enumIgnore != 0
+	}
+	for _, path := range files {
+		content, err := os.ReadFile(path)
+		if err != nil {
+			return result, fmt.Errorf(
+				"read enum directives of %s: %w",
+				imported.Path(),
+				err,
+			)
+		}
+		if !bytes.Contains(content, []byte("//exhaustive:ignore")) {
+			continue
+		}
+		file, err := parser.ParseFile(
+			token.NewFileSet(),
+			path,
+			content,
+			parser.ParseComments | parser.SkipObjectResolution,
+		)
+		if err != nil {
+			return result, fmt.Errorf(
+				"parse enum directives of %s: %w",
+				imported.Path(),
+				err,
+			)
+		}
+		for _, declaration := range file.Decls {
+			general, ok := declaration.(*ast.GenDecl)
+			if !ok || general.Tok != token.TYPE && general.Tok != token.CONST {
+				continue
+			}
+			all := ignored(general.Doc)
+			for _, spec := range general.Specs {
+				switch spec := spec.(type) {
+				case *ast.TypeSpec:
+					if all || ignored(spec.Doc) {
+						result.types[spec.Name.Name] = true
+					}
+				case *ast.ValueSpec:
+					if all || ignored(spec.Doc) {
+						for _, name := range spec.Names {
+							result.members[name.Name] = true
+						}
+					}
+				}
+			}
+		}
+	}
+	return result, nil
 }
 
 type enumTypeMembers struct {
@@ -281,7 +385,7 @@ type enumTypeMembers struct {
 
 // composingEnumTypes resolves the enum types a switch tag or map key type
 // stands for, including every term of a type-parameter constraint.
-func composingEnumTypes(ctx *enumPass, typ types.Type) ([]enumTypeMembers, bool) {
+func composingEnumTypes(ctx *TypesContext, typ types.Type) ([]enumTypeMembers, bool) {
 	_, typeParameter := typ.(*types.TypeParam)
 	result, ok := enumTypesFrom(ctx, typ, typeParameter)
 	if !typeParameter || !ok {
@@ -298,7 +402,11 @@ func composingEnumTypes(ctx *enumPass, typ types.Type) ([]enumTypeMembers, bool)
 	return result, true
 }
 
-func enumTypesFrom(ctx *enumPass, typ types.Type, typeParameter bool) ([]enumTypeMembers, bool) {
+func enumTypesFrom(
+	ctx *TypesContext,
+	typ types.Type,
+	typeParameter bool,
+) ([]enumTypeMembers, bool) {
 	gather := func(count int, term func(int) types.Type) ([]enumTypeMembers, bool) {
 		var result []enumTypeMembers
 		allOK := true
@@ -397,7 +505,7 @@ type enumChecklist struct {
 }
 
 func newEnumChecklist(
-	ctx *enumPass,
+	ctx *TypesContext,
 	entries []enumTypeMembers,
 	ignoreTypes *regexp.Regexp,
 	ignoreMembers *regexp.Regexp,
@@ -501,9 +609,9 @@ func (c *enumChecklist) missingList() string {
 
 // enumIgnorePatterns compiles a rule's ignore-enum-types and
 // ignore-enum-members options; an invalid pattern fails the run.
-func enumIgnorePatterns(options OptionSet) (*regexp.Regexp, *regexp.Regexp, error) {
+func enumIgnorePatterns(ctx *TypesContext) (*regexp.Regexp, *regexp.Regexp, error) {
 	compile := func(name string) (*regexp.Regexp, error) {
-		pattern, _ := options.String(name)
+		pattern, _ := ctx.StringOption(name)
 		if pattern == "" {
 			return nil, nil
 		}

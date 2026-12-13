@@ -292,8 +292,8 @@ messaging/outbox-only,closure,policy analyzer built from configuration; may foll
 method-only-type-parameter,package,reads its own package and the exported API of its imports
 misaligned-atomic-field,package,reads its own package and the exported API of its imports
 mismatched-bit-width,package,reads its own package and the exported API of its imports
-missing-enum-map-key,closure,reads the //exhaustive:ignore declarations of its imports through package facts
-missing-enum-switch-case,closure,reads the //exhaustive:ignore declarations of its imports through package facts
+missing-enum-map-key,closure,reads the //exhaustive:ignore declarations in the compiled files of its imports
+missing-enum-switch-case,closure,reads the //exhaustive:ignore declarations in the compiled files of its imports
 missing-parallel-test,package,reads its own package and the exported API of its imports
 missing-root-cas,run,turns itself off when any package of the run has type errors
 missing-sum-type-case,closure,policy analyzer built from configuration; may follow imports

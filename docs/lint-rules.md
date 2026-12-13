@@ -19594,15 +19594,11 @@ None.
 - Empty map literals and nested literals whose map type is elided are not checked, as upstream.
 - Only constant identifiers and package-qualified constants used as keys count.
 - An //exhaustive:ignore on a type or constant declared in another package counts only as the doc
-  comment of that declaration in a file the build compiles; a trailing or detached comment does not,
-  as upstream.
+  comment of a top-level declaration in a file the build compiles; a trailing, detached or block
+  comment does not, as upstream.
 - Directive errors on type and const declarations are reported by missing-enum-switch-case only.
 - Findings in generated files and packages with type errors are excluded. Declarations in generated
   files still count, including those of a package made only of generated files.
-- A dependency with type errors exports no fact, so its //exhaustive:ignore declarations do not
-  apply in importing packages.
-- An //exhaustive:ignore in a file that uses cgo is not exported, so it applies only within its own
-  package.
 
 ### Example: List every member in an enum lookup table
 
@@ -19673,8 +19669,8 @@ None.
 - Only constant identifiers and package-qualified constants in case clauses count; literals and
   calls do not, as upstream.
 - An //exhaustive:ignore on a type or constant declared in another package counts only as the doc
-  comment of that declaration in a file the build compiles; a trailing or detached comment does not,
-  as upstream.
+  comment of a top-level declaration in a file the build compiles; a trailing, detached or block
+  comment does not, as upstream.
 - Unexported members are required only for enums declared in the switch's own package.
 - The three modes apply to this rule only; missing-enum-map-key has no explicit-exhaustive-map or
   package-scope-only option.
@@ -19682,10 +19678,6 @@ None.
   not seen, as upstream.
 - Findings in generated files and packages with type errors are excluded. Declarations in generated
   files still count, including those of a package made only of generated files.
-- A dependency with type errors exports no fact, so its //exhaustive:ignore declarations do not
-  apply in importing packages.
-- An //exhaustive:ignore in a file that uses cgo is not exported, so it applies only within its own
-  package.
 
 ### Example: Name every member instead of relying on default
 

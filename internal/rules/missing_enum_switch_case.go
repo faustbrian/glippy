@@ -3,16 +3,19 @@ package rules
 import (
 	"fmt"
 	"go/ast"
-	"go/token"
+
+	"github.com/faustbrian/glippy/internal/source"
 )
 
-// NewMissingEnumSwitchCaseRule describes the enum switch exhaustiveness
+type missingEnumSwitchCaseRule struct{}
+
+// NewMissingEnumSwitchCaseRule constructs the enum switch exhaustiveness
 // restriction rule.
-func NewMissingEnumSwitchCaseRule() EnumRule {
-	return newEnumRule(missingEnumSwitchCaseMetadata(), checkMissingEnumSwitchCases)
+func NewMissingEnumSwitchCaseRule() Rule {
+	return missingEnumSwitchCaseRule{}
 }
 
-func missingEnumSwitchCaseMetadata() Metadata {
+func (missingEnumSwitchCaseRule) Metadata() Metadata {
 	defaultSignifiesExhaustive := BooleanOption(false)
 	explicitExhaustiveSwitch := BooleanOption(false)
 	defaultCaseRequired := BooleanOption(false)
@@ -61,13 +64,11 @@ func missingEnumSwitchCaseMetadata() Metadata {
 		),
 		KnownLimitations: []string{
 			"Only constant identifiers and package-qualified constants in case clauses count; literals and calls do not, as upstream.",
-			"An //exhaustive:ignore on a type or constant declared in another package counts only as the doc comment of that declaration in a file the build compiles; a trailing or detached comment does not, as upstream.",
+			"An //exhaustive:ignore on a type or constant declared in another package counts only as the doc comment of a top-level declaration in a file the build compiles; a trailing, detached or block comment does not, as upstream.",
 			"Unexported members are required only for enums declared in the switch's own package.",
 			"The three modes apply to this rule only; missing-enum-map-key has no explicit-exhaustive-map or package-scope-only option.",
 			"An //exhaustive: directive above a labeled switch attaches to the label, not the switch, so it is not seen, as upstream.",
 			"Findings in generated files and packages with type errors are excluded. Declarations in generated files still count, including those of a package made only of generated files.",
-			"A dependency with type errors exports no fact, so its //exhaustive:ignore declarations do not apply in importing packages.",
-			"An //exhaustive:ignore in a file that uses cgo is not exported, so it applies only within its own package.",
 		},
 		Examples: []Example{
 			{
@@ -79,47 +80,59 @@ func missingEnumSwitchCaseMetadata() Metadata {
 	}
 }
 
-func checkMissingEnumSwitchCases(
-	ctx *enumPass,
-	file *ast.File,
-	options enumOptions,
-	report enumReport,
-) {
-	defaultSignifiesExhaustive, _ := options.values.Boolean("default-signifies-exhaustive")
-	explicitOnly, _ := options.values.Boolean("explicit-exhaustive-switch")
-	defaultCaseRequired, _ := options.values.Boolean("default-case-required")
-	packageScopeOnly, _ := options.values.Boolean("package-scope-only")
-	reportSwitch := func(statement *ast.SwitchStmt, key, message string) {
-		report(
-			statement.Switch,
-			statement.Switch + token.Pos(len(token.SWITCH.String())),
-			key,
-			message,
+func (missingEnumSwitchCaseRule) RunTypes(ctx *TypesContext, node ast.Node) ([]Finding, error) {
+	file, ok := node.(*ast.File)
+	if !ok || ctx == nil || ctx.Info() == nil || ctx.Syntax() != file {
+		return nil, fmt.Errorf("missing-enum-switch-case requires a typed file")
+	}
+	ignoreTypes, ignoreMembers, err := enumIgnorePatterns(ctx)
+	if err != nil {
+		return nil, err
+	}
+	defaultSignifiesExhaustive, _ := ctx.BooleanOption("default-signifies-exhaustive")
+	explicitOnly, _ := ctx.BooleanOption("explicit-exhaustive-switch")
+	defaultCaseRequired, _ := ctx.BooleanOption("default-case-required")
+	packageScopeOnly, _ := ctx.BooleanOption("package-scope-only")
+	var findings []Finding
+	report := func(node ast.Node, key string, message string) error {
+		var range_ source.Range
+		var err error
+		if statement, isSwitch := node.(*ast.SwitchStmt); isSwitch {
+			range_, err = ctx.TokenRange(statement.Switch)
+		} else {
+			range_, err = ctx.Range(node)
+		}
+		if err != nil {
+			return err
+		}
+		findings = append(
+			findings,
+			Finding{MessageKey: key, Message: message, Range: range_},
 		)
+		return nil
 	}
 	for _, directiveError := range enumsOfPackage(ctx).errors {
 		if directiveError.group.Pos() < file.FileStart ||
 			directiveError.group.End() > file.FileEnd {
 			continue
 		}
-		report(
-			directiveError.group.Pos(),
-			directiveError.group.End(),
-			"invalid-directive",
-			directiveError.message,
-		)
+		if err := report(directiveError.group, "invalid-directive", directiveError.message);
+			err != nil {
+			return nil, err
+		}
 	}
 	comments := ast.NewCommentMap(ctx.fileSet, file, file.Comments)
+	var walkErr error
 	ast.Inspect(
 		file,
 		func(current ast.Node) bool {
 			statement, isSwitch := current.(*ast.SwitchStmt)
-			if !isSwitch {
-				return true
+			if !isSwitch || walkErr != nil {
+				return walkErr == nil
 			}
 			directives, err := parseEnumDirectives(comments[statement])
 			if err != nil {
-				reportSwitch(
+				walkErr = report(
 					statement,
 					"invalid-directive",
 					invalidEnumDirectiveMessage(err),
@@ -127,8 +140,9 @@ func checkMissingEnumSwitchCases(
 			}
 			if directives & enumIgnore != 0 ||
 				explicitOnly && directives & enumEnforce == 0 ||
-				statement.Tag == nil {
-				return true
+				statement.Tag == nil ||
+				walkErr != nil {
+				return walkErr == nil
 			}
 			tag := ctx.Info().Types[statement.Tag]
 			if !tag.IsValue() {
@@ -140,12 +154,7 @@ func checkMissingEnumSwitchCases(
 				packageScopeOnly && !packageScopeEnums(entries) {
 				return true
 			}
-			checklist := newEnumChecklist(
-				ctx,
-				entries,
-				options.ignoreTypes,
-				options.ignoreMembers,
-			)
+			checklist := newEnumChecklist(ctx, entries, ignoreTypes, ignoreMembers)
 			hasDefault := false
 			for _, clause := range statement.Body.List {
 				caseClause := clause.(*ast.CaseClause)
@@ -164,7 +173,7 @@ func checkMissingEnumSwitchCases(
 				(directives & enumEnforceDefaultRequired != 0 ||
 					defaultCaseRequired &&
 						directives & enumIgnoreDefaultRequired == 0):
-				reportSwitch(
+				walkErr = report(
 					statement,
 					"missing-default-case",
 					"missing default case in switch of type " +
@@ -173,7 +182,7 @@ func checkMissingEnumSwitchCases(
 			case len(checklist.remaining) == 0:
 			case hasDefault && defaultSignifiesExhaustive:
 			default:
-				reportSwitch(
+				walkErr = report(
 					statement,
 					"missing-cases",
 					fmt.Sprintf(
@@ -183,9 +192,16 @@ func checkMissingEnumSwitchCases(
 					),
 				)
 			}
-			return true
+			return walkErr == nil
 		},
 	)
+	if walkErr != nil {
+		return nil, walkErr
+	}
+	if err := importedEnumError(ctx); err != nil {
+		return nil, err
+	}
+	return findings, nil
 }
 
 // packageScopeEnums reports whether every enum type is declared at its

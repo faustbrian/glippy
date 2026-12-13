@@ -6,13 +6,15 @@ import (
 	"go/types"
 )
 
-// NewMissingEnumMapKeyRule describes the enum-keyed map literal
+type missingEnumMapKeyRule struct{}
+
+// NewMissingEnumMapKeyRule constructs the enum-keyed map literal
 // exhaustiveness restriction rule.
-func NewMissingEnumMapKeyRule() EnumRule {
-	return newEnumRule(missingEnumMapKeyMetadata(), checkMissingEnumMapKeys)
+func NewMissingEnumMapKeyRule() Rule {
+	return missingEnumMapKeyRule{}
 }
 
-func missingEnumMapKeyMetadata() Metadata {
+func (missingEnumMapKeyRule) Metadata() Metadata {
 	return Metadata{
 		ID: "missing-enum-map-key",
 		Summary: "detects map literals keyed by an enum that omit some members",
@@ -28,11 +30,9 @@ func missingEnumMapKeyMetadata() Metadata {
 		KnownLimitations: []string{
 			"Empty map literals and nested literals whose map type is elided are not checked, as upstream.",
 			"Only constant identifiers and package-qualified constants used as keys count.",
-			"An //exhaustive:ignore on a type or constant declared in another package counts only as the doc comment of that declaration in a file the build compiles; a trailing or detached comment does not, as upstream.",
+			"An //exhaustive:ignore on a type or constant declared in another package counts only as the doc comment of a top-level declaration in a file the build compiles; a trailing, detached or block comment does not, as upstream.",
 			"Directive errors on type and const declarations are reported by missing-enum-switch-case only.",
 			"Findings in generated files and packages with type errors are excluded. Declarations in generated files still count, including those of a package made only of generated files.",
-			"A dependency with type errors exports no fact, so its //exhaustive:ignore declarations do not apply in importing packages.",
-			"An //exhaustive:ignore in a file that uses cgo is not exported, so it applies only within its own package.",
 		},
 		Examples: []Example{
 			{
@@ -44,15 +44,28 @@ func missingEnumMapKeyMetadata() Metadata {
 	}
 }
 
-func checkMissingEnumMapKeys(
-	ctx *enumPass,
-	file *ast.File,
-	options enumOptions,
-	reportRange enumReport,
-) {
+func (missingEnumMapKeyRule) RunTypes(ctx *TypesContext, node ast.Node) ([]Finding, error) {
+	file, ok := node.(*ast.File)
+	if !ok || ctx == nil || ctx.Info() == nil || ctx.Syntax() != file {
+		return nil, fmt.Errorf("missing-enum-map-key requires a typed file")
+	}
+	ignoreTypes, ignoreMembers, err := enumIgnorePatterns(ctx)
+	if err != nil {
+		return nil, err
+	}
 	comments := ast.NewCommentMap(ctx.fileSet, file, file.Comments)
+	var findings []Finding
+	var walkErr error
 	report := func(literal *ast.CompositeLit, key string, message string) {
-		reportRange(literal.Type.Pos(), literal.Type.End(), key, message)
+		range_, err := ctx.Range(literal.Type)
+		if err != nil {
+			walkErr = err
+			return
+		}
+		findings = append(
+			findings,
+			Finding{MessageKey: key, Message: message, Range: range_},
+		)
 	}
 	var stack []ast.Node
 	ast.Inspect(
@@ -61,6 +74,9 @@ func checkMissingEnumMapKeys(
 			if current == nil {
 				stack = stack[:len(stack) - 1]
 				return true
+			}
+			if walkErr != nil {
+				return false
 			}
 			stack = append(stack, current)
 			literal, isLiteral := current.(*ast.CompositeLit)
@@ -103,19 +119,14 @@ func checkMissingEnumMapKeys(
 					invalidEnumDirectiveMessage(err),
 				)
 			}
-			if directives & enumIgnore != 0 {
-				return true
+			if directives & enumIgnore != 0 || walkErr != nil {
+				return walkErr == nil
 			}
 			entries, ok := composingEnumTypes(ctx, mapType.Key())
 			if !ok || len(entries) == 0 {
 				return true
 			}
-			checklist := newEnumChecklist(
-				ctx,
-				entries,
-				options.ignoreTypes,
-				options.ignoreMembers,
-			)
+			checklist := newEnumChecklist(ctx, entries, ignoreTypes, ignoreMembers)
 			for _, element := range literal.Elts {
 				if pair, isPair := element.(*ast.KeyValueExpr); isPair {
 					if value, ok := enumConstantValue(ctx.Info(), pair.Key);
@@ -135,7 +146,14 @@ func checkMissingEnumMapKeys(
 					),
 				)
 			}
-			return true
+			return walkErr == nil
 		},
 	)
+	if walkErr != nil {
+		return nil, walkErr
+	}
+	if err := importedEnumError(ctx); err != nil {
+		return nil, err
+	}
+	return findings, nil
 }

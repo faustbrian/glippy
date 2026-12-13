@@ -97,7 +97,7 @@ func TestPartialPatternsFallBackWhereALoadOfSomeRootsCouldDiffer(t *testing.T) {
 	registry, err := rules.NewRegistry(
 		rules.NewIdenticalOperandsRule(),
 		rules.NewUnreachableCodeRule(),
-		rules.NewStringPointerParameterRule(),
+		rules.NewMissingEnumSwitchCaseRule(),
 		rules.NewDeprecatedIdentifierUseRule(),
 	)
 	if err != nil {
@@ -254,7 +254,7 @@ func TestPartialPatternsFallBackWhereALoadOfSomeRootsCouldDiffer(t *testing.T) {
 			{
 				"a rule that reads import source",
 				func(s *state) {
-					s.selection = selected("string-pointer-parameter")
+					s.selection = selected("missing-enum-switch-case")
 				},
 				false,
 			},

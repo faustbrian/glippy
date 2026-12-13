@@ -302,7 +302,7 @@ func check(biome eco.Biome, kind reflect.Kind) {
 		if err == nil ||
 			!strings.Contains(
 				err.Error(),
-				`rule "missing-enum-switch-case" options: option ` + option,
+				"missing-enum-switch-case: option " + option,
 			) ||
 			strings.Count(err.Error(), "missing-enum-switch-case") != 1 {
 			t.Fatalf("invalid %s pattern error = %v", option, err)
