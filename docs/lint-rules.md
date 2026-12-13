@@ -3090,7 +3090,7 @@ reports a stale contract.
 - Node interests: none
 - Dependency syntax: not required
 - Effect facts: not required
-- Generated files: excluded
+- Generated files: included
 - Type-error packages: excluded
 - Target matrix: union
 - Categories: `correctness`
@@ -3115,21 +3115,23 @@ None.
   toml, db, bson and msgpack the struct's own exported fields with a tag for the key are recorded,
   and a field tagged ",inline" contributes its struct's fields by path instead of a key of its own.
   Custom marshalers, and xml's attribute and nesting rules, are not modeled.
-- A recorded type that becomes generic is reported as no longer a non-generic struct, even when its
-  instantiations keep the encoded shape.
+- A recorded type that becomes generic is compared by encoded name, which every instantiation
+  shares; in a generic type only, the type and options of a field whose type holds a type parameter
+  anywhere, and fields under a key where a type parameter is inlined, are not compared, and
+  wire-contract-out-of-date reports that the type is now generic and the contract records only
+  non-generic types.
 - A type with another declaration in a file the build selection excludes is defined per target, so
-  its fields are not compared; the persistent result cache keys those excluded files by path, so
-  editing one alone does not invalidate a cached result.
+  its fields are not compared.
 - A field's type is compared by name with package paths, after resolving an alias at the top level
-  and writing interface{} as any; a named type nested inside it, such as the element of []pkg.Item,
-  is compared by name only, so a change inside that type, or moving it to another package, is not
-  seen or is reported as a type change.
+  and writing interface{} as any. A named type nested inside it, such as the element of []pkg.Item,
+  has its own shape compared only when the contract records it too, so mark such types
+  //glippy:wire; moving one to another package is reported as a type change.
 - A contract type is compared only when its package is loaded and type-checks; a type the contract
   lists in a package outside the load is not checked, and a type declared only in a file the build
   selection excludes is not reported as removed. glippy wire records the union of every analysis
-  target. Types in generated files are compared, but findings are reported only in the files the
-  lint run targets; a field declared outside the type's own declaration, as in type Order api.Order,
-  is reported at the type's name.
+  target. Types in generated files are compared and reported there, and findings go only to the
+  files the lint run targets; a field declared outside the type's own declaration, as in type Order
+  api.Order, is reported at the type's name.
 - Generic types and types declared inside functions are not recorded.
 - No fix is offered: whether to restore the old shape or accept the change by regenerating the
   contract with glippy wire is a decision.
@@ -3180,7 +3182,7 @@ contract.
 - Node interests: none
 - Dependency syntax: not required
 - Effect facts: not required
-- Generated files: excluded
+- Generated files: included
 - Type-error packages: excluded
 - Target matrix: union
 - Categories: `correctness`, `suspicious`
@@ -3205,21 +3207,23 @@ None.
   toml, db, bson and msgpack the struct's own exported fields with a tag for the key are recorded,
   and a field tagged ",inline" contributes its struct's fields by path instead of a key of its own.
   Custom marshalers, and xml's attribute and nesting rules, are not modeled.
-- A recorded type that becomes generic is reported as no longer a non-generic struct, even when its
-  instantiations keep the encoded shape.
+- A recorded type that becomes generic is compared by encoded name, which every instantiation
+  shares; in a generic type only, the type and options of a field whose type holds a type parameter
+  anywhere, and fields under a key where a type parameter is inlined, are not compared, and
+  wire-contract-out-of-date reports that the type is now generic and the contract records only
+  non-generic types.
 - A type with another declaration in a file the build selection excludes is defined per target, so
-  its fields are not compared; the persistent result cache keys those excluded files by path, so
-  editing one alone does not invalidate a cached result.
+  its fields are not compared.
 - A field's type is compared by name with package paths, after resolving an alias at the top level
-  and writing interface{} as any; a named type nested inside it, such as the element of []pkg.Item,
-  is compared by name only, so a change inside that type, or moving it to another package, is not
-  seen or is reported as a type change.
+  and writing interface{} as any. A named type nested inside it, such as the element of []pkg.Item,
+  has its own shape compared only when the contract records it too, so mark such types
+  //glippy:wire; moving one to another package is reported as a type change.
 - A contract type is compared only when its package is loaded and type-checks; a type the contract
   lists in a package outside the load is not checked, and a type declared only in a file the build
   selection excludes is not reported as removed. glippy wire records the union of every analysis
-  target. Types in generated files are compared, but findings are reported only in the files the
-  lint run targets; a field declared outside the type's own declaration, as in type Order api.Order,
-  is reported at the type's name.
+  target. Types in generated files are compared and reported there, and findings go only to the
+  files the lint run targets; a field declared outside the type's own declaration, as in type Order
+  api.Order, is reported at the type's name.
 - Generic types and types declared inside functions are not recorded.
 - No fix is offered: whether to restore the old shape or accept the change by regenerating the
   contract with glippy wire is a decision.
@@ -7463,17 +7467,31 @@ None.
 ### Known limitations
 
 - Only the operation's context counts: a context.Context parameter of the function, the Context of
-  an *http.Request parameter, or a local variable assigned once from context.WithCancel,
-  WithCancelCause or WithValue applied to one of those. A context with its own deadline from
-  WithTimeout or WithDeadline does not count, because a function may rightly report the expiry of
-  its own budget as its own timeout, and neither does a then branch whose condition has X.Err() ==
-  nil for the operation's context as any operand of its && chain. Aliases that are not derived with
-  a context.With function, such as ctx := r.Context() or ctx := parent, are not recognised, and a
-  context parameter that the function reassigns still counts as the operation's context. A context
-  from WithCancel counts even when the function cancels it itself, so a function that stops its own
-  work that way and returns a package error is reported. A component's own lifetime context, such as
-  a struct field, does not, because when it is done the component is closed and returning a package
-  error such as ErrClosed is right.
+  an *http.Request parameter the function neither reassigns nor overwrites through *X of type
+  http.Request or a Request field, or a variable declared in the function and assigned once from one
+  of those, from an alias of one, or from context.WithCancel, WithCancelCause or WithValue applied
+  to one, so c := ctx, ctx := r.Context() and chains of such aliases count. A parameter the function
+  reassigns counts only when every reassignment that may run before the read derives it with one of
+  those functions from itself or another operation context, as in ctx = context.WithValue(ctx, k,
+  v); one reassigned to anything else, such as context.Background() when it is nil or a WithTimeout
+  budget, does not. A reassignment may run before a read when it comes earlier in the function, when
+  a for or range loop encloses both, or when the function uses goto, so a check before ctx, span :=
+  startSpan(ctx) still counts. A callee that overwrites *r is out of reach, so such a request still
+  counts. A captured or package-level variable does not count, because it may be read before the
+  function assigns it. A variable assigned more than once or whose address is taken does not count,
+  even when every value it holds is the operation's, and neither does an alias whose chain passes
+  through such a variable. A context with its own deadline from WithTimeout, WithDeadline,
+  WithTimeoutCause or WithDeadlineCause does not count, nor does an alias of one: when it is done,
+  either its own budget ran out or the caller gave up, its Err() cannot tell which, and a function
+  may rightly report the expiry of its own budget as its own timeout; a condition that also checks
+  the operation's context, as in budget.Err() != nil && ctx.Err() != nil, tells them apart and
+  counts. Neither does a then branch whose condition has X.Err() == nil for any context.Context X as
+  an operand of its && chain, as in errors.Is(err, context.DeadlineExceeded) && budget.Err() == nil.
+  A context from WithCancel counts even when the function cancels it itself, so a function that
+  stops its own work that way and returns a package error is reported. A component's own lifetime
+  context, such as a struct field or the result of a method other than (*http.Request).Context, does
+  not, because when it is done the component is closed and returning a package error such as
+  ErrClosed is right.
 - A path counts as cancelled only inside the body of a select case that receives from the Done
   method of context.Context, or inside the then branch of an if whose condition, or one operand of
   && in it, is X.Err() != nil for a context.Context X, a comparison with context.Canceled or
@@ -7495,7 +7513,7 @@ None.
   boundary is worth a suppression that says so.
 - Function literals are checked as functions of their own; a return inside one is not on the
   enclosing function's cancelled path, and the context a closure captures from the enclosing
-  function is not its operation's context.
+  function, or an alias of it taken inside the closure, is not its operation's context.
 - No fix is offered: whether to return ctx.Err(), context.Cause(ctx) or a wrapped error is a design
   decision.
 
@@ -20342,6 +20360,8 @@ whose selection leaves no analyzer to run is rejected.
 - `modernize-minmax` (`suggestion`): apply the upstream minmax modernization
 - `modernize-newexpr` (`suggestion`): apply the upstream newexpr modernization
 - `modernize-omitzero` (`suggestion`): apply the upstream omitzero modernization
+- `modernize-omitzero-replace` (`unsafe`): replace omitempty with omitzero, which changes JSON
+  encoding by omitting zero values
 - `modernize-plusbuild` (`suggestion`): apply the upstream plusbuild modernization
 - `modernize-rangeint` (`suggestion`): apply the upstream rangeint modernization
 - `modernize-reflecttypeassert` (`suggestion`): apply the upstream reflecttypeassert modernization
@@ -20371,14 +20391,17 @@ whose selection leaves no analyzer to run is rejected.
 - The rule runs the upstream modernize suite pinned by Glippy's golang.org/x/tools version, which
   leaves out bloop, fmtappendf, appendclipped, and slicesdelete because they can change behavior or
   results.
-- Each fix is the upstream suggested edit, offered as a suggestion. Only the first upstream fix of a
-  diagnostic is offered, so omitzero offers removing omitempty and not its alternative of switching
-  to omitzero, which changes JSON encoding.
+- Each fix is the upstream suggested edit, and every upstream alternative fix is offered too.
+  omitzero offers modernize-omitzero, a suggestion that removes omitempty, and
+  modernize-omitzero-replace, an unsafe fix that switches the tag to omitzero and changes JSON
+  encoding. --fix-suggestions alone applies the first and --fix-unsafe alone the second; with both
+  flags the two fixes are ambiguous and a batch run applies neither. An editor offers each fix that
+  its enabled fix classes allow.
 - A fix whose edits reach another file, such as an atomictypes change whose uses sit in other files,
   is dropped and the diagnostic is kept.
 - An atomictypes fix for a package-level variable or struct field is dropped, because files excluded
-  by build constraints or a test variant may use the variable in ways the conversion breaks; the
-  diagnostic is kept.
+  by build constraints or the package's in-package test files are outside the pass and may use the
+  variable in ways the conversion breaks; the diagnostic is kept.
 - Upstream fixes add imports with their own text edits, so two fixes in one file that each add an
   import insert at the same offset and conflict, so neither applies until one is applied by hand.
 - Dependency packages run the suite only when their source may declare a new-like function, the one
@@ -20685,13 +20708,20 @@ None.
 ### Known limitations
 
 - Only struct fields locked through a sync.Mutex or sync.RWMutex field, named or embedded, of the
-  same struct value path are tracked, not mutexes held as a sync.Locker. A field is filled by field
-  = append(field, ...) on a slice or field[key] = value on a map, and drained by assigning it nil,
-  an empty literal, make, or a slice of itself, or, for a map, by clear, in a function that also
-  reads it, as in batch := field or field[0]. The lock is followed in source order within one
-  function: Lock or RLock marks the mutex held and a call to Unlock or RUnlock that is not deferred
-  releases it, so branches and early unlocks are approximated. When several mutexes of the same path
-  are held, the first one locked is the queue's mutex.
+  same struct value path are tracked, not mutexes held as a sync.Locker or reached through an index
+  expression or a call. A field is filled by field = append(field, ...) on a slice or field[key] =
+  value on a map, and drained by assigning it nil, an empty literal, make, or a slice of itself, or,
+  for a map, by clear, in a function that also reads it, as in batch := field or field[0]. The lock
+  is followed through the branches of one function: a mutex counts as held only when every path to
+  the operation holds it, so an unlock in a branch that returns or continues keeps it held after the
+  branch, while a lock taken in only one branch, or released by a loop before it loops back, does
+  not. Every path must hold the mutex through the same variable, so a branch that locks the same
+  field of another value does not count. A function that uses goto or fallthrough is skipped. When
+  two values of one type are locked at once, only the one locked first counts as held, and when
+  several mutexes of the same path are held, the first one locked is the queue's mutex. A variable
+  reassigned while it holds the mutex, as in q = q.next under q.mu, still counts as holding it
+  through that variable, so a drain after the reassignment can be reported for a value whose mutex
+  is not held.
 - The filling and draining functions must differ, and at least one must be started by a go statement
   in the package, as a function literal or a function or method declared in the package, or be
   called directly from such a function. The drain must repeat: it sits inside a for or range loop,
@@ -21979,8 +22009,9 @@ None.
 - The shared SSA program propagates no-return behavior and explicit nil/error return relationships
   through selected local-source modules. Third-party helpers outside those modules remain
   conservative unless they match an exact standard-library terminal API.
-- Functions defined in build-constrained or GOOS/GOARCH-suffixed files do not export return-state
-  relationships because an unloaded platform or tag variant may have a different contract.
+- Functions defined in build-constrained, GOOS/GOARCH-suffixed or cgo files do not export
+  return-state relationships because an unloaded platform, tag or !cgo variant may have a different
+  contract.
 - Return relationships require explicit results with exact nil, definitely non-nil allocation forms,
   errors.New, or fmt.Errorf. Exact static same-arity delegation may reuse a selected local-source
   relationship through a bounded recursion-rejecting summary. Bare returns, dynamic or recursive
@@ -24412,10 +24443,13 @@ None.
 
 - Only struct tags count as evidence that a value is stored or sent: values passed to database/sql,
   encoders or caches directly, and untagged fields of encoded structs, are not seen.
-- The field's type counts after removing pointers, slices, arrays and map values. Map keys are not
-  followed, although encoding/json writes an integer map key as its number unless the key type has
-  MarshalText, so a map keyed by an iota enum is a missed case; types nested inside other named
-  types are not followed either.
+- The field's type counts after removing pointers, slices, arrays and map values. Map keys count
+  only under a json tag, where encoding/json writes an integer key as its number; a key type with
+  MarshalText, AppendText, MarshalJSON or MarshalJSONTo on the type or its pointer is not reported,
+  because encoding/json/v2 writes it as text. The v1 API ignores MarshalJSON, MarshalJSONTo and a
+  pointer MarshalText on keys and still writes those as numbers, which is a missed case. Keys under
+  the other tags, whose encoders treat them differently, and types nested inside other named types
+  are not followed.
 - The enum type must be declared in the field's own module, and its declaring package must be in the
   load with its syntax; enums from other modules are not checked.
 - A type is an iota enum when at least two of its constants are declared in its own package and at
@@ -39568,7 +39602,7 @@ changed-wire-tag and changed-wire-type report breaking differences.
 - Node interests: none
 - Dependency syntax: not required
 - Effect facts: not required
-- Generated files: excluded
+- Generated files: included
 - Type-error packages: excluded
 - Target matrix: union
 - Categories: `maintainability`
@@ -39596,21 +39630,23 @@ None.
   toml, db, bson and msgpack the struct's own exported fields with a tag for the key are recorded,
   and a field tagged ",inline" contributes its struct's fields by path instead of a key of its own.
   Custom marshalers, and xml's attribute and nesting rules, are not modeled.
-- A recorded type that becomes generic is reported as no longer a non-generic struct, even when its
-  instantiations keep the encoded shape.
+- A recorded type that becomes generic is compared by encoded name, which every instantiation
+  shares; in a generic type only, the type and options of a field whose type holds a type parameter
+  anywhere, and fields under a key where a type parameter is inlined, are not compared, and
+  wire-contract-out-of-date reports that the type is now generic and the contract records only
+  non-generic types.
 - A type with another declaration in a file the build selection excludes is defined per target, so
-  its fields are not compared; the persistent result cache keys those excluded files by path, so
-  editing one alone does not invalidate a cached result.
+  its fields are not compared.
 - A field's type is compared by name with package paths, after resolving an alias at the top level
-  and writing interface{} as any; a named type nested inside it, such as the element of []pkg.Item,
-  is compared by name only, so a change inside that type, or moving it to another package, is not
-  seen or is reported as a type change.
+  and writing interface{} as any. A named type nested inside it, such as the element of []pkg.Item,
+  has its own shape compared only when the contract records it too, so mark such types
+  //glippy:wire; moving one to another package is reported as a type change.
 - A contract type is compared only when its package is loaded and type-checks; a type the contract
   lists in a package outside the load is not checked, and a type declared only in a file the build
   selection excludes is not reported as removed. glippy wire records the union of every analysis
-  target. Types in generated files are compared, but findings are reported only in the files the
-  lint run targets; a field declared outside the type's own declaration, as in type Order api.Order,
-  is reported at the type's name.
+  target. Types in generated files are compared and reported there, and findings go only to the
+  files the lint run targets; a field declared outside the type's own declaration, as in type Order
+  api.Order, is reported at the type's name.
 - Generic types and types declared inside functions are not recorded.
 - No fix is offered: whether to restore the old shape or accept the change by regenerating the
   contract with glippy wire is a decision.

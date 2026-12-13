@@ -301,7 +301,7 @@ missing-tzdata	default=warn	presets=restriction	tier=types	fixes=none
 misspelled-word	default=warn	presets=pedantic	tier=syntax	fixes=safe,suggestion
 mixed-atomic-access	default=warn	presets=suspicious	tier=types	fixes=none
 mixed-receiver-type	default=warn	presets=pedantic	tier=types	fixes=none
-modernize	default=warn	presets=migration	tier=types	fixes=suggestion
+modernize	default=warn	presets=migration	tier=types	fixes=suggestion,unsafe
 modulo-by-one	default=warn	presets=suspicious	tier=types	fixes=none
 money/no-float-amount	default=warn	presets=policy	tier=types	fixes=none
 month-as-minutes-layout	default=warn	presets=suspicious	tier=types	fixes=none
