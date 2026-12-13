@@ -6,6 +6,7 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
+	"slices"
 	"runtime"
 	"testing"
 	"time"
@@ -27,75 +28,103 @@ import (
 func TestPartialRootInvariantRulesReportAsInAFullRun(t *testing.T) {
 	t.Parallel()
 
-	for _, test := range
-		[]struct {
-			rule string
-			dep string
-			user func(int) string
-			contract string
-			// depEdit, when set, replaces dep after the user edit: a run
-			// must then analyze user again although user did not change.
-			depEdit string
-		}{
-			{
-				rule: "callee-drops-context",
-				dep: "package dep\n\nimport \"context\"\n\n// Work starts its own context.\nfunc Work() { _ = context.Background() }\n",
-				user: func(edit int) string {
-					return "package user\n\nimport (\n\t\"context\"\n\n\t\"example.com/invariant/dep\"\n)\n\n" +
-						"// Handle drops ctx.\nfunc Handle(ctx context.Context) {\n\t_ = ctx\n\tdep.Work()\n\t_ = " +
-						itoa(edit) +
-						"\n}\n"
-				},
+	cases := []struct {
+		rule string
+		dep string
+		user func(int) string
+		contract string
+		// depEdit, when set, replaces dep after the user edit: a run
+		// must then analyze user again although user did not change.
+		depEdit string
+		// alsoReports names another rule the full run must report.
+		alsoReports string
+	}{
+		{
+			rule: "callee-drops-context",
+			dep: "package dep\n\nimport \"context\"\n\n// Work starts its own context.\nfunc Work() { _ = context.Background() }\n",
+			user: func(edit int) string {
+				return "package user\n\nimport (\n\t\"context\"\n\n\t\"example.com/invariant/dep\"\n)\n\n" +
+					"// Handle drops ctx.\nfunc Handle(ctx context.Context) {\n\t_ = ctx\n\tdep.Work()\n\t_ = " +
+					itoa(edit) +
+					"\n}\n"
 			},
-			{
-				rule: "deprecated-identifier-use",
-				dep: "package dep\n\n// Old is old.\n//\n// Deprecated: use New.\nfunc Old() {}\n\n// New is new.\nfunc New() {}\n",
-				user: func(edit int) string {
-					return "package user\n\nimport \"example.com/invariant/dep\"\n\n// Use uses Old.\nfunc Use() {\n\tdep.Old()\n\t_ = " +
-						itoa(edit) +
-						"\n}\n"
-				},
+		},
+		{
+			rule: "deprecated-identifier-use",
+			dep: "package dep\n\nimport \"os\"\n\n// Old is old.\n//\n// Deprecated: use New.\nfunc Old() {}\n\n// New is new.\nfunc New() {}\n\n// Exit exits.\nfunc Exit() { os.Exit(1) }\n",
+			user: func(edit int) string {
+				return "package user\n\nimport \"example.com/invariant/dep\"\n\n// Use uses Old.\nfunc Use() {\n\tdep.Old()\n\t_ = " +
+					itoa(edit) +
+					"\n}\n\n// Stop exits first.\nfunc Stop() {\n\tdep.Exit()\n\tprintln(" +
+					itoa(edit) +
+					")\n}\n"
 			},
-			{
-				rule: "odd-pair-argument",
-				dep: "package dep\n\n// Pairs needs pairs.\nfunc Pairs(values ...string) {\n\tif len(values)%2 != 0 {\n\t\tpanic(\"odd\")\n\t}\n}\n",
-				user: func(edit int) string {
-					return "package user\n\nimport \"example.com/invariant/dep\"\n\n// Use passes one value.\nfunc Use() {\n\tdep.Pairs(\"a\")\n\t_ = " +
-						itoa(edit) +
-						"\n}\n"
-				},
+			// With dependency syntax, dep's effect facts come from the
+			// main load, and Stop's unreachable line needs them.
+			alsoReports: "unreachable-code",
+		},
+		{
+			rule: "odd-pair-argument",
+			dep: "package dep\n\n// Pairs needs pairs.\nfunc Pairs(values ...string) {\n\tif len(values)%2 != 0 {\n\t\tpanic(\"odd\")\n\t}\n}\n",
+			user: func(edit int) string {
+				return "package user\n\nimport \"example.com/invariant/dep\"\n\n// Use passes one value.\nfunc Use() {\n\tdep.Pairs(\"a\")\n\t_ = " +
+					itoa(edit) +
+					"\n}\n"
 			},
-			{
-				rule: "missing-enum-map-key",
-				dep: "package dep\n\n// Color is a color.\ntype Color int\n\n// Red, Green and Blue are colors.\nconst Red, Green, Blue Color = 0, 1, 2\n\n// Mode is a mode.\n//\n//exhaustive:ignore\ntype Mode int\n\n// On and Off are modes.\nconst On, Off Mode = 0, 1\n\n// Size is a size.\ntype Size int\n\n// Small is small.\nconst Small Size = 0\n\n//exhaustive:ignore\nconst Large Size = 1\n",
-				depEdit: enumDepWithoutModeIgnore,
-				user: func(edit int) string {
-					return "package user\n\nimport \"example.com/invariant/dep\"\n\n// Names misses Green and Blue.\nvar Names = map[dep.Color]string{dep.Red: \"red\"}\n\n// Modes is ignored.\nvar Modes = map[dep.Mode]string{dep.On: \"on\"}\n\n// Sizes ignores Large.\nvar Sizes = map[dep.Size]string{dep.Small: \"s\"}\n\nvar _ = " +
-						itoa(edit) +
-						"\n"
-				},
+		},
+		{
+			rule: "missing-enum-map-key",
+			dep: "package dep\n\n// Color is a color.\ntype Color int\n\n// Red, Green and Blue are colors.\nconst Red, Green, Blue Color = 0, 1, 2\n\n// Mode is a mode.\n//\n//exhaustive:ignore\ntype Mode int\n\n// On and Off are modes.\nconst On, Off Mode = 0, 1\n\n// Size is a size.\ntype Size int\n\n// Small is small.\nconst Small Size = 0\n\n//exhaustive:ignore\nconst Large Size = 1\n",
+			depEdit: enumDepWithoutModeIgnore,
+			user: func(edit int) string {
+				return "package user\n\nimport \"example.com/invariant/dep\"\n\n// Names misses Green and Blue.\nvar Names = map[dep.Color]string{dep.Red: \"red\"}\n\n// Modes is ignored.\nvar Modes = map[dep.Mode]string{dep.On: \"on\"}\n\n// Sizes ignores Large.\nvar Sizes = map[dep.Size]string{dep.Small: \"s\"}\n\nvar _ = " +
+					itoa(edit) +
+					"\n"
 			},
-			{
-				rule: "missing-enum-switch-case",
-				dep: "package dep\n\n// Color is a color.\ntype Color int\n\n// Red, Green and Blue are colors.\nconst Red, Green, Blue Color = 0, 1, 2\n\n// Mode is a mode.\n//\n//exhaustive:ignore\ntype Mode int\n\n// On and Off are modes.\nconst On, Off Mode = 0, 1\n\n// Size is a size.\ntype Size int\n\n// Small is small.\nconst Small Size = 0\n\n//exhaustive:ignore\nconst Large Size = 1\n",
-				depEdit: enumDepWithoutModeIgnore,
-				user: func(edit int) string {
-					return "package user\n\nimport \"example.com/invariant/dep\"\n\n// Name misses Green and Blue.\nfunc Name(c dep.Color) string {\n\t_ = " +
-						itoa(edit) +
-						"\n\tswitch c {\n\tcase dep.Red:\n\t\treturn \"red\"\n\t}\n\treturn \"\"\n}\n\n// Mode is ignored.\nfunc Mode(m dep.Mode) {\n\tswitch m {\n\tcase dep.On:\n\t}\n}\n\n// Size ignores Large.\nfunc Size(s dep.Size) {\n\tswitch s {\n\tcase dep.Small:\n\t}\n}\n"
-				},
+		},
+		{
+			rule: "missing-enum-switch-case",
+			dep: "package dep\n\n// Color is a color.\ntype Color int\n\n// Red, Green and Blue are colors.\nconst Red, Green, Blue Color = 0, 1, 2\n\n// Mode is a mode.\n//\n//exhaustive:ignore\ntype Mode int\n\n// On and Off are modes.\nconst On, Off Mode = 0, 1\n\n// Size is a size.\ntype Size int\n\n// Small is small.\nconst Small Size = 0\n\n//exhaustive:ignore\nconst Large Size = 1\n",
+			depEdit: enumDepWithoutModeIgnore,
+			user: func(edit int) string {
+				return "package user\n\nimport \"example.com/invariant/dep\"\n\n// Name misses Green and Blue.\nfunc Name(c dep.Color) string {\n\t_ = " +
+					itoa(edit) +
+					"\n\tswitch c {\n\tcase dep.Red:\n\t\treturn \"red\"\n\t}\n\treturn \"\"\n}\n\n// Mode is ignored.\nfunc Mode(m dep.Mode) {\n\tswitch m {\n\tcase dep.On:\n\t}\n}\n\n// Size ignores Large.\nfunc Size(s dep.Size) {\n\tswitch s {\n\tcase dep.Small:\n\t}\n}\n"
 			},
-			{
-				rule: "unreachable-code",
-				dep: "package dep\n\n// Stop stops.\n//\n//go:noinline\nfunc Stop() {}\n",
-				user: func(edit int) string {
-					return "package user\n\nimport \"example.com/invariant/dep\"\n\n// Use stops first.\nfunc Use() {\n\tdep.Stop()\n\tprintln(" +
-						itoa(edit) +
-						")\n}\n"
-				},
-				contract: "version = 1\n[[functions]]\nsymbol = \"example.com/invariant/dep.Stop\"\nnoreturn = true\n",
+		},
+		{
+			rule: "unreachable-code",
+			dep: "package dep\n\n// Stop stops.\n//\n//go:noinline\nfunc Stop() {}\n",
+			user: func(edit int) string {
+				return "package user\n\nimport \"example.com/invariant/dep\"\n\n// Use stops first.\nfunc Use() {\n\tdep.Stop()\n\tprintln(" +
+					itoa(edit) +
+					")\n}\n"
 			},
-		} {
+			contract: "version = 1\n[[functions]]\nsymbol = \"example.com/invariant/dep.Stop\"\nnoreturn = true\n",
+		},
+	}
+	// Every rule the partial-load list lifts has a case here, and declares
+	// what the list lifts; the contract case's rule needs neither.
+	registry, err := rulecatalog.NewRegistry()
+	if err != nil {
+		t.Fatal(err)
+	}
+	var tested []string
+	for _, test := range cases {
+		if test.contract != "" {
+			continue
+		}
+		tested = append(tested, test.rule)
+		metadata, _ := registry.Metadata(test.rule)
+		if !metadata.ReadsImportSource && !metadata.RequiresDependencySyntax {
+			t.Errorf("%s reads neither import source nor dependency syntax", test.rule)
+		}
+	}
+	slices.Sort(tested)
+	if want := analysis.PartialRootInvariantRules(); !slices.Equal(tested, want) {
+		t.Errorf("the cases test %q, the partial-load list lifts %q", tested, want)
+	}
+	for _, test := range cases {
 		t.Run(
 			test.rule,
 			func(t *testing.T) {
@@ -107,6 +136,7 @@ func TestPartialRootInvariantRulesReportAsInAFullRun(t *testing.T) {
 					test.user,
 					test.contract,
 					test.depEdit,
+					test.alsoReports,
 				)
 			},
 		)
@@ -125,7 +155,7 @@ func assertPartialInvariance(
 	t *testing.T,
 	rule, dep string,
 	user func(int) string,
-	contract, depEdit string,
+	contract, depEdit, alsoReports string,
 ) {
 	t.Helper()
 	root := t.TempDir()
@@ -231,14 +261,14 @@ func assertPartialInvariance(
 	}
 	run(true)
 	write("user/user.go", user(2))
-	reported := assertPartialMatchesFull(t, rule, root, run, true)
+	reported := assertPartialMatchesFull(t, rule, alsoReports, root, run, true)
 	if depEdit == "" {
 		return
 	}
 	// The directive edit leaves dep's types as they were, so only a key
 	// that covers dep's source makes user miss.
 	write("dep/dep.go", depEdit)
-	if again := assertPartialMatchesFull(t, rule, root, run, false); again == reported {
+	if again := assertPartialMatchesFull(t, rule, "", root, run, false); again == reported {
 		t.Fatalf(
 			"user still reports %d %s findings after dep's directive edit",
 			again,
@@ -249,10 +279,11 @@ func assertPartialInvariance(
 
 // assertPartialMatchesFull runs the edited module with partial roots and
 // without a cache, requires the partial run to match the full run, and to
-// load less when loadsLess is set, and returns the full run's findings of the rule.
+// load less when loadsLess is set, and returns the full run's findings of
+// the rule; the full run must also report alsoReports, when set.
 func assertPartialMatchesFull(
 	t *testing.T,
-	rule, root string,
+	rule, alsoReports, root string,
 	run func(bool) (analysis.PackageResult, analysis.StatisticsSnapshot),
 	loadsLess bool,
 ) int {
@@ -266,16 +297,23 @@ func assertPartialMatchesFull(
 			fullStatistics.Files,
 		)
 	}
-	reported := 0
-	for _, file := range full.Files {
-		for _, diagnostic := range file.Diagnostics {
-			if diagnostic.RuleID == rule {
-				reported++
+	count := func(id string) int {
+		reported := 0
+		for _, file := range full.Files {
+			for _, diagnostic := range file.Diagnostics {
+				if diagnostic.RuleID == id {
+					reported++
+				}
 			}
 		}
+		return reported
 	}
+	reported := count(rule)
 	if reported == 0 {
 		t.Fatalf("the fixture's user reports no %s finding", rule)
+	}
+	if alsoReports != "" && count(alsoReports) == 0 {
+		t.Fatalf("the fixture's user reports no %s finding", alsoReports)
 	}
 	if !reflect.DeepEqual(partial.Files, full.Files) ||
 		!reflect.DeepEqual(partial.LoadDiagnostics, full.LoadDiagnostics) ||

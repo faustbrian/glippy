@@ -897,9 +897,11 @@ func (c *packageRunCache) rejectedGroups(rejected []rejectedRootEntry) ([]packag
 // partialRootInvariant names the rules that read their imports' source or
 // dependency syntax and still report the same in a partial load: with
 // dependency syntax the unchanged roots load as dependencies with their
-// syntax, and each rule's root-set invariance is tested in
-// internal/rulecatalog/partial_invariance_test.go. Any other such rule
-// loads every root.
+// syntax, and ImportSources reads the same listed files whether an import
+// is a root or not, while each root's key covers its imports' source text.
+// Each rule's root-set invariance is tested in
+// internal/rulecatalog/partial_invariance_test.go, which also checks this
+// list against its cases. Any other such rule loads every root.
 var partialRootInvariant = map[string]bool{
 	"callee-drops-context": true,
 	"deprecated-identifier-use": true,
@@ -996,6 +998,11 @@ func (c *packageRunCache) partialPatterns(
 	}
 	slices.Sort(patterns)
 	return slices.Compact(patterns), true
+}
+
+// PartialRootInvariantRules returns the rules partialRootInvariant names.
+func PartialRootInvariantRules() []string {
+	return slices.Sorted(maps.Keys(partialRootInvariant))
 }
 
 // PartialRootInvariant reports whether a rule that reads its imports'
