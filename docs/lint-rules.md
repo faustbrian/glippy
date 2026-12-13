@@ -19038,11 +19038,22 @@ None.
   the goto can rerun a reset the search does not follow and the pointer can reset it under another
   name. When a goto jumps back to a label after the loop and the span from the label to the goto
   holds the digest, the whole span is searched for resets, because the goto can run them before the
-  digest runs again. A call that takes the buffer by value, a []byte or buf.Bytes() is not treated
-  as a reset, although it can rewrite or reorder the contents in place through the shared backing
-  array, as slices.Sort(b) does, so such a digest is still reported. A method call on the buffer or
-  on a value that holds it, such as h.rebuild() for the sink h.log, is not treated as a reset. Flows
-  through other functions, fields, channels or later copies are not followed.
+  digest runs again. A sort in place of the sink, or of a slice that shares its backing array, after
+  the loop ends the search: slices.Sort, SortFunc or SortStableFunc, also with explicit type
+  arguments, or sort.Slice, SliceStable, Sort, Stable, Strings, Ints or Float64s, applied to the
+  sink, a slice of it, buf.Bytes(), a conversion of one, such as byteOrder(b), sort.Reverse of one,
+  or a variable assigned one after the loop. A sort of only part of the buffer ends the search too,
+  although the rest keeps the iteration order. A sort of a copy, such as slices.Clone(b), is not a
+  reset, and a sort in the loop body is not followed. A variable assigned a view before the loop
+  counts only where the search passes its assignment before the sort, as it does when it searches
+  the whole body of an enclosing loop or a deferred function literal; elsewhere a sort of it is not
+  followed and the digest is still reported. Any other call that takes the buffer by value, a []byte
+  or buf.Bytes() is not treated as a reset, although it can rewrite the contents in place through
+  the shared backing array, so such a digest is still reported. A method with a pointer receiver on
+  a value that holds the sink, such as h.rebuild() for the sink h.log, takes the address of that
+  value, so a function that calls one anywhere is not reported, as for &h; a method with a value
+  receiver, and a method of the sink itself other than Reset or Truncate(0), are not treated as a
+  reset. Flows through other functions, fields, channels or later copies are not followed.
 - A map range is a range over a value whose type is a map, or over maps.All, maps.Keys or
   maps.Values of one. A range over a type parameter whose type set holds only maps is not
   recognized.
@@ -24549,13 +24560,19 @@ None.
 - Only struct tags count as evidence that a value is stored or sent: values passed to database/sql,
   encoders or caches directly, and untagged fields of encoded structs, are not seen.
 - The field's type counts after removing pointers, slices, arrays and map values. Map keys count
-  only under a json tag, where encoding/json writes an integer key as its number; a key type with
-  MarshalText, AppendText, MarshalJSON or MarshalJSONTo on the type or its pointer is not reported,
-  because encoding/json/v2 writes it as text. The v1 API ignores MarshalJSON, MarshalJSONTo and a
-  pointer MarshalText or AppendText on keys, and in a build with GOEXPERIMENT=nojsonv2 also
-  AppendText on keys, and still writes those as numbers, which is a missed case. Keys under the
-  other tags, whose encoders treat them differently, and types nested inside other named types are
-  not followed.
+  only under a json tag, where encoding/json writes an integer key as its number unless a method
+  writes it as text. When the field's package passes encoding/json's Marshal, MarshalIndent or
+  Encoder.Encode a value whose static type reaches the field, through pointers, slices, arrays, map
+  values and the struct fields v1 writes under its embedding and duplicate-name rules, a key type is
+  not reported only when it has MarshalText on the value, or AppendText on the value in a build
+  whose v1 API is built on v2; the v1 API ignores pointer methods, MarshalJSON and MarshalJSONTo on
+  keys, and its legacy encoder in a build with GOEXPERIMENT=nojsonv2 also ignores AppendText. For
+  any other field a key type with MarshalText, AppendText, MarshalJSON or MarshalJSONTo on the type
+  or its pointer is not reported, because encoding/json/v2 writes it as text. A struct the v1 API
+  writes from another package, through an interface value such as an any parameter, or through a
+  type with a json method, including one promoted from an embedded field, is therefore a missed
+  case, as is a key in an embedded field. Keys under the other tags, whose encoders treat them
+  differently, and types nested inside other named types are not followed.
 - The enum type must be declared in the field's own module, and its declaring package must be in the
   load with its syntax; enums from other modules are not checked.
 - A type is an iota enum when at least two of its constants are declared in its own package and at
@@ -24568,7 +24585,10 @@ None.
   field as its number, and the legacy v1 encoder in a build with GOEXPERIMENT=nojsonv2 ignores
   AppendText and MarshalJSONTo; both are missed cases.
 - A tag whose value for the key is exactly "-" excludes the field from that encoder and is not
-  reported; "-," names the field "-" and is reported. Test files are not checked.
+  reported; "-," names the field "-" and is reported. An unexported field that is not embedded is
+  not reported, because the standard library and the common encoders do not write it; one written by
+  a tool that does, such as tinylib/msgp with -unexported, is a missed case. Test files are not
+  checked.
 - No fix is offered: whether to freeze the current numbers or switch to names depends on what is
   already stored.
 

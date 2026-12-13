@@ -25,6 +25,9 @@ type httpBodyDefinition struct {
 type httpBodyAnalysis struct {
 	ctx context.Context
 	definitions map[*types.Func]*httpBodyDefinition
+	// variants holds the definitions of build-variant files, which no
+	// caller reads; only a target matrix's variant facts build them.
+	variants map[*types.Func]*httpBodyDefinition
 	effects *nativeEffectFacts
 	noReturns *noReturnAnalysis
 }
@@ -38,6 +41,7 @@ func newHTTPBodyAnalysis(
 	analysis := &httpBodyAnalysis{
 		ctx: ctx,
 		definitions: make(map[*types.Func]*httpBodyDefinition),
+		variants: make(map[*types.Func]*httpBodyDefinition),
 		effects: effects,
 		noReturns: noReturns,
 	}
@@ -46,8 +50,9 @@ func newHTTPBodyAnalysis(
 			continue
 		}
 		for _, file := range pkg.Syntax {
+			definitions := analysis.definitions
 			if !sourceIsBuildInvariant(pkg, file) {
-				continue
+				definitions = analysis.variants
 			}
 			for _, declaration := range file.Decls {
 				function, ok := declaration.(*ast.FuncDecl)
@@ -56,7 +61,7 @@ func newHTTPBodyAnalysis(
 				}
 				if object, _ := pkg.TypesInfo.Defs[function.Name].(*types.Func);
 					object != nil {
-					analysis.definitions[object] = &httpBodyDefinition{
+					definitions[object] = &httpBodyDefinition{
 						declaration: function,
 						info: pkg.TypesInfo,
 						summaries: make(map[int]rules.HTTPBodyEffect),
