@@ -376,3 +376,440 @@ func fake(ctx context.Context) error {
 		}
 	}
 }
+
+const droppedContextCancellationAliasInput = `package sample
+
+import (
+	"context"
+	"errors"
+	"iter"
+	"net/http"
+	"time"
+)
+
+var ErrStopped = errors.New("stopped")
+
+type key struct{}
+
+var current context.Context
+
+type service struct{ lifetime context.Context }
+
+func aliases(ctx context.Context, jobs <-chan int) error {
+	c := ctx
+	if c.Err() != nil {
+		return errors.New("alias")
+	}
+	first := ctx
+	second := first
+	select {
+	case <-second.Done():
+		return errors.New("chain")
+	case <-jobs:
+	}
+	var declared = ctx
+	if declared.Err() != nil {
+		return errors.New("declared")
+	}
+	derived, cancel := context.WithCancel(ctx)
+	defer cancel()
+	copied := derived
+	if copied.Err() != nil {
+		return errors.New("alias of derived")
+	}
+	valued := context.WithValue(c, key{}, 1)
+	if valued.Err() != nil {
+		return errors.New("derived from alias")
+	}
+	if errors.Is(c.Err(), context.Canceled) {
+		return errors.New("alias canceled")
+	}
+	return nil
+}
+
+func requestAlias(response http.ResponseWriter, request *http.Request) error {
+	ctx := request.Context()
+	if ctx.Err() != nil {
+		return errors.New("request alias")
+	}
+	return nil
+}
+
+func valueReassigned(ctx context.Context) error {
+	ctx = context.WithValue(ctx, key{}, 1)
+	ctx, cancel := context.WithCancel(ctx)
+	defer cancel()
+	if ctx.Err() != nil {
+		return errors.New("reassigned with value")
+	}
+	return nil
+}
+
+func closureParameter() func(context.Context) error {
+	return func(inner context.Context) error {
+		c := inner
+		if c.Err() != nil {
+			return errors.New("closure alias")
+		}
+		return nil
+	}
+}
+
+func beginStage(ctx context.Context, name string) (context.Context, int) {
+	return ctx, len(name)
+}
+
+func stagedHandler() func(context.Context) (int, error) {
+	return func(ctx context.Context) (int, error) {
+		if ctx.Err() != nil {
+			return 0, errors.New("rejected before stage")
+		}
+		ctx, stage := beginStage(ctx, "x")
+		_ = ctx
+		return stage, nil
+	}
+}
+
+func budgetWithParent(ctx context.Context) error {
+	budget, stop := context.WithTimeout(ctx, time.Second)
+	defer stop()
+	if budget.Err() != nil && ctx.Err() != nil {
+		return errors.New("parent done")
+	}
+	return nil
+}
+
+func (s *service) aliasNearMisses(ctx context.Context, other context.Context) error {
+	reassigned := ctx
+	reassigned = other
+	if reassigned.Err() != nil {
+		return ErrStopped
+	}
+	lifetime := s.lifetime
+	if lifetime.Err() != nil {
+		return ErrStopped
+	}
+	background := context.Background()
+	if background.Err() != nil {
+		return ErrStopped
+	}
+	detached := context.WithoutCancel(ctx)
+	if detached.Err() != nil {
+		return ErrStopped
+	}
+	budget, stop := context.WithTimeout(ctx, time.Second)
+	defer stop()
+	budgetAlias := budget
+	if budgetAlias.Err() != nil {
+		return ErrStopped
+	}
+	caused, stopCause := context.WithTimeoutCause(ctx, time.Second, ErrStopped)
+	defer stopCause()
+	if caused.Err() != nil {
+		return ErrStopped
+	}
+	pointed := ctx
+	pointer := &pointed
+	_ = pointer
+	if pointed.Err() != nil {
+		return ErrStopped
+	}
+	var late context.Context
+	func() { late = ctx }()
+	if late.Err() != nil {
+		return ErrStopped
+	}
+	captured := ctx
+	check := func() error {
+		if captured.Err() != nil {
+			return ErrStopped
+		}
+		inner := ctx
+		if inner.Err() != nil {
+			return ErrStopped
+		}
+		return nil
+	}
+	return check()
+}
+
+func (s *service) parameterReassigned(ctx context.Context) error {
+	ctx = s.lifetime
+	if ctx.Err() != nil {
+		return ErrStopped
+	}
+	return nil
+}
+
+func defaulted(ctx context.Context) error {
+	if ctx == nil {
+		ctx = context.Background()
+	}
+	if ctx.Err() != nil {
+		return ErrStopped
+	}
+	return nil
+}
+
+func budgetReassigned(ctx context.Context) error {
+	ctx, cancel := context.WithTimeout(ctx, time.Second)
+	defer cancel()
+	if ctx.Err() != nil {
+		return ErrStopped
+	}
+	return nil
+}
+
+func valueOfAlias(ctx context.Context) error {
+	c := ctx
+	ctx = context.WithValue(c, key{}, 1)
+	if ctx.Err() != nil {
+		return errors.New("value of alias")
+	}
+	return nil
+}
+
+func cycle(ctx context.Context, count int) error {
+	for range count {
+		c := ctx
+		ctx = context.WithValue(c, key{}, 1)
+		if ctx.Err() != nil {
+			return ErrStopped
+		}
+	}
+	return nil
+}
+
+func stagedRange(ctx context.Context, stages []string) error {
+	for _, name := range stages {
+		if ctx.Err() != nil {
+			return ErrStopped
+		}
+		ctx, _ = beginStage(ctx, name)
+	}
+	return nil
+}
+
+func stagedFor(ctx context.Context, count int) error {
+	for index := 0; index < count; index++ {
+		if ctx.Err() != nil {
+			return ErrStopped
+		}
+		ctx, _ = beginStage(ctx, "x")
+	}
+	return nil
+}
+
+func stagedGoto(ctx context.Context) error {
+retry:
+	if ctx.Err() != nil {
+		return ErrStopped
+	}
+	ctx, _ = beginStage(ctx, "x")
+	goto retry
+}
+
+func (s *service) capturedOnce() func(context.Context) error {
+	active := s.lifetime
+	return func(inner context.Context) error {
+		if active.Err() != nil {
+			return ErrStopped
+		}
+		active = inner
+		return nil
+	}
+}
+
+func packageLevel(ctx context.Context) error {
+	if current.Err() != nil {
+		return ErrStopped
+	}
+	current = ctx
+	return nil
+}
+
+func budgetLive(ctx context.Context, call func(context.Context) error) error {
+	ctx, cancel := context.WithTimeout(ctx, time.Second)
+	defer cancel()
+	err := call(ctx)
+	if errors.Is(err, context.DeadlineExceeded) && ctx.Err() == nil {
+		return ErrStopped
+	}
+	return nil
+}
+
+func defaultedLive(ctx context.Context, call func(context.Context) error) error {
+	if ctx == nil {
+		ctx = context.Background()
+	}
+	if err := call(ctx); errors.Is(err, context.Canceled) && nil == ctx.Err() {
+		return ErrStopped
+	}
+	return nil
+}
+
+func labeledContinue(ctx context.Context, rows [][]int) error {
+outer:
+	for _, row := range rows {
+		for range row {
+			if ctx.Err() != nil {
+				return ErrStopped
+			}
+			continue outer
+		}
+		ctx, _ = beginStage(ctx, "x")
+	}
+	return nil
+}
+
+func rangeOverFunc(ctx context.Context, stages iter.Seq[string]) error {
+	for name := range stages {
+		if ctx.Err() != nil {
+			return ErrStopped
+		}
+		ctx, _ = beginStage(ctx, name)
+	}
+	return nil
+}
+
+func deferredReassignment(ctx context.Context) error {
+	defer func() { ctx, _ = beginStage(ctx, "x") }()
+	if ctx.Err() != nil {
+		return ErrStopped
+	}
+	return nil
+}
+
+type holder struct{ lifetime context.Context }
+
+func (h holder) Context() context.Context { return h.lifetime }
+
+func fromHolder(h holder) error {
+	c := h.Context()
+	if c.Err() != nil {
+		return ErrStopped
+	}
+	return nil
+}
+
+func (s *service) requestOverwritten(response http.ResponseWriter, request *http.Request) error {
+	*request = *request.WithContext(s.lifetime)
+	if request.Context().Err() != nil {
+		return ErrStopped
+	}
+	return nil
+}
+
+type exchange struct{ Request *http.Request }
+
+func (s *service) requestFieldWritten(response http.ResponseWriter, request *http.Request) error {
+	held := exchange{Request: request}
+	held.Request = request.WithContext(s.lifetime)
+	if request.Context().Err() != nil {
+		return ErrStopped
+	}
+	return nil
+}
+
+type embedded struct{ *http.Request }
+
+type wrapped struct{ embedded }
+
+func (s *service) embeddedRequest(call wrapped) error {
+	call.embedded = embedded{call.WithContext(s.lifetime)}
+	if call.Context().Err() != nil {
+		return ErrStopped
+	}
+	return nil
+}
+
+func (s *service) requestReassigned(response http.ResponseWriter, request *http.Request) error {
+	request = request.WithContext(s.lifetime)
+	if request.Context().Err() != nil {
+		return ErrStopped
+	}
+	return nil
+}
+
+func otherOperands(call func() error, value error) error {
+	err := call()
+	if errors.Is(err, context.Canceled) && value == nil && call() == nil {
+		return errors.New("other operands")
+	}
+	return nil
+}
+
+type incoming = *http.Request
+
+type plainRequest = http.Request
+
+func aliasedRequest(response http.ResponseWriter, request incoming) error {
+	if request.Context().Err() != nil {
+		return errors.New("aliased request")
+	}
+	return nil
+}
+
+func (s *service) aliasOverwritten(response http.ResponseWriter, request *http.Request) error {
+	held := (*plainRequest)(request)
+	*held = *request.WithContext(s.lifetime)
+	if request.Context().Err() != nil {
+		return ErrStopped
+	}
+	return nil
+}
+
+func rangedInto(response http.ResponseWriter, request *http.Request, replacements []http.Request) error {
+	for _, *request = range replacements {
+	}
+	if request.Context().Err() != nil {
+		return ErrStopped
+	}
+	return nil
+}
+`
+
+func TestDroppedContextCancellationFollowsAliasesOfTheOperationContext(t *testing.T) {
+	t.Parallel()
+
+	result := runOnePedanticRule(
+		t,
+		"dropped-context-cancellation",
+		droppedContextCancellationAliasInput,
+	)
+	want := []string{
+		`errors.New("alias")`,
+		`errors.New("chain")`,
+		`errors.New("declared")`,
+		`errors.New("alias of derived")`,
+		`errors.New("derived from alias")`,
+		`errors.New("alias canceled")`,
+		`errors.New("request alias")`,
+		`errors.New("reassigned with value")`,
+		`errors.New("closure alias")`,
+		`errors.New("rejected before stage")`,
+		`errors.New("parent done")`,
+		`errors.New("value of alias")`,
+		`errors.New("other operands")`,
+		`errors.New("aliased request")`,
+	}
+	diagnostics := result.Files[0].Diagnostics
+	reported := make([]string, len(diagnostics))
+	for index, diagnostic := range diagnostics {
+		reported[index] = droppedContextCancellationAliasInput[diagnostic.
+			Range.
+			Start:diagnostic.Range.End]
+	}
+	if len(reported) != len(want) {
+		t.Fatalf("dropped-context-cancellation reported %q, want %q", reported, want)
+	}
+	for index := range want {
+		if reported[index] != want[index] {
+			t.Fatalf(
+				"dropped-context-cancellation reported %q, want %q",
+				reported,
+				want,
+			)
+		}
+	}
+}
