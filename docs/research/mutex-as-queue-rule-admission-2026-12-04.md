@@ -213,3 +213,9 @@ modules reported no finding before this change and one after: a bounded
 observer in go-sequencer whose delivery goroutine pops a slice under a
 mutex after an early-unlock emptiness check, the batcher shape the
 source-order version missed.
+
+A variable reassigned while it holds the mutex, as in `q = q.next`
+under `q.mu`, still counts as holding it through that variable, so a
+drain after the reassignment can be reported for a value whose mutex is
+not held. Tracking that would need the walker to forget a root on
+assignment; the shape is rare in queue code and is left documented.
