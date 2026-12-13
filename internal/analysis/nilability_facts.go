@@ -59,7 +59,7 @@ func addNilabilityFacts(
 					DependencyGlobal: facts.DependencyGlobalState,
 					DeclaredField: facts.NilabilityField,
 					BuildVariant: facts.BuildVariant,
-					BuildVariantGlobal: facts.BuildVariantGlobal,
+					BuildVariantFile: facts.BuildVariantFile,
 				},
 			)
 			if err := facts.addPackageNilability(solved); err != nil {
@@ -535,7 +535,7 @@ func (f *nativeEffectFacts) noteBuildVariants(packages_ []*packages.Package) {
 	for function, use := range buildVariantUses(packages_) {
 		f.buildVariants[function] = max(f.buildVariants[function], use)
 	}
-	maps.Copy(f.buildVariantGlobals, buildVariantGlobals(packages_))
+	maps.Copy(f.buildVariantFiles, buildVariantFiles(packages_))
 }
 
 // BuildVariant implements rules.EffectFacts: whether function is defined
@@ -549,9 +549,9 @@ func (f *nativeEffectFacts) BuildVariant(function *types.Func) (variant bool, wi
 	return use != buildInvariant, use == variantWithheld
 }
 
-// BuildVariantGlobal implements rules.EffectFacts: whether a package
-// variable is declared in a build-variant or cgo file, so its state is
-// Unknown to its readers and is not exported (DEVELOP-7462).
-func (f *nativeEffectFacts) BuildVariantGlobal(variable *types.Var) bool {
-	return f != nil && f.buildVariantGlobals[variable]
+// BuildVariantFile implements rules.EffectFacts: whether a file is a
+// build-variant or cgo file, whose package variables keep only a non-nil
+// state (DEVELOP-7462).
+func (f *nativeEffectFacts) BuildVariantFile(file *token.File) bool {
+	return f != nil && f.buildVariantFiles[file]
 }

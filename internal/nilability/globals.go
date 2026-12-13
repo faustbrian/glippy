@@ -271,14 +271,18 @@ func (p *Package) solveGlobals() {
 				isFunction ||
 					global.Pkg != p.pkg ||
 					uses.escaped ||
-					!nilCapable(element) ||
-					p.variantGlobal(global, uses.stores) {
+					!nilCapable(element) {
 				// A function variable is left Unknown, as NilAway leaves
 				// function values: a hook such as `var now func() time.Time`
 				// is often set by a test or another package.
 				continue
 			}
-			if state, known := p.globalState(uses.stores, initialized[global]); known {
+			// A build variant's nil may be another target's non-nil, but
+			// this target's non-nil only ever suppresses reports.
+			if state, known := p.globalState(uses.stores, initialized[global]);
+				known &&
+					(state.State == NonNil ||
+						!p.variantGlobal(global, uses.stores)) {
 				next[global] = state
 			}
 		}
@@ -364,9 +368,9 @@ func (p *Package) solveGlobalElements() map[*ssa.Global]Value {
 }
 
 // variantGlobal reports whether a package variable's state may differ on
-// another target, so it is left Unknown: it is declared in a
-// build-variant or cgo file, or a function defined in one stores into it,
-// such as a Windows-only Reset or init (DEVELOP-7462).
+// another target, so it keeps only a non-nil state: it is declared in a
+// build-variant or cgo file, or code in one stores into it, such as a
+// Windows-only Reset or init (DEVELOP-7462).
 func (p *Package) variantGlobal(global *ssa.Global, stores []*ssa.Store) bool {
 	if p.variantDeclared(global) {
 		return true
@@ -382,24 +386,22 @@ func (p *Package) variantGlobal(global *ssa.Global, stores []*ssa.Store) bool {
 // variantDeclared reports whether a package variable is declared in a
 // build-variant or cgo file.
 func (p *Package) variantDeclared(global *ssa.Global) bool {
-	variable, _ := global.Object().(*types.Var)
-	return p.config.BuildVariantGlobal != nil && p.config.BuildVariantGlobal(variable)
+	return p.variantPosition(global.Pos())
 }
 
-// variantFunction reports whether a function, or the declared function
-// enclosing a closure, is defined in a build-variant or cgo file. The
-// package initializer has no declaration and is not. The package lists
-// a generic function's body, never its instances.
+// variantFunction reports whether a function is written in a
+// build-variant or cgo file, which places a function literal by its own
+// position, also one in a variable initializer that the package
+// initializer runs. The package initializer itself has no position.
 func (p *Package) variantFunction(function *ssa.Function) bool {
-	for function.Parent() != nil {
-		function = function.Parent()
-	}
-	object, _ := function.Object().(*types.Func)
-	if object == nil {
-		return false
-	}
-	variant, _ := p.variant(object)
-	return variant
+	return p.variantPosition(function.Pos())
+}
+
+// variantPosition reports whether a position lies in a build-variant or
+// cgo file.
+func (p *Package) variantPosition(position token.Pos) bool {
+	return p.config.BuildVariantFile != nil &&
+		p.config.BuildVariantFile(p.pkg.Prog.Fset.File(position))
 }
 
 // importedElements returns a stored value as the elements of a package

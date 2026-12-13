@@ -313,8 +313,9 @@ func checkNilabilityVariants(
 
 // TestNilabilityFactsSkipBuildVariantGlobals covers package variables
 // whose state comes from a variant file, read in shared code: one stored
-// into by a variant function or init, and one declared in a variant file,
-// record no state, while an unconstrained helper keeps every state.
+// into by a variant function, and one declared in a variant file, record
+// only a non-nil state, as a variant init's or initializer's non-nil
+// store gives, while an unconstrained helper keeps every state.
 func TestNilabilityFactsSkipBuildVariantGlobals(t *testing.T) {
 	t.Parallel()
 
@@ -323,7 +324,8 @@ func TestNilabilityFactsSkipBuildVariantGlobals(t *testing.T) {
 		"package fixture\nvar Default *int\nvar Conn *int\n" +
 			"func Read() int { return *Default + *Conn + *Declared }\n",
 		"",
-		"func Reset() { Default = nil }\nfunc init() { Conn = new(int) }\nvar Declared *int\n",
+		"func Reset() { Default = nil }\nfunc init() { Conn = new(int) }\nvar Declared *int\n" +
+			"var Fixed = new(int)\n",
 		checkNilabilityVariantGlobals,
 	)
 }
@@ -337,18 +339,22 @@ func checkNilabilityVariantGlobals(
 	variable := func(name string) *types.Var {
 		return package_.Types.Scope().Lookup(name).(*types.Var)
 	}
+	file := func(name string) *token.File {
+		return package_.Fset.File(variable(name).Pos())
+	}
 	noted := newNativeEffectFacts()
 	noted.noteBuildVariants([]*packages.Package{nil, {}, package_})
 	checkBuildVariantProbes(
 		t,
 		map[string][2]bool{
 			"Declared variant": {
-				noted.BuildVariantGlobal(variable("Declared")),
+				noted.BuildVariantFile(file("Declared")),
 				fixture.variant,
 			},
-			"Default variant": {noted.BuildVariantGlobal(variable("Default")), false},
+			"Default variant": {noted.BuildVariantFile(file("Default")), false},
+			"no file variant": {noted.BuildVariantFile(nil), false},
 			"nil facts variant": {
-				(*nativeEffectFacts)(nil).BuildVariantGlobal(nil),
+				(*nativeEffectFacts)(nil).BuildVariantFile(nil),
 				false,
 			},
 		},
@@ -368,15 +374,16 @@ func checkNilabilityVariantGlobals(
 			"Default": nilability.MayNil,
 			"Conn": nilability.NonNil,
 			"Declared": nilability.MayNil,
+			"Fixed": nilability.NonNil,
 		} {
-		if fixture.variant {
+		if fixture.variant && want == nilability.MayNil {
 			want = nilability.Unknown
 		}
 		if got, _ := clone.DependencyGlobalState(variable(name)); got != want {
 			t.Errorf("%s = %s, want %s", name, got, want)
 		}
 	}
-	if got := clone.BuildVariantGlobal(variable("Declared")); got != fixture.variant {
+	if got := clone.BuildVariantFile(file("Declared")); got != fixture.variant {
 		t.Errorf("cloned Declared variant = %t, want %t", got, fixture.variant)
 	}
 }

@@ -354,23 +354,39 @@ value off as well as when it closes it, since a managed result only
 hides `resource-not-closed` reports. The active schema becomes 37 and
 the cache component `native-effects-v37`.
 
+The 2026-12-13 new-command refinement advances the active schema to 38
+and the cache component to `native-effects-v38`. A new fact records
+each function whose one unnamed `*exec.Cmd` result every return
+statement builds with `exec.Command` or `exec.CommandContext` and
+hands back unchanged, so `exec-start-not-waited` and
+`exec-output-after-redirect` follow such a helper in another package.
+It is kept only when every package variant proves it, and a function
+defined in a build-constrained, GOOS/GOARCH-suffixed or cgo file
+exports none. `exec-output-after-redirect` moves from the types tier
+to the control-flow tier to read it, and both rules now require
+effect facts. The fact takes no part in a target matrix's variant
+facts, so a helper in a build-variant file stays unfollowed.
+
 On 2026-12-13 the build-variant guard covers package variable states
 too. A package variable declared in a build-constrained,
-GOOS/GOARCH-suffixed or cgo file, or stored into by a function defined
-in one, including its init functions and the function literals it
-encloses, is Unknown to every reader in its package and exports no
-state, because another target may declare or set it differently. So a
-shared `var Default *T` whose only nil store is a `Reset` in
-`reset_windows.go` no longer reports its shared readers on every
-target, and a sentinel declared in a variant file, or set by a variant
-`init`, is no longer non-nil to importers. The elements of a
-collection variable declared in a variant file, or written by a
-variant function, are Unknown as well. The classification is the one
-the function facts use; a variable keeps its state otherwise. Unknown
-reads as no state and reports nothing itself, so the guard mostly
-removes reports; it can add one only where a lost non-nil proof had
-suppressed a report, and the engine tests found no such path. The
-active schema becomes 40 and the cache component `native-effects-v40`.
+GOOS/GOARCH-suffixed or cgo file, or stored into by code written in
+one, keeps only a non-nil state, for readers in its package and in what
+it exports, because another target may declare or set it differently.
+Code is placed by its own position, so a variant file's functions, init
+functions and function literals count, including a literal in a
+variable initializer that the package initializer runs. A may-nil or
+nil-with-error state becomes Unknown: a shared `var Default *T` whose
+only nil store is a `Reset` in `reset_windows.go` no longer reports its
+shared readers on every target. A non-nil state stays, because it only
+ever suppresses reports and the nil-beside-a-failing-guard proof needs
+it: a sentinel declared in a variant file, or set by a variant `init`,
+still covers a value left nil beside it. The elements of a collection
+variable declared in a variant file are Unknown, and a variant file's
+writes into any collection variable's elements are left out. The
+classification is the one the function facts use, and a variable keeps
+its state otherwise. Unknown reads as no state, so the guard only
+removes reports. The active schema becomes 40 and the cache component
+`native-effects-v40`.
 
 ## Alternatives
 

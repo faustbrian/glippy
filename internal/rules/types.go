@@ -1128,6 +1128,7 @@ type EffectFacts interface {
 	ReturnAliasesArgument(*types.Func, int, int) bool
 	CleanupManagedResult(*types.Func, int) bool
 	OwnedHTTPResponseResult(*types.Func, int) bool
+	NewExecCommandResult(*types.Func) bool
 	HTTPBodyEffect(*types.Func, int) HTTPBodyEffect
 	Pure(*types.Func) bool
 	Typedness(*types.Func) (TypednessSummary, bool)
@@ -1137,9 +1138,9 @@ type EffectFacts interface {
 	// build-variant or cgo file, and whether its nilability summary is
 	// withheld from its callers.
 	BuildVariant(*types.Func) (variant bool, withheld bool)
-	// BuildVariantGlobal reports whether a package variable is declared
-	// in a build-variant or cgo file, so its nilability state is Unknown.
-	BuildVariantGlobal(*types.Var) bool
+	// BuildVariantFile reports whether a file is a build-variant or cgo
+	// file, whose package variables keep only a non-nil nilability state.
+	BuildVariantFile(*token.File) bool
 }
 
 // SSAContext binds one source function or package initializer to its shared SSA
@@ -1243,7 +1244,7 @@ func (n *NilabilityPackages) Package(pkg *ssa.Package) *nilability.Package {
 			config.DeclaredField = fields.NilabilityField
 		}
 		config.BuildVariant = n.effects.BuildVariant
-		config.BuildVariantGlobal = n.effects.BuildVariantGlobal
+		config.BuildVariantFile = n.effects.BuildVariantFile
 	}
 	solved := nilability.NewPackage(pkg, config)
 	n.packages[pkg] = solved

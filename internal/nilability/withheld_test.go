@@ -1,12 +1,17 @@
 package nilability
 
 import (
+	"go/ast"
+	"go/importer"
+	"go/parser"
+	"go/token"
 	"go/types"
 	"maps"
 	"slices"
 	"testing"
 
 	"golang.org/x/tools/go/ssa"
+	"golang.org/x/tools/go/ssa/ssautil"
 )
 
 // TestWithheldSummaries covers functions defined in build-variant files:
@@ -112,82 +117,72 @@ func TestSyntheticMethodsAreVariants(t *testing.T) {
 }
 
 // TestWithheldGlobals covers package variables whose state comes from a
-// build variant: one declared in a variant file, or stored into by a
-// function, an init function or a closure defined in one, is Unknown for
-// readers in shared code and in the exported states. The control solve
-// marks nothing, so each read and state is shown to depend on the guard.
+// build variant, read in shared code: one declared in variant.go, or
+// stored into by a function, an init function, a closure, a generic
+// function or a variable initializer's function literal written there,
+// keeps only a non-nil state. The control solve marks no file, so each
+// read and state is shown to depend on the guard.
 func TestWithheldGlobals(t *testing.T) {
-	body := `
+	shared := testPrelude +
+		`
 var Reset *T
-func resetVariant() { Reset = nil }
 var Conn *T
-func init() { Conn = &T{} }
 var Closed *T
-func closeVariant() { func() { Closed = nil }() }
-var Declared *T
-var Unused *T
-var ErrDeclared error = failed{}
 var Kept *T
 var table []*T
-func fill() { table[0] = nil }
-var slots []*T
-func fillSlots() { slots[0] = nil }
 var Generic *T
-func resetGeneric[X any]() { Generic = nil }
-func callGeneric() { resetGeneric[int]() }
+var Literal *T
 var Shared = &T{}
-
 type failed struct{}
 func (failed) Error() string { return "" }
-
 func readReset() int { return Reset.f }
 func readClosed() int { return Closed.f }
 func readDeclared() int { return Declared.f }
 func readTable() int { return table[0].f }
 func readSlots() int { return slots[0].f }
 func readGeneric() int { return Generic.f }
+func readLiteral() int { return Literal.f }
 func readKept() int { return Kept.f }
+func fillSlots() { slots[0] = nil }
+func callGeneric() { resetGeneric[int]() }
 `
-	variants := map[string]bool{
-		"resetVariant": true,
-		"init": true,
-		"closeVariant": true,
-		"fill": true,
-		"resetGeneric": true,
-	}
-	declared := map[string]bool{
-		"Declared": true,
-		"Unused": true,
-		"ErrDeclared": true,
-		"slots": true,
+	variant := `package p
+func resetVariant() { Reset = nil }
+func init() { Conn = &T{} }
+func closeVariant() { func() { Closed = nil }() }
+var Declared *T
+var Unused *T
+var ErrDeclared error = failed{}
+func fill() { table[0] = nil }
+var slots []*T
+func resetGeneric[X any]() { Generic = nil }
+var _ = func() bool { Literal = nil; return true }()
+`
+	readers := []string{
+		"readReset",
+		"readClosed",
+		"readDeclared",
+		"readTable",
+		"readSlots",
+		"readGeneric",
+		"readLiteral",
+		"readKept",
 	}
 	config := Config{
-		BuildVariant: func(function *types.Func) (bool, bool) {
-			return variants[function.Name()], false
-		},
-		BuildVariantGlobal: func(variable *types.Var) bool {
-			return declared[variable.Name()]
+		BuildVariantFile: func(file *token.File) bool {
+			return file != nil && file.Name() == "variant.go"
 		},
 	}
 	for _, test := range
 		[]struct {
 			name string
 			config Config
-			reported map[string]bool
+			reported []string
 			exported map[string]State
-			conn bool
 		}{
 			{
 				name: "control",
-				reported: map[string]bool{
-					"readReset": true,
-					"readClosed": true,
-					"readDeclared": true,
-					"readTable": true,
-					"readSlots": true,
-					"readGeneric": true,
-					"readKept": true,
-				},
+				reported: readers,
 				exported: map[string]State{
 					"Reset": MayNil,
 					"Conn": NonNil,
@@ -198,37 +193,35 @@ func readKept() int { return Kept.f }
 					"Kept": MayNil,
 					"Shared": NonNil,
 					"Generic": MayNil,
+					"Literal": MayNil,
 				},
-				conn: true,
 			},
 			{
 				name: "variant",
 				config: config,
-				reported: map[string]bool{"readKept": true},
-				exported: map[string]State{"Kept": MayNil, "Shared": NonNil},
+				reported: []string{"readKept"},
+				exported: map[string]State{
+					"Conn": NonNil,
+					"ErrDeclared": NonNil,
+					"Kept": MayNil,
+					"Shared": NonNil,
+				},
 			},
 		} {
 		t.Run(
 			test.name,
 			func(t *testing.T) {
-				solved, pkg := solveTest(t, body, test.config)
-				for _, name := range
-					[]string{
-						"readReset",
-						"readClosed",
-						"readDeclared",
-						"readTable",
-						"readSlots",
-						"readGeneric",
-						"readKept",
-					} {
+				pkg := buildTestFiles(t, shared, variant)
+				solved := NewPackage(pkg, test.config)
+				for _, name := range readers {
 					sinks := Analyze(pkg.Func(name), solved).Sinks()
-					if (len(sinks) != 0) != test.reported[name] {
+					want := slices.Contains(test.reported, name)
+					if (len(sinks) != 0) != want {
 						t.Errorf(
 							"%s: %v, want reported %t",
 							name,
 							sinkLabels(sinks),
-							test.reported[name],
+							want,
 						)
 					}
 				}
@@ -239,11 +232,38 @@ func readKept() int { return Kept.f }
 				if !maps.Equal(exported, test.exported) {
 					t.Errorf("exported = %v, want %v", exported, test.exported)
 				}
-				if _, known := solved.GlobalState(pkg.Var("Conn"));
-					known != test.conn {
-					t.Errorf("Conn known = %t, want %t", known, test.conn)
-				}
 			},
 		)
 	}
+}
+
+// buildTestFiles type-checks and builds one package from p.go and
+// variant.go.
+func buildTestFiles(t *testing.T, shared, variant string) *ssa.Package {
+	t.Helper()
+	fileSet := token.NewFileSet()
+	files := make([]*ast.File, 0, 2)
+	for _, source := range [][2]string{{"p.go", shared}, {"variant.go", variant}} {
+		file, err := parser.ParseFile(
+			fileSet,
+			source[0],
+			source[1],
+			parser.SkipObjectResolution,
+		)
+		if err != nil {
+			t.Fatal(err)
+		}
+		files = append(files, file)
+	}
+	pkg, _, err := ssautil.BuildPackage(
+		&types.Config{Importer: importer.Default()},
+		fileSet,
+		types.NewPackage("example.com/p", "p"),
+		files,
+		ssa.SanityCheckFunctions,
+	)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return pkg
 }

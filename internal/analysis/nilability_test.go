@@ -901,9 +901,12 @@ func TestRunSSAWithholdsBuildVariantFacts(t *testing.T) {
 
 // TestRunSSAWithholdsBuildVariantGlobals loads, for windows, dep as a
 // root and dep only as an import. A dep variable whose only nil store is
-// in dep_windows.go, or which that file declares, reads as Unknown in
-// dep's shared code and in the importer, while an unconstrained one keeps
-// its state (DEVELOP-7462).
+// in dep_windows.go, in a function or a variable initializer's function
+// literal, or which that file declares, reads as Unknown in dep's shared
+// code and in the importer, while an unconstrained one keeps its state. A
+// sentinel dep_windows.go declares keeps its non-nil state, so a check of
+// the error it is assigned to still covers a value left nil beside it
+// (DEVELOP-7462).
 func TestRunSSAWithholdsBuildVariantGlobals(t *testing.T) {
 	t.Parallel()
 
@@ -914,10 +917,21 @@ func TestRunSSAWithholdsBuildVariantGlobals(t *testing.T) {
 			"dep/dep.go": "package dep\n\ntype T struct{ F int }\n\nvar Default *T\n\nvar Kept *T\n\n" +
 				"func ReadDefault() int { return Default.F }\n\n" +
 				"func ReadDeclared() int { return Declared.F }\n\n" +
-				"func ReadKept() int { return Kept.F }\n",
-			"dep/dep_windows.go": "package dep\n\nfunc Reset() { Default = nil }\n\nvar Declared *T\n",
+				"func ReadKept() int { return Kept.F }\n\nvar Literal *T\n\n" +
+				"func ReadLiteral() int { return Literal.F }\n\n" +
+				"type Failure struct{}\n\nfunc (Failure) Error() string { return \"\" }\n\n" +
+				"func ReadFull(a bool) int {\n\tvar v *T\n\tvar err error\n" +
+				"\tif a {\n\t\tv = &T{}\n\t} else {\n\t\terr = ErrFull\n\t}\n" +
+				"\tif err != nil {\n\t\treturn 0\n\t}\n\treturn v.F\n}\n",
+			"dep/dep_windows.go": "package dep\n\nfunc Reset() { Default = nil }\n\nvar Declared *T\n\n" +
+				"var _ = func() bool { Literal = nil; return true }()\n\n" +
+				"var ErrFull error = Failure{}\n",
 			"project.go": "package project\n\nimport \"example.com/project/dep\"\n\n" +
 				"func useDefault() int { return dep.Default.F }\n\n" +
+				"func useLiteral() int { return dep.Literal.F }\n\n" +
+				"func useFull(a bool) int {\n\tvar v *dep.T\n\tvar err error\n" +
+				"\tif a {\n\t\tv = &dep.T{}\n\t} else {\n\t\terr = dep.ErrFull\n\t}\n" +
+				"\tif err != nil {\n\t\treturn 0\n\t}\n\treturn v.F\n}\n\n" +
 				"func useDeclared() int { return dep.Declared.F }\n\n" +
 				"func useKept() int { return dep.Kept.F }\n",
 		} {
