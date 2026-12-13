@@ -760,7 +760,13 @@ var digestFunctions = map[string]map[string]bool{
 // assignment to it, that can run before that call starts the sink over and
 // ends the search.
 func laterDigest(ctx *TypesContext, statement *ast.RangeStmt, sink sinkPath) string {
-	search := digestSearch{info: ctx.Info(), sink: sink, loop: statement, pkg: ctx.Package()}
+	search := digestSearch{
+		info: ctx.Info(),
+		sink: sink,
+		loop: statement,
+		pkg: ctx.Package(),
+		searched: make(map[*ast.FuncLit]bool),
+	}
 	path, _ := astutil.PathEnclosingInterval(ctx.Syntax(), statement.Pos(), statement.End())
 	// A range statement is always inside a function.
 	function := path[slices.IndexFunc(
@@ -1014,6 +1020,8 @@ type digestSearch struct {
 	// variable is assigned exactly once, whose bodies run where the search
 	// meets a call of the variable.
 	literals map[types.Object]*ast.FuncLit
+	// searched holds the literals already searched for resets.
+	searched map[*ast.FuncLit]bool
 }
 
 func (s *digestSearch) done() bool {
@@ -1121,10 +1129,13 @@ func (s *digestSearch) visitor(digests, deferred bool) func(ast.Node) bool {
 		}
 		switch child := child.(type) {
 		case *ast.FuncLit:
+			// A literal's body runs only where it is called; a deferred or
+			// started one is searched for resets as it is written
+			// (DEVELOP-7459).
 			if deferred {
 				ast.Inspect(child.Body, s.visitor(false, false))
-				return false
 			}
+			return false
 		case *ast.DeferStmt:
 			s.inspectLater(child.Call, digests)
 			return false
@@ -1157,14 +1168,12 @@ func (s *digestSearch) visitor(digests, deferred bool) func(ast.Node) bool {
 				s.stopped = true
 				return false
 			}
-			// A call of a function literal that a variable holds runs its
-			// body here, which may reset the sink (DEVELOP-7459). The
-			// variable is declared by the assignment of its literal, which
-			// therefore cannot call it, so the search cannot recurse.
-			if literal := s.literals[referencedObject(s.info, child.Fun)];
-				literal != nil {
-				ast.Inspect(literal.Body, s.visitor(false, deferred))
-			}
+			// A call of a function literal, written in place or held by a
+			// variable, runs its body here, which may reset the sink
+			// (DEVELOP-7459). The variable is declared by the assignment of
+			// its literal, which therefore cannot call it, so the search
+			// cannot recurse.
+			s.searchCalled(s.calledLiteral(child.Fun), deferred)
 			if s.writesTo(child) {
 				// The writer argument only appends to the sink.
 				for _, node := range
@@ -1368,9 +1377,7 @@ func (s *digestSearch) inspectLater(call *ast.CallExpr, digests bool) {
 	}
 	// A deferred or started call of a literal that a variable holds runs
 	// its body, as a literal written in place does.
-	if literal := s.literals[referencedObject(s.info, call.Fun)]; literal != nil {
-		ast.Inspect(literal.Body, s.visitor(false, true))
-	}
+	s.searchCalled(s.literals[referencedObject(s.info, call.Fun)], true)
 }
 
 // digestCallName names a call that digests or signs its arguments, or
@@ -1498,4 +1505,22 @@ func assignedLiterals(info *types.Info, function ast.Node) map[types.Object]*ast
 		}
 	}
 	return literals
+}
+
+// calledLiteral returns the function literal a call runs: one written in
+// place, or one that a variable assignedLiterals lists holds.
+func (s *digestSearch) calledLiteral(function ast.Expr) *ast.FuncLit {
+	if literal, isLiteral := ast.Unparen(function).(*ast.FuncLit); isLiteral {
+		return literal
+	}
+	return s.literals[referencedObject(s.info, function)]
+}
+
+// searchCalled searches a called literal's body for resets, once.
+func (s *digestSearch) searchCalled(literal *ast.FuncLit, deferred bool) {
+	if literal == nil || s.searched[literal] {
+		return
+	}
+	s.searched[literal] = true
+	ast.Inspect(literal.Body, s.visitor(false, deferred))
 }

@@ -120,6 +120,17 @@ func literals(m map[string]string) {
 	}
 	reassigned()
 	_ = sha256.Sum256(pointed.Bytes())
+	var repeated bytes.Buffer
+	look := func() { _ = repeated.Len() }
+	for k := range m {
+		repeated.WriteString(k)
+	}
+	look()
+	look()
+	_ = sha256.Sum256(repeated.Bytes())
+}
+
+func blankLiteral(m map[string]string) {
 	var blank bytes.Buffer
 	_ = func() { blank.Reset() }
 	for k := range m {
@@ -203,7 +214,9 @@ func TestMapOrderHashFollowsLiteralsAndOtherPackages(t *testing.T) {
 		built("twice"),
 		built("other"),
 		built("unpaired"),
+		built("late"),
 		built("pointed"),
+		built("repeated"),
 		built("blank"),
 		built("buf"),
 		built("buf"),
