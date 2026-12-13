@@ -2,6 +2,7 @@ package rules_test
 
 import (
 	"errors"
+	"go/types"
 	"reflect"
 	"testing"
 
@@ -70,5 +71,51 @@ func TestTypesContextImportSources(t *testing.T) {
 	);
 		!listed || !reflect.DeepEqual(paths, []string{"fmt"}) {
 		t.Fatalf("ImportPaths(dep) after WithImportSources = %v, %t", paths, listed)
+	}
+}
+
+// TestTypesContextImportResolution answers ResolveImport and Sizes from
+// what WithImportResolution gives, reports nothing without it, and keeps
+// both across the context's other copies.
+func TestTypesContextImportResolution(t *testing.T) {
+	t.Parallel()
+
+	var missing *rules.TypesContext
+	if imported, bound := missing.ResolveImport("p", "dep");
+		bound ||
+			imported != (rules.ImportedPackage{}) ||
+			missing.Sizes() != nil ||
+			missing.WithImportResolution(nil, nil) != nil {
+		t.Fatalf("nil context ResolveImport = %v, %t", imported, bound)
+	}
+	base := rules.NewTypesContext(
+		nil,
+		nil,
+		nil,
+		"sample",
+		nil,
+		nil,
+		false,
+		rules.OptionSet{},
+		nil,
+	)
+	if _, bound := base.ResolveImport("p", "dep"); bound || base.Sizes() != nil {
+		t.Fatal("a context without resolution resolves imports")
+	}
+	sizes := types.SizesFor("gc", "386")
+	want := rules.ImportedPackage{Path: "vendor/example.com/dep", Name: "dep"}
+	ctx := base.
+		WithImportResolution(
+			func(from, path string) (rules.ImportedPackage, bool) {
+				return want, from == "p" && path == "example.com/dep"
+			},
+			sizes,
+		).
+		WithModulePath("example.com/sample").
+		WithImportPaths(nil).
+		WithImportSources(nil)
+	if imported, bound := ctx.ResolveImport("p", "example.com/dep");
+		!bound || imported != want || ctx.Sizes() != sizes {
+		t.Fatalf("ResolveImport = %v, %t, sizes %v", imported, bound, ctx.Sizes())
 	}
 }

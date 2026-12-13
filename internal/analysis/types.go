@@ -117,6 +117,7 @@ func runTypes(
 	packageSyntax := make(map[string]*rules.PackageSyntax, len(packages_))
 	importPathsByPackage := make(map[string]func(string) ([]string, bool))
 	importSourcesByPackage := make(map[string]func(string) ([]rules.ImportSource, bool, error))
+	importResolvers := make(map[string]func(string, string) (rules.ImportedPackage, bool))
 	importSourceReader := newImportSourceReader(loaded)
 	for _, work := range files {
 		if err := ctx.Err(); err != nil {
@@ -140,6 +141,7 @@ func runTypes(
 			importPathsByPackage[pkg.ID] = importPaths
 			importSources = packageImportSources(graph, importSourceReader)
 			importSourcesByPackage[pkg.ID] = importSources
+			importResolvers[pkg.ID] = packageImportResolver(graph)
 		}
 		var runErr error
 		ast.Inspect(
@@ -189,9 +191,12 @@ func runTypes(
 							importPaths,
 						)
 						if active.metadata.ReadsImportSource {
-							ruleContext = ruleContext.WithImportSources(
-								importSources,
-							)
+							ruleContext = ruleContext.
+								WithImportSources(importSources).
+								WithImportResolution(
+									importResolvers[pkg.ID],
+									pkg.TypesSizes,
+								)
 						}
 						ruleContexts[active.metadata.ID] = ruleContext
 					}
@@ -997,6 +1002,26 @@ func packageImportPaths(
 			return nil, false
 		}
 		return slices.Sorted(maps.Keys(found.Imports)), true
+	}
+}
+
+// packageImportResolver returns a lookup of the package that an import
+// path written in a closure package's source binds to, as the go command
+// lists it, so a standard-library import of a vendored package resolves
+// to its vendor/ package path.
+func packageImportResolver(
+	graph func(string) (*packages.Package, bool),
+) func(from, path string) (rules.ImportedPackage, bool) {
+	return func(from, path string) (rules.ImportedPackage, bool) {
+		found, listed := graph(from)
+		if !listed {
+			return rules.ImportedPackage{}, false
+		}
+		imported, bound := found.Imports[path]
+		if !bound {
+			return rules.ImportedPackage{}, false
+		}
+		return rules.ImportedPackage{Path: imported.PkgPath, Name: imported.Name}, true
 	}
 }
 

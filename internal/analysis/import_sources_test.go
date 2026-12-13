@@ -17,7 +17,7 @@ import (
 // TestRunTypesGivesImportSourcesToRulesThatReadThem runs two rules over a
 // module where q imports p and p's external test imports the p [p.test]
 // variant: only the rule that declares ReadsImportSource gets p's sources,
-// with the test variant's files, the captured or on-disk text, and an
+// import resolution and type sizes, with the test variant's files, the captured or on-disk text, and an
 // overlay's text in place of the disk's.
 func TestRunTypesGivesImportSourcesToRulesThatReadThem(t *testing.T) {
 	t.Parallel()
@@ -104,6 +104,22 @@ func importSourcesSeen(
 			if err != nil || !listed || ctx.Package().Path() == "example.com/m/p" {
 				return nil, err
 			}
+			want := rules.ImportedPackage{Path: "example.com/m/p", Name: "p"}
+			if imported, bound := ctx.ResolveImport(
+				"example.com/m/q",
+				"example.com/m/p",
+			);
+				ctx.PackageID() == "example.com/m/q" &&
+					(!bound || imported != want) ||
+					ctx.Sizes() == nil {
+				t.Errorf(
+					"%s: ResolveImport = %v, %t, sizes %v",
+					ctx.PackageID(),
+					imported,
+					bound,
+					ctx.Sizes(),
+				)
+			}
 			names := make([]string, 0, len(sources))
 			comment := ""
 			for _, source := range sources {
@@ -126,9 +142,11 @@ func importSourcesSeen(
 	other := typesRule{
 		metadata: typesMetadata("import-ignorer", rules.NodeFile),
 		run: func(ctx *rules.TypesContext, _ ast.Node) ([]rules.Finding, error) {
-			if _, listed, _ := ctx.ImportSources("example.com/m/p"); listed {
+			_, listed, _ := ctx.ImportSources("example.com/m/p")
+			_, bound := ctx.ResolveImport("example.com/m/q", "example.com/m/p")
+			if listed || bound || ctx.Sizes() != nil {
 				t.Errorf(
-					"%s: a rule without ReadsImportSource got import sources",
+					"%s: a rule without ReadsImportSource got import sources or resolution",
 					ctx.PackageID(),
 				)
 			}

@@ -374,6 +374,10 @@ type TypesContext struct {
 	// importSources returns a loaded package's compiled Go files, as listed
 	// by the go command, with the text the run analyzes.
 	importSources func(path string) ([]ImportSource, bool, error)
+	// resolveImport maps an import path written in a loaded package's
+	// source to the package the load binds it to.
+	resolveImport func(from, path string) (ImportedPackage, bool)
+	sizes types.Sizes
 	memoLock sync.Mutex
 	memo map[string]any
 }
@@ -1892,6 +1896,8 @@ func (c *TypesContext) WithModulePath(path string) *TypesContext {
 		modulePath: path,
 		importPaths: c.importPaths,
 		importSources: c.importSources,
+		resolveImport: c.resolveImport,
+		sizes: c.sizes,
 	}
 }
 
@@ -1914,6 +1920,8 @@ func (c *TypesContext) WithImportPaths(lookup func(path string) ([]string, bool)
 		modulePath: c.modulePath,
 		importPaths: lookup,
 		importSources: c.importSources,
+		resolveImport: c.resolveImport,
+		sizes: c.sizes,
 	}
 }
 
@@ -1935,6 +1943,49 @@ func (c *TypesContext) WithImportSources(
 	copied := c.WithImportPaths(c.importPaths)
 	copied.importSources = lookup
 	return copied
+}
+
+// ImportedPackage is a package as the load lists it: its package path,
+// which differs from the import path for a vendored package, and its name.
+type ImportedPackage struct {
+	Path string
+	Name string
+}
+
+// WithImportResolution returns a copy of the context that answers
+// ResolveImport from the load's package listing and Sizes with the
+// analysis target's type sizes.
+func (c *TypesContext) WithImportResolution(
+	resolve func(from, path string) (ImportedPackage, bool),
+	sizes types.Sizes,
+) *TypesContext {
+	if c == nil {
+		return nil
+	}
+	copied := c.WithImportPaths(c.importPaths)
+	copied.resolveImport = resolve
+	copied.sizes = sizes
+	return copied
+}
+
+// ResolveImport returns the package an import path written in the source
+// of the loaded package from refers to. Only types-tier rules that
+// declare ReadsImportSource receive it; it reports false for any other
+// rule and for an import the load did not list.
+func (c *TypesContext) ResolveImport(from, path string) (ImportedPackage, bool) {
+	if c == nil || c.resolveImport == nil {
+		return ImportedPackage{}, false
+	}
+	return c.resolveImport(from, path)
+}
+
+// Sizes returns the analysis target's type sizes, or nil when the context
+// was given none.
+func (c *TypesContext) Sizes() types.Sizes {
+	if c == nil {
+		return nil
+	}
+	return c.sizes
 }
 
 // ImportSources returns the compiled Go files, as the go command lists

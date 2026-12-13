@@ -7,6 +7,8 @@ import (
 	"testing"
 
 	"golang.org/x/tools/go/packages"
+
+	"github.com/faustbrian/glippy/internal/rules"
 )
 
 // TestPackageImportPathsListsOnlyTheRequestedPath covers the import lookup
@@ -102,5 +104,36 @@ func TestImportSourceReaderPrefersOverlayThenCaptureThenDisk(t *testing.T) {
 	leaf.CompiledGoFiles = []string{filepath.Join(directory, "missing.go")}
 	if _, listed, err := lookup("example.com/leaf"); !listed || err == nil {
 		t.Fatalf("missing source = %t, %v", listed, err)
+	}
+}
+
+// TestPackageImportResolverBindsSourcePathsAsTheLoadDoes resolves an
+// import path written in a closure package's source to the package the
+// load binds it to, such as a standard-library vendor/ package, and
+// nothing for a package or import outside the closure.
+func TestPackageImportResolverBindsSourcePathsAsTheLoadDoes(t *testing.T) {
+	t.Parallel()
+
+	vendored := &packages.Package{
+		ID: "vendor/golang.org/x/net/http/httpguts",
+		PkgPath: "vendor/golang.org/x/net/http/httpguts",
+		Name: "httpguts",
+	}
+	root := &packages.Package{
+		ID: "net/http",
+		PkgPath: "net/http",
+		Imports: map[string]*packages.Package{"golang.org/x/net/http/httpguts": vendored},
+	}
+	resolve := packageImportResolver(packageGraph(root))
+	if imported, bound := resolve("net/http", "golang.org/x/net/http/httpguts");
+		!bound ||
+			imported !=
+				(rules.ImportedPackage{Path: vendored.PkgPath, Name: "httpguts"}) {
+		t.Fatalf("httpguts = %v, %t", imported, bound)
+	}
+	for _, pair := range [][2]string{{"elsewhere", "fmt"}, {"net/http", "fmt"}} {
+		if imported, bound := resolve(pair[0], pair[1]); bound {
+			t.Fatalf("%s imports %s as %v", pair[0], pair[1], imported)
+		}
 	}
 }
