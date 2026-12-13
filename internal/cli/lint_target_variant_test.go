@@ -3,6 +3,7 @@ package cli
 import (
 	"bytes"
 	"context"
+	"os"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -29,6 +30,9 @@ func runVariantMatrixLint(
 	files["go.mod"] = "module example.com/stop\n\ngo 1.26.0\n"
 	files["stop.go"] = "package stop\n\nfunc Run() {\n\tstop()\n\twork()\n}\n\nfunc work() {}\n"
 	for name, content := range files {
+		if err := os.MkdirAll(filepath.Dir(filepath.Join(root, name)), 0o755); err != nil {
+			t.Fatal(err)
+		}
 		writeChangedCLIFile(t, filepath.Join(root, name), content)
 	}
 	configurationPath := filepath.Join(root, ".glippy.toml")
@@ -64,6 +68,11 @@ func TestRunLintTargetMatrixKeepsAgreeingVariantFacts(t *testing.T) {
 			"halt_windows_test.go": "package stop\n\nfunc halt() { panic(\"halt\") }\n",
 			"stop_test.go": "package stop\n\nimport \"testing\"\n\n" +
 				"func TestRun(t *testing.T) {\n\thalt()\n\twork()\n}\n",
+			// An exported helper of an imported package.
+			"exit/exit_linux.go": "package exit\n\nfunc Now() { panic(\"exit\") }\n",
+			"exit/exit_windows.go": "package exit\n\nfunc Now() { panic(\"exit\") }\n",
+			"cross.go": "package stop\n\nimport \"example.com/stop/exit\"\n\n" +
+				"func Cross() {\n\texit.Now()\n\twork()\n}\n",
 		},
 		variantMatrixTargets,
 	)
@@ -72,6 +81,8 @@ func TestRunLintTargetMatrixKeepsAgreeingVariantFacts(t *testing.T) {
 			filepath.Join(root, "stop.go") +
 				":5:2: warn[unreachable-code][linux/amd64,windows/amd64]",
 			filepath.Join(root, "stop_test.go") +
+				":7:2: warn[unreachable-code][linux/amd64,windows/amd64]",
+			filepath.Join(root, "cross.go") +
 				":7:2: warn[unreachable-code][linux/amd64,windows/amd64]",
 		} {
 		if exitCode != ExitFindings || !strings.Contains(stdout, want) || stderr != "" {
