@@ -1341,6 +1341,7 @@ func consume(io.Writer) {}
 		"resource-not-closed 127 writer",
 		"writer-not-finalized 145 writer",
 		"resource-not-closed 147 method",
+		"resource-not-closed 183 helper",
 		"resource-not-closed 185 body",
 		"writer-not-finalized 191 writer",
 		"writer-not-finalized 213 writer",

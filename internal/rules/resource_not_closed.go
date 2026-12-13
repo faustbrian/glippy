@@ -175,11 +175,13 @@ func localCloserCandidates(
 				}
 				call := acquisition.call
 				_, _, specializedWriter := writerLifecycleConstructor(info, call)
-				_, _, helperWriter := writerLifecycleHelper(info, files, call)
+				// A helper acquisition belongs to writer-not-finalized only
+				// when that rule can map its sink to an argument of this call.
+				_, sink, helperWriter := writerLifecycleHelper(info, files, call)
 				if call == nil ||
 					commandManagedPipe(info, call) ||
 					specializedWriter ||
-					helperWriter {
+					helperWriter && sink < len(call.Args) {
 					continue
 				}
 				signature, _ := types.Unalias(
