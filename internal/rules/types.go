@@ -1297,6 +1297,12 @@ func (n *NilabilityPackages) Package(pkg *ssa.Package) *nilability.Package {
 			known {
 			config.DependencyGlobal = globals.DependencyGlobalState
 		}
+		if writers, known := n.effects.(interface {
+			WrittenElsewhere(*types.Var) bool
+		});
+			known {
+			config.WrittenElsewhere = writers.WrittenElsewhere
+		}
 		if fields, known := n.effects.(interface {
 			NilabilityField(*types.Var) (nilability.State, bool)
 		});
