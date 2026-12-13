@@ -31,6 +31,7 @@ func (missingEnumMapKeyRule) Metadata() Metadata {
 			"Empty map literals and nested literals whose map type is elided are not checked, as upstream.",
 			"Only constant identifiers and package-qualified constants used as keys count.",
 			"An //exhaustive:ignore on a type or constant declared in another package counts only as the doc comment of a top-level declaration in a file the build compiles; a trailing, detached or block comment does not, as upstream.",
+			"An //exhaustive:ignore in a file that imports \"C\" is read from the cgo-processed file the go command compiles, which is not shown to keep the doc comment, so it may apply only within its own package.",
 			"Directive errors on type and const declarations are reported by missing-enum-switch-case only.",
 			"Findings in generated files and packages with type errors are excluded. Declarations in generated files still count, including those of a package made only of generated files.",
 		},

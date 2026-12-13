@@ -7467,17 +7467,31 @@ None.
 ### Known limitations
 
 - Only the operation's context counts: a context.Context parameter of the function, the Context of
-  an *http.Request parameter, or a local variable assigned once from context.WithCancel,
-  WithCancelCause or WithValue applied to one of those. A context with its own deadline from
-  WithTimeout or WithDeadline does not count, because a function may rightly report the expiry of
-  its own budget as its own timeout, and neither does a then branch whose condition has X.Err() ==
-  nil for the operation's context as any operand of its && chain. Aliases that are not derived with
-  a context.With function, such as ctx := r.Context() or ctx := parent, are not recognised, and a
-  context parameter that the function reassigns still counts as the operation's context. A context
-  from WithCancel counts even when the function cancels it itself, so a function that stops its own
-  work that way and returns a package error is reported. A component's own lifetime context, such as
-  a struct field, does not, because when it is done the component is closed and returning a package
-  error such as ErrClosed is right.
+  an *http.Request parameter the function neither reassigns nor overwrites through *X of type
+  http.Request or a Request field, or a variable declared in the function and assigned once from one
+  of those, from an alias of one, or from context.WithCancel, WithCancelCause or WithValue applied
+  to one, so c := ctx, ctx := r.Context() and chains of such aliases count. A parameter the function
+  reassigns counts only when every reassignment that may run before the read derives it with one of
+  those functions from itself or another operation context, as in ctx = context.WithValue(ctx, k,
+  v); one reassigned to anything else, such as context.Background() when it is nil or a WithTimeout
+  budget, does not. A reassignment may run before a read when it comes earlier in the function, when
+  a for or range loop encloses both, or when the function uses goto, so a check before ctx, span :=
+  startSpan(ctx) still counts. A callee that overwrites *r is out of reach, so such a request still
+  counts. A captured or package-level variable does not count, because it may be read before the
+  function assigns it. A variable assigned more than once or whose address is taken does not count,
+  even when every value it holds is the operation's, and neither does an alias whose chain passes
+  through such a variable. A context with its own deadline from WithTimeout, WithDeadline,
+  WithTimeoutCause or WithDeadlineCause does not count, nor does an alias of one: when it is done,
+  either its own budget ran out or the caller gave up, its Err() cannot tell which, and a function
+  may rightly report the expiry of its own budget as its own timeout; a condition that also checks
+  the operation's context, as in budget.Err() != nil && ctx.Err() != nil, tells them apart and
+  counts. Neither does a then branch whose condition has X.Err() == nil for any context.Context X as
+  an operand of its && chain, as in errors.Is(err, context.DeadlineExceeded) && budget.Err() == nil.
+  A context from WithCancel counts even when the function cancels it itself, so a function that
+  stops its own work that way and returns a package error is reported. A component's own lifetime
+  context, such as a struct field or the result of a method other than (*http.Request).Context, does
+  not, because when it is done the component is closed and returning a package error such as
+  ErrClosed is right.
 - A path counts as cancelled only inside the body of a select case that receives from the Done
   method of context.Context, or inside the then branch of an if whose condition, or one operand of
   && in it, is X.Err() != nil for a context.Context X, a comparison with context.Canceled or
@@ -7499,7 +7513,7 @@ None.
   boundary is worth a suppression that says so.
 - Function literals are checked as functions of their own; a return inside one is not on the
   enclosing function's cancelled path, and the context a closure captures from the enclosing
-  function is not its operation's context.
+  function, or an alias of it taken inside the closure, is not its operation's context.
 - No fix is offered: whether to return ctx.Err(), context.Cause(ctx) or a wrapped error is a design
   decision.
 
@@ -10105,6 +10119,9 @@ None.
   replaced where the path does not show it.
 - Each iteration of a range loop over Cmd values gets a new Cmd, so the range key and value
   variables reset the path, as does a var declaration of the variable.
+- A *exec.Cmd parameter is assumed not to share its command with another name; overwriting the whole
+  struct through such a name, as in *other = *exec.Command(...), lets the second run succeed, and
+  the rule still reports it (DEVELOP-7404).
 - Before Go 1.26, Start allowed a retry after a call that created no process, so the rule applies
   only to Go 1.26 and later.
 - Generated files and packages with type errors are excluded.
@@ -10259,7 +10276,11 @@ starting the command when Cmd.Stdout is not nil. Cmd.CombinedOutput does the sam
 also returns "exec: Stderr already set" when Cmd.Stderr is not nil. StdoutPipe and StderrPipe set
 those fields too. This rule reports Output after Stdout or StdoutPipe, and CombinedOutput after
 Stdout, Stderr or either pipe, on the same local Cmd variable when the redirect runs on every path
-to the call. Only values that are never nil count as a redirect: a nil assignment, or a value of
+to the call. A command returned by a same-package helper whose every return statement hands back a
+new command from exec.Command or exec.CommandContext unchanged counts as a new command. A *exec.Cmd
+parameter may point to the same command as another parameter, a field or a package variable, so its
+redirect holds only across statements made entirely of forms that cannot reach a command through
+another name. Only values that are never nil count as a redirect: a nil assignment, or a value of
 interface type that may hold nil, does not.
 
 - Default severity: `warn`
@@ -10298,11 +10319,20 @@ None.
   copying it to an alias or using it as a range variable; when it is named inside a nested function
   literal or, for a function literal, declared outside it; when the address of its Stdout or Stderr
   field is taken; or when a *exec.Cmd variable is assigned anything but exec.Command,
-  exec.CommandContext or the address of an exec.Cmd literal, since it may then alias a command held
-  in a field.
-- A *exec.Cmd parameter is assumed not to alias any other command the function can reach, such as
-  another parameter, a receiver field or a package variable; a caller that passes such a command can
-  make a redirect changed through the other name invisible to the rule.
+  exec.CommandContext, the address of an exec.Cmd literal or a same-package helper that returns a
+  new command from the first two unchanged, since it may then alias a command held in a field. A
+  helper in another package, or one that changes the command or may return another command, is not
+  followed.
+- A *exec.Cmd parameter may point to the same command as another parameter, a receiver field, a
+  container or a package variable, so its redirect survives only statements made entirely of
+  harmless forms: expressions that run no code, assignments to variables of the function or to
+  fields of the parameter or of a new local command, ranges over integers, strings, slices, arrays,
+  pointers to arrays and maps, control flow, conversions, builtins other than append, copy, clear
+  and close, and the os/exec functions Command, CommandContext, LookPath, StdinPipe, StdoutPipe,
+  StderrPipe, String and Environ. Any other call, a send, receive or select, a go or defer
+  statement, a range over a function or channel, or a write through any other name forgets it. A
+  redirect set through another name is never carried to the parameter, because the two need not
+  point to the same command.
 - Assigning to or taking the address of the Stdout or Stderr field inside a branch or loop forgets
   that redirect after the statement.
 - A value of interface type assigned to Stdout or Stderr may be nil and is not treated as a
@@ -10393,11 +10423,12 @@ open.
 After a successful Cmd.Start, the os/exec documentation requires Cmd.Wait to release the command's
 resources. Until Wait runs, the exited child stays a zombie in the process table and the pipes and
 copying goroutines that Start created stay open. This rule follows an exec.Cmd created in the
-function with exec.Command, exec.CommandContext or an exec.Cmd literal, and reports its Start call
-when a normally returning path after a successful Start reaches neither Cmd.Wait, Cmd.Process.Wait
-nor Cmd.Process.Release. A Cmd that leaves the function, by being returned, stored, passed to a
-call, sent, captured by a function literal or having its Process handed on, belongs to its new owner
-and is not followed.
+function with exec.Command, exec.CommandContext, an exec.Cmd literal or a same-package helper whose
+every return statement hands back a new command from exec.Command or exec.CommandContext unchanged,
+and reports its Start call when a normally returning path after a successful Start reaches neither
+Cmd.Wait, Cmd.Process.Wait nor Cmd.Process.Release. A Cmd that leaves the function, by being
+returned, stored, passed to a call, sent, captured by a function literal or having its Process
+handed on, belongs to its new owner and is not followed.
 
 - Default severity: `warn`
 - Presets: `restriction`
@@ -10421,9 +10452,16 @@ None.
 
 ### Known limitations
 
-- Only a Cmd declared in the function and assigned only from exec.Command, exec.CommandContext or an
-  exec.Cmd literal is followed; one received as a parameter, built by a helper, taken from a range
-  loop or held in a field or container is not.
+- Only a Cmd declared in the function and assigned only from exec.Command, exec.CommandContext, an
+  exec.Cmd literal or a same-package helper is followed; one received as a parameter, taken from a
+  range loop or held in a field or container is not.
+- A helper counts only when it has one unnamed *exec.Cmd result and every return statement yields an
+  exec.Command or exec.CommandContext call, or a local defined in the helper with such a call and
+  used for nothing but being returned, and an earlier return of anything else rejects the helper; a
+  helper in another package, one that changes or hands on the command before returning it, returns
+  it with an error, through a named result or from another helper, or may return another command,
+  nil, a field, a package variable, a parameter or a type switch variable is not followed, so
+  recursion is not followed either.
 - Any use of the Cmd other than calling its methods, reading its fields, reading through
   cmd.Process, or comparing it with nil counts as a hand-off, so the whole function is skipped.
 - A path on which Start failed is recognized only through an err != nil or err == nil comparison of
@@ -19596,6 +19634,9 @@ None.
 - An //exhaustive:ignore on a type or constant declared in another package counts only as the doc
   comment of a top-level declaration in a file the build compiles; a trailing, detached or block
   comment does not, as upstream.
+- An //exhaustive:ignore in a file that imports "C" is read from the cgo-processed file the go
+  command compiles, which is not shown to keep the doc comment, so it may apply only within its own
+  package.
 - Directive errors on type and const declarations are reported by missing-enum-switch-case only.
 - Findings in generated files and packages with type errors are excluded. Declarations in generated
   files still count, including those of a package made only of generated files.
@@ -19671,6 +19712,9 @@ None.
 - An //exhaustive:ignore on a type or constant declared in another package counts only as the doc
   comment of a top-level declaration in a file the build compiles; a trailing, detached or block
   comment does not, as upstream.
+- An //exhaustive:ignore in a file that imports "C" is read from the cgo-processed file the go
+  command compiles, which is not shown to keep the doc comment, so it may apply only within its own
+  package.
 - Unexported members are required only for enums declared in the switch's own package.
 - The three modes apply to this rule only; missing-enum-map-key has no explicit-exhaustive-map or
   package-scope-only option.
@@ -20336,6 +20380,8 @@ whose selection leaves no analyzer to run is rejected.
 - `modernize-minmax` (`suggestion`): apply the upstream minmax modernization
 - `modernize-newexpr` (`suggestion`): apply the upstream newexpr modernization
 - `modernize-omitzero` (`suggestion`): apply the upstream omitzero modernization
+- `modernize-omitzero-replace` (`unsafe`): replace omitempty with omitzero, which changes JSON
+  encoding by omitting zero values
 - `modernize-plusbuild` (`suggestion`): apply the upstream plusbuild modernization
 - `modernize-rangeint` (`suggestion`): apply the upstream rangeint modernization
 - `modernize-reflecttypeassert` (`suggestion`): apply the upstream reflecttypeassert modernization
@@ -20365,14 +20411,17 @@ whose selection leaves no analyzer to run is rejected.
 - The rule runs the upstream modernize suite pinned by Glippy's golang.org/x/tools version, which
   leaves out bloop, fmtappendf, appendclipped, and slicesdelete because they can change behavior or
   results.
-- Each fix is the upstream suggested edit, offered as a suggestion. Only the first upstream fix of a
-  diagnostic is offered, so omitzero offers removing omitempty and not its alternative of switching
-  to omitzero, which changes JSON encoding.
+- Each fix is the upstream suggested edit, and every upstream alternative fix is offered too.
+  omitzero offers modernize-omitzero, a suggestion that removes omitempty, and
+  modernize-omitzero-replace, an unsafe fix that switches the tag to omitzero and changes JSON
+  encoding. --fix-suggestions alone applies the first and --fix-unsafe alone the second; with both
+  flags the two fixes are ambiguous and a batch run applies neither. An editor offers each fix that
+  its enabled fix classes allow.
 - A fix whose edits reach another file, such as an atomictypes change whose uses sit in other files,
   is dropped and the diagnostic is kept.
 - An atomictypes fix for a package-level variable or struct field is dropped, because files excluded
-  by build constraints or a test variant may use the variable in ways the conversion breaks; the
-  diagnostic is kept.
+  by build constraints or the package's in-package test files are outside the pass and may use the
+  variable in ways the conversion breaks; the diagnostic is kept.
 - Upstream fixes add imports with their own text edits, so two fixes in one file that each add an
   import insert at the same offset and conflict, so neither applies until one is applied by hand.
 - Dependency packages run the suite only when their source may declare a new-like function, the one
@@ -20679,13 +20728,20 @@ None.
 ### Known limitations
 
 - Only struct fields locked through a sync.Mutex or sync.RWMutex field, named or embedded, of the
-  same struct value path are tracked, not mutexes held as a sync.Locker. A field is filled by field
-  = append(field, ...) on a slice or field[key] = value on a map, and drained by assigning it nil,
-  an empty literal, make, or a slice of itself, or, for a map, by clear, in a function that also
-  reads it, as in batch := field or field[0]. The lock is followed in source order within one
-  function: Lock or RLock marks the mutex held and a call to Unlock or RUnlock that is not deferred
-  releases it, so branches and early unlocks are approximated. When several mutexes of the same path
-  are held, the first one locked is the queue's mutex.
+  same struct value path are tracked, not mutexes held as a sync.Locker or reached through an index
+  expression or a call. A field is filled by field = append(field, ...) on a slice or field[key] =
+  value on a map, and drained by assigning it nil, an empty literal, make, or a slice of itself, or,
+  for a map, by clear, in a function that also reads it, as in batch := field or field[0]. The lock
+  is followed through the branches of one function: a mutex counts as held only when every path to
+  the operation holds it, so an unlock in a branch that returns or continues keeps it held after the
+  branch, while a lock taken in only one branch, or released by a loop before it loops back, does
+  not. Every path must hold the mutex through the same variable, so a branch that locks the same
+  field of another value does not count. A function that uses goto or fallthrough is skipped. When
+  two values of one type are locked at once, only the one locked first counts as held, and when
+  several mutexes of the same path are held, the first one locked is the queue's mutex. A variable
+  reassigned while it holds the mutex, as in q = q.next under q.mu, still counts as holding it
+  through that variable, so a drain after the reassignment can be reported for a value whose mutex
+  is not held.
 - The filling and draining functions must differ, and at least one must be started by a go statement
   in the package, as a function literal or a function or method declared in the package, or be
   called directly from such a function. The drain must repeat: it sits inside a for or range loop,
@@ -21973,8 +22029,9 @@ None.
 - The shared SSA program propagates no-return behavior and explicit nil/error return relationships
   through selected local-source modules. Third-party helpers outside those modules remain
   conservative unless they match an exact standard-library terminal API.
-- Functions defined in build-constrained or GOOS/GOARCH-suffixed files do not export return-state
-  relationships because an unloaded platform or tag variant may have a different contract.
+- Functions defined in build-constrained, GOOS/GOARCH-suffixed or cgo files do not export
+  return-state relationships because an unloaded platform, tag or !cgo variant may have a different
+  contract.
 - Return relationships require explicit results with exact nil, definitely non-nil allocation forms,
   errors.New, or fmt.Errorf. Exact static same-arity delegation may reuse a selected local-source
   relationship through a bounded recursion-rejecting summary. Bare returns, dynamic or recursive

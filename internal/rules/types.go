@@ -208,9 +208,10 @@ type Metadata struct {
 	// ReadsImportSource marks a rule that reads what only source type
 	// checking gives an imported package, such as its unexported names, so
 	// its findings for a package depend on whether its imports were
-	// type-checked from source. Runs do not act on it yet; loading roots
-	// from export data must load every import from source while such a
-	// rule is selected.
+	// type-checked from source, or that reads imported packages' source
+	// text through TypesContext.ImportSources, which the types tier gives
+	// only to such a rule. Loading roots from export data must load every
+	// import from source while such a rule is selected.
 	ReadsImportSource bool
 	RequiresEffectFacts bool
 	// RequiresPurityFacts derives the SSA function facts, purity and
@@ -369,9 +370,9 @@ type TypesContext struct {
 	// importPaths returns a loaded package's direct imports as listed by
 	// the go command, or false when the load did not list it.
 	importPaths func(path string) ([]string, bool)
-	// importFiles returns a loaded package's compiled Go files as listed by
-	// the go command.
-	importFiles func(path string) ([]string, bool)
+	// importSources returns a loaded package's compiled Go files, as listed
+	// by the go command, with the text the run analyzes.
+	importSources func(path string) ([]ImportSource, bool, error)
 	memoLock sync.Mutex
 	memo map[string]any
 }
@@ -1866,7 +1867,7 @@ func (c *TypesContext) WithModulePath(path string) *TypesContext {
 		options: c.options,
 		modulePath: path,
 		importPaths: c.importPaths,
-		importFiles: c.importFiles,
+		importSources: c.importSources,
 	}
 }
 
@@ -1888,31 +1889,41 @@ func (c *TypesContext) WithImportPaths(lookup func(path string) ([]string, bool)
 		options: c.options,
 		modulePath: c.modulePath,
 		importPaths: lookup,
-		importFiles: c.importFiles,
+		importSources: c.importSources,
 	}
 }
 
-// WithImportFiles returns a copy of the context that answers ImportFiles
-// from the load's package listing.
-func (c *TypesContext) WithImportFiles(lookup func(path string) ([]string, bool)) *TypesContext {
+// ImportSource is one compiled Go file of a package and the exact text the
+// run analyzes for it. Callers must not change Contents.
+type ImportSource struct {
+	Path string
+	Contents []byte
+}
+
+// WithImportSources returns a copy of the context that answers
+// ImportSources from the load's package listing.
+func (c *TypesContext) WithImportSources(
+	lookup func(path string) ([]ImportSource, bool, error),
+) *TypesContext {
 	if c == nil {
 		return nil
 	}
 	copied := c.WithImportPaths(c.importPaths)
-	copied.importFiles = lookup
+	copied.importSources = lookup
 	return copied
 }
 
-// ImportFiles returns the compiled Go files, as the go command lists them,
-// of a package the analyzed package reaches, so a rule can read what
-// export data drops, such as comments. A rule that calls it must declare
-// ReadsImportSource. It reports false when the load did not list the
-// package.
-func (c *TypesContext) ImportFiles(path string) ([]string, bool) {
-	if c == nil || c.importFiles == nil {
-		return nil, false
+// ImportSources returns the compiled Go files, as the go command lists
+// them, of a package the analyzed package reaches, with the text the run
+// analyzes: an overlay's text before the captured or on-disk file, so a
+// rule can read what export data drops, such as comments. Only types-tier
+// rules that declare ReadsImportSource receive it; it reports false for
+// any other rule and for a package the load did not list.
+func (c *TypesContext) ImportSources(path string) ([]ImportSource, bool, error) {
+	if c == nil || c.importSources == nil {
+		return nil, false, nil
 	}
-	return c.importFiles(path)
+	return c.importSources(path)
 }
 
 // ImportPaths returns the direct imports of a package the analyzed package

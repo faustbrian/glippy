@@ -380,15 +380,17 @@ of the roots. The timings above include a fact-only prerequisite
 analyzer that dependencies ran alone; it did not reduce that cost.
 
 The rules now read the directives on demand. The types-tier context
-gives a rule the compiled Go files the go command lists for any package
-in the analyzed package's import closure. When a switch or map key uses
-an enum declared in another package, the rule reads that package's
-compiled files once per analyzed package, parses only those that
-contain `//exhaustive:ignore`, and collects the top-level type and const
-declarations whose doc comment carries it. It leaves out those
-constants and the constants of those types, including constants
-declared with an excluded alias. A file it cannot read fails the run.
-The rules already declare `ReadsImportSource`. A root's cached result
+gives a rule that declares `ReadsImportSource`, as both do, the text of
+the compiled Go files the go command lists for any package in the
+analyzed package's import closure, an overlay's text before the disk's.
+When a switch or map key uses an enum that another package declares,
+the rule reads that package's sources once per analyzed package; a
+package that declares no checked enum is never read. It parses only
+the files that contain `//exhaustive:ignore` and collects the top-level
+type and const declarations whose doc comment carries it. It leaves
+out those constants and the constants of those types, including
+constants declared with an excluded alias. Sources it cannot read or
+parse fail the run. A root's cached result
 is keyed by every dependency's export data, which the go command builds
 under an action ID that hashes the dependency's source files, so a
 change to the directive alone invalidates it; a test changes only the
@@ -401,14 +403,14 @@ change, with the same 1,235 findings.
 
 The declared scope widens from `package` to `closure`, because findings
 now depend on what imported packages declare. Fixtures cover a member,
-a type, an alias and a whole `type ( ... )` group, a test-only enum seen
-from an external test, and an enum that the switch's package reaches
-only through another package. The near misses are a trailing or
-detached comment, a block comment, an ignore on one type of a grouped
-declaration, which leaves its neighbor checked, and a directive in a
-file the build excludes. An ignore in a file that imports "C" holds,
-because the cgo-processed file the go command lists keeps the doc
-comment.
+a type, an alias and a whole `type ( ... )` group, and an enum that the
+switch's package reaches only through another package. The near misses
+are a trailing or detached comment, a block comment, an ignore on one
+type of a grouped declaration, which leaves its neighbor checked, and a
+directive in a file the build excludes. An ignore in a file that
+imports "C" is read from the cgo-processed file the go command lists;
+no test yet shows that file keeps the doc comment, so such an ignore
+may apply only within its own package.
 
 An enum whose package the switch's package reaches only through another
 package's export data has only the constants that export data carries,

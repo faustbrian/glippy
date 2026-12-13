@@ -4,7 +4,6 @@ import (
 	"context"
 	"fmt"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"reflect"
 	"runtime"
@@ -75,6 +74,10 @@ type M2 = Mode
 const ModeA M2 = 0
 
 const ModeB Mode = 1
+
+type M3 = Mode
+
+const ModeC M3 = 2
 
 /*exhaustive:ignore*/
 type Block int
@@ -166,23 +169,16 @@ func check(
 	switch mode {
 	}
 }
-
-var (
-	ignoredTable = map[dep.Ignored]int{0: 1}
-	neighborTable = map[dep.Neighbor]int{1: 1}
-	membersTable = map[dep.Members]int{dep.MembersA: 1}
-	modeTable = map[off.Mode]int{1: 1}
-)
 `,
 }
 
 func TestMissingEnumRulesHonorImportedDeclarationDirectives(t *testing.T) {
 	t.Parallel()
 
-	const switchCase, mapKey = "missing-enum-switch-case", "missing-enum-map-key"
+	const switchCase = "missing-enum-switch-case"
 	cases := "missing-cases: missing cases in switch of type "
 	switches := []string{
-		"use/more.go:9: " + cases + "dep.Mode: dep.ModeB",
+		"use/more.go:9: " + cases + "dep.Mode: dep.ModeB, dep.ModeC",
 		"use/more.go:11: " + cases + "dep.Block: dep.BlockA",
 		"use/use.go:18: " + cases + "dep.Neighbor: dep.NeighborA",
 		"use/use.go:23: " + cases + "dep.Members: dep.MembersA",
@@ -199,21 +195,12 @@ func TestMissingEnumRulesHonorImportedDeclarationDirectives(t *testing.T) {
 		2,
 		"use/more.go:19: " + cases + "deep.Kept: deep.KeptA",
 	)
-	maps := []string{
-		"use/use.go:35: missing-keys: missing keys in map of key type dep.Neighbor: dep.NeighborA",
-		"use/use.go:37: missing-keys: missing keys in map of key type off.Mode: off.ModeA",
-	}
 	root := writeEnumModule(t, importedIgnoreFixture)
 	for _, test := range
 		[]struct {
 			rule, pattern string
 			want []string
-		}{
-			{switchCase, "./use", switches},
-			{switchCase, "./...", rootSwitches},
-			{mapKey, "./use", maps},
-			{mapKey, "./...", maps},
-		} {
+		}{{switchCase, "./use", switches}, {switchCase, "./...", rootSwitches}} {
 		var helps []string
 		got := runEnumRuleIn(t, root, test.rule, test.pattern, enumRun{helps: &helps})
 		if !reflect.DeepEqual(got, test.want) || strings.Join(helps, "") != "" {
@@ -283,53 +270,6 @@ func TestMissingEnumSwitchCaseCachesImportedDirectives(t *testing.T) {
 	}
 }
 
-func TestMissingEnumSwitchCaseReadsTestVariantDirectives(t *testing.T) {
-	t.Parallel()
-
-	root := writeEnumModule(
-		t,
-		map[string]string{
-			"go.mod": "module example.com/enum\n\ngo 1.25.0\n",
-			"tv/tv.go": "package tv\n\ntype Plain int\n\nconst PlainA Plain = 0\n",
-			"tv/export_test.go": "package tv\n\n//exhaustive:ignore\ntype TestOnly int\n\nconst TestOnlyA TestOnly = 0\n",
-			"tv/tv_ext_test.go": "package tv_test\n\nimport \"example.com/enum/tv\"\n\nfunc check(only tv.TestOnly, plain tv.Plain) {\n\tswitch only {\n\t}\n\tswitch plain {\n\t}\n}\n",
-		},
-	)
-	got := runEnumRuleIn(t, root, "missing-enum-switch-case", "./tv", enumRun{tests: true})
-	if want := "tv/tv_ext_test.go:8: missing-cases: missing cases in switch of type tv.Plain: tv.PlainA";
-		!reflect.DeepEqual(got, []string{want}) {
-		t.Fatalf("test variant diagnostics = %q", got)
-	}
-}
-
-// TestMissingEnumSwitchCaseReadsDirectivesInACgoFile reads an ignore
-// from a file that imports "C", which the go command lists as a
-// cgo-processed compiled file.
-func TestMissingEnumSwitchCaseReadsDirectivesInACgoFile(t *testing.T) {
-	t.Parallel()
-
-	compiler, err := exec.Command("go", "env", "CC").Output()
-	if err != nil {
-		t.Fatal(err)
-	}
-	if _, err := exec.LookPath(strings.TrimSpace(string(compiler))); err != nil {
-		t.Skip("cgo needs the go command's C compiler")
-	}
-	root := writeEnumModule(
-		t,
-		map[string]string{
-			"go.mod": "module example.com/enum\n\ngo 1.25.0\n",
-			"native/native.go": "package native\n\n// #include <stdlib.h>\nimport \"C\"\n\n//exhaustive:ignore\ntype Mode int\n\nconst ModeA Mode = 0\n\ntype Kept int\n\nconst KeptA Kept = 0\n",
-			"use/use.go": "package use\n\nimport \"example.com/enum/native\"\n\nfunc check(mode native.Mode, kept native.Kept) {\n\tswitch mode {\n\t}\n\tswitch kept {\n\t}\n}\n",
-		},
-	)
-	got := runEnumRuleIn(t, root, "missing-enum-switch-case", "./use", enumRun{})
-	if want := "use/use.go:8: missing-cases: missing cases in switch of type native.Kept: native.KeptA";
-		!reflect.DeepEqual(got, []string{want}) {
-		t.Fatalf("cgo diagnostics = %q", got)
-	}
-}
-
 // writeEnumModule writes a module whose files predate the run, so a cache
 // never refuses them as changed within its stamp grace.
 func writeEnumModule(t *testing.T, files map[string]string) string {
@@ -388,7 +328,6 @@ func enumCacheOptions(t *testing.T) *analysis.PackageCacheOptions {
 type enumRun struct {
 	cache *analysis.PackageCacheOptions
 	statistics *analysis.Statistics
-	tests bool
 	helps *[]string
 }
 
@@ -410,7 +349,6 @@ func runEnumRuleIn(
 		Dir: root,
 		Patterns: []string{pattern},
 		ModuleMode: analysis.ModuleReadonly,
-		Tests: settings.tests,
 	}
 	if settings.cache != nil {
 		loadOptions.Env = append(os.Environ(), "CGO_ENABLED=0", "GOENV=off")

@@ -1,70 +1,113 @@
 package rules
 
 import (
+	"errors"
 	"go/ast"
 	"go/constant"
 	"go/parser"
 	"go/token"
 	"go/types"
-	"os"
-	"path/filepath"
 	"strings"
 	"testing"
 )
 
 // TestEnumRulesFailWhenAnImportedSourceCannotBeRead requires both rules to
-// fail rather than drop an imported package's directives when one of its
-// listed compiled files is missing or does not parse.
+// fail rather than drop an imported package's directives when its sources
+// cannot be read or do not parse.
 func TestEnumRulesFailWhenAnImportedSourceCannotBeRead(t *testing.T) {
 	t.Parallel()
 
-	directory := t.TempDir()
-	broken := filepath.Join(directory, "broken.go")
-	if err := os.WriteFile(broken, []byte("//exhaustive:ignore\ntype ("), 0o600); err != nil {
-		t.Fatal(err)
+	broken := []ImportSource{
+		{Path: "broken.go", Contents: []byte("//exhaustive:ignore\ntype (")},
 	}
-	want := map[string]string{
-		filepath.Join(directory, "missing.go"): "read enum directives of example.com/dep",
-		broken: "parse enum directives of example.com/dep",
-	}
-	for path, message := range want {
+	for message, lookup := range
+		map[string]func(
+			string,
+		) (
+			[]ImportSource,
+			bool,
+			error,
+		){
+			"read enum directives of example.com/dep": func(
+				string,
+			) ([]ImportSource, bool, error) {
+				return nil, true, errors.New("unreadable")
+			},
+			"parse enum directives of example.com/dep": func(
+				string,
+			) ([]ImportSource, bool, error) {
+				return broken, true, nil
+			},
+		} {
 		for _, rule := range
 			[]TypesRule{
 				NewMissingEnumSwitchCaseRule().(TypesRule),
 				NewMissingEnumMapKeyRule().(TypesRule),
 			} {
-			ctx, file := enumImportContext(t, path)
+			ctx, file, _ := enumImportContext(t, lookup)
 			if _, err := rule.RunTypes(ctx, file);
 				err == nil || !strings.Contains(err.Error(), message) {
-				t.Errorf("%s with %s: error = %v", rule.Metadata().ID, path, err)
+				t.Errorf(
+					"%s: error = %v, want %q",
+					rule.Metadata().ID,
+					err,
+					message,
+				)
 			}
 		}
 	}
-	ctx, _ := enumImportContext(t, broken)
-	if files, listed := (*TypesContext)(nil).ImportFiles("x");
-		listed || files != nil || (*TypesContext)(nil).WithImportFiles(nil) != nil {
-		t.Fatalf("nil context files = %v, %t", files, listed)
+}
+
+// TestImportedEnumMembersReadOnlyCheckedEnums reads an imported package's
+// sources only for a type that has enum constants there, once per analyzed
+// package, memoized on the context when it has no package syntax.
+func TestImportedEnumMembersReadOnlyCheckedEnums(t *testing.T) {
+	t.Parallel()
+
+	reads := 0
+	ctx, _, dep := enumImportContext(
+		t,
+		func(string) ([]ImportSource, bool, error) {
+			reads++
+			return nil, true, nil
+		},
+	)
+	plain := dep.Scope().Lookup("Plain").(*types.TypeName)
+	mode := dep.Scope().Lookup("Mode").(*types.TypeName)
+	if members, found := enumMembersOf(ctx, plain); found || members != nil || reads != 0 {
+		t.Fatalf("Plain = %v, %t after %d reads", members, found, reads)
 	}
-	// Without package syntax the imported enums are memoized on the
-	// context itself.
+	for range 2 {
+		if members, found := enumMembersOf(ctx, mode);
+			!found || len(members) != 1 || reads != 1 {
+			t.Fatalf("Mode = %v, %t after %d reads", members, found, reads)
+		}
+	}
 	if importedEnumSetsOf(ctx) != importedEnumSetsOf(ctx) {
 		t.Fatal("imported enum sets are not memoized")
 	}
 }
 
 // enumImportContext type-checks a file that switches on, and keys a map by,
-// every member of example.com/dep's enum, whose listed compiled file is
-// file, so nothing is reported before the error. The context has no
-// package syntax.
-func enumImportContext(t *testing.T, file string) (*TypesContext, *ast.File) {
+// every member of example.com/dep's enum Mode, so nothing is reported before
+// an error; dep also declares Plain, which has no constants. The context has
+// no package syntax and reads dep's sources through lookup.
+func enumImportContext(
+	t *testing.T,
+	lookup func(string) ([]ImportSource, bool, error),
+) (*TypesContext, *ast.File, *types.Package) {
 	t.Helper()
 	dep := types.NewPackage("example.com/dep", "dep")
-	mode := types.NewNamed(
-		types.NewTypeName(token.NoPos, dep, "Mode", nil),
-		types.Typ[types.Int],
-		nil,
-	)
-	dep.Scope().Insert(mode.Obj())
+	named := make(map[string]*types.Named)
+	for _, name := range []string{"Mode", "Plain"} {
+		named[name] = types.NewNamed(
+			types.NewTypeName(token.NoPos, dep, name, nil),
+			types.Typ[types.Int],
+			nil,
+		)
+		dep.Scope().Insert(named[name].Obj())
+	}
+	mode := named["Mode"]
 	dep.Scope().Insert(types.NewConst(token.NoPos, dep, "ModeA", mode, constant.MakeInt64(0)))
 	dep.MarkComplete()
 	fileSet := token.NewFileSet()
@@ -84,10 +127,7 @@ func enumImportContext(t *testing.T, file string) (*TypesContext, *ast.File) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	lookup := func(path string) ([]string, bool) {
-		return []string{file}, path == "example.com/dep"
-	}
-	return NewTypesContext(
+	ctx := NewTypesContext(
 		nil,
 		syntax,
 		fileSet,
@@ -97,7 +137,8 @@ func enumImportContext(t *testing.T, file string) (*TypesContext, *ast.File) {
 		false,
 		OptionSet{},
 		nil,
-	).WithImportFiles(lookup), syntax
+	)
+	return ctx.WithImportSources(lookup), syntax, dep
 }
 
 // packageImporter imports its one package for every path.

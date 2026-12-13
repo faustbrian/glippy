@@ -1,6 +1,8 @@
 package analysis
 
 import (
+	"os"
+	"path/filepath"
 	"slices"
 	"testing"
 
@@ -28,7 +30,7 @@ func TestPackageImportPathsListsOnlyTheRequestedPath(t *testing.T) {
 		PkgPath: "example.com/root",
 		Imports: map[string]*packages.Package{"example.com/middle": middle},
 	}
-	lookup := packageImportPaths(root)
+	lookup := packageImportPaths(packageGraph(root))
 	imports, listed := lookup("example.com/middle")
 	if !listed || !slices.Equal(imports, []string{"example.com/leaf", "fmt"}) {
 		t.Fatalf("middle's imports = %v, %t", imports, listed)
@@ -49,32 +51,56 @@ func TestPackageImportPathsListsOnlyTheRequestedPath(t *testing.T) {
 	}
 }
 
-// TestPackageImportFilesListsCompiledFiles covers the compiled-file lookup
-// rules read for imported packages: an answer is the caller's to keep, and
-// a path outside the closure is not listed.
-func TestPackageImportFilesListsCompiledFiles(t *testing.T) {
+// TestImportSourceReaderPrefersOverlayThenCaptureThenDisk reads each file
+// once per run, from the overlay before the captured source before the
+// disk, and fails on a file it cannot read.
+func TestImportSourceReaderPrefersOverlayThenCaptureThenDisk(t *testing.T) {
 	t.Parallel()
 
+	directory := t.TempDir()
+	disk := filepath.Join(directory, "disk.go")
+	if err := os.WriteFile(disk, []byte("package disk\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	overlaid := filepath.Join(directory, "overlaid.go")
 	leaf := &packages.Package{
 		ID: "example.com/leaf",
 		PkgPath: "example.com/leaf",
-		CompiledGoFiles: []string{"/src/leaf/a.go", "/src/leaf/b.go"},
+		CompiledGoFiles: []string{overlaid, disk},
 	}
 	root := &packages.Package{
 		ID: "example.com/root",
 		PkgPath: "example.com/root",
 		Imports: map[string]*packages.Package{"example.com/leaf": leaf},
 	}
-	lookup := packageImportFiles(root)
-	files, listed := lookup("example.com/leaf")
-	if !listed || !slices.Equal(files, leaf.CompiledGoFiles) {
-		t.Fatalf("leaf's files = %v, %t", files, listed)
+	reader := newImportSourceReader(
+		PackageLoadResult{
+			overlay: map[string][]byte{overlaid: []byte("package overlay\n")},
+		},
+	)
+	lookup := packageImportSources(packageGraph(root), reader)
+	for range 2 {
+		sources, listed, err := lookup("example.com/leaf")
+		if !listed ||
+			err != nil ||
+			len(sources) != 2 ||
+			string(sources[0].Contents) != "package overlay\n" ||
+			string(sources[1].Contents) != "package disk\n" {
+			t.Fatalf("leaf's sources = %q, %t, %v", sources, listed, err)
+		}
+		// A caller's change must not reach the next caller, and the
+		// second lookup must come from the run's memo, not the disk.
+		sources[0].Contents[0] = 'X'
+		if err := os.Remove(disk); err != nil && !os.IsNotExist(err) {
+			t.Fatal(err)
+		}
 	}
-	files[0] = "changed"
-	if leaf.CompiledGoFiles[0] != "/src/leaf/a.go" {
-		t.Fatalf("an answer shares storage with the package: %v", leaf.CompiledGoFiles)
+	if sources, listed, err := lookup("example.com/elsewhere");
+		listed || sources != nil || err != nil {
+		t.Fatalf("a path outside the closure = %v, %t, %v", sources, listed, err)
 	}
-	if files, listed := lookup("example.com/elsewhere"); listed || files != nil {
-		t.Fatalf("a path outside the closure = %v, %t", files, listed)
+	leaf.CompiledGoFiles = []string{filepath.Join(directory, "missing.go")}
+	if _, listed, err := lookup("example.com/leaf"); !listed || err == nil {
+		t.Fatalf("missing source = %t, %v", listed, err)
 	}
 }

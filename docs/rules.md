@@ -648,7 +648,7 @@ as a whole; enable each rule by its ID in `[lint.rules]`.
 | [`deprecated-identifier-use`](lint-rules.md#deprecated-identifier-use) | none | none | detects uses of functions, variables, constants, fields, and packages documented as deprecated |
 | [`deprecated-ioutil`](lint-rules.md#deprecated-ioutil) | none | none | detects uses of deprecated io/ioutil APIs |
 | [`go-fix-inline`](lint-rules.md#go-fix-inline) | none | suggestion | suggests inlining calls, constants and aliases marked //go:fix inline |
-| [`modernize`](lint-rules.md#modernize) | none | suggestion | suggests modern Go forms that the source Go version allows |
+| [`modernize`](lint-rules.md#modernize) | none | suggestion, unsafe | suggests modern Go forms that the source Go version allows |
 | [`standard-library-version`](lint-rules.md#standard-library-version) | `default`, `recommended`, `strict`, `pedantic` | none | detects standard-library APIs newer than the source Go version |
 
 ## policy

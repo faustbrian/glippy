@@ -7,7 +7,6 @@ import (
 	"go/parser"
 	"go/token"
 	"go/types"
-	"os"
 	"regexp"
 	"sort"
 	"strings"
@@ -223,53 +222,73 @@ func enumMembersOf(ctx *TypesContext, typeName *types.TypeName) ([]enumMember, b
 		members, found := enumsOfPackage(ctx).members[typeName]
 		return members, found
 	}
-	members, found := importedEnums(ctx, typeName.Pkg())[typeName]
-	return members, found
+	return importedEnumMembers(ctx, typeName)
 }
 
-// importedEnumSets holds, for one analyzed package, the enums of each
-// imported package it uses and the first error reading their sources.
+// importedEnumSets holds, for one analyzed package, the candidate enum
+// constants of each imported package it uses, the directives read from
+// those that declare a checked enum, and the first error reading them.
 type importedEnumSets struct {
 	lock sync.Mutex
-	members map[*types.Package]map[*types.TypeName][]enumMember
+	constants map[*types.Package]map[*types.TypeName][]*types.Const
+	ignores map[*types.Package]enumIgnores
 	err error
 }
 
-// importedEnums collects the enums of one imported package once per
-// analyzed package, leaving out the types and constants that an
-// //exhaustive:ignore doc comment in the package's compiled files
-// excludes.
-func importedEnums(ctx *TypesContext, imported *types.Package) map[*types.TypeName][]enumMember {
+// importedEnumMembers returns the members of an enum declared in another
+// package, leaving out the types and constants that an //exhaustive:ignore
+// doc comment in that package's sources excludes. It reads a package's
+// sources only when the package declares the enum being checked, once per
+// analyzed package.
+func importedEnumMembers(ctx *TypesContext, typeName *types.TypeName) ([]enumMember, bool) {
+	imported := typeName.Pkg()
 	sets := importedEnumSetsOf(ctx)
 	sets.lock.Lock()
 	defer sets.lock.Unlock()
-	if result, found := sets.members[imported]; found {
-		return result
+	constants, found := sets.constants[imported]
+	if !found {
+		constants = make(map[*types.TypeName][]*types.Const)
+		scope := imported.Scope()
+		for _, name := range scope.Names() {
+			constant, ok := scope.Lookup(name).(*types.Const)
+			if !ok {
+				continue
+			}
+			if owner, _, ok := enumMemberOf(ctx.fileSet, constant); ok {
+				constants[owner] = append(constants[owner], constant)
+			}
+		}
+		sets.constants[imported] = constants
 	}
-	ignores, err := importedEnumIgnores(ctx, imported)
-	if err != nil && sets.err == nil {
-		sets.err = err
+	candidates, found := constants[typeName]
+	if !found {
+		return nil, false
 	}
-	result := make(map[*types.TypeName][]enumMember)
-	scope := imported.Scope()
-	for _, name := range scope.Names() {
-		constant, ok := scope.Lookup(name).(*types.Const)
-		if !ok || ignores.members[name] || ignores.typeOf(imported, constant.Type()) {
+	ignores, read := sets.ignores[imported]
+	if !read {
+		var err error
+		ignores, err = importedEnumIgnores(ctx, imported)
+		if err != nil && sets.err == nil {
+			sets.err = err
+		}
+		sets.ignores[imported] = ignores
+	}
+	var members []enumMember
+	for _, constant := range candidates {
+		if ignores.members[constant.Name()] || ignores.typeOf(imported, constant.Type()) {
 			continue
 		}
-		owner, member, ok := enumMemberOf(ctx.fileSet, constant)
-		if ok {
-			result[owner] = append(result[owner], member)
-		}
+		_, member, _ := enumMemberOf(ctx.fileSet, constant)
+		members = append(members, member)
 	}
-	sets.members[imported] = result
-	return result
+	return members, len(members) > 0
 }
 
 func importedEnumSetsOf(ctx *TypesContext) *importedEnumSets {
 	build := func() any {
 		return &importedEnumSets{
-			members: make(map[*types.Package]map[*types.TypeName][]enumMember),
+			constants: make(map[*types.Package]map[*types.TypeName][]*types.Const),
+			ignores: make(map[*types.Package]enumIgnores),
 		}
 	}
 	if syntax := ctx.PackageSyntax(); syntax != nil {
@@ -295,55 +314,47 @@ type enumIgnores struct {
 	members map[string]bool
 }
 
-// typeOf reports whether a constant's type, or an alias it is declared
-// with, is an excluded type of the imported package.
+// typeOf reports whether an enum constant's type, or an alias it is
+// declared with, is an excluded type of the imported package. The alias
+// chain of an enum constant's type ends in its named enum type.
 func (i enumIgnores) typeOf(imported *types.Package, typ types.Type) bool {
+	excluded := func(object *types.TypeName) bool {
+		return object.Pkg() == imported && i.types[object.Name()]
+	}
 	for {
-		var object *types.TypeName
-		switch current := typ.(type) {
-		case *types.Alias:
-			object, typ = current.Obj(), current.Rhs()
-		case *types.Named:
-			object, typ = current.Obj(), nil
-		default:
-			return false
+		alias, isAlias := typ.(*types.Alias)
+		if !isAlias {
+			return excluded(typ.(*types.Named).Obj())
 		}
-		if object.Pkg() == imported && i.types[object.Name()] {
+		if excluded(alias.Obj()) {
 			return true
 		}
-		if typ == nil {
-			return false
-		}
+		typ = alias.Rhs()
 	}
 }
 
 // importedEnumIgnores reads the //exhaustive:ignore doc comments of an
 // imported package's top-level type and const declarations. Export data
-// keeps no comments, so it parses the package's compiled files, and only
+// keeps no comments, so it parses the package's compiled sources, and only
 // those that contain the directive.
 func importedEnumIgnores(ctx *TypesContext, imported *types.Package) (enumIgnores, error) {
 	result := enumIgnores{types: make(map[string]bool), members: make(map[string]bool)}
-	files, _ := ctx.ImportFiles(imported.Path())
+	sources, _, err := ctx.ImportSources(imported.Path())
+	if err != nil {
+		return result, fmt.Errorf("read enum directives of %s: %w", imported.Path(), err)
+	}
 	ignored := func(group *ast.CommentGroup) bool {
 		directives, err := parseEnumDirectives([]*ast.CommentGroup{group})
 		return err == nil && directives & enumIgnore != 0
 	}
-	for _, path := range files {
-		content, err := os.ReadFile(path)
-		if err != nil {
-			return result, fmt.Errorf(
-				"read enum directives of %s: %w",
-				imported.Path(),
-				err,
-			)
-		}
-		if !bytes.Contains(content, []byte("//exhaustive:ignore")) {
+	for _, source := range sources {
+		if !bytes.Contains(source.Contents, []byte("//exhaustive:ignore")) {
 			continue
 		}
 		file, err := parser.ParseFile(
 			token.NewFileSet(),
-			path,
-			content,
+			source.Path,
+			source.Contents,
 			parser.ParseComments | parser.SkipObjectResolution,
 		)
 		if err != nil {
