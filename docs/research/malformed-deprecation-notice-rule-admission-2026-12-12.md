@@ -160,15 +160,20 @@ compared the first twelve characters with `Deprecated: ` and missed it.
 Part of DEVELOP-7398.
 
 The tab form is matched in any case, at the start of any line outside
-code blocks and outside a recognized notice's paragraph, and reported
-with its own message: the notice separates `Deprecated:` from its text
-with a tab, but pkgsite, gopls and Staticcheck need a space. A marker
-followed by a space and then a tab still starts with `Deprecated: `,
-which tools recognize, so it is not reported. A marker followed only by
-a tab is an empty notice, which `empty-deprecation-notice` reports.
+code blocks and outside a recognized notice's paragraph. Where it starts
+a paragraph it is reported with its own message: the notice separates
+`Deprecated:` from its text with a tab, but pkgsite, gopls and
+Staticcheck need a space. Inside a paragraph it is reported with the
+message that `Deprecated: ` does not start a paragraph, since a space
+alone would not make tools recognize it there. A marker followed by a
+space and then a tab still starts with `Deprecated: `, which tools
+recognize, so it is not reported. An exactly-cased `Deprecated:`
+followed only by a tab is an empty notice, which
+`empty-deprecation-notice` reports; a lower case `deprecated:` followed
+only by a tab is reported by neither rule.
 
 Positive fixtures cover a tab, a tab followed by a space, the lower
 case form, the tab form inside the first paragraph, and the tab form
 after a code block. Near misses cover the recognized `Deprecated: `
 form, a space followed by a tab, the tab form in a code block, and a
-marker followed only by a tab.
+marker followed only by a tab, in exact and in lower case.

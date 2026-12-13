@@ -73,6 +73,7 @@ func (malformedDeprecationNoticeRule) Metadata() Metadata {
 			"Only doc comments of the package clause, package-level declarations, type and value specifications, and struct fields and interface methods are inspected; local declarations inside function bodies are not.",
 			"A line is checked only at its start, including a wrapped line of a sentence, for Deprecated: followed by a tab in any case, and for gocritic's prefixes: a case or comma variant of Deprecated:, one of its thirteen misspellings, such as Depreacted: or Deprcated:, and the prose openings this type is deprecated, this function is deprecated, [[deprecated]], note: deprecated, deprecated in, and deprecated use with an optional period or exclamation mark. Prose elsewhere in a line is not reported, and neither is Deprecated: followed by a space and then a tab, which tools recognize.",
 			"Unlike gocritic, lines in code blocks and the wrapped lines of a recognized notice are skipped, a dropped directive line neither starts nor ends a paragraph, so a notice right after a blank line and a directive still starts one, block comments and the doc comments of the package clause and of struct fields outside type declarations are checked, import specifications are not, and the comma variant is matched in any case where it starts a paragraph.",
+			"A marker followed only by a tab, with no text, is not reported here: an exactly-cased Deprecated: is left to empty-deprecation-notice, and a lower-case deprecated: followed only by a tab is reported by neither rule.",
 			"No fix is offered because the notice's wording is a maintainer decision.",
 		},
 		Examples: []Example{
@@ -182,6 +183,10 @@ func malformedDeprecationLine(text, previous string) (string, string, bool) {
 	// against "Deprecated: " exactly, so a tab separator hides the notice.
 	if marker := strings.TrimSuffix(deprecationNoticePrefix, " ");
 		strings.EqualFold(opening, marker + "\t") {
+		if previous != "" {
+			// Inside a paragraph the separator is not the first problem.
+			return opening[:len(marker)], deprecationParagraphMessage, true
+		}
 		return opening, fmt.Sprintf(tabbedDeprecationMessage, opening), true
 	}
 	// gocritic matches the comma exactly; any case is also matched where

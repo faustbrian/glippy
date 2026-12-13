@@ -410,13 +410,21 @@ func TestMalformedDeprecationNoticeReportsTabAfterMarker(t *testing.T) {
 		"Deprecated:\t",
 		"Deprecated:\t",
 		"deprecated:\t",
-		"Deprecated:\t",
+		"Deprecated:",
 		"Deprecated:\t",
 	}
 	if got := diagnosticNames(input, result); !reflect.DeepEqual(got, want) {
 		t.Fatalf("tab malformed-deprecation-notice ranges = %#v, want %#v", got, want)
 	}
-	for _, diagnostic := range result.Diagnostics {
+	if joined := result.Diagnostics[3].Message;
+		joined !=
+			`"Deprecated: " does not start a paragraph, so pkgsite, gopls and Staticcheck do not recognize the notice` {
+		t.Fatalf("joined tab diagnostic = %q", joined)
+	}
+	for index, diagnostic := range result.Diagnostics {
+		if index == 3 {
+			continue
+		}
 		if !strings.HasSuffix(
 			diagnostic.Message,
 			`, but pkgsite, gopls and Staticcheck need a space after "Deprecated:" to recognize the notice`,
@@ -435,12 +443,14 @@ func TestMalformedDeprecationNoticeIgnoresRecognizedTabForms(t *testing.T) {
 	t.Parallel()
 
 	// doc.Text keeps a tab after the colon, so "Deprecated: \tUse" still
-	// starts with "Deprecated: " and tools recognize it.
+	// starts with "Deprecated: " and tools recognize it. A bare marker and
+	// tab is too short for a notice once trailing white space is removed.
 	input := "package sample\n\n" +
 		"// Spaced is old.\n//\n// Deprecated: Use New.\nfunc Spaced() {}\n\n" +
 		"// SpaceTab is old.\n//\n// Deprecated: \tUse New.\nfunc SpaceTab() {}\n\n" +
 		"// Code shows an example:\n//\n//\tDeprecated:\tUse New.\nfunc Code() {}\n\n" +
-		"// Bare is old.\n//\n// Deprecated:\t\nfunc Bare() {}\n"
+		"// Bare is old.\n//\n// Deprecated:\t\nfunc Bare() {}\n\n" +
+		"// LowerBare is old.\n//\n// deprecated:\t\nfunc LowerBare() {}\n"
 	result := runMalformedDeprecationNotice(t, "sample.go", input)
 	if len(result.Diagnostics) != 0 {
 		t.Fatalf("recognized tab forms diagnostics = %#v", result.Diagnostics)

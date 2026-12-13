@@ -18234,6 +18234,9 @@ None.
   and a directive still starts one, block comments and the doc comments of the package clause and of
   struct fields outside type declarations are checked, import specifications are not, and the comma
   variant is matched in any case where it starts a paragraph.
+- A marker followed only by a tab, with no text, is not reported here: an exactly-cased Deprecated:
+  is left to empty-deprecation-notice, and a lower-case deprecated: followed only by a tab is
+  reported by neither rule.
 - No fix is offered because the notice's wording is a maintainer decision.
 
 ### Example: Start the notice with Deprecated:
