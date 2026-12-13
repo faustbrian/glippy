@@ -61,7 +61,7 @@ func newNoReturnAnalysis(
 		effects: effects,
 	}
 	// A build variant's sibling may return on another target.
-	variants := buildVariantUses(packages_)
+	variants := effects.variantUses(packages_)
 	for _, pkg := range packages_ {
 		if ctx.Err() != nil {
 			break

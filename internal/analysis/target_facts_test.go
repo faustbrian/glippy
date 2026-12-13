@@ -26,6 +26,7 @@ func newVariantTargetRegistry(t *testing.T) *rules.Registry {
 		RequiresEffectFacts: true,
 		Categories: []rules.Category{rules.CategoryCorrectness},
 		Examples: []rules.Example{{Incorrect: "bad()", Correct: "good()"}},
+		Scope: rules.ScopePackage,
 	}
 	plain := effect
 	plain.ID = "plain-cache"
@@ -460,5 +461,95 @@ func TestCollectTargetFactsRecordsEffectLayerSources(t *testing.T) {
 			layer,
 			facts.effects.variants.sources,
 		)
+	}
+}
+
+func TestConfiguredTargetRunsKeepTheirOwnCacheEntries(t *testing.T) {
+	t.Parallel()
+
+	store, err := cache.Open(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(
+		func() {
+			_ = store.Close()
+		},
+	)
+	root := variantTargetModule(t)
+	// A second root, so the run keys root groups too.
+	if err := os.Mkdir(filepath.Join(root, "sub"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(
+		filepath.Join(root, "sub", "sub.go"),
+		[]byte("package sub\n"),
+		0o600,
+	);
+		err != nil {
+		t.Fatal(err)
+	}
+	old := time.Now().Add(-time.Hour)
+	if err := filepath.WalkDir(
+		root,
+		func(path string, _ os.DirEntry, err error) error {
+			if err != nil {
+				return err
+			}
+			return os.Chtimes(path, old, old)
+		},
+	);
+		err != nil {
+		t.Fatal(err)
+	}
+	run := func(configured bool) uint64 {
+		statistics := NewStatistics()
+		_, err := RunPackages(
+			context.Background(),
+			newVariantTargetRegistry(t),
+			RunOptions{
+				Preset: rules.PresetCorrectness,
+				Only: []string{"effect-cache"},
+				Statistics: statistics,
+				Cache: &PackageCacheOptions{
+					Store: store,
+					ToolVersion: "v0.1.0",
+					BuildGoVersion: "go1.27",
+					SourceGoVersion: "1.26",
+					Configuration: cache.DigestOf([]byte("configuration")),
+					FormatterMode: "glippy-v1",
+					WholeRun: true,
+					PartialRoots: true,
+				},
+			},
+			PackageLoadOptions{
+				Dir: root,
+				Patterns: []string{"./..."},
+				GOOS: "linux",
+				GOARCH: "amd64",
+				Env: append(os.Environ(), "CGO_ENABLED=0", "GOENV=off"),
+				ConfiguredTarget: configured,
+			},
+		)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return statistics.Snapshot().AnalysisLoads
+	}
+	// A configured target keeps facts that other runs withhold, so
+	// neither restores the other's result.
+	for _, step := range
+		[]struct {
+			configured bool
+			loads uint64
+		}{{false, 1}, {true, 1}, {true, 0}, {false, 0}} {
+		if loads := run(step.configured); loads != step.loads {
+			t.Fatalf(
+				"configured %t: %d loads, want %d",
+				step.configured,
+				loads,
+				step.loads,
+			)
+		}
 	}
 }

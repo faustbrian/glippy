@@ -70,7 +70,7 @@ func newReturnStateAnalysis(
 			if ctx.Err() != nil {
 				break
 			}
-			if !sourceIsBuildInvariant(pkg, file) {
+			if !effects.buildInvariant(pkg, file) {
 				continue
 			}
 			for _, declaration := range file.Decls {
@@ -104,6 +104,24 @@ func newReturnStateAnalysis(
 		analysis.definitionsByFunction[definition.function] = definition
 	}
 	return analysis
+}
+
+// buildInvariant reports whether facts derived from file hold for every
+// caller: always for one target of a configured matrix, otherwise only
+// for a file every build compiles.
+func (f *nativeEffectFacts) buildInvariant(pkg *packages.Package, file *ast.File) bool {
+	return f != nil && f.perTarget || sourceIsBuildInvariant(pkg, file)
+}
+
+// variantUses classifies build-variant functions as buildVariantUses
+// does, or finds none for one target of a configured matrix.
+func (f *nativeEffectFacts) variantUses(
+	packages_ []*packages.Package,
+) map[*types.Func]buildVariantUse {
+	if f != nil && f.perTarget {
+		return nil
+	}
+	return buildVariantUses(packages_)
 }
 
 func sourceIsBuildInvariant(pkg *packages.Package, file *ast.File) bool {

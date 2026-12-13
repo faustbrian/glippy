@@ -354,6 +354,24 @@ value off as well as when it closes it, since a managed result only
 hides `resource-not-closed` reports. The active schema becomes 37 and
 the cache component `native-effects-v37`.
 
+On 2026-12-13 the build-variant guard is lifted for each target of a
+configured `[[analysis.targets]]` matrix: its run derives and reads
+every family, nilability included, from build-variant and cgo files,
+custom-tag files included, as it does from shared files. The guard
+exists because an untagged finding stands for builds nobody
+configured. A matrix finding carries the targets that reported it, so
+a fact that holds on one target yields a finding attributed to that
+target alone. Reachability and dead-code rules, `unreachable-code`
+among them, keep a finding only when every target that compiled its
+file reported it (ADR 0020), so a target-only no-return fact cannot
+make shared code look unreachable on another target. The default run,
+the LSP and package sessions keep the guard. A configured target's
+facts digest differently from a guarded run's, and its whole-run and
+root keys carry the target marker, so neither restores the other's
+results. Intersecting variant facts across targets was built first and
+gave identical findings on eleven golib modules at about half again
+the cold cost and twice the warm cost, so per-target facts replace it.
+
 ## Alternatives
 
 - Load the complete dependency syntax closure with `packages.NeedDeps`:

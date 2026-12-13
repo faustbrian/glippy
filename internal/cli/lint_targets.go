@@ -42,6 +42,7 @@ func runLintTargets(
 	var matrixErr error
 	for _, target := range targets {
 		selected := task
+		selected.options.configuredTarget = true
 		selected.options.buildSelection = config.Analysis{
 			BuildTags: slices.Clone(target.BuildTags),
 			GOOS: target.GOOS,

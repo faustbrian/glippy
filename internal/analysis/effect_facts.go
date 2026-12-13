@@ -99,6 +99,10 @@ type nativeEffectFacts struct {
 	// target derives for the functions of build-variant files. Neither
 	// the digest nor a clone carries it.
 	variants *VariantFacts
+	// perTarget marks facts of one target of a configured matrix, whose
+	// runs are tagged with the target, so build-variant facts hold for
+	// every caller and are not withheld (ADR 0017).
+	perTarget bool
 }
 
 func newNativeEffectFacts() *nativeEffectFacts {
@@ -138,6 +142,7 @@ func cloneNativeEffectFacts(facts *nativeEffectFacts) *nativeEffectFacts {
 	}
 	// Read only after loading, so the clone shares it.
 	result.layerNilability = facts.layerNilability
+	result.perTarget = facts.perTarget
 	for identity := range facts.noReturns {
 		result.noReturns[identity] = struct{}{}
 	}
@@ -996,6 +1001,9 @@ func (f *nativeEffectFacts) digest() cache.Digest {
 	var version [8]byte
 	binary.BigEndian.PutUint64(version[:], nativeEffectFactSchemaVersion)
 	_, _ = digest.Write(version[:])
+	if f != nil && f.perTarget {
+		_, _ = digest.Write([]byte("per-target"))
+	}
 	identities := make([]string, 0)
 	if f != nil {
 		identities = make([]string, 0, len(f.noReturns))
@@ -1448,6 +1456,7 @@ func loadNativeEffectFacts(
 	rootSources PackageSourceSet,
 ) (*nativeEffectFacts, error) {
 	facts := newNativeEffectFacts()
+	facts.perTarget = options.ConfiguredTarget
 	if options.CollectVariantFacts {
 		facts.variants = newVariantFacts()
 	}

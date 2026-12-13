@@ -61,6 +61,8 @@ type lintInvocation struct {
 type lintTaskOptions struct {
 	analysis analysis.RunOptions
 	buildSelection config.Analysis
+	// configuredTarget marks a run for one [[analysis.targets]] entry.
+	configuredTarget bool
 	format glippyformat.Options
 	fixFormatter fixengine.Formatter
 	cache config.Cache
@@ -2567,6 +2569,7 @@ func packageLoadOptions(
 		GOOS: selection.GOOS,
 		GOARCH: selection.GOARCH,
 		Contracts: selection.Contracts,
+		ConfiguredTarget: task.options.configuredTarget,
 	}
 }
 
