@@ -18,12 +18,9 @@ const packageGraphMetadataLoadMode = packages.NeedName |
 	packages.NeedModule
 
 // PackageGraphResult is one metadata-only package identity snapshot.
-// MainModuleFiles holds the go.mod files that a package run over the same
-// load checks: those of the main modules owning a root package's Go file.
 type PackageGraphResult struct {
 	RootPackagePaths []string
 	DependencyPackagePaths []string
-	MainModuleFiles []string
 	Diagnostics []PackageDiagnostic
 }
 
@@ -74,16 +71,9 @@ func DiscoverPackageGraph(
 	if err != nil {
 		return PackageGraphResult{}, err
 	}
-	owners := make([]*packages.Package, 0, len(ordered))
-	for _, pkg := range ordered {
-		if len(pkg.GoFiles) > 0 {
-			owners = append(owners, pkg)
-		}
-	}
 	return PackageGraphResult{
 		RootPackagePaths: rootPaths,
 		DependencyPackagePaths: dependencyPaths,
-		MainModuleFiles: mainModuleFiles(owners),
 		Diagnostics: packageDiagnostics(ordered),
 	}, nil
 }
@@ -163,4 +153,46 @@ func loadPackageImportGraph(
 		nil,
 	)
 	return imports, nil
+}
+
+// mainModuleLoadMode asks go list only for the files and module of each
+// package, which decide the go.mod files that a package run checks.
+const mainModuleLoadMode = packages.NeedName | packages.NeedFiles | packages.NeedModule
+
+// DiscoverMainModuleFiles returns the go.mod files that a package run with
+// options checks, those of the main modules owning a root package's Go file,
+// without loading dependencies, syntax or types. A go list error, such as a
+// pattern outside every main module, fails the discovery as it fails the run.
+func DiscoverMainModuleFiles(ctx context.Context, options PackageLoadOptions) ([]string, error) {
+	patterns, _, buildFlags, err := preparePackageLoadRequest(options)
+	if err != nil {
+		return nil, err
+	}
+	loaded, err := packages.Load(
+		&packages.Config{
+			Context: ctx,
+			Mode: mainModuleLoadMode,
+			Dir: options.Dir,
+			Env: packageLoadEnvironment(options),
+			BuildFlags: buildFlags,
+			Tests: options.Tests,
+			Overlay: cloneOverlay(options.Overlay),
+		},
+		patterns...,
+	)
+	if err != nil {
+		return nil, fmt.Errorf("list main modules: %w", err)
+	}
+	owners := make([]*packages.Package, 0, len(loaded))
+	for _, pkg := range loaded {
+		for _, listing := range pkg.Errors {
+			if listing.Kind == packages.ListError {
+				return nil, fmt.Errorf("list main modules: %s", listing.Msg)
+			}
+		}
+		if len(pkg.GoFiles) > 0 {
+			owners = append(owners, pkg)
+		}
+	}
+	return mainModuleFiles(owners), nil
 }

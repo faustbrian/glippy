@@ -115,9 +115,21 @@ type lspBackend struct {
 		context.Context,
 		analysis.PackageLoadOptions,
 	) (analysis.PackageGraphResult, error)
+	runMainModuleDiscovery func(context.Context, analysis.PackageLoadOptions) ([]string, error)
 	workspaceFoldersMu sync.Mutex
 	workspaceFolders []string
+	moduleFileSetsMu sync.Mutex
+	moduleFileSets map[string]lspModuleFileSet
 }
+
+// lspModuleFileSet is the go.mod files one glippy check run checks, with the
+// go.mod and go.work files whose change ends its validity.
+type lspModuleFileSet struct {
+	moduleFiles []string
+	controlFiles map[string]lspWorkspaceFileSnapshot
+}
+
+var _ lsp.WorkspaceFoldersBackend = (*lspBackend)(nil)
 
 // SetWorkspaceFolders records the editor's workspace folders, the
 // directories glippy check runs from for an open go.mod.
@@ -524,6 +536,9 @@ func (b *lspBackend) WorkspaceFilesChanged(
 			return fmt.Errorf("workspace file path %q is not absolute and clean", path)
 		}
 	}
+	b.moduleFileSetsMu.Lock()
+	clear(b.moduleFileSets)
+	b.moduleFileSetsMu.Unlock()
 	b.typedPackageSession().InvalidateAll()
 	b.workspaceChangesMu.Lock()
 	defer b.workspaceChangesMu.Unlock()
@@ -634,19 +649,8 @@ func captureLSPWorkspaceFilesystem(
 			filepath.Join(task.root, filepath.FromSlash(task.options.baseline.Path)),
 		)
 	}
-	for _, path := range controlFiles {
-		contents, err := source.ReadFile(path)
-		if errors.Is(err, os.ErrNotExist) {
-			files[path] = lspWorkspaceFileSnapshot{}
-			continue
-		}
-		if err != nil {
-			return nil, nil, err
-		}
-		files[path] = lspWorkspaceFileSnapshot{
-			digest: source.Digest(sha256.Sum256(contents)),
-			exists: true,
-		}
+	if err := lspSnapshotFiles(files, controlFiles); err != nil {
+		return nil, nil, err
 	}
 	for directory := range directoryPaths {
 		digest, err := lspGoDirectoryDigest(directory)
@@ -656,6 +660,26 @@ func captureLSPWorkspaceFilesystem(
 		directories[directory] = digest
 	}
 	return files, directories, nil
+}
+
+// lspSnapshotFiles records the digest of each file at paths in files, or its
+// absence.
+func lspSnapshotFiles(files map[string]lspWorkspaceFileSnapshot, paths []string) error {
+	for _, path := range paths {
+		contents, err := source.ReadFile(path)
+		if errors.Is(err, os.ErrNotExist) {
+			files[path] = lspWorkspaceFileSnapshot{}
+			continue
+		}
+		if err != nil {
+			return err
+		}
+		files[path] = lspWorkspaceFileSnapshot{
+			digest: source.Digest(sha256.Sum256(contents)),
+			exists: true,
+		}
+	}
+	return nil
 }
 
 // lspPackageDirectoryBeforeAnalysis lists a package directory before its
@@ -1161,27 +1185,44 @@ func (b *lspBackend) analyzeModuleFileDocument(
 	return editorAnalysis(file, result, &lspAnalysisState{task: task, result: result}), nil
 }
 
-// checkedModuleFile reports whether glippy check ./... from the deepest
-// workspace folder that contains the go.mod at path checks it. Without
-// workspace folders, check runs from the go.mod's directory, the directory
-// whose project root the editor uses for every document there. A go.mod
-// outside every workspace folder is never checked.
+// checkedModuleFile reports whether glippy check ./... from a workspace folder
+// checks the go.mod at path: a folder that contains it or lies in its
+// directory. Without workspace folders, and when a folder's check cannot run,
+// check runs from the go.mod's directory, whose project root the editor uses
+// for every document there. A go.mod whose check cannot run is not checked.
 func (b *lspBackend) checkedModuleFile(ctx context.Context, path string) (bool, error) {
 	b.workspaceFoldersMu.Lock()
 	folders := slices.Clone(b.workspaceFolders)
 	b.workspaceFoldersMu.Unlock()
-	directory := ""
-	if len(folders) == 0 {
-		directory = filepath.Dir(path)
+	directories := []string{filepath.Dir(path)}
+	if len(folders) > 0 {
+		directories = directories[:0]
 	}
 	for _, folder := range folders {
-		if pathWithinLSPWorkspace(folder, path) && len(folder) > len(directory) {
-			directory = folder
+		if pathWithinLSPWorkspace(folder, path) ||
+			pathWithinLSPWorkspace(filepath.Dir(path), folder) {
+			directories = append(directories, folder)
 		}
 	}
-	if directory == "" {
-		return false, nil
+	failed := false
+	for _, directory := range directories {
+		moduleFiles, err := b.checkedModuleFiles(ctx, directory)
+		failed = failed || err != nil
+		if slices.Contains(moduleFiles, path) {
+			return true, nil
+		}
 	}
+	if failed && len(folders) > 0 {
+		moduleFiles, _ := b.checkedModuleFiles(ctx, filepath.Dir(path))
+		return slices.Contains(moduleFiles, path), ctx.Err()
+	}
+	return false, ctx.Err()
+}
+
+// checkedModuleFiles returns the go.mod files that glippy check ./... from
+// directory checks. The set is kept per build selection until one of its
+// go.mod or go.work files changes or the editor reports a file change.
+func (b *lspBackend) checkedModuleFiles(ctx context.Context, directory string) ([]string, error) {
 	plans, _, err := prepareLintInputPlans(
 		ctx,
 		lintInvocation{
@@ -1191,17 +1232,56 @@ func (b *lspBackend) checkedModuleFile(ctx context.Context, path string) (bool, 
 		b.registry,
 	)
 	if err != nil {
-		return false, err
+		return nil, err
 	}
 	task, typed, _, err := prepareLintPackageTask(plans)
 	if err != nil || !typed {
-		return false, err
+		return nil, err
 	}
-	graph, err := b.discoverPackageGraph(ctx, packageLoadOptions(task, nil))
+	options := packageLoadOptions(task, nil)
+	key := fmt.Sprintf(
+		"%q",
+		[]any{
+			options.Dir,
+			options.Patterns,
+			options.ModuleMode,
+			options.BuildTags,
+			options.GOOS,
+			options.GOARCH,
+			options.Env,
+		},
+	)
+	b.moduleFileSetsMu.Lock()
+	cached, found := b.moduleFileSets[key]
+	b.moduleFileSetsMu.Unlock()
+	if found &&
+		lspWorkspaceFilesystemCurrent(
+			lspWorkspacePackageEntry{filesystemFiles: cached.controlFiles},
+		) {
+		return cached.moduleFiles, nil
+	}
+	discover := analysis.DiscoverMainModuleFiles
+	if b.runMainModuleDiscovery != nil {
+		discover = b.runMainModuleDiscovery
+	}
+	moduleFiles, err := discover(ctx, options)
 	if err != nil {
-		return false, err
+		return nil, err
 	}
-	return slices.Contains(graph.MainModuleFiles, path), nil
+	controlFiles := make(map[string]lspWorkspaceFileSnapshot)
+	paths := append(lspWorkspaceControlFiles(task), filepath.Join(task.root, "go.mod"))
+	if lspSnapshotFiles(controlFiles, append(paths, moduleFiles...)) == nil {
+		b.moduleFileSetsMu.Lock()
+		if b.moduleFileSets == nil {
+			b.moduleFileSets = make(map[string]lspModuleFileSet)
+		}
+		b.moduleFileSets[key] = lspModuleFileSet{
+			moduleFiles: moduleFiles,
+			controlFiles: controlFiles,
+		}
+		b.moduleFileSetsMu.Unlock()
+	}
+	return moduleFiles, nil
 }
 
 func editorWorkspaceOverlay(

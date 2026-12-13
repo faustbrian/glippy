@@ -244,46 +244,6 @@ func TestDiscoverPackageGraphUsesMetadataForIllTypedPackage(t *testing.T) {
 	if len(result.Diagnostics) != 0 {
 		t.Fatalf("metadata discovery type-checked the package: %#v", result.Diagnostics)
 	}
-	if !slices.Equal(result.MainModuleFiles, []string{filepath.Join(root, "go.mod")}) {
-		t.Fatalf("main module files = %q", result.MainModuleFiles)
-	}
-}
-
-// TestDiscoverPackageGraphListsGoModOnlyForPackagesWithGoFiles covers a main
-// module whose only root package has no Go file for the build: a package run
-// analyzes no file of it, so its go.mod is not listed.
-func TestDiscoverPackageGraphListsGoModOnlyForPackagesWithGoFiles(t *testing.T) {
-	t.Parallel()
-
-	root := t.TempDir()
-	writeLoadFixture(
-		t,
-		filepath.Join(root, "go.mod"),
-		"module example.com/project\n\ngo 1.26.0\n",
-	)
-	writeLoadFixture(
-		t,
-		filepath.Join(root, "ignored", "ignored.go"),
-		"//go:build ignore\n\npackage ignored\n",
-	)
-	result, err := analysis.DiscoverPackageGraph(
-		context.Background(),
-		analysis.PackageLoadOptions{
-			Dir: root,
-			Patterns: []string{"./ignored"},
-			Tests: true,
-		},
-	)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if len(result.RootPackagePaths) != 1 || len(result.MainModuleFiles) != 0 {
-		t.Fatalf(
-			"roots = %q, main module files = %q",
-			result.RootPackagePaths,
-			result.MainModuleFiles,
-		)
-	}
 }
 
 func TestDiscoverPackageGraphPreservesCancellation(t *testing.T) {
@@ -1308,5 +1268,109 @@ func writeLoadFixture(t *testing.T, path, contents string) {
 	}
 	if err := os.WriteFile(path, []byte(contents), 0o600); err != nil {
 		t.Fatal(err)
+	}
+}
+
+// TestDiscoverMainModuleFilesListsGoModOfPackagesWithGoFiles covers the
+// go.mod files a package run checks: the main module's, once, also for a
+// package of test files alone, but not for a root package without a Go file
+// in the run, and the load failures.
+func TestDiscoverMainModuleFilesListsGoModOfPackagesWithGoFiles(t *testing.T) {
+	t.Parallel()
+
+	root := t.TempDir()
+	writeLoadFixture(
+		t,
+		filepath.Join(root, "go.mod"),
+		"module example.com/project\n\ngo 1.26.0\n",
+	)
+	writeLoadFixture(t, filepath.Join(root, "kept", "kept.go"), "package kept\n")
+	writeLoadFixture(t, filepath.Join(root, "kept", "kept_test.go"), "package kept\n")
+	writeLoadFixture(t, filepath.Join(root, "onlytest", "only_test.go"), "package onlytest\n")
+	tests := []struct {
+		name string
+		options analysis.PackageLoadOptions
+		want []string
+		wantErr string
+	}{
+		{
+			name: "packages with Go files",
+			options: analysis.PackageLoadOptions{
+				Dir: root,
+				Patterns: []string{"./..."},
+				Tests: true,
+			},
+			want: []string{filepath.Join(root, "go.mod")},
+		},
+		{
+			name: "test files",
+			options: analysis.PackageLoadOptions{
+				Dir: root,
+				Patterns: []string{"./onlytest"},
+				Tests: true,
+			},
+			want: []string{filepath.Join(root, "go.mod")},
+		},
+		{
+			name: "package without Go files",
+			options: analysis.PackageLoadOptions{
+				Dir: root,
+				Patterns: []string{"./onlytest"},
+			},
+			want: []string{},
+		},
+		{
+			name: "pattern outside the main module",
+			options: analysis.PackageLoadOptions{
+				Dir: filepath.Dir(root),
+				Patterns: []string{"./..."},
+			},
+			wantErr: "list main modules",
+		},
+		{
+			name: "invalid request",
+			options: analysis.PackageLoadOptions{
+				Dir: "relative",
+				Patterns: []string{"./..."},
+			},
+			wantErr: "relative",
+		},
+		{
+			name: "canceled load",
+			options: analysis.PackageLoadOptions{
+				Dir: root,
+				Patterns: []string{"./..."},
+			},
+			wantErr: "list main modules",
+		},
+	}
+	for _, test := range tests {
+		t.Run(
+			test.name,
+			func(t *testing.T) {
+				t.Parallel()
+
+				ctx, cancel := context.WithCancel(context.Background())
+				defer cancel()
+				if test.name == "canceled load" {
+					cancel()
+				}
+				got, err := analysis.DiscoverMainModuleFiles(ctx, test.options)
+				if test.wantErr != "" {
+					if err == nil ||
+						!strings.Contains(err.Error(), test.wantErr) {
+						t.Fatalf(
+							"DiscoverMainModuleFiles() error = %v, want %q",
+							err,
+							test.wantErr,
+						)
+					}
+					return
+				}
+				if err != nil || !slices.Equal(got, test.want) {
+					t.Fatalf("DiscoverMainModuleFiles() = %q, %v", got, err)
+				}
+			},
+		)
 	}
 }
