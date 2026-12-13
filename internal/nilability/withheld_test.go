@@ -4,6 +4,8 @@ import (
 	"go/types"
 	"slices"
 	"testing"
+
+	"golang.org/x/tools/go/ssa"
 )
 
 // TestWithheldSummaries covers functions defined in build-variant files:
@@ -28,11 +30,16 @@ type W struct{}
 func (W) get() *T { return nil }
 func silentDevirtualized() int { var g getter = V{}; return g.get().f }
 func reportedDevirtualized() int { var g getter = W{}; return g.get().f }
+type G[X any] struct{}
+func (G[X]) get() *T { return nil }
+func silentGeneric() int { var g getter = G[int]{}; return g.get().f }
+func reportedConvention() int { t, _ := Fetch(); return t.f }
 `
 	// A variant method is not devirtualized, even a local one.
 	variant := func(function *types.Func) (bool, bool) {
 		if receiver := function.Signature().Recv(); receiver != nil {
-			return types.TypeString(receiver.Type(), nil) == "example.com/p.V", false
+			name := types.TypeString(receiver.Type(), nil)
+			return name == "example.com/p.V" || name == "example.com/p.G[X]", false
 		}
 		switch function.Name() {
 		case "Variant", "Fetch", "Declared":
@@ -61,12 +68,20 @@ func reportedDevirtualized() int { var g getter = W{}; return g.get().f }
 		summary.Results[0].State != ResultNonNil {
 		t.Errorf("Declared: %+v, want the declared non-nil result", summary.Results[0])
 	}
-	for _, name := range []string{"silentVariant", "silentDevirtualized"} {
+	for _, name := range []string{"silentVariant", "silentDevirtualized", "silentGeneric"} {
 		if sinks := Analyze(pkg.Func(name), solved).Sinks(); len(sinks) != 0 {
 			t.Errorf("%s: %v", name, sinkLabels(sinks))
 		}
 	}
-	for _, name := range []string{"reportedShared", "reportedLocal", "reportedDevirtualized"} {
+	// The error convention of a withheld Fetch still reports a pointer
+	// used after its error is discarded.
+	for _, name := range
+		[]string{
+			"reportedShared",
+			"reportedLocal",
+			"reportedDevirtualized",
+			"reportedConvention",
+		} {
 		if sinks := Analyze(pkg.Func(name), solved).Sinks(); len(sinks) != 1 {
 			t.Errorf("%s: %v, want one dereference", name, sinkLabels(sinks))
 		}
@@ -81,5 +96,12 @@ func reportedDevirtualized() int { var g getter = W{}; return g.get().f }
 	}
 	if slices.Sort(names); !slices.Equal(names, []string{"M", "Shared"}) {
 		t.Errorf("exports = %v, want M and Shared", names)
+	}
+}
+
+func TestSyntheticMethodsAreVariants(t *testing.T) {
+	solved, _ := solveTest(t, "", Config{})
+	if !solved.variantMethod(&ssa.Function{}) {
+		t.Error("a method without an object is not a variant")
 	}
 }

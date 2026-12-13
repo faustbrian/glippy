@@ -391,7 +391,12 @@ func (p *Package) resolveFunction(callee *ssa.Function) (Callee, bool) {
 // variantMethod reports whether a devirtualized method is a build
 // variant.
 func (p *Package) variantMethod(method *ssa.Function) bool {
-	variant, _ := p.variant(method.Object().(*types.Func))
+	// A method without an object is synthetic and cannot be classified.
+	object, _ := method.Object().(*types.Func)
+	if object == nil {
+		return true
+	}
+	variant, _ := p.variant(object.Origin())
 	return variant
 }
 

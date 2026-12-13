@@ -848,11 +848,11 @@ func TestRunSSAOrdersThroughTestCopies(t *testing.T) {
 	}
 }
 
-// TestRunSSAWithholdsBuildVariantFacts loads two root packages for
-// windows. The importer reads neither the nilability nor the no-return
-// fact of a dep function defined in dep_windows.go, while a caller in
-// that same file keeps both, and dep's unconstrained functions keep
-// theirs everywhere.
+// TestRunSSAWithholdsBuildVariantFacts loads, for windows, dep as a root
+// and dep only as an import. The importer reads neither the nilability
+// nor the no-return fact of a dep function defined in dep_windows.go,
+// while a caller of an unexported one in that file keeps both, and dep's
+// unconstrained functions keep theirs everywhere.
 func TestRunSSAWithholdsBuildVariantFacts(t *testing.T) {
 	t.Parallel()
 
@@ -873,11 +873,39 @@ func TestRunSSAWithholdsBuildVariantFacts(t *testing.T) {
 		} {
 		writeTypesFixture(t, filepath.Join(root, path), contents)
 	}
+	for _, pattern := range []string{"./...", "."} {
+		depRoot := pattern == "./..."
+		sinks, noReturns := runBuildVariantNilability(t, root, pattern)
+		if sinks["shared"] != 1 || sinks["variant"] != 0 || depRoot && sinks["Local"] != 1 {
+			t.Errorf(
+				"%s: sinks = %v, want shared and, for a dep root, Local",
+				pattern,
+				sinks,
+			)
+		}
+		// Only the rule tier, which analyzes dep as a root, keeps the
+		// fact of fail inside dep.
+		want := map[string]bool{"Stop": true, "Fail": false, "fail": depRoot}
+		if !reflect.DeepEqual(noReturns, want) {
+			t.Errorf("%s: no-returns = %v, want %v", pattern, noReturns, want)
+		}
+	}
+}
+
+// runBuildVariantNilability runs an SSA rule over the packages pattern
+// selects and returns each function's sink count and whether dep's Stop,
+// Fail and fail never return.
+func runBuildVariantNilability(
+	t *testing.T,
+	root string,
+	pattern string,
+) (map[string]int, map[string]bool) {
+	t.Helper()
 	loaded, err := analysis.LoadPackages(
 		context.Background(),
 		analysis.PackageLoadOptions{
 			Dir: root,
-			Patterns: []string{"./..."},
+			Patterns: []string{pattern},
 			Requirement: rules.RequireSSA,
 			LoadEffectFacts: true,
 			LoadNilabilityFacts: true,
@@ -899,12 +927,14 @@ func TestRunSSAWithholdsBuildVariantFacts(t *testing.T) {
 			mutex.Lock()
 			defer mutex.Unlock()
 			sinks[ctx.Function().Name()] += len(ctx.Nilability().Sinks())
+			scope := ctx.Package().Scope()
+			if ctx.Package().Name() != "dep" {
+				scope = ctx.Package().Imports()[0].Scope()
+			}
 			for _, function := range []string{"Stop", "Fail", "fail"} {
-				if scope := ctx.Package().Scope(); ctx.Package().Name() == "dep" {
-					noReturns[function] = ctx.NoReturn(
-						scope.Lookup(function).(*types.Func),
-					)
-				}
+				noReturns[function] = ctx.NoReturn(
+					scope.Lookup(function).(*types.Func),
+				)
 			}
 			return nil, nil
 		},
@@ -921,11 +951,5 @@ func TestRunSSAWithholdsBuildVariantFacts(t *testing.T) {
 		err != nil {
 		t.Fatal(err)
 	}
-	if sinks["shared"] != 1 || sinks["variant"] != 0 || sinks["Local"] != 1 {
-		t.Errorf("sinks = %v, want shared and Local only", sinks)
-	}
-	want := map[string]bool{"Stop": true, "Fail": false, "fail": true}
-	if !reflect.DeepEqual(noReturns, want) {
-		t.Errorf("no-returns = %v, want %v", noReturns, want)
-	}
+	return sinks, noReturns
 }
