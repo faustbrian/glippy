@@ -549,3 +549,53 @@ searched.
 A read-only run of map-order-hash and map-order-output over the Golib
 modules and nine private application modules reports no finding, as on
 main.
+
+## 2026-12-13: Package-Level Sinks Aliased Elsewhere
+
+DEVELOP-7443 reported that `map-order-hash` searched only the outermost
+function that holds the loop for an address of the sink. A package-level
+buffer can be aliased outside that function:
+
+```go
+var buf bytes.Buffer
+
+var w = &buf
+
+func build(m map[string]string) [32]byte {
+	for k := range m {
+		buf.WriteString(k)
+	}
+	normalize()
+	return sha256.Sum256(buf.Bytes())
+}
+```
+
+`normalize` can reset `buf` through `w` before the digest, and the same
+holds for `w = &buf` in any other function of the package. When the
+sink's root is a package-level variable, every file of the package is
+now searched for its address, or that of a value that holds it, such as
+`&held` for the sink `held.log`, in package-level initializers and in
+every function, with the same writer exemption as before:
+`fmt.Fprint(&buf, ...)` only appends. If any is found, the loop is not
+reported. A local variable can only be aliased in its own function, so
+for a local sink only the outermost function is searched, as before.
+
+This is still incomplete. A package-level buffer that a function called
+after the loop resets or rewrites by name, as in `buf.Reset()` inside
+`normalize`, needs no address and is still reported. A variable of
+another package can be aliased in that package, which is not searched.
+
+### Fixtures
+
+Near misses: a package-level `var w = &shared`, `pointer = &later` in a
+function in another file, and `_ = &held` in another file for the sink
+`held.log`. Positives: a package-level buffer whose address is taken
+only as the writer of `fmt.Fprint` in another file, and a local buffer
+whose name another function's local `&local` shares.
+
+Each guard was reverted or narrowed in turn, and the fixtures failed
+every time: not searching the package, searching only the current file,
+only the first file, or all but the first or last file. Dropping the
+check that the root is package-level does not fail a fixture and is
+equivalent: an address of another function's local is a different
+variable and never matches, so the check only saves the search.

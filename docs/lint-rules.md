@@ -19036,13 +19036,17 @@ None.
   the loop, or that takes the address of the buffer or of a value that holds it anywhere other than
   as the writer of those write functions, as in w := &buf before the loop, is not reported, because
   the goto can rerun a reset the search does not follow and the pointer can reset it under another
-  name. When a goto jumps back to a label after the loop and the span from the label to the goto
-  holds the digest, the whole span is searched for resets, because the goto can run them before the
-  digest runs again. A call that takes the buffer by value, a []byte or buf.Bytes() is not treated
-  as a reset, although it can rewrite or reorder the contents in place through the shared backing
-  array, as slices.Sort(b) does, so such a digest is still reported. A method call on the buffer or
-  on a value that holds it, such as h.rebuild() for the sink h.log, is not treated as a reset. Flows
-  through other functions, fields, channels or later copies are not followed.
+  name. For a package-level buffer, or a field of one, the address is searched for in every file of
+  the package, in package-level initializers such as var w = &buf and in every function. A
+  package-level buffer that a function called after the loop resets or rewrites by name, without
+  taking its address, is still reported, and so is a variable of another package whose address that
+  package takes. When a goto jumps back to a label after the loop and the span from the label to the
+  goto holds the digest, the whole span is searched for resets, because the goto can run them before
+  the digest runs again. A call that takes the buffer by value, a []byte or buf.Bytes() is not
+  treated as a reset, although it can rewrite or reorder the contents in place through the shared
+  backing array, as slices.Sort(b) does, so such a digest is still reported. A method call on the
+  buffer or on a value that holds it, such as h.rebuild() for the sink h.log, is not treated as a
+  reset. Flows through other functions, fields, channels or later copies are not followed.
 - A map range is a range over a value whose type is a map, or over maps.All, maps.Keys or
   maps.Values of one. A range over a type parameter whose type set holds only maps is not
   recognized.
