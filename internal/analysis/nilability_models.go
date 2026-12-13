@@ -109,6 +109,16 @@ func declaredNilability(source models.Declared) (nilability.Declared, bool) {
 	for index, result := range source.Results {
 		declared.Results[index] = declaredResult(result)
 	}
+	for _, relation := range source.Besides {
+		declared.Besides = append(
+			declared.Besides,
+			nilability.Beside{
+				Result: relation.Result,
+				Error: relation.Error,
+				Sentinel: relation.Sentinel,
+			},
+		)
+	}
 	for index, param := range source.Params {
 		if param.RequiresNonNil {
 			declared.Params[index] = nilability.Param{

@@ -201,6 +201,14 @@ type Result struct {
 	reasons reasonSet
 }
 
+// Beside states that result Result is not nil whenever error result Error
+// is the package variable Sentinel, named package/path.Name.
+type Beside struct {
+	Result int
+	Error int
+	Sentinel string
+}
+
 // JoinResult returns the least upper bound of two result summaries.
 func JoinResult(left, right Result) Result {
 	if left.State == ResultBottom {
@@ -415,6 +423,9 @@ const (
 // contracts.
 type Summary struct {
 	Results []Result
+	// Besides lists results that are not nil beside a named sentinel
+	// error, which only project contracts declare (DEVELOP-7123).
+	Besides []Beside
 	Receiver Param
 	Params []Param
 	// NoReturn marks a call that never returns.

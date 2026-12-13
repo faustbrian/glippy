@@ -3,6 +3,7 @@ package nilability
 import (
 	"cmp"
 	"slices"
+	"strings"
 
 	"golang.org/x/tools/go/ssa"
 )
@@ -19,6 +20,10 @@ const maxGuards = 4
 type guardLiteral struct {
 	value ssa.Value
 	inverted bool
+	// besides lists, comma-separated and sorted, the sentinel errors the
+	// guard may also be while the value is not nil, as a callee that
+	// returns its state beside a rejection error declares (DEVELOP-7123).
+	besides string
 }
 
 // guardSet is the guards of a nil-with-error value: it is nil only where at
@@ -41,11 +46,63 @@ func guardOf(value ssa.Value) guardSet {
 func (s guardSet) union(other guardSet) (guardSet, bool) {
 	joined := slices.Clone(s)
 	for _, literal := range other {
-		if !slices.Contains(joined, literal) {
+		// The same guard keeps only the sentinels both sides allow.
+		index := slices.IndexFunc(
+			joined,
+			func(existing guardLiteral) bool {
+				return existing.value == literal.value &&
+					existing.inverted == literal.inverted
+			},
+		)
+		if index < 0 {
 			joined = append(joined, literal)
+			continue
 		}
+		joined[index].besides = intersectSentinels(joined[index].besides, literal.besides)
 	}
 	return joined.normalize()
+}
+
+// intersectSentinels returns the sentinels two comma-separated sorted
+// lists share.
+func intersectSentinels(left, right string) string {
+	if left == "" || right == "" {
+		return ""
+	}
+	shared := make([]string, 0)
+	for _, sentinel := range strings.Split(left, ",") {
+		if slices.Contains(strings.Split(right, ","), sentinel) {
+			shared = append(shared, sentinel)
+		}
+	}
+	return strings.Join(shared, ",")
+}
+
+// unionSentinels returns the sorted union of two comma-separated sentinel
+// lists.
+func unionSentinels(left, right string) string {
+	all := make([]string, 0)
+	for _, list := range []string{left, right} {
+		if list != "" {
+			all = append(all, strings.Split(list, ",")...)
+		}
+	}
+	slices.Sort(all)
+	return strings.Join(slices.Compact(all), ",")
+}
+
+// coversSentinels reports whether every sentinel of the first list is in
+// the second.
+func coversSentinels(sentinels, besides string) bool {
+	if sentinels == "" || besides == "" {
+		return false
+	}
+	for _, sentinel := range strings.Split(sentinels, ",") {
+		if !slices.Contains(strings.Split(besides, ","), sentinel) {
+			return false
+		}
+	}
+	return true
 }
 
 // normalize sorts the set and reports false when it is too large or holds

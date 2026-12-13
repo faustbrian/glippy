@@ -2026,7 +2026,81 @@ func (f *flow) callResult(call *ssa.Call, index int, current *facts) Value {
 		Reason: result.Reason,
 		Pos: call.Pos(),
 	}
-	return f.instantiate(call, result, origin, current)
+	return withBesides(
+		call,
+		index,
+		callee.Summary.Besides,
+		f.instantiate(call, result, origin, current),
+	)
+}
+
+// withBesides marks each guard of a call's nil-with-error result with the
+// sentinel errors it is not nil beside, so the guard passes for it where
+// the error is known to be one of them (DEVELOP-7123).
+func withBesides(call *ssa.Call, index int, besides []Beside, state Value) Value {
+	if state.State != NilWithError || len(besides) == 0 {
+		return state
+	}
+	guards := slices.Clone(state.Guards)
+	for _, beside := range besides {
+		if beside.Result != index {
+			continue
+		}
+		guard := extractOf(call, beside.Error)
+		for position := range guards {
+			if guards[position].value == guard && !guards[position].inverted {
+				guards[position].besides = unionSentinels(
+					guards[position].besides,
+					beside.Sentinel,
+				)
+			}
+		}
+	}
+	state.Guards = guards
+	return state
+}
+
+// sentinelCompared returns the error a condition finds to be a package
+// variable of error type, and that variable as package/path.Name: the
+// first argument of `errors.Is(err, Sentinel)` or the other operand of
+// `err == Sentinel`.
+func sentinelCompared(cond ssa.Value) (ssa.Value, string) {
+	sentinel := func(value ssa.Value) string {
+		load, isLoad := stripConversions(value).(*ssa.UnOp)
+		if !isLoad || load.Op != token.MUL {
+			return ""
+		}
+		global, isGlobal := load.X.(*ssa.Global)
+		if !isGlobal || global.Pkg == nil {
+			return ""
+		}
+		return global.Pkg.Pkg.Path() + "." + global.Name()
+	}
+	switch cond := cond.(type) {
+	case *ssa.Call:
+		callee := cond.Call.StaticCallee()
+		if callee == nil ||
+			callee.Pkg == nil ||
+			callee.Pkg.Pkg.Path() != "errors" ||
+			callee.Name() != "Is" ||
+			len(cond.Call.Args) != 2 {
+			return nil, ""
+		}
+		if name := sentinel(cond.Call.Args[1]); name != "" {
+			return stripConversions(cond.Call.Args[0]), name
+		}
+	case *ssa.BinOp:
+		if cond.Op != token.EQL && cond.Op != token.NEQ {
+			return nil, ""
+		}
+		if name := sentinel(cond.Y); name != "" {
+			return stripConversions(cond.X), name
+		}
+		if name := sentinel(cond.X); name != "" {
+			return stripConversions(cond.Y), name
+		}
+	}
+	return nil, ""
 }
 
 // instantiate gives a callee's result summary, or a shape entry of one,
@@ -2328,6 +2402,17 @@ func conditionPos(cond ssa.Value) token.Pos {
 
 // refineCondition applies what the branch on cond being truth teaches.
 func (f *flow) refineCondition(cond ssa.Value, truth bool, current *facts, pos token.Pos) {
+	// An error found to be a sentinel passes the guards of the values not
+	// nil beside it (DEVELOP-7123).
+	if err, sentinel := sentinelCompared(cond); err != nil {
+		holds := truth
+		if binary, isBinary := cond.(*ssa.BinOp); isBinary && binary.Op == token.NEQ {
+			holds = !truth
+		}
+		if holds {
+			current.isSentinel(err, sentinel)
+		}
+	}
 	switch cond := cond.(type) {
 	case *ssa.BinOp:
 		if cond.Op != token.EQL && cond.Op != token.NEQ {
