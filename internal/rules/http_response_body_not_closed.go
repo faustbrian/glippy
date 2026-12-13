@@ -45,7 +45,7 @@ func (httpResponseBodyNotClosedRule) Metadata() Metadata {
 		RequiresEffectFacts: true,
 		Categories: []Category{CategoryCorrectness, CategorySafety, CategorySuspicious},
 		TargetMatrix: TargetMatrixMerge{
-			UnionSafe: "closing a response body is correct on every target, including one whose helper already closes it",
+			UnionSafe: "each target that reports it has a real leak there, though its fix may need to be platform-specific",
 		},
 		KnownLimitations: []string{
 			"Taking the value's address, as in cleanup(&value) or p := &value, hands it off, without checking what the holder of the pointer does, except as a formatting argument.",

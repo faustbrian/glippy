@@ -580,3 +580,32 @@ func TestRunPackagesRejectsConfiguredTargetSessions(t *testing.T) {
 		t.Errorf("RunPackages() error = %v", err)
 	}
 }
+
+func TestRunPackagesRejectsTargetFactsForConfiguredTargets(t *testing.T) {
+	t.Parallel()
+
+	root := variantTargetModule(t)
+	linux := collectVariantTarget(t, root, "linux", "effect-cache")
+	for name, change := range
+		map[string]func(
+			*RunOptions,
+			*PackageLoadOptions,
+		){
+			"target facts": func(run *RunOptions, _ *PackageLoadOptions) {
+				run.TargetFacts = linux
+				run.VariantFacts = IntersectTargetFacts([]*TargetFacts{linux})
+			},
+			"collection": func(_ *RunOptions, load *PackageLoadOptions) {
+				load.CollectVariantFacts = true
+			},
+		} {
+		run := RunOptions{Preset: rules.PresetCorrectness, Only: []string{"effect-cache"}}
+		load := clonePackageLoadOptions(linux.options)
+		load.ConfiguredTarget = true
+		change(&run, &load)
+		_, err := RunPackages(context.Background(), newVariantTargetRegistry(t), run, load)
+		if err == nil || !strings.Contains(err.Error(), "reads its own facts") {
+			t.Errorf("%s: error = %v", name, err)
+		}
+	}
+}

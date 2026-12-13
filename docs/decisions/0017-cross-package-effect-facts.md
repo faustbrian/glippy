@@ -335,8 +335,7 @@ discards the error of a withheld `Open() (*T, error)` and dereferences
 the pointer. Declared contracts and library models still apply.
 Package variable states can still carry one variant's contract, which
 predates this guard and is tracked in DEVELOP-7462.
-Merging nilability facts per target, as DEVELOP-7438 does for the other
-families, is DEVELOP-7453.
+A configured target's run reads nilability facts per target, as below.
 
 On 2026-12-13 a function parameter that the function reassigns,
 increments, ranges into or takes the address of anywhere, including in
@@ -388,7 +387,6 @@ marker, so neither restores the other's results. Intersecting the
 variant facts across targets before the runs was built first; it gave
 the same findings on eleven golib modules at about half again the cold
 cost and twice the warm cost, so per-target facts replace it.
-||||||| f7c875e1
 
 ## Alternatives
 
