@@ -351,6 +351,13 @@ func LoadPackages(ctx context.Context, options PackageLoadOptions) (PackageLoadR
 	if options.LoadNilabilityFacts && !options.LoadEffectFacts {
 		return PackageLoadResult{}, fmt.Errorf("nilability facts require effect facts")
 	}
+	// A session leaves the roots to the tiers, so their variant functions
+	// would be missing from the record without a trace.
+	if options.CollectVariantFacts && (!options.LoadEffectFacts || !options.rootEffectLayer) {
+		return PackageLoadResult{}, fmt.Errorf(
+			"variant facts require the roots' effect facts",
+		)
+	}
 	patterns, limits, buildFlags, err := preparePackageLoadRequest(options)
 	if err != nil {
 		return PackageLoadResult{}, err

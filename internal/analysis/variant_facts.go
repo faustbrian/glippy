@@ -1,6 +1,7 @@
 package analysis
 
 import (
+	"fmt"
 	"go/ast"
 	"go/build/constraint"
 	"go/types"
@@ -17,6 +18,10 @@ import (
 // targets' records into the facts every target agrees on.
 type VariantFacts struct {
 	functions map[string]*variantFunction
+	// packages holds the path of every package the target analyzed, so
+	// a function missing from functions is known not to be defined there
+	// only when its package is listed.
+	packages map[string]bool
 }
 
 // variantFunction records one variant function: the identity its target
@@ -24,6 +29,7 @@ type VariantFacts struct {
 // and cgo, and the facts of each analysis that observed it.
 type variantFunction struct {
 	identity string
+	packagePath string
 	eligible bool
 	families map[variantFamily]map[variantAtom]struct{}
 }
@@ -62,17 +68,28 @@ type variantAtom struct {
 }
 
 func newVariantFacts() *VariantFacts {
-	return &VariantFacts{functions: make(map[string]*variantFunction)}
+	return &VariantFacts{
+		functions: make(map[string]*variantFunction),
+		packages: make(map[string]bool),
+	}
 }
 
 // IntersectVariantFacts returns the facts of each variant function that
-// every given target defining it derives. A target that does not define a
-// function cannot call it, so it adds no constraint. A function whose
-// signature differs between targets, or that some target defines in a
-// file selected by any other build term, keeps no facts.
-func IntersectVariantFacts(targets ...*VariantFacts) *VariantFacts {
+// every given target defining it derives. A target that analyzed the
+// function's package without defining it cannot call it, so it adds no
+// constraint; a target that did not analyze the package might define it
+// with other facts, so the function keeps none. A function whose signature
+// differs between targets, or that some target defines in a file selected
+// by any other build term, keeps no facts either.
+func IntersectVariantFacts(targets ...*VariantFacts) (*VariantFacts, error) {
 	merged := newVariantFacts()
-	for _, target := range targets {
+	for index, target := range targets {
+		if target == nil {
+			return nil, fmt.Errorf(
+				"variant facts of target %d were not collected",
+				index,
+			)
+		}
 		for key, function := range target.functions {
 			existing := merged.functions[key]
 			if existing == nil {
@@ -94,18 +111,30 @@ func IntersectVariantFacts(targets ...*VariantFacts) *VariantFacts {
 			}
 		}
 	}
+	if len(targets) > 0 {
+		merged.packages = maps.Clone(targets[0].packages)
+	}
+	for _, target := range targets {
+		maps.DeleteFunc(
+			merged.packages,
+			func(path string, _ bool) bool {
+				return !target.packages[path]
+			},
+		)
+	}
 	maps.DeleteFunc(
 		merged.functions,
 		func(_ string, function *variantFunction) bool {
-			return !function.eligible
+			return !function.eligible || !merged.packages[function.packagePath]
 		},
 	)
-	return merged
+	return merged, nil
 }
 
 func (f *variantFunction) clone() *variantFunction {
 	cloned := &variantFunction{
 		identity: f.identity,
+		packagePath: f.packagePath,
 		eligible: f.eligible,
 		families: make(map[variantFamily]map[variantAtom]struct{}, len(f.families)),
 	}
@@ -123,6 +152,7 @@ func (v *VariantFacts) noteLayer(packages_ []*packages.Package) {
 		if pkg == nil || pkg.TypesInfo == nil {
 			continue
 		}
+		v.packages[pkg.PkgPath] = true
 		for _, file := range pkg.Syntax {
 			variant, known := sourceVariant(pkg, file)
 			if known && variant == "" {
@@ -152,6 +182,7 @@ func (v *VariantFacts) note(function *types.Func, eligible bool) {
 	}
 	v.functions[key] = &variantFunction{
 		identity: identity,
+		packagePath: function.Pkg().Path(),
 		eligible: eligible,
 		families: make(map[variantFamily]map[variantAtom]struct{}),
 	}
@@ -187,9 +218,9 @@ func (v *VariantFacts) observe(function *types.Func, family variantFamily, atoms
 func variantFunctionKey(function *types.Func) string {
 	key := function.Pkg().Path() + "." + function.Name()
 	if receiver := function.Signature().Recv(); receiver != nil {
-		named := receiver.Type()
+		named := types.Unalias(receiver.Type())
 		if pointer, ok := named.(*types.Pointer); ok {
-			named = pointer.Elem()
+			named = types.Unalias(pointer.Elem())
 		}
 		if typed, ok := named.(*types.Named); ok {
 			key = function.Pkg().Path() +
