@@ -2,6 +2,7 @@ package cli
 
 import (
 	"bytes"
+	"cmp"
 	"context"
 	"crypto/sha256"
 	"errors"
@@ -1194,8 +1195,10 @@ func (b *lspBackend) analyzeModuleFileDocument(
 }
 
 // checkedModuleFile reports whether glippy check ./... from a workspace folder
-// checks the go.mod at path, and the task of the first check that does: a
-// folder that contains it or lies in its directory. Without workspace
+// checks the go.mod at path, and the task of the check that does: a folder
+// that contains it or lies in its directory. When several folders' checks
+// reach it, the folder with the most path elements wins, then the first by
+// path, so a folder inside another one wins over it. Without workspace
 // folders, and when a folder's check cannot run, check runs from the go.mod's
 // directory, whose project root the editor uses for every document there. A
 // go.mod whose check cannot run is not checked.
@@ -1216,6 +1219,20 @@ func (b *lspBackend) checkedModuleFile(
 			directories = append(directories, folder)
 		}
 	}
+	// The innermost folder decides, whatever order the client lists them in.
+	slices.SortFunc(
+		directories,
+		func(left, right string) int {
+			separator := string(filepath.Separator)
+			return cmp.Or(
+				cmp.Compare(
+					strings.Count(right, separator),
+					strings.Count(left, separator),
+				),
+				strings.Compare(left, right),
+			)
+		},
+	)
 	failed := false
 	for _, directory := range directories {
 		moduleFiles, task, err := b.checkedModuleFiles(ctx, directory)

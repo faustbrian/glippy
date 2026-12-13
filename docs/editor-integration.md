@@ -123,9 +123,11 @@ in its directory, so a testdata fixture, a nested module, a go.work member
 below its root, a module without packages, and a dependency's go.mod outside
 every folder get none. When a folder's check cannot run, or the client names
 no local folder, the check runs from the go.mod's own directory; a go.mod
-whose check cannot run gets none. The first check that reaches the go.mod
-supplies its rules, configuration and baseline, so a configuration nested in
-that folder applies to the go.mod as it does for `glippy check`.
+whose check cannot run gets none. The check that reaches the go.mod supplies
+its rules, configuration and baseline, so a configuration nested in that folder
+applies to the go.mod as it does for `glippy check`. When several folders'
+checks reach it, the innermost folder wins, whatever order the client lists
+the folders in; among folders at the same depth, the first by path wins.
 
 Analysis runs asynchronously from protocol message handling. Full-document
 changes are briefly debounced, supersede and cancel older analysis, and can
@@ -189,7 +191,8 @@ result.
 Each document resolves the configuration and baseline that `glippy check`
 uses for its path, including the go.work directory baseline of a
 [workspace member](command-reference.md#workspace-members). The server does not
-use the client's workspace folders for this.
+use the client's workspace folders for this for Go documents; go.mod buffers
+follow the workspace-folder check above.
 
 The server rediscovers configuration for each analysis or formatting request,
 so later requests observe a changed configuration without weakening an

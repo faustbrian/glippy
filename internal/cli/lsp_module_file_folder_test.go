@@ -87,11 +87,11 @@ func checkFolderGoMod(
 }
 
 // editorFolderGoMod analyzes the go.mod at path, open with its disk text, in
-// an editor whose only workspace folder is folder.
+// an editor with the workspace folders in their order.
 func editorFolderGoMod(
 	t *testing.T,
 	registry *rules.Registry,
-	folder string,
+	folders []string,
 	path string,
 ) lspFolderGoModOutcome {
 	t.Helper()
@@ -100,7 +100,7 @@ func editorFolderGoMod(
 		t.Fatal(err)
 	}
 	backend := &lspBackend{registry: registry}
-	backend.SetWorkspaceFolders([]string{folder})
+	backend.SetWorkspaceFolders(folders)
 	results, err := backend.AnalyzeWorkspace(
 		context.Background(),
 		[]lsp.Document{
@@ -149,7 +149,7 @@ func assertLSPFolderGoModMatchesCheck(
 			wantBaselined,
 		)
 	}
-	edited := editorFolderGoMod(t, registry, folder, path)
+	edited := editorFolderGoMod(t, registry, []string{folder}, path)
 	// An editor analysis that fails publishes the error alone, while check
 	// also lists the findings it reached before the error.
 	if edited.err != checked.err ||
@@ -255,6 +255,91 @@ func TestLSPGoModDocumentUsesFolderConfiguration(t *testing.T) {
 				)
 			},
 		)
+	}
+}
+
+// TestLSPGoModDocumentPrefersTheInnermostFolder covers two workspace folders
+// whose checks both reach a go.mod with different configurations: the
+// module and a checkout inside it that turns the go.mod rule off. In either
+// order the innermost folder's check supplies the go.mod's task.
+func TestLSPGoModDocumentPrefersTheInnermostFolder(t *testing.T) {
+	t.Parallel()
+
+	root := t.TempDir()
+	writeLSPFolderLayout(
+		t,
+		root,
+		map[string]string{
+			".git/HEAD": "ref: refs/heads/main\n",
+			".glippy.toml": lspModuleFileSelectionConfiguration,
+			"main/go.mod": "module example.com/main\n\ngo 1.26.0\n",
+			"main/main.go": "package main\n",
+			"main/sub/.git": "gitdir: ../../.git/modules/sub\n",
+			"main/sub/sub.go": "package sub\n",
+			"main/sub/.glippy.toml": lspModuleFileDenyConfiguration,
+		},
+	)
+	registry, err := rulecatalog.NewRegistry()
+	if err != nil {
+		t.Fatal(err)
+	}
+	module := filepath.Join(root, "main")
+	inner := filepath.Join(module, "sub")
+	path := filepath.Join(module, "go.mod")
+	checked, _ := checkFolderGoMod(t, registry, inner, path)
+	if len(checked.findings) != 0 || checked.err != "" {
+		t.Fatalf("check from the inner folder = %+v", checked)
+	}
+	for _, folders := range [][]string{{module, inner}, {inner, module}} {
+		edited := editorFolderGoMod(t, registry, folders, path)
+		if len(edited.findings) != 0 || edited.err != "" {
+			t.Fatalf("editor with folders %q = %+v", folders, edited)
+		}
+	}
+}
+
+// TestLSPGoModDocumentFallsBackToTheModuleCheck covers a workspace folder
+// whose check cannot run: a checkout inside the module with a configuration
+// that does not load. The check from the go.mod's directory then supplies
+// the go.mod's task and findings.
+func TestLSPGoModDocumentFallsBackToTheModuleCheck(t *testing.T) {
+	t.Parallel()
+
+	root := t.TempDir()
+	writeLSPFolderLayout(
+		t,
+		root,
+		map[string]string{
+			".git/HEAD": "ref: refs/heads/main\n",
+			".glippy.toml": lspModuleFileSelectionConfiguration,
+			"main/go.mod": "module example.com/main\n\ngo 1.26.0\n",
+			"main/main.go": "package main\n",
+			"main/broken/.git": "gitdir: ../../.git/modules/broken\n",
+			"main/broken/broken.go": "package broken\n",
+			"main/broken/.glippy.toml": "version = 1\n[lint\n",
+		},
+	)
+	registry, err := rulecatalog.NewRegistry()
+	if err != nil {
+		t.Fatal(err)
+	}
+	module := filepath.Join(root, "main")
+	path := filepath.Join(module, "go.mod")
+	broken, _ := checkFolderGoMod(t, registry, filepath.Join(module, "broken"), path)
+	if broken.err == "" {
+		t.Fatalf("check from the broken folder = %+v, want an error", broken)
+	}
+	checked, _ := checkFolderGoMod(t, registry, module, path)
+	want := []string{
+		"architecture/module-require: example.com/main does not require " +
+			"example.com/telemetry: shared observability",
+	}
+	if !slices.Equal(checked.findings, want) || checked.err != "" {
+		t.Fatalf("check from the module = %+v", checked)
+	}
+	edited := editorFolderGoMod(t, registry, []string{filepath.Join(module, "broken")}, path)
+	if !slices.Equal(edited.findings, checked.findings) || edited.err != "" {
+		t.Fatalf("editor = %+v, check from the module = %+v", edited, checked)
 	}
 }
 
