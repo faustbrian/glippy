@@ -5,6 +5,7 @@ import (
 	"time"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"github.com/faustbrian/glippy/internal/cache"
@@ -551,5 +552,31 @@ func TestConfiguredTargetRunsKeepTheirOwnCacheEntries(t *testing.T) {
 				step.loads,
 			)
 		}
+	}
+}
+
+func TestRunPackagesRejectsConfiguredTargetSessions(t *testing.T) {
+	t.Parallel()
+
+	_, err := RunPackages(
+		context.Background(),
+		newVariantTargetRegistry(t),
+		RunOptions{
+			Preset: rules.PresetCorrectness,
+			Only: []string{"effect-cache"},
+			PackageSession: &PackageSession{},
+		},
+		PackageLoadOptions{
+			Dir: t.TempDir(),
+			Patterns: []string{"./..."},
+			ConfiguredTarget: true,
+		},
+	)
+	if err == nil ||
+		!strings.Contains(
+			err.Error(),
+			"configured target cannot run in a package session",
+		) {
+		t.Errorf("RunPackages() error = %v", err)
 	}
 }
