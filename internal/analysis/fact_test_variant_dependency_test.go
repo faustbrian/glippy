@@ -13,15 +13,12 @@ import (
 	"github.com/faustbrian/glippy/internal/rules"
 )
 
-// TestRunPackagesGivesATestRecompiledDependencyItsNonTestPackageFacts pins a
-// documented limit of in-process fact rules. Root p has an internal test
-// file, and its external test imports helper, which imports p. go vet
-// analyzes helper recompiled for p's test, so helper's package facts include
-// those of p's internal test file: go vet reports h="helper" p="root"
-// t="test". The in-process scheduler analyzes helper once, against p's
-// non-test build, so its package facts leave t out, as
-// docs/go-vet-compatibility.md describes.
-func TestRunPackagesGivesATestRecompiledDependencyItsNonTestPackageFacts(t *testing.T) {
+// TestRunPackagesGivesATestRecompiledDependencyItsTestBuildFacts checks the
+// in-process scheduler against go vet. Root p has an internal test file,
+// and its external test imports helper, which imports p. go vet analyzes
+// helper recompiled for p's test, so helper's package facts include those of
+// p's internal test file: go vet reports h="helper" p="root" t="test".
+func TestRunPackagesGivesATestRecompiledDependencyItsTestBuildFacts(t *testing.T) {
 	t.Parallel()
 
 	root := t.TempDir()
@@ -72,10 +69,80 @@ func TestRunPackagesGivesATestRecompiledDependencyItsNonTestPackageFacts(t *test
 			messages = append(messages, diagnostic.Message)
 		}
 	}
-	if len(messages) != 1 || messages[0] != `h="helper" p="root"` {
+	if len(messages) != 1 || messages[0] != `h="helper" p="root" t="test"` {
 		t.Fatalf(
-			"p_test's import of helper = %q, want helper's non-test package facts",
+			"p_test's import of helper = %q, want helper's test-build package facts",
 			messages,
 		)
+	}
+}
+
+// TestRunPackagesKeepsTestBuildFactsInTheTest checks that the test-build
+// facts of a recompiled dependency reach only the test: q imports helper
+// outside any test, and sees helper's ordinary facts, as go vet reports.
+func TestRunPackagesKeepsTestBuildFactsInTheTest(t *testing.T) {
+	t.Parallel()
+
+	root := t.TempDir()
+	for path, contents := range
+		map[string]string{
+			"go.mod": "module example.com/order\n\ngo 1.26.0\n",
+			"p/p.go": "package p\n\nconst _p_ = \"root\"\n",
+			"p/p_internal_test.go": "package p\n\nconst _t_ = \"test\"\n",
+			"helper/helper.go": "package helper\n\nimport _ \"example.com/order/p\"\n\nconst _h_ = \"helper\"\n",
+			"p/p_test.go": "package p_test\n\nimport _ \"example.com/order/helper\"\n",
+			"q/q.go": "package q\n\nimport _ \"example.com/order/helper\"\n",
+		} {
+		writeTypesFixture(t, filepath.Join(root, path), contents)
+	}
+	options := adapterOptions("test-recompiled-dependency")
+	options.Metadata.Requirement = rules.RequireTypes
+	options.ReadOnlyAudited = true
+	adapted, err := analysis.AdaptAnalyzer(pkgfactanalyzer.Analyzer, options)
+	if err != nil {
+		t.Fatal(err)
+	}
+	registry, err := rules.NewRegistry(adapted)
+	if err != nil {
+		t.Fatal(err)
+	}
+	result, err := analysis.RunPackages(
+		context.Background(),
+		registry,
+		analysis.RunOptions{Preset: rules.PresetCorrectness},
+		analysis.PackageLoadOptions{
+			Dir: root,
+			Patterns: []string{"./..."},
+			Tests: true,
+			ModuleMode: analysis.ModuleReadonly,
+			Env: append(os.Environ(), "CGO_ENABLED=0", "GOENV=off"),
+			GOOS: runtime.GOOS,
+			GOARCH: runtime.GOARCH,
+		},
+	)
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := map[string]string{
+		"p_test.go": `h="helper" p="root" t="test"`,
+		"q.go": `h="helper" p="root"`,
+	}
+	for _, file := range result.Files {
+		expected, found := want[filepath.Base(file.Path)]
+		if !found {
+			continue
+		}
+		delete(want, filepath.Base(file.Path))
+		if len(file.Diagnostics) != 1 || file.Diagnostics[0].Message != expected {
+			t.Errorf(
+				"%s diagnostics = %#v, want %q",
+				file.Path,
+				file.Diagnostics,
+				expected,
+			)
+		}
+	}
+	if len(want) != 0 {
+		t.Errorf("no result for %v", want)
 	}
 }

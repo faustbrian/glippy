@@ -291,6 +291,7 @@ func (r *packageAnalyzerRule) runPackageFactRoots(
 	if err != nil {
 		return nil, err
 	}
+	recompiled := newRecompiledFactRun(plan, loaded)
 	diagnostics := make([]rules.Diagnostic, 0)
 	for _, id := range plan.roots {
 		root := rootsByID[id]
@@ -355,6 +356,21 @@ func (r *packageAnalyzerRule) runPackageFactRoots(
 				}
 			}
 			owners = map[string]string{}
+		}
+		if err := r.runRecompiledBefore(
+			ctx,
+			recompiled,
+			root,
+			loaded,
+			rootOptions,
+			limits,
+			cachePlan,
+			severity,
+			store,
+			base,
+		);
+			err != nil {
+			return nil, err
 		}
 		produced, err := r.runRetainedFactPackage(
 			ctx,
