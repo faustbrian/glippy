@@ -88,7 +88,7 @@ func (logAndReturnErrorRule) Metadata() Metadata {
 		Categories: []Category{CategorySuspicious, CategoryMaintainability},
 		KnownLimitations: []string{
 			"A logging call is followed to a return in the same block, or out of if, switch, select, and nested blocks to a return in an enclosing block; a log inside a loop or a labeled statement is not followed out of it, a bare return of named results is not followed, and a log call in a helper is not recognized.",
-			"A log in a branch is reported only when no path from it to the later return contains a return, break, continue, goto, or fallthrough statement, a call to panic or a selector call named Exit, Fatal*, Panic*, FailNow, Skip*, or Goexit, a loop without a condition, an empty select, or a write to the variable outside function literals; any of these suppresses the report even when it cannot change the outcome.",
+			"A log in a branch is reported only when no path from it to the later return contains a return, continue, goto, or fallthrough statement, a labeled break, a break that leaves a loop or the block holding the return, a call to panic or a selector call named Exit, Fatal*, Panic*, FailNow, Skip*, or Goexit, a loop without a condition, an empty select, or a write to the variable outside function literals; any of these suppresses the report even when it cannot change the outcome.",
 			"A log in a branch is never followed for a variable that may change out of sight: a package-level variable, a variable whose address is taken anywhere in the file, or a variable that a function literal in the file assigns.",
 			"Logs in the init statement or condition of an if or switch, and logs in defer or go statements, are not followed out of a branch.",
 			"Logging calls are the log and log/slog functions, the log.Logger and slog.Logger methods, and leveled methods such as Error, Errorf, Errorln, Errorw, Warn, Info, Debug, and Trace on types or interfaces named Logger, SugaredLogger, or Entry, including an error passed earlier in the chain as in logger.With(\"err\", err).Error(...); third-party package-level functions such as logrus.Errorf, interfaces that only embed another logger interface, and builders such as zerolog events are not recognized.",
@@ -145,7 +145,12 @@ func (logAndReturnErrorRule) RunTypes(ctx *TypesContext, node ast.Node) ([]Findi
 						entry.object,
 					)
 				}
-				return !logAndReturnPassesThrough(info, statement, entry.object)
+				return !logAndReturnPassesThrough(
+					info,
+					statement,
+					entry.object,
+					false,
+				)
 			},
 		)
 		for _, object := range errorVariablesWritten(info, statement) {
@@ -165,7 +170,7 @@ func (logAndReturnErrorRule) RunTypes(ctx *TypesContext, node ast.Node) ([]Findi
 			*ast.TypeSwitchStmt,
 			*ast.SelectStmt,
 			*ast.BlockStmt:
-			for _, entry := range logAndReturnFallingOut(info, value) {
+			for _, entry := range logAndReturnFallingOut(info, value, false) {
 				if !logAndReturnOutOfSight(ctx, entry.object) {
 					branchLogs = append(branchLogs, entry)
 				}
@@ -250,8 +255,16 @@ type logAndReturnBranchLog struct {
 // nested in an if, switch, select, or block statement from which every
 // path completes the statement without writing the logged variable or
 // leaving by a return, a branch, or a call that does not return. Loops and
-// labeled statements are not entered.
-func logAndReturnFallingOut(info *types.Info, statement ast.Stmt) []logAndReturnBranchLog {
+// labeled statements are not entered. When breakable is true the statement
+// sits in a clause of a switch, type switch, or select being followed, so
+// an unlabeled break that leaves that clause also completes the statement
+// being followed; the statements it skips still filter the log, which can
+// only drop a report.
+func logAndReturnFallingOut(
+	info *types.Info,
+	statement ast.Stmt,
+	breakable bool,
+) []logAndReturnBranchLog {
 	var lists [][]ast.Stmt
 	switch value := statement.(type) {
 	case *ast.IfStmt:
@@ -261,10 +274,13 @@ func logAndReturnFallingOut(info *types.Info, statement ast.Stmt) []logAndReturn
 		}
 	case *ast.SwitchStmt:
 		lists = logAndReturnClauseBodies(value.Body)
+		breakable = true
 	case *ast.TypeSwitchStmt:
 		lists = logAndReturnClauseBodies(value.Body)
+		breakable = true
 	case *ast.SelectStmt:
 		lists = logAndReturnClauseBodies(value.Body)
+		breakable = true
 	case *ast.BlockStmt:
 		lists = append(lists, value.List)
 	}
@@ -279,10 +295,14 @@ func logAndReturnFallingOut(info *types.Info, statement ast.Stmt) []logAndReturn
 						info,
 						nested,
 						entry.object,
+						breakable,
 					)
 				},
 			)
-			pending = append(pending, logAndReturnFallingOut(info, nested)...)
+			pending = append(
+				pending,
+				logAndReturnFallingOut(info, nested, breakable)...,
+			)
 			pending = append(pending, logAndReturnLoggedErrors(info, nested)...)
 		}
 		falling = append(falling, pending...)
@@ -332,10 +352,19 @@ func logAndReturnLoggedErrors(info *types.Info, statement ast.Stmt) []logAndRetu
 
 // logAndReturnPassesThrough reports whether every path through the
 // statement completes it with the variable unchanged: the statement has no
-// return or branch statement, no call that does not return, no loop
-// without a condition, no empty select, and does not assign the variable or
-// take its address outside function literals.
-func logAndReturnPassesThrough(info *types.Info, statement ast.Stmt, object types.Object) bool {
+// return or branch statement other than a break that leaves a switch, type
+// switch, or select, no call that does not return, no loop without a
+// condition, no empty select, and does not assign the variable or take its
+// address outside function literals. An unlabeled break outside any such
+// statement within this one counts as leaving one only when breakable is
+// true.
+func logAndReturnPassesThrough(
+	info *types.Info,
+	statement ast.Stmt,
+	object types.Object,
+	breakable bool,
+) bool {
+	allowed := logAndReturnSwitchBreaks(statement, breakable)
 	passes := true
 	ast.Inspect(
 		statement,
@@ -346,8 +375,10 @@ func logAndReturnPassesThrough(info *types.Info, statement ast.Stmt, object type
 				// logAndReturnOutOfSight, and their returns and branches
 				// are their own.
 				return false
-			case *ast.ReturnStmt, *ast.BranchStmt:
+			case *ast.ReturnStmt:
 				passes = false
+			case *ast.BranchStmt:
+				passes = allowed[value]
 			case *ast.ForStmt:
 				passes = passes && value.Cond != nil
 			case *ast.SelectStmt:
@@ -359,6 +390,48 @@ func logAndReturnPassesThrough(info *types.Info, statement ast.Stmt, object type
 		},
 	)
 	return passes && !slices.Contains(errorVariablesWritten(info, statement), object)
+}
+
+// logAndReturnSwitchBreaks returns the unlabeled break statements in the
+// statement whose target is a switch, type switch, or select: the nearest
+// enclosing such statement or loop within it is not a loop, or there is
+// none and breakable is true. Function literals are not entered.
+func logAndReturnSwitchBreaks(statement ast.Stmt, breakable bool) map[*ast.BranchStmt]bool {
+	allowed := make(map[*ast.BranchStmt]bool)
+	var walk func(ast.Node, bool)
+	walk = func(root ast.Node, breakable bool) {
+		ast.Inspect(
+			root,
+			func(node ast.Node) bool {
+				switch value := node.(type) {
+				case *ast.FuncLit:
+					return false
+				case *ast.ForStmt:
+					walk(value.Body, false)
+					return false
+				case *ast.RangeStmt:
+					walk(value.Body, false)
+					return false
+				case *ast.SwitchStmt:
+					walk(value.Body, true)
+					return false
+				case *ast.TypeSwitchStmt:
+					walk(value.Body, true)
+					return false
+				case *ast.SelectStmt:
+					walk(value.Body, true)
+					return false
+				case *ast.BranchStmt:
+					allowed[value] = breakable &&
+						value.Tok == token.BREAK &&
+						value.Label == nil
+				}
+				return true
+			},
+		)
+	}
+	walk(statement, breakable)
+	return allowed
 }
 
 // logAndReturnOutOfSight reports whether a call between a log and a later

@@ -201,3 +201,36 @@ case or a `select` clause.
 
 A read-only run over 248 Golib modules and nine private application
 modules after the change reports no finding, as before.
+
+## Update, 2026-12-13: Breaks That Leave A Switch Or Select
+
+The branch follow used to stop at any `break`. A `break` that only
+leaves the `switch`, type switch, or `select` whose clause holds the log
+lands at the end of that statement, the same place the clause would
+reach by running to its end, so the follow now treats it as completing
+the statement and carries on to the later return. The same holds for a
+`break` inside a `switch`, type switch, or `select` that sits between
+the branch and the return: that statement still completes.
+
+A `break` counts only when it has no label and its nearest enclosing
+`for`, `range`, `switch`, type switch, or `select` is one of the latter
+three inside the statement being followed. A labeled `break`, a `break`
+that leaves a loop, a `break` at the top of the statement list that
+holds the return, `continue`, `goto`, and `fallthrough` still stop the
+follow. A `break` nested in an `if` inside the clause is followed too,
+but the statements it skips in the clause still have to pass, so they
+can only drop a report.
+
+New fixtures report a log followed by `break` in a `switch` case, a log
+before an `if` that breaks out of a `select` clause, a log and `break`
+inside an `if` in a type switch case, a log before a `switch` and a type
+switch whose cases break, a log before a `select` whose clause breaks,
+and a log and `break` in a `switch` inside a loop body followed by a
+return in that body. New near misses cover a `break` that leaves a loop
+inside the clause, a log and `break` in an `if` inside a loop body, a
+`break` in an `if` between the branch and a return in a loop body, a
+labeled `break` of an outer loop, a `break` from an inner `switch` in a
+loop with the return after the loop, the same loop inside a `switch`
+case, `continue`, `goto`, and a `break` path beside a `return nil`.
+
+No corpus run was made for this change.

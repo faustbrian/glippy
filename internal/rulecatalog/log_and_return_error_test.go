@@ -325,6 +325,84 @@ func selectClause(done chan struct{}) error {
 	return err
 }
 
+func breaksSwitch(kind int) error {
+	err := load()
+	switch kind {
+	case 1:
+		log.Print("break switch ", err)
+		break
+	}
+	return err
+}
+
+func breaksSelect(done chan struct{}, stop bool) error {
+	err := load()
+	select {
+	case <-done:
+		log.Print("break select ", err)
+		if stop {
+			break
+		}
+		work()
+	}
+	return err
+}
+
+func breaksTypeSwitchFromIf(value any, stop bool) error {
+	err := load()
+	switch value.(type) {
+	case string:
+		if stop {
+			log.Print("break type switch ", err)
+			break
+		}
+		work()
+	}
+	return err
+}
+
+func breaksInnerSwitchBetween(kind int, value any) error {
+	err := load()
+	if err != nil {
+		log.Print("break between ", err)
+	}
+	switch kind {
+	case 1:
+		break
+	}
+	switch value.(type) {
+	case string:
+		break
+	}
+	return err
+}
+
+func breaksInnerSelectBetween(done chan struct{}) error {
+	err := load()
+	if err != nil {
+		log.Print("break select between ", err)
+	}
+	select {
+	case <-done:
+		break
+	default:
+	}
+	return err
+}
+
+func breaksSwitchInLoopBody(items []int) error {
+	err := load()
+	for range items {
+		switch {
+		case err != nil:
+			log.Print("break in loop ", err)
+			break
+		}
+		return err
+	}
+	return nil
+}
+
 func bareBlock() error {
 	err := load()
 	{
@@ -367,6 +445,12 @@ func otherArmReturns() error {
 			`log.Print("switch ", err)`,
 			`log.Print("type switch ", err)`,
 			`log.Print("select ", err)`,
+			`log.Print("break switch ", err)`,
+			`log.Print("break select ", err)`,
+			`log.Print("break type switch ", err)`,
+			`log.Print("break between ", err)`,
+			`log.Print("break select between ", err)`,
+			`log.Print("break in loop ", err)`,
 			`log.Print("block ", err)`,
 			`log.Print("literal between ", err)`,
 			`log.Print("other arm ", err)`,
@@ -464,25 +548,119 @@ func logInInit() error {
 	return err
 }
 
-func breaksSwitch(kind int) error {
+func breaksLoop(items []int) error {
 	err := load()
-	switch kind {
-	case 1:
+	switch {
+	case err != nil:
 		log.Print(err)
-		break
+		for range items {
+			break
+		}
 	}
 	return err
 }
 
-func breaksSelect(done chan struct{}, stop bool) error {
+func breaksOutOfLoop(items []int) error {
 	err := load()
-	select {
-	case <-done:
-		log.Print(err)
+	for range items {
+		if err != nil {
+			log.Print(err)
+			break
+		}
+		return err
+	}
+	return nil
+}
+
+func breaksLoopBetween(items []int, stop bool) error {
+	err := load()
+	for range items {
+		if err != nil {
+			log.Print(err)
+		}
 		if stop {
 			break
 		}
-		work()
+		return err
+	}
+	return nil
+}
+
+func breaksLabeledLoop(items []int) error {
+	err := load()
+outer:
+	for range items {
+		switch {
+		case err != nil:
+			log.Print(err)
+			break outer
+		}
+		return err
+	}
+	return nil
+}
+
+func breaksInnerSwitchInLoop(items []int) error {
+	err := load()
+	for range items {
+		switch {
+		case err != nil:
+			log.Print(err)
+			break
+		}
+	}
+	return err
+}
+
+func breaksInnerSwitchInLoopInCase(items []int, ok bool) error {
+	err := load()
+	switch {
+	case ok:
+		for range items {
+			switch {
+			case err != nil:
+				log.Print(err)
+				break
+			}
+		}
+	}
+	return err
+}
+
+func continuesLoop(items []int) error {
+	err := load()
+	for range items {
+		switch {
+		case err != nil:
+			log.Print(err)
+			continue
+		}
+		return err
+	}
+	return nil
+}
+
+func goesTo() error {
+	err := load()
+	switch {
+	case err != nil:
+		log.Print(err)
+		goto done
+	}
+	work()
+done:
+	return err
+}
+
+func breaksThenReturnsNil(kind int) error {
+	err := load()
+	switch kind {
+	case 1:
+		log.Print(err)
+		if kind > 0 {
+			break
+		}
+		return nil
 	}
 	return err
 }
