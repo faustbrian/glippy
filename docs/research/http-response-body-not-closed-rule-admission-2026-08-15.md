@@ -148,3 +148,36 @@ widening. The rule now treats a nil `Body` like a nil response, and the
 `nilBody` and `nilBodyLater` fixtures reproduce both shapes without a
 finding. No other module reported a finding, and no finding came from a
 returned, stored or passed response.
+
+## 2026-12-13 Helper Ownership
+
+The rule now has its own body-effect fact for helpers whose parameter is
+a `*http.Response` or an `io.ReadCloser`; the general parameter summary
+that other rules read is unchanged. The fact records only whether the
+helper ends the body on every normally returning path or borrows it on
+every path. `Body.Close` and a helper that ends it end it. `Body.Read`,
+the exact `io` reads, formatting, `==` and `!=` comparisons, other
+fields, and `Cookies`, `Location` and `ProtoAtLeast` borrow it.
+
+Every other use leaves the fact unknown, including method values such as
+`defer closeQuietly(body.Close)`, `&body`, type assertions, `var`
+declarations, assignments, returns, sends, stores, function literals,
+`go` statements and request bodies handed to net/http. The rule treats
+unknown as a hand-off, so a form missing from the list can hide a report
+but cannot add one.
+
+At the caller, a helper that ends the body completes the obligation, one
+that borrows it leaves it open, and every other call takes over the
+response. A close inside an `if` condition counts on every path through
+it, even behind `&&` or `||`, which can only hide a finding. A body
+passed into a variadic parameter is judged by its element type. Two
+caller shapes stay reported as before this change, because the rule does
+not yet see them hand the body on: a body passed at the call site as the
+request body of `http.Post`, `Client.Post`, `NewRequest` or
+`NewRequestWithContext`, and a copy made with `*response`.
+
+`TestHTTPResponseBodyNotClosedFollowsResponseHelpers` covers each form
+with a reported or silent caller. The new fact moves the fact schema to
+34 and the cache component to `native-effects-v34`. The general summary
+is unchanged, so the other rules that read it report the same findings
+as before.

@@ -2078,6 +2078,9 @@ func rebuildPackageSessionEffectFacts(
 		return nil, err
 	}
 	facts.addCleanupManagedResults(managedResults)
+	httpBodies := newHTTPBodyAnalysis(ctx, selected, facts, noReturns)
+	httpBodies.buildAll()
+	facts.addHTTPBodies(httpBodies)
 	httpResponses := newHTTPResponseResultAnalysis(ctx, selected, facts, noReturns)
 	httpResponses.buildAll()
 	facts.addHTTPResponseResults(httpResponses)

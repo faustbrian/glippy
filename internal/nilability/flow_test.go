@@ -775,6 +775,7 @@ func TestFlowPhiOperandMustCarryTheExpectedGuard(t *testing.T) {
 	// so turn it off to check the guarded join alone.
 	solved.correlating = maxCorrelatingDepth
 	solved.defs = make(map[ssa.Value]Value)
+	solved.guardedReads = nil
 	solved.solve()
 	if got := solved.at(header, access); got.State != MayNil {
 		t.Errorf("a Phi operand with an unexpected guard gives %+v", got)
@@ -922,6 +923,7 @@ func f(a any) {
 				solved.order = slices.Clone(order)
 				slices.Reverse(solved.order[1:])
 				solved.defs = make(map[ssa.Value]Value)
+				solved.guardedReads = nil
 				solved.solve()
 				solved.order = order
 				if solved.exceeded || !defsEqual(final, solved.defs) {

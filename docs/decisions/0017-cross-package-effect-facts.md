@@ -281,6 +281,13 @@ are non-nil whenever that error is nil, so a caller that checks the
 error can rely on them. The nilability fact schema becomes 10, the
 active schema 33 and the cache component `native-effects-v33`.
 
+The 2026-12-13 response-helper refinement advances the active schema to
+34 and the cache component to `native-effects-v34`. A new body-effect
+fact, read only by `http-response-body-not-closed`, records whether a
+function ends or borrows the body of a `*http.Response` or
+`io.ReadCloser` parameter on every path, under a strict allowlist whose
+misses are unknown. The general parameter summary is unchanged.
+
 ## Alternatives
 
 - Load the complete dependency syntax closure with `packages.NeedDeps`:
