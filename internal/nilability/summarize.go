@@ -504,7 +504,15 @@ func (f *flow) passthroughMayNil(ret *ssa.Return, index int, path FieldPath) boo
 	}
 	// The facts just before the call, not at the return: a check after
 	// the call refines its result without changing what the callee returns.
-	definition := f.entry[call.Block().Index].clone()
+	// No entry facts means no execution reaches the call, as for any
+	// block the facts walk skips, so nothing passes through to return.
+	// The call defines a value the return uses, so its block dominates
+	// the return's, which the summary reaches only when it is reachable.
+	entryFacts := f.entry[call.Block().Index]
+	if entryFacts == nil {
+		return false
+	}
+	definition := entryFacts.clone()
 	for _, instruction := range f.instructions(call.Block()) {
 		if instruction == call {
 			break
