@@ -206,23 +206,57 @@ modules after the change reports no finding, as before.
 
 A log followed by a return of the same error in one statement list was
 reported even when the error could change between them without a write
-the walk sees. In `defer ignoreClosed(&err)` or
-`defer func() { err = nil }()` earlier in the function, followed by
-`log.Print(err)` and `return err`, the deferred call can clear `err`
-after the return, so the caller may get `nil` and the error is handled
-only once. A package-level error that a named function resets between
-the log and the return has the same gap.
+the walk sees. With `defer ignoreClosed(&err)` or
+`defer func() { err = nil }()` earlier in a function with a named
+`err` result, followed by `log.Print(err)` and `return err`, the
+deferred call can clear `err` after the return, so the caller may get
+`nil` and the error is handled only once. A package-level error that a
+named function resets between the log and the return has the same gap.
 
-Same-list candidates now use the exclusion set that branch logs already
-use. A logged variable is dropped when it is package-level, when its
-address is taken anywhere in the file, or when a function literal in the
-file assigns it. A log of a local error that nothing else in the file
-can reach is still reported, so the plain double handling the rule
-targets is unchanged.
+Same-list candidates now consult the out-of-sight set that branch logs
+already use: package-level variables, variables whose address is taken
+anywhere in the file, and variables that a function literal in the
+file assigns. Unlike branch logs, a same-list candidate in that set is
+dropped only when something can change it between the log and the
+return:
+
+- a call other than a conversion runs in a statement between them, or
+  in the return results without taking the variable, as in
+  `return errors.Join(errLast, load())`; or
+- the variable is a named result of a function in the file, which a
+  deferred call may change after the return sets it.
+
+A package-level variable is never a named result, so an adjacent
+`log.Printf("%v", ErrInvalid)` and `return ErrInvalid` is still
+reported, as is `return fmt.Errorf("wrapped: %w", errLast)`, whose
+only call takes the variable. An address-taken local logged and
+returned with nothing in between, a function literal between the log
+and the return that is never called, and a named result outside the
+set are still reported too.
 
 New near misses cover a deferred named function that takes `&err`, a
-deferred function literal that writes `err`, and a package-level error
-reset by a call between the log and the return. A fixture in the same
-file still reports true double handling of a local error in one list.
-The known limitation for out-of-sight variables now covers same-list
-logs as well as branch logs.
+deferred function literal that writes `err`, a package-level error
+reset by a call between the log and the return, and a return that
+calls another function beside the logged error.
+
+Cases still lost, all in the safe direction of no report:
+
+- Any call between the log and the return drops an out-of-sight
+  candidate, even one that cannot change it, such as a second log
+  call or `fmt.Sprint`.
+- A named result in the out-of-sight set is never reported in the same
+  list, even when no deferred call in its function touches it.
+- Branch logs of out-of-sight variables are still never followed; the
+  call and named-result refinement applies only to the same list.
+
+A deferred call that clears a named result while a different variable
+is logged and returned is still reported. That false positive is a
+separate follow-up.
+
+A read-only run of `log-and-return-error` with two other rules over 248
+Golib modules and nine private application modules found 33 findings
+before the change and 33 after, with no differences. That run used the
+first version of this change, which dropped every out-of-sight
+same-list candidate. The refined version drops a subset of those, so
+its findings lie between the two equal sets and the expected result is
+unchanged; a rerun on the final head confirms it.

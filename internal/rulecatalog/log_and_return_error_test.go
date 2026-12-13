@@ -237,16 +237,19 @@ func message() (string, error) {
 	}
 }
 
-func TestLogAndReturnErrorIgnoresSameListLogsOfErrorsChangedOutOfSight(t *testing.T) {
+func TestLogAndReturnErrorSameListLogsOfErrorsChangedOutOfSight(t *testing.T) {
 	t.Parallel()
 
 	input := `package sample
 
 import (
 	"errors"
+	"fmt"
 	"io"
 	"log"
 )
+
+var ErrInvalid = errors.New("invalid")
 
 var errLast error
 
@@ -281,9 +284,44 @@ func packageLevel() error {
 	return errLast
 }
 
+func callInReturn() error {
+	log.Print(errLast)
+	return errors.Join(errLast, load())
+}
+
 func doubleHandled() error {
 	err := load()
 	log.Println(err)
+	return err
+}
+
+func namedDoubleHandled() (err error) {
+	err = load()
+	log.Printf("named: %v", err)
+	return err
+}
+
+func packageAdjacent() error {
+	log.Printf("%v", ErrInvalid)
+	return ErrInvalid
+}
+
+func packageWrapped() error {
+	log.Println("wrapped", errLast)
+	return fmt.Errorf("wrapped %d: %w", int64(1), errLast)
+}
+
+func literalBetween() error {
+	log.Printf("literal: %v", errLast)
+	later := func() { reset() }
+	_ = later
+	return errLast
+}
+
+func addressedAdjacent(fill func(*error)) error {
+	err := load()
+	fill(&err)
+	log.Printf("addressed: %v", err)
 	return err
 }
 `
@@ -294,7 +332,14 @@ func doubleHandled() error {
 		result,
 		"log-and-return-error",
 		"log-and-return-error",
-		[]string{`log.Println(err)`},
+		[]string{
+			`log.Println(err)`,
+			`log.Printf("named: %v", err)`,
+			`log.Printf("%v", ErrInvalid)`,
+			`log.Println("wrapped", errLast)`,
+			`log.Printf("literal: %v", errLast)`,
+			`log.Printf("addressed: %v", err)`,
+		},
 	)
 }
 

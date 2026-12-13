@@ -89,7 +89,7 @@ func (logAndReturnErrorRule) Metadata() Metadata {
 		KnownLimitations: []string{
 			"A logging call is followed to a return in the same block, or out of if, switch, select, and nested blocks to a return in an enclosing block; a log inside a loop or a labeled statement is not followed out of it, a bare return of named results is not followed, and a log call in a helper is not recognized.",
 			"A log in a branch is reported only when no path from it to the later return contains a return, break, continue, goto, or fallthrough statement, a call to panic or a selector call named Exit, Fatal*, Panic*, FailNow, Skip*, or Goexit, a loop without a condition, an empty select, or a write to the variable outside function literals; any of these suppresses the report even when it cannot change the outcome.",
-			"A log is never followed, in the same block or out of a branch, for a variable that may change out of sight: a package-level variable, a variable whose address is taken anywhere in the file, or a variable that a function literal in the file assigns, such as one cleared by defer ignoreClosed(&err) or defer func() { err = nil }().",
+			"A variable may change out of sight when it is package-level, its address is taken anywhere in the file, or a function literal in the file assigns it. A log of such a variable in a branch is never followed. In the same block it is not reported when the variable is a named result of a function in the file, since a deferred call such as ignoreClosed(&err) or func() { err = nil }() may clear it after the return, or when a call other than a conversion runs between the log and the return, including a call in the return results that does not take the variable; any such call suppresses the report, even one that cannot change the variable.",
 			"Logs in the init statement or condition of an if or switch, and logs in defer or go statements, are not followed out of a branch.",
 			"Logging calls are the log and log/slog functions, the log.Logger and slog.Logger methods, and leveled methods such as Error, Errorf, Errorln, Errorw, Warn, Info, Debug, and Trace on types or interfaces named Logger, SugaredLogger, or Entry, including an error passed earlier in the chain as in logger.With(\"err\", err).Error(...); third-party package-level functions such as logrus.Errorf, interfaces that only embed another logger interface, and builders such as zerolog events are not recognized.",
 			"Any statement list is checked, not only an if err != nil body, so logging a possibly nil error and then returning it is reported too.",
@@ -126,6 +126,9 @@ func (logAndReturnErrorRule) RunTypes(ctx *TypesContext, node ast.Node) ([]Findi
 	type logged struct {
 		call *ast.CallExpr
 		name string
+		// outOfSight marks a variable that a call may change without a
+		// visible write, so a call before the return drops the entry.
+		outOfSight bool
 	}
 	loggedErrors := make(map[types.Object]logged)
 	var order []types.Object
@@ -159,6 +162,19 @@ func (logAndReturnErrorRule) RunTypes(ctx *TypesContext, node ast.Node) ([]Findi
 				)
 			}
 		}
+		if !returns {
+			order = slices.DeleteFunc(
+				order,
+				func(object types.Object) bool {
+					if !loggedErrors[object].outOfSight ||
+						!logAndReturnCallsIn(info, statement, nil) {
+						return false
+					}
+					delete(loggedErrors, object)
+					return true
+				},
+			)
+		}
 		switch value := statement.(type) {
 		case *ast.IfStmt,
 			*ast.SwitchStmt,
@@ -178,13 +194,18 @@ func (logAndReturnErrorRule) RunTypes(ctx *TypesContext, node ast.Node) ([]Findi
 			for _, argument := range append([]ast.Expr{call.Fun}, call.Args...) {
 				for _, identifier := range errorVariablesIn(info, argument) {
 					object := info.Uses[identifier]
-					if logAndReturnOutOfSight(ctx, object) {
+					if logAndReturnNamedResult(ctx, object) &&
+						logAndReturnOutOfSight(ctx, object) {
 						continue
 					}
 					if _, seen := loggedErrors[object]; !seen {
 						loggedErrors[object] = logged{
 							call: call,
 							name: identifier.Name,
+							outOfSight: logAndReturnOutOfSight(
+								ctx,
+								object,
+							),
 						}
 						order = append(order, object)
 					}
@@ -203,6 +224,9 @@ func (logAndReturnErrorRule) RunTypes(ctx *TypesContext, node ast.Node) ([]Findi
 			candidates := make([]logAndReturnBranchLog, 0, len(order) + len(branchLogs))
 			for _, object := range order {
 				entry := loggedErrors[object]
+				if entry.outOfSight && logAndReturnCallsIn(info, value, object) {
+					continue
+				}
 				candidates = append(
 					candidates,
 					logAndReturnBranchLog{
@@ -407,6 +431,63 @@ func logAndReturnOutOfSight(ctx *TypesContext, object types.Object) bool {
 			return changed
 		},
 	).(map[types.Object]bool)[object]
+}
+
+// logAndReturnNamedResult reports whether the variable is a named result
+// of a function in the file, which a deferred call may change after the
+// return statement sets it.
+func logAndReturnNamedResult(ctx *TypesContext, object types.Object) bool {
+	return ctx.memoized(
+		"log-and-return-error-named-results",
+		func() any {
+			results := make(map[types.Object]bool)
+			ast.Inspect(
+				ctx.Syntax(),
+				func(node ast.Node) bool {
+					function, _ := node.(*ast.FuncType)
+					if function != nil && function.Results != nil {
+						for _, field := range function.Results.List {
+							for _, name := range field.Names {
+								results[ctx.Info().Defs[name]] = true
+							}
+						}
+					}
+					return true
+				},
+			)
+			return results
+		},
+	).(map[types.Object]bool)[object]
+}
+
+// logAndReturnCallsIn reports whether the node contains a call, other than
+// a conversion, outside function literals. With an object, a call whose
+// arguments or receiver use the object is skipped, because the value is
+// read before that call runs, but calls nested inside it still count.
+func logAndReturnCallsIn(info *types.Info, node ast.Node, object types.Object) bool {
+	found := false
+	ast.Inspect(
+		node,
+		func(child ast.Node) bool {
+			switch value := child.(type) {
+			case *ast.FuncLit:
+				return false
+			case *ast.CallExpr:
+				if info.Types[value.Fun].IsType() {
+					return true
+				}
+				found = found ||
+					!slices.ContainsFunc(
+						errorVariablesIn(info, value),
+						func(identifier *ast.Ident) bool {
+							return info.Uses[identifier] == object
+						},
+					)
+			}
+			return !found
+		},
+	)
+	return found
 }
 
 // errorVariablesIn returns the identifiers in the expression that use a
