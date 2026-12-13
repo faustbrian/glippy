@@ -13,7 +13,8 @@ that compiled its file reported it, unless the rule declares its
 findings union-safe; `glippy explain <rule>` shows the merge. This
 supersedes the v1.3.0 note that every rule other than the dead-code
 rules and `unreachable-code` keeps the union. `nilness` keeps nil
-dereferences as a union, and `http-response-body-not-closed` is a union.
+dereferences as a union, and `http-response-body-not-closed` and
+`exec-cmd-reused` are unions.
 
 Upgrading can move findings between a matrix and the LSP or a run
 without a matrix, which still ignore those facts. A suppression or

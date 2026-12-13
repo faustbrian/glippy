@@ -35,6 +35,9 @@ func CollectTargetFacts(
 	if options.PackageSession != nil {
 		return nil, fmt.Errorf("target facts need a run without a package session")
 	}
+	if loadOptions.ConfiguredTarget {
+		return nil, fmt.Errorf("a configured target reads its own facts, not target facts")
+	}
 	resolution, err := options.RuleResolution()
 	if err != nil {
 		return nil, fmt.Errorf("resolve package analysis rules: %w", err)

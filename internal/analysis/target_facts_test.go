@@ -609,3 +609,21 @@ func TestRunPackagesRejectsTargetFactsForConfiguredTargets(t *testing.T) {
 		}
 	}
 }
+
+func TestCollectTargetFactsRejectsConfiguredTargets(t *testing.T) {
+	t.Parallel()
+
+	_, err := CollectTargetFacts(
+		context.Background(),
+		newVariantTargetRegistry(t),
+		RunOptions{Preset: rules.PresetCorrectness, Only: []string{"effect-cache"}},
+		PackageLoadOptions{
+			Dir: t.TempDir(),
+			Patterns: []string{"./..."},
+			ConfiguredTarget: true,
+		},
+	)
+	if err == nil || !strings.Contains(err.Error(), "reads its own facts") {
+		t.Errorf("CollectTargetFacts() error = %v", err)
+	}
+}
