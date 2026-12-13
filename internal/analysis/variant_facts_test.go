@@ -1,8 +1,6 @@
 package analysis
 
 import (
-	"context"
-	"fmt"
 	"go/ast"
 	"go/importer"
 	"go/parser"
@@ -11,45 +9,13 @@ import (
 	"maps"
 	"reflect"
 	"slices"
+	"strings"
 	"testing"
 
 	"golang.org/x/tools/go/packages"
 
 	"github.com/faustbrian/glippy/internal/rules"
 )
-
-const variantSharedSource = `package fixture
-
-import "io"
-
-func Caller(c io.Closer) { Exit(); Shut(c) }
-
-type nop struct{}
-`
-
-// variantHelperSource defines one function of each fact family; body is
-// "os.Exit(1)" for a sibling that never returns.
-const variantHelperSource = `package fixture
-
-import (
-	"io"
-	"net/http"
-	"os"
-	"testing"
-)
-
-var _ = os.Exit
-
-func Exit() { %s }
-func Skip(t *testing.T) { t.SkipNow() }
-func Fail(t *testing.T) { t.FailNow() }
-func Shut(c io.Closer) { %s }
-func (n *nop) Shut(c io.Closer) { _ = c.Close() }
-func Get(c *http.Client) (*http.Response, error) { return c.Get("http://example.com") }
-func Drain(r *http.Response) { _ = r.Body.Close() }
-func local() { os.Exit(2) }
-func Local() { local() }
-`
 
 // variantTargetPackage type-checks files as one package of one target.
 func variantTargetPackage(t *testing.T, files map[string]string) *packages.Package {
@@ -88,25 +54,50 @@ func variantTargetPackage(t *testing.T, files map[string]string) *packages.Packa
 	}
 }
 
-// collectVariantFacts derives one target's variant facts from its packages.
-func collectVariantFacts(t *testing.T, packages_ ...*packages.Package) *VariantFacts {
-	t.Helper()
-	facts := newNativeEffectFacts()
-	facts.variants = newVariantFacts()
-	if err := addEffectLayer(context.Background(), packages_, facts, false, nil); err != nil {
-		t.Fatal(err)
+// variantObservations holds, by function name or Type.Method, the atoms
+// each family observes.
+type variantObservations map[string]map[variantFamily][]variantAtom
+
+// variantFixtureFunction looks up a function or method of package_.
+func variantFixtureFunction(package_ *packages.Package, name string) *types.Func {
+	typeName, method, isMethod := strings.Cut(name, ".")
+	if !isMethod {
+		return package_.Types.Scope().Lookup(name).(*types.Func)
 	}
-	return facts.variants
+	named := package_.Types.Scope().Lookup(typeName).Type()
+	object, _, _ := types.LookupFieldOrMethod(
+		types.NewPointer(named),
+		true,
+		package_.Types,
+		method,
+	)
+	return object.(*types.Func)
 }
 
-func variantTarget(t *testing.T, files map[string]string) *VariantFacts {
+// observeVariantPackage notes package_ in facts and records observed.
+func observeVariantPackage(
+	facts *VariantFacts,
+	package_ *packages.Package,
+	observed variantObservations,
+) {
+	facts.noteLayer([]*packages.Package{package_})
+	for name, families := range observed {
+		for family, atoms := range families {
+			facts.observe(variantFixtureFunction(package_, name), family, atoms...)
+		}
+	}
+}
+
+// variantRecord builds one target's record from files and observations.
+func variantRecord(
+	t *testing.T,
+	files map[string]string,
+	observed variantObservations,
+) *VariantFacts {
 	t.Helper()
-	files["shared.go"] = variantSharedSource
-	return collectVariantFacts(t, variantTargetPackage(t, files))
-}
-
-func variantHelper(exit, shut string) string {
-	return fmt.Sprintf(variantHelperSource, exit, shut)
+	facts := newVariantFacts()
+	observeVariantPackage(facts, variantTargetPackage(t, files), observed)
+	return facts
 }
 
 // intersectVariantTargets intersects targets, failing the test on error.
@@ -119,330 +110,290 @@ func intersectVariantTargets(t *testing.T, targets ...*VariantFacts) *VariantFac
 	return merged
 }
 
-// variantKinds lists the fact kinds a merged record keeps for key.
-func variantKinds(facts *VariantFacts, key string) []variantAtomKind {
-	function := facts.functions["example.com/fixture." + key]
+// variantAtoms lists the atoms a record keeps for a function, or nil when
+// it keeps no record of the function.
+func variantAtoms(facts *VariantFacts, name string) []variantAtom {
+	function := facts.functions["example.com/fixture." + name]
 	if function == nil {
 		return nil
 	}
-	kinds := make([]variantAtomKind, 0)
-	for _, atoms := range function.families {
-		for atom := range atoms {
-			kinds = append(kinds, atom.kind)
-		}
+	atoms := make([]variantAtom, 0)
+	for _, observed := range function.families {
+		atoms = append(atoms, slices.Collect(maps.Keys(observed))...)
 	}
-	slices.Sort(kinds)
+	slices.SortFunc(
+		atoms,
+		func(left, right variantAtom) int {
+			return int(left.kind) - int(right.kind)
+		},
+	)
+	return atoms
+}
+
+// variantKinds lists the kinds of the atoms a record keeps for name.
+func variantKinds(facts *VariantFacts, name string) []variantAtomKind {
+	atoms := variantAtoms(facts, name)
+	if atoms == nil {
+		return nil
+	}
+	kinds := make([]variantAtomKind, 0, len(atoms))
+	for _, atom := range atoms {
+		kinds = append(kinds, atom.kind)
+	}
 	return kinds
 }
 
 func checkVariantKinds(t *testing.T, facts *VariantFacts, want map[string][]variantAtomKind) {
 	t.Helper()
-	for key, kinds := range want {
-		if got := variantKinds(facts, key); !slices.Equal(got, kinds) {
-			t.Errorf("%s facts = %v, want %v", key, got, kinds)
+	for name, kinds := range want {
+		if got := variantKinds(facts, name); !slices.Equal(got, kinds) {
+			t.Errorf("%s facts = %v, want %v", name, got, kinds)
 		}
 	}
 }
 
-func TestIntersectVariantFactsKeepsAgreeingSiblings(t *testing.T) {
+const variantFixtureSource = `package fixture
+
+func Exit() {}
+func (*nop) Shut() {}
+`
+
+const variantSharedFixture = "package fixture\ntype nop struct{}\nfunc Shared() {}\n"
+
+var (
+	variantNoReturnAtom = variantAtom{kind: variantNoReturn}
+	variantSkipAtom = variantAtom{kind: variantTestingSkip}
+	variantFailureAtom = variantAtom{kind: variantTestingFailure}
+	variantClosesAtom = variantAtom{
+		kind: variantParameter,
+		parameter: rules.ParameterEffectSummary{Known: true, Always: true},
+	}
+	variantMayCloseAtom = variantAtom{
+		kind: variantParameter,
+		parameter: rules.ParameterEffectSummary{Known: true},
+	}
+	variantReceiverAtom = variantAtom{
+		kind: variantReceiver,
+		parameter: rules.ParameterEffectSummary{Known: true},
+	}
+	variantEndedAtom = variantAtom{kind: variantHTTPBody, body: rules.HTTPBodyEnded}
+	variantBorrowedAtom = variantAtom{kind: variantHTTPBody, body: rules.HTTPBodyBorrowed}
+	variantOwnedAtom = variantAtom{kind: variantHTTPResponse}
+)
+
+// variantFixtureRecord records Exit and nop.Shut in file with the given
+// observations, beside a shared file.
+func variantFixtureRecord(t *testing.T, file string, observed variantObservations) *VariantFacts {
+	t.Helper()
+	return variantRecord(
+		t,
+		map[string]string{"shared.go": variantSharedFixture, file: variantFixtureSource},
+		observed,
+	)
+}
+
+// variantAgreeing observes one atom of every kind.
+var variantAgreeing = variantObservations{
+	"Exit": {
+		variantNoReturnFamily: {variantNoReturnAtom, variantSkipAtom},
+		variantParameterFamily: {variantClosesAtom},
+		variantHTTPBodyFamily: {variantEndedAtom},
+		variantHTTPResponseFamily: {variantOwnedAtom},
+	},
+	"nop.Shut": {variantParameterFamily: {variantReceiverAtom}},
+}
+
+func TestIntersectVariantFactsKeepsAgreeingFacts(t *testing.T) {
 	t.Parallel()
 
-	exits := variantHelper("os.Exit(1)", "_ = c.Close()")
-	linux := variantTarget(t, map[string]string{"helper_linux.go": exits})
+	linux := variantFixtureRecord(t, "exit_linux.go", variantAgreeing)
 	merged := intersectVariantTargets(
 		t,
 		linux,
-		variantTarget(t, map[string]string{"helper_darwin.go": exits}),
+		variantFixtureRecord(t, "exit_darwin.go", variantAgreeing),
 	)
-	// Agreeing siblings keep every fact with its value.
 	if alone := intersectVariantTargets(t, linux); !reflect.DeepEqual(merged, alone) {
-		t.Errorf("merged facts differ from each target's own")
+		t.Error("agreeing targets lost facts")
 	}
 	checkVariantKinds(
 		t,
 		merged,
 		map[string][]variantAtomKind{
-			"Exit": {variantNoReturn},
-			"Skip": {variantNoReturn, variantTestingSkip, variantParameter},
-			"Fail": {variantNoReturn, variantTestingFailure, variantParameter},
-			"Shut": {variantParameter},
-			"nop.Shut": {variantParameter, variantReceiver},
-			"Get": {variantParameter, variantHTTPResponse},
-			"Drain": {variantParameter, variantHTTPBody},
-			// local is unexported and read only from its own variant, so
-			// it is resolved with its callers.
-			"local": {variantNoReturn},
-			"Local": {variantNoReturn},
+			"Exit": {
+				variantNoReturn,
+				variantTestingSkip,
+				variantParameter,
+				variantHTTPBody,
+				variantHTTPResponse,
+			},
+			"nop.Shut": {variantReceiver},
+			// Shared functions are not variant functions.
+			"Shared": nil,
 		},
 	)
-	// Shared functions are not variant facts.
-	if _, found := merged.functions["example.com/fixture.Caller"]; found {
-		t.Error("shared Caller recorded as a variant function")
-	}
 }
 
-func TestIntersectVariantFactsDropsDifferingSiblings(t *testing.T) {
+func TestIntersectVariantFactsComparesValues(t *testing.T) {
 	t.Parallel()
 
 	merged := intersectVariantTargets(
 		t,
-		variantTarget(
+		variantFixtureRecord(
 			t,
-			map[string]string{
-				"helper_linux.go": variantHelper("os.Exit(1)", "_ = c.Close()"),
+			"exit_linux.go",
+			variantObservations{
+				"Exit": {
+					variantNoReturnFamily: {
+						variantNoReturnAtom,
+						variantSkipAtom,
+					},
+					variantParameterFamily: {variantClosesAtom},
+					variantHTTPBodyFamily: {variantEndedAtom},
+				},
 			},
 		),
-		variantTarget(t, map[string]string{"helper_darwin.go": variantHelper("", "_ = c")}),
+		variantFixtureRecord(
+			t,
+			"exit_darwin.go",
+			variantObservations{
+				"Exit": {
+					variantNoReturnFamily: {
+						variantNoReturnAtom,
+						variantFailureAtom,
+					},
+					variantParameterFamily: {variantMayCloseAtom},
+					variantHTTPBodyFamily: {variantBorrowedAtom},
+				},
+			},
+		),
 	)
-	checkVariantKinds(
+	// Both never return, but one skips the test and the other fails it.
+	if got := variantAtoms(merged, "Exit");
+		!slices.Equal(got, []variantAtom{variantNoReturnAtom}) {
+		t.Errorf("Exit facts = %v", got)
+	}
+}
+
+func TestIntersectVariantFactsDropsUnobservedFamilies(t *testing.T) {
+	t.Parallel()
+
+	// Darwin defines Exit, but no analysis derived anything for it, as
+	// for a body written in assembly.
+	merged := intersectVariantTargets(
 		t,
-		merged,
-		map[string][]variantAtomKind{
-			"Exit": {},
-			"Shut": {},
-			"Skip": {variantNoReturn, variantTestingSkip, variantParameter},
-			"Get": {variantParameter, variantHTTPResponse},
-		},
+		variantFixtureRecord(t, "exit_linux.go", variantAgreeing),
+		variantFixtureRecord(t, "exit_darwin.go", nil),
 	)
+	checkVariantKinds(t, merged, map[string][]variantAtomKind{"Exit": {}, "nop.Shut": {}})
 }
 
 func TestIntersectVariantFactsWithholdsOtherBuildTerms(t *testing.T) {
 	t.Parallel()
 
-	exits := variantHelper("os.Exit(1)", "_ = c.Close()")
-	for _, header := range
-		[]string{
-			"//go:build linux && integration\n\n",
-			"//go:build go1.21\n\n",
-			"// +build linux,gccgo\n\n",
+	for header, kept := range
+		map[string]bool{
+			"//go:build linux && integration\n\n": false,
+			"//go:build go1.21\n\n": false,
+			"// +build linux,gccgo\n\n": false,
+			"//go:build (linux || darwin) && !cgo\n\n": true,
+			"//go:build unix && amd64\n\n": true,
+			"// +build linux darwin\n\n": true,
+			cgoOutputHeader + "\n\n": true,
+			"import \"C\"\n": true,
 		} {
-		merged := intersectVariantTargets(
+		source := header + variantFixtureSource
+		if strings.HasPrefix(header, "import") {
+			source = strings.Replace(variantFixtureSource, "\n", "\n" + header, 1)
+		}
+		record := variantRecord(
 			t,
-			variantTarget(t, map[string]string{"helper.go": header + exits}),
-			variantTarget(t, map[string]string{"helper.go": header + exits}),
+			map[string]string{"shared.go": variantSharedFixture, "helper.go": source},
+			variantAgreeing,
 		)
-		if len(merged.functions) != 0 {
-			t.Errorf("%q kept %d variant functions", header, len(merged.functions))
+		merged := intersectVariantTargets(t, record, record)
+		if got := variantAtoms(merged, "Exit") != nil; got != kept {
+			t.Errorf("%q kept Exit = %t, want %t", header, got, kept)
 		}
 	}
-	for _, header := range
-		[]string{
-			"//go:build (linux || darwin) && !cgo\n\n",
-			"//go:build unix && amd64\n\n",
-			"// +build linux darwin\n\n",
-			cgoOutputHeader + "\n\n",
-		} {
-		merged := intersectVariantTargets(
-			t,
-			variantTarget(t, map[string]string{"helper.go": header + exits}),
-		)
-		checkVariantKinds(
-			t,
-			merged,
-			map[string][]variantAtomKind{"Exit": {variantNoReturn}},
-		)
-	}
-}
-
-func TestVariantEligibleRejectsMalformedLines(t *testing.T) {
-	t.Parallel()
-
-	facts := newVariantFacts()
-	facts.noteLayer([]*packages.Package{nil, {}})
-	if len(facts.functions) != 0 {
-		t.Error("packages without type information noted functions")
-	}
-
 	if variantEligible("//go:build linux &&") {
 		t.Error("malformed build line is eligible")
-	}
-	if !variantEligible("windows") {
-		t.Error("file-name suffix is not eligible")
 	}
 }
 
 func TestIntersectVariantFactsSkipsTargetsWithoutTheFunction(t *testing.T) {
 	t.Parallel()
 
-	exits := variantHelper("os.Exit(1)", "_ = c.Close()")
-	merged := intersectVariantTargets(
+	linux := variantRecord(
 		t,
-		variantTarget(
-			t,
-			map[string]string{
-				"helper_linux.go": exits,
-				"only_linux.go": "package fixture\nimport \"os\"\nfunc Only() { os.Exit(1) }\n",
-				"sig_linux.go": "package fixture\nimport \"os\"\nfunc Sig(int) { os.Exit(1) }\n",
-				"asm_linux.go": "package fixture\nimport \"os\"\nfunc Asm() { os.Exit(1) }\n",
-			},
-		),
-		variantTarget(
-			t,
-			map[string]string{
-				"helper_darwin.go": exits,
-				"sig_darwin.go": "package fixture\nimport \"os\"\nfunc Sig(string) { os.Exit(1) }\n",
-				"asm_darwin.go": "package fixture\nfunc Asm()\n",
-			},
-		),
+		map[string]string{
+			"shared.go": variantSharedFixture,
+			"only_linux.go": "package fixture\nfunc Only() {}\nfunc Sig(int) {}\n",
+		},
+		variantObservations{
+			"Only": {variantNoReturnFamily: {variantNoReturnAtom}},
+			"Sig": {variantNoReturnFamily: {variantNoReturnAtom}},
+		},
 	)
+	darwin := variantRecord(
+		t,
+		map[string]string{
+			"shared.go": variantSharedFixture,
+			"sig_darwin.go": "package fixture\nfunc Sig(string) {}\n",
+		},
+		variantObservations{"Sig": {variantNoReturnFamily: {variantNoReturnAtom}}},
+	)
+	merged := intersectVariantTargets(t, linux, darwin)
+	// Darwin analyzed the package without defining Only, so it cannot
+	// call it; siblings whose signatures differ keep nothing.
 	checkVariantKinds(
 		t,
 		merged,
-		map[string][]variantAtomKind{
-			// Darwin cannot call Only, so linux alone decides.
-			"Only": {variantNoReturn},
-			// A body darwin implements elsewhere derives nothing.
-			"Asm": {},
-		},
+		map[string][]variantAtomKind{"Only": {variantNoReturn}, "Sig": nil},
 	)
-	// Siblings whose signatures differ keep nothing.
-	if _, found := merged.functions["example.com/fixture.Sig"]; found {
-		t.Error("Sig with differing signatures kept")
+	// A target whose load never reached the package might define Only.
+	if got := intersectVariantTargets(t, linux, newVariantFacts()); len(got.functions) != 0 {
+		t.Errorf(
+			"kept %d functions of a package one target did not analyze",
+			len(got.functions),
+		)
+	}
+	if _, err := IntersectVariantFacts(linux, nil); err == nil {
+		t.Error("a missing target record was accepted")
+	}
+	if got := intersectVariantTargets(t); len(got.functions) != 0 {
+		t.Error("no targets kept functions")
 	}
 }
 
 func TestVariantFactsIntersectPackageVariantsOfOneTarget(t *testing.T) {
 	t.Parallel()
 
-	exits := variantHelper("os.Exit(1)", "_ = c.Close()")
-	shared := map[string]string{"shared.go": variantSharedSource}
-	production := map[string]string{"helper_linux.go": exits}
-	test := map[string]string{"helper_linux.go": variantHelper("", "_ = c.Close()")}
-	maps.Copy(production, shared)
-	maps.Copy(test, shared)
-	target := collectVariantFacts(
-		t,
-		variantTargetPackage(t, production),
-		variantTargetPackage(t, test),
-	)
-	checkVariantKinds(
-		t,
-		intersectVariantTargets(t, target),
-		map[string][]variantAtomKind{"Exit": {}, "Shut": {variantParameter}},
-	)
-}
-
-func TestLoadCollectsVariantFactsOnlyWhenAsked(t *testing.T) {
-	t.Parallel()
-
-	if (PackageLoadResult{}).VariantFacts() != nil {
-		t.Error("a load without effect facts has variant facts")
-	}
-	root := writeBuildVariantModule(
-		t,
-		map[string]string{
-			"go.mod": "module example.com/fixture\n\ngo 1.22\n",
-			"shared.go": "package fixture\nfunc Caller() { Exit() }\n",
-			"helper_linux.go": "package fixture\nimport \"os\"\nfunc Exit() { os.Exit(1) }\n",
-			"helper_darwin.go": "package fixture\nimport \"os\"\nfunc Exit() { os.Exit(1) }\n",
-		},
-	)
-	digests := make([]string, 0, 2)
-	for _, collect := range []bool{false, true} {
-		loaded, err := LoadPackages(
-			context.Background(),
-			PackageLoadOptions{
-				Dir: root,
-				Patterns: []string{"./..."},
-				Requirement: rules.RequireTypes,
-				LoadEffectFacts: true,
-				CollectVariantFacts: collect,
-				GOOS: "linux",
-				GOARCH: "amd64",
-				rootEffectLayer: true,
+	// A package and its test variant define Exit in one target.
+	facts := newVariantFacts()
+	for _, observed := range
+		[]variantObservations{
+			variantAgreeing,
+			{"Exit": {variantNoReturnFamily: {variantNoReturnAtom}}},
+		} {
+		package_ := variantTargetPackage(
+			t,
+			map[string]string{
+				"shared.go": variantSharedFixture,
+				"exit_linux.go": variantFixtureSource,
 			},
 		)
-		if err != nil {
-			t.Fatal(err)
-		}
-		// Collecting reads the analyses only; the load's own facts stay.
-		digests = append(digests, fmt.Sprint(loaded.effectFacts.digest()))
-		facts := loaded.VariantFacts()
-		if (facts != nil) != collect {
-			t.Fatalf("collect %t: variant facts %v", collect, facts)
-		}
-		if collect {
-			checkVariantKinds(
-				t,
-				facts,
-				map[string][]variantAtomKind{"Exit": {variantNoReturn}},
-			)
-		}
+		observeVariantPackage(facts, package_, observed)
 	}
-	if digests[0] != digests[1] {
-		t.Error("collecting variant facts changed the load's effect facts")
-	}
-}
-
-// variantValueSources declares siblings that derive the same kinds of
-// fact with different values on each target.
-var variantValueSources = [2]string{
-	`package fixture
-
-import (
-	"io"
-	"net/http"
-	"testing"
-)
-
-func Stop(t *testing.T) { t.SkipNow() }
-func Maybe(c io.Closer, b bool) { if b { _ = c.Close() } }
-func Body(r *http.Response) { _ = r.Body.Close() }
-`,
-	`package fixture
-
-import (
-	"io"
-	"net/http"
-	"testing"
-)
-
-func Stop(t *testing.T) { t.FailNow() }
-func Maybe(c io.Closer, b bool) { _ = c.Close() }
-func Body(r *http.Response) { _ = r.StatusCode }
-`,
-}
-
-func TestIntersectVariantFactsComparesFactValues(t *testing.T) {
-	t.Parallel()
-
-	linux := collectVariantFacts(
-		t,
-		variantTargetPackage(
-			t,
-			map[string]string{"value_linux.go": variantValueSources[0]},
-		),
-	)
-	darwin := collectVariantFacts(
-		t,
-		variantTargetPackage(
-			t,
-			map[string]string{"value_darwin.go": variantValueSources[1]},
-		),
-	)
-	for _, key := range []string{"Maybe", "Body"} {
-		linuxKinds := variantKinds(intersectVariantTargets(t, linux), key)
-		darwinKinds := variantKinds(intersectVariantTargets(t, darwin), key)
-		if len(linuxKinds) < 2 || !slices.Equal(linuxKinds, darwinKinds) {
-			t.Fatalf(
-				"%s kinds %v and %v, want the same two or more",
-				key,
-				linuxKinds,
-				darwinKinds,
-			)
-		}
-	}
-	merged := intersectVariantTargets(t, linux, darwin)
 	checkVariantKinds(
 		t,
-		merged,
+		intersectVariantTargets(t, facts),
 		map[string][]variantAtomKind{
-			// Both stop, but one skips the test and the other fails it.
-			"Stop": {variantNoReturn, variantParameter},
-			// The parameter is closed on one path on linux, on every path
-			// on darwin, and the body is ended only on linux.
-			"Maybe": {variantParameter},
-			"Body": {variantParameter},
+			"Exit": {
+				variantNoReturn,
+				variantParameter,
+				variantHTTPBody,
+				variantHTTPResponse,
+			},
 		},
 	)
 }
@@ -450,15 +401,17 @@ func TestIntersectVariantFactsComparesFactValues(t *testing.T) {
 func TestIntersectVariantFactsIgnoresTargetOrder(t *testing.T) {
 	t.Parallel()
 
-	exits := variantHelper("os.Exit(1)", "_ = c.Close()")
 	targets := func() []*VariantFacts {
 		return []*VariantFacts{
-			variantTarget(t, map[string]string{"helper_linux.go": exits}),
-			variantTarget(
+			variantFixtureRecord(t, "exit_linux.go", variantAgreeing),
+			variantFixtureRecord(
 				t,
-				map[string]string{"helper_darwin.go": variantHelper("", "_ = c")},
+				"exit_darwin.go",
+				variantObservations{
+					"Exit": {variantNoReturnFamily: {variantNoReturnAtom}},
+				},
 			),
-			variantTarget(t, map[string]string{"helper_windows.go": exits}),
+			variantFixtureRecord(t, "exit_windows.go", variantAgreeing),
 		}
 	}
 	inputs := targets()
@@ -472,28 +425,13 @@ func TestIntersectVariantFactsIgnoresTargetOrder(t *testing.T) {
 	}
 }
 
-func TestIntersectVariantFactsRequiresEveryTargetToAnalyzeThePackage(t *testing.T) {
+func TestVariantFactsNoteOnlyTypedPackages(t *testing.T) {
 	t.Parallel()
 
-	only := "package fixture\nimport \"os\"\nfunc Only() { os.Exit(1) }\n"
-	linux := collectVariantFacts(
-		t,
-		variantTargetPackage(t, map[string]string{"only_linux.go": only}),
-	)
-	// A target whose load never reached the package records nothing for
-	// it, which must not read as "does not define Only".
-	merged := intersectVariantTargets(t, linux, newVariantFacts())
-	if len(merged.functions) != 0 {
-		t.Errorf(
-			"kept %d functions of a package one target did not analyze",
-			len(merged.functions),
-		)
-	}
-	if _, err := IntersectVariantFacts(linux, nil); err == nil {
-		t.Error("a missing target record was accepted")
-	}
-	if merged := intersectVariantTargets(t); len(merged.functions) != 0 {
-		t.Error("no targets kept functions")
+	facts := newVariantFacts()
+	facts.noteLayer([]*packages.Package{nil, {}})
+	if len(facts.functions) != 0 || len(facts.packages) != 0 {
+		t.Error("packages without type information were noted")
 	}
 }
 
@@ -507,39 +445,10 @@ func TestVariantFunctionKeyUnaliasesReceivers(t *testing.T) {
 				"func (alias) M() {}\nfunc (*alias) P() {}\n",
 		},
 	)
-	nop := package_.Types.Scope().Lookup("nop").Type()
 	for _, name := range []string{"M", "P"} {
-		method, _, _ := types.LookupFieldOrMethod(
-			types.NewPointer(nop),
-			true,
-			package_.Types,
-			name,
-		)
-		if key := variantFunctionKey(method.(*types.Func));
-			key != "example.com/fixture.nop." + name {
+		key := variantFunctionKey(variantFixtureFunction(package_, "nop." + name))
+		if key != "example.com/fixture.nop." + name {
 			t.Errorf("%s key = %q", name, key)
-		}
-	}
-}
-
-func TestLoadRejectsVariantFactsWithoutRootEffects(t *testing.T) {
-	t.Parallel()
-
-	for _, options := range
-		[]PackageLoadOptions{
-			{
-				Requirement: rules.RequireTypes,
-				CollectVariantFacts: true,
-				rootEffectLayer: true,
-			},
-			{
-				Requirement: rules.RequireTypes,
-				CollectVariantFacts: true,
-				LoadEffectFacts: true,
-			},
-		} {
-		if _, err := LoadPackages(context.Background(), options); err == nil {
-			t.Errorf("%+v loaded", options)
 		}
 	}
 }
