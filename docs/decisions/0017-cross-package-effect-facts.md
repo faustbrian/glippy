@@ -290,32 +290,29 @@ misses are unknown. The owned-response fact accepts calls that borrow
 the response, and the RoundTrip method of `*http.Transport` is an
 acquisition. The general parameter summary is unchanged.
 
-On 2026-12-13 the build-variant guard covers every inferred fact family;
-the active schema becomes 36 and the cache component
-`native-effects-v36`. A function defined in a build-constrained,
-GOOS/GOARCH-suffixed or cgo file exports no no-return, testing-skip,
-testing-failure, parameter, receiver, owned HTTP response, HTTP body or
-nilability fact. The no-return, parameter, receiver and nilability facts
-of an unexported one still apply in its own package when every static
-reference to it there is in a file with the same //go:build lines,
-file-name suffix and cgo status; an exported name, which an importer can
-always reference, or any other reference withholds them from every
-caller, because SSA's no-return predicate sees only the callee. The
-answer depends on the defining package alone, as its cache key does. A
-cgo file is placed by the //line directive of its compiled form; cgo's
-own `_cgo_gotypes.go` has none. Nilability does not devirtualize an
-interface call to a variant method, which no reference names. So a
-shared caller of a `foo_windows.go` helper that calls `os.Exit` no
-longer becomes a no-return function, while a caller in `foo_windows.go`
-of an unexported one still does. A withheld nilability summary falls
-back to the error convention of its signature, which a sibling shares.
-No-op Close, writer-borrow and cleanup-managed facts only hide reports
-and stay. Withholding mostly removes reports, but past a withheld helper
-that never returns, `nilness`, the nilability rules and path rules such
-as `resource-not-closed` can report a path the helper ended, and
-`http-response-body-not-closed` may report a value passed to a withheld
-helper that closes it. Declared contracts and library models still
-apply.
+On 2026-12-13 the build-variant guard covers the no-return,
+testing-skip, testing-failure, parameter, receiver, owned HTTP response
+and HTTP body facts; the active schema becomes 36 and the cache
+component `native-effects-v36`. A function defined in a
+build-constrained, GOOS/GOARCH-suffixed or cgo file exports none of
+them. The no-return, parameter and receiver facts of an unexported one
+still apply in its own package when every static reference to it there
+is in a file with the same //go:build lines, file-name suffix and cgo
+status; an exported name, which an importer can always reference, or any
+other reference withholds them from every caller, because SSA's
+no-return predicate sees only the callee. The answer depends on the
+defining package alone, as its cache key does. A cgo file is placed by
+the //line directive of its compiled form; cgo's own `_cgo_gotypes.go`
+has none. So a shared caller of a `foo_windows.go` helper that calls
+`os.Exit` no longer becomes a no-return function, while a caller in
+`foo_windows.go` of an unexported one still does. No-op Close,
+writer-borrow and cleanup-managed facts only hide reports and stay.
+Nilability summaries are not yet guarded. Withholding mostly removes
+reports, but past a withheld helper that never returns, `nilness`, the
+nilability rules and path rules such as `resource-not-closed` can report
+a path the helper ended, and `http-response-body-not-closed` may report
+a value passed to a withheld helper that closes it. Declared contracts
+and library models still apply.
 
 ## Alternatives
 

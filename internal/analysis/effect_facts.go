@@ -75,9 +75,6 @@ type nativeEffectFacts struct {
 	// sees depends only on the variant it imports, never on which
 	// variants the run loads or the order they are solved in.
 	testVariants map[*types.Package]string
-	// buildVariants classifies the functions defined in build-variant or
-	// cgo files, for nilability.
-	buildVariants map[*types.Func]buildVariantUse
 	// nilabilityIdentities memoizes fact identities for lookups.
 	nilabilityMutex sync.Mutex
 	nilabilityIdentities map[*types.Func]string
@@ -114,7 +111,6 @@ func newNativeEffectFacts() *nativeEffectFacts {
 		foreignWrittenGlobals: make(map[string]bool),
 		nilabilityIdentities: make(map[*types.Func]string),
 		testVariants: make(map[*types.Package]string),
-		buildVariants: make(map[*types.Func]buildVariantUse),
 		nilabilityDeclared: make(map[*types.Func]declaredEntry),
 	}
 }
@@ -225,7 +221,6 @@ func cloneNativeEffectFacts(facts *nativeEffectFacts) *nativeEffectFacts {
 	for types_, forTest := range facts.testVariants {
 		result.testVariants[types_] = forTest
 	}
-	maps.Copy(result.buildVariants, facts.buildVariants)
 	result.contracts = facts.contracts
 	result.models = facts.models
 	return result
