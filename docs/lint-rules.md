@@ -7467,17 +7467,31 @@ None.
 ### Known limitations
 
 - Only the operation's context counts: a context.Context parameter of the function, the Context of
-  an *http.Request parameter, or a local variable assigned once from context.WithCancel,
-  WithCancelCause or WithValue applied to one of those. A context with its own deadline from
-  WithTimeout or WithDeadline does not count, because a function may rightly report the expiry of
-  its own budget as its own timeout, and neither does a then branch whose condition has X.Err() ==
-  nil for the operation's context as any operand of its && chain. Aliases that are not derived with
-  a context.With function, such as ctx := r.Context() or ctx := parent, are not recognised, and a
-  context parameter that the function reassigns still counts as the operation's context. A context
-  from WithCancel counts even when the function cancels it itself, so a function that stops its own
-  work that way and returns a package error is reported. A component's own lifetime context, such as
-  a struct field, does not, because when it is done the component is closed and returning a package
-  error such as ErrClosed is right.
+  an *http.Request parameter the function neither reassigns nor overwrites through *X of type
+  http.Request or a Request field, or a variable declared in the function and assigned once from one
+  of those, from an alias of one, or from context.WithCancel, WithCancelCause or WithValue applied
+  to one, so c := ctx, ctx := r.Context() and chains of such aliases count. A parameter the function
+  reassigns counts only when every reassignment that may run before the read derives it with one of
+  those functions from itself or another operation context, as in ctx = context.WithValue(ctx, k,
+  v); one reassigned to anything else, such as context.Background() when it is nil or a WithTimeout
+  budget, does not. A reassignment may run before a read when it comes earlier in the function, when
+  a for or range loop encloses both, or when the function uses goto, so a check before ctx, span :=
+  startSpan(ctx) still counts. A callee that overwrites *r is out of reach, so such a request still
+  counts. A captured or package-level variable does not count, because it may be read before the
+  function assigns it. A variable assigned more than once or whose address is taken does not count,
+  even when every value it holds is the operation's, and neither does an alias whose chain passes
+  through such a variable. A context with its own deadline from WithTimeout, WithDeadline,
+  WithTimeoutCause or WithDeadlineCause does not count, nor does an alias of one: when it is done,
+  either its own budget ran out or the caller gave up, its Err() cannot tell which, and a function
+  may rightly report the expiry of its own budget as its own timeout; a condition that also checks
+  the operation's context, as in budget.Err() != nil && ctx.Err() != nil, tells them apart and
+  counts. Neither does a then branch whose condition has X.Err() == nil for any context.Context X as
+  an operand of its && chain, as in errors.Is(err, context.DeadlineExceeded) && budget.Err() == nil.
+  A context from WithCancel counts even when the function cancels it itself, so a function that
+  stops its own work that way and returns a package error is reported. A component's own lifetime
+  context, such as a struct field or the result of a method other than (*http.Request).Context, does
+  not, because when it is done the component is closed and returning a package error such as
+  ErrClosed is right.
 - A path counts as cancelled only inside the body of a select case that receives from the Done
   method of context.Context, or inside the then branch of an if whose condition, or one operand of
   && in it, is X.Err() != nil for a context.Context X, a comparison with context.Canceled or
@@ -7499,7 +7513,7 @@ None.
   boundary is worth a suppression that says so.
 - Function literals are checked as functions of their own; a return inside one is not on the
   enclosing function's cancelled path, and the context a closure captures from the enclosing
-  function is not its operation's context.
+  function, or an alias of it taken inside the closure, is not its operation's context.
 - No fix is offered: whether to return ctx.Err(), context.Cause(ctx) or a wrapped error is a design
   decision.
 
@@ -20334,6 +20348,8 @@ whose selection leaves no analyzer to run is rejected.
 - `modernize-minmax` (`suggestion`): apply the upstream minmax modernization
 - `modernize-newexpr` (`suggestion`): apply the upstream newexpr modernization
 - `modernize-omitzero` (`suggestion`): apply the upstream omitzero modernization
+- `modernize-omitzero-replace` (`unsafe`): replace omitempty with omitzero, which changes JSON
+  encoding by omitting zero values
 - `modernize-plusbuild` (`suggestion`): apply the upstream plusbuild modernization
 - `modernize-rangeint` (`suggestion`): apply the upstream rangeint modernization
 - `modernize-reflecttypeassert` (`suggestion`): apply the upstream reflecttypeassert modernization
@@ -20363,14 +20379,17 @@ whose selection leaves no analyzer to run is rejected.
 - The rule runs the upstream modernize suite pinned by Glippy's golang.org/x/tools version, which
   leaves out bloop, fmtappendf, appendclipped, and slicesdelete because they can change behavior or
   results.
-- Each fix is the upstream suggested edit, offered as a suggestion. Only the first upstream fix of a
-  diagnostic is offered, so omitzero offers removing omitempty and not its alternative of switching
-  to omitzero, which changes JSON encoding.
+- Each fix is the upstream suggested edit, and every upstream alternative fix is offered too.
+  omitzero offers modernize-omitzero, a suggestion that removes omitempty, and
+  modernize-omitzero-replace, an unsafe fix that switches the tag to omitzero and changes JSON
+  encoding. --fix-suggestions alone applies the first and --fix-unsafe alone the second; with both
+  flags the two fixes are ambiguous and a batch run applies neither. An editor offers each fix that
+  its enabled fix classes allow.
 - A fix whose edits reach another file, such as an atomictypes change whose uses sit in other files,
   is dropped and the diagnostic is kept.
 - An atomictypes fix for a package-level variable or struct field is dropped, because files excluded
-  by build constraints or a test variant may use the variable in ways the conversion breaks; the
-  diagnostic is kept.
+  by build constraints or the package's in-package test files are outside the pass and may use the
+  variable in ways the conversion breaks; the diagnostic is kept.
 - Upstream fixes add imports with their own text edits, so two fixes in one file that each add an
   import insert at the same offset and conflict, so neither applies until one is applied by hand.
 - Dependency packages run the suite only when their source may declare a new-like function, the one

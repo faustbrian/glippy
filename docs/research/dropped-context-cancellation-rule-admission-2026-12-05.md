@@ -132,3 +132,132 @@ wrap is a design decision.
 
 This is a new rule in the `restriction` preset, which no profile enables,
 so it is a minor change.
+
+## Aliases And Budget Timeouts, 2026-12-13
+
+DEVELOP-6723 asked whether the rule should follow budget timeouts and
+context aliases. This section replaces the alias part of the shapes the
+rule missed or over-reported above.
+
+### Aliases
+
+The rule now follows a local variable assigned once from the operation's
+context, from an alias of it, or from a `WithCancel`, `WithCancelCause`
+or `WithValue` derivation of either. `c := ctx`, `ctx := r.Context()`,
+`var c = ctx` and chains such as `a := ctx; b := a` count. Such a
+variable holds the operation's context wherever it is read, so the alias
+adds no false-positive risk that the derived contexts did not already
+carry.
+
+A variable assigned more than once, or whose address is taken, stays
+excluded even when every value it holds is the operation's. The rule
+does not track which assignment reaches a read, and one unrelated value,
+such as `c = other`, would make a report wrong.
+
+A context parameter the function reassigns used to count whatever it
+was reassigned to. That over-reported
+`ctx, cancel = context.WithTimeout(ctx, d)`, which turns the parameter
+into a budget, and `if ctx == nil { ctx = context.Background() }`. Up
+to 375 non-test lines in `~/Developer/golib` match
+`ctx, cancel := context.WithTimeout(ctx` or `WithDeadline(ctx`; those
+in the parameter's own scope reassign it. A reassigned parameter now
+counts only when every reassignment derives it with `WithCancel`,
+`WithCancelCause` or `WithValue` from itself or another operation
+context, as in `ctx = context.WithValue(ctx, k, v)`. Each such value is
+the operation's context by induction over the assignments.
+
+That check ignores a reassignment that cannot run before the read, so
+it is not flow-insensitive. A reassignment may run before a read when
+it comes earlier in the function, when a `for` or `range` loop encloses
+both, or when the function uses `goto` anywhere. A hit run over private
+application modules showed why: a handler literal checked
+`ctx.Err() != nil` and returned `errors.New("rejected")`, then
+reassigned `ctx` from a stage helper that is not a `context.With`
+function. Before this refinement that report was lost. The same
+reasoning resolves `c := ctx; ctx = context.WithValue(c, k, v)`, because
+the read of `ctx` in `c := ctx` comes before the reassignment. Inside a
+loop that encloses both, that cycle is not resolved and is missed.
+
+For the same reason, `r.Context()` now counts only when the request
+parameter's type is exactly `*http.Request` and the function neither
+reassigns it, as in `r = r.WithContext(other)`, nor writes through
+`*X` of type `http.Request` or to a `Request` field, as in
+`*r = *r.WithContext(other)` or `w.Request = r.WithContext(other)`.
+Each may attach a context that is not the caller's, and a `range`
+loop that assigns `*r` or a `Request` field as its key or value counts
+as such a write. Type aliases of `*http.Request` and `http.Request` are
+unwrapped. A callee that writes `*r` is out of reach, so such a request
+still counts.
+
+The rule follows a non-parameter variable only when the function
+declares it. A captured or package-level variable with one assignment
+in the body may be read before that assignment runs, as in a closure
+that checks `active.Err()` on a captured `active := s.lifetime` and
+only then assigns `active = inner`.
+
+A struct field stays excluded: it is a component's lifetime, as recorded
+above. The `Context` method of any type other than `*http.Request`, a
+context a closure captures, and an alias of a captured context taken
+inside the closure stay excluded too.
+
+### Budget Timeouts
+
+A context from `WithTimeout`, `WithDeadline`, `WithTimeoutCause` or
+`WithDeadlineCause` stays excluded, and so does an alias of one. When
+such a budget is done, the [context package](https://pkg.go.dev/context)
+gives three causes: its own deadline passed, its parent was done, or the
+function called its own cancel. `budget.Err()` cannot tell them apart:
+`DeadlineExceeded` comes from the budget's own deadline and from an
+earlier parent deadline alike, and `Canceled` comes from the parent's
+cancellation and from the function's own `stop()` alike. Returning a
+package error such as `ErrTimeout` for an expired budget is the
+function's own decision, and 21 of the first run's 44 reports, recorded
+above, were such budgets or component lifetimes returning the right
+error. Reporting them would bring those false positives back.
+
+The parent's cancellation can be told apart only by checking the
+parent. A condition such as `budget.Err() != nil && ctx.Err() != nil`
+already counts, because its `ctx.Err() != nil` operand checks the
+operation's context, and `ctx.Err() == nil` as an operand already marks
+the branch as the budget's own expiry. `context.Cause(budget)` with a
+`WithTimeoutCause` cause would also tell them apart, but the rule does
+not read `Cause` conditions, and no report in the first run used one.
+
+`X.Err() == nil` as an operand marks the branch live for any
+`context.Context` X, not only the operation's. A function that turns
+its parameter into a budget with
+`ctx, cancel := context.WithTimeout(ctx, d)` and then checks
+`errors.Is(err, context.DeadlineExceeded) && ctx.Err() == nil` has
+said that its own budget is still running, so the deadline came from
+elsewhere and the rule cannot tell whose it was. The nil-default form,
+`ctx = context.Background()` when `ctx` is nil, is the same.
+
+The final 2026-12-13 hit run went from 23 base reports to 16. The seven
+dropped are go-identity rate limiters that do
+`ctx, cancel := context.WithTimeout(ctx, d)` and then return
+`ErrRateUnavailable` when `ctx.Err() != nil`. Their `ctx` is a budget,
+so dropping them is intended.
+
+A draft of this change also lost an eighth report, the handler literal
+described above. The position check restored it.
+
+### Evidence
+
+New fixtures report the aliases above, a parameter reassigned with
+`WithValue` and `WithCancel` of itself, an alias of a closure's own
+parameter, and a budget check combined with the parent's. They do not
+report a variable reassigned to an unrelated context, aliases of a
+struct field, `context.Background()`, `WithoutCancel`, `WithTimeout` and
+`WithTimeoutCause`, an address-taken alias, a variable assigned inside a
+closure, a captured alias and an alias of a captured context inside a
+closure, a parameter reassigned to a struct field, to
+`context.Background()` or to a `WithTimeout` budget, the alias cycle
+inside a loop, a non-request `Context` method and a reassigned request.
+A check before a later reassignment by a helper is reported, and the
+same shape inside a `for` loop, a `range` loop, a range-over-func loop,
+nested loops left with a labeled `continue`, or a function with `goto`
+is not, and neither is a check after a deferred reassignment. A
+captured or package-level variable assigned once in the body, a budget
+or nil-defaulted parameter checked live with `ctx.Err() == nil`, a
+request overwritten through `*r` or a `Request` field, and a request
+reached through an embedded field do not report either.
