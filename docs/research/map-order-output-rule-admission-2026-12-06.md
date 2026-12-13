@@ -770,3 +770,54 @@ and reset.
 Reverting the expansion reports all seven candidates and misses the
 positive digested under the other spelling. Keeping the expansion but
 not reversing it, so the fields run inner to outer, reports six.
+
+## 2026-12-13: Other Packages' Sinks And Called Literals
+
+DEVELOP-7457 and DEVELOP-7459 reported two places where a reset of the
+sink was not searched.
+
+### Another package's variable
+
+The search for aliases and resets of a package-level sink reads only the
+files of the loop's own package. A sink that is a variable of another
+package, such as `other.Buf`, or a field of one, may be aliased or reset
+by that package's own code, as in `other.Normalize()`, which the search
+cannot see. Such a candidate is now dropped. A local variable of a type
+from another package, such as `var held other.Holder`, is the loop
+function's own and is still searched as before. Reading the other
+package's sources would keep more reports, but the rule has no corpus
+hit in this shape, so the cheaper, sound choice was taken.
+
+### A literal called after the loop
+
+```go
+normalize := func() { buf.Reset() }
+for k := range m {
+	buf.WriteString(k)
+}
+normalize()
+sum := sha256.Sum256(buf.Bytes())
+```
+
+A literal called directly after the loop, as in `func() { tags = nil }()`,
+was already searched, since the search walks into it. A literal held by
+a variable was defined before the loop and never reached. Now, where
+the search after the loop meets a call of a variable that the loop's
+function assigns exactly once, by a declaration or assignment of a
+function literal, it searches that literal's body for resets at the
+call. A variable assigned once cannot hold a literal that calls it,
+since the literal could not name it, so the search cannot loop. A
+literal that is defined but not called after the loop does not count,
+and neither does one held by a variable assigned more than once.
+
+### Fixtures
+
+Near misses: a loop writing `other.Buf`, a local literal resetting the
+buffer and called after the loop, and a literal called directly that
+assigns `nil`. Positives: a field of a local `other.Holder`, a literal
+that resets the buffer but is never called after the loop, a variable
+holding such a literal and then reassigned, a called literal that only
+reads the buffer, and a called literal that resets another buffer.
+Without the change, `other.Buf` and the buffer reset by `normalize()`
+are reported.
+

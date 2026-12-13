@@ -19047,13 +19047,17 @@ None.
   function, or a Reset, a Truncate(0) or an assignment of a value not built from it to the buffer or
   to a value that holds it, in any function other than the outermost one that holds the loop, drops
   the candidate, whether or not the loop's function calls that function. A variable of another
-  package that its own package aliases or resets is still reported. When a goto jumps back to a
-  label after the loop and the span from the label to the goto holds the digest, the whole span is
-  searched for resets, because the goto can run them before the digest runs again. A sort in place
-  of the sink, or of a slice that shares its backing array, after the loop ends the search:
-  slices.Sort, SortFunc or SortStableFunc, also with explicit type arguments, or sort.Slice,
-  SliceStable, Sort, Stable, Strings, Ints or Float64s, applied to the sink, a slice of it,
-  buf.Bytes(), a conversion of one, such as byteOrder(b), sort.Reverse of one, or a variable
+  package, or a field of one, is not reported, because only the loop's own package is searched and
+  that package may alias or reset it in its own code. A call after the loop of a function literal
+  that a variable of the loop's function is assigned exactly once, such as normalize := func() {
+  buf.Reset() }, searches the literal's body for resets where the call is; a literal the search
+  never calls does not count, and one held by a variable assigned more than once is not followed.
+  When a goto jumps back to a label after the loop and the span from the label to the goto holds the
+  digest, the whole span is searched for resets, because the goto can run them before the digest
+  runs again. A sort in place of the sink, or of a slice that shares its backing array, after the
+  loop ends the search: slices.Sort, SortFunc or SortStableFunc, also with explicit type arguments,
+  or sort.Slice, SliceStable, Sort, Stable, Strings, Ints or Float64s, applied to the sink, a slice
+  of it, buf.Bytes(), a conversion of one, such as byteOrder(b), sort.Reverse of one, or a variable
   assigned one after the loop. A sort of only part of the buffer ends the search too, although the
   rest keeps the iteration order. A sort of a copy, such as slices.Clone(b), is not a reset, and a
   sort in the loop body is not followed. A variable assigned a view before the loop counts only
