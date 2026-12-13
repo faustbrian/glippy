@@ -165,6 +165,16 @@ func declaredNilability(source models.Declared) (nilability.Declared, bool) {
 	for index, result := range source.Results {
 		declared.Results[index] = declaredResult(result)
 	}
+	for _, relation := range source.Besides {
+		declared.Besides = append(
+			declared.Besides,
+			nilability.Beside{
+				Result: relation.Result,
+				Error: relation.Error,
+				Sentinel: relation.Sentinel,
+			},
+		)
+	}
 	for index, param := range source.Params {
 		if param.RequiresNonNil {
 			declared.Params[index] = nilability.Param{
@@ -304,6 +314,22 @@ func (f *nativeEffectFacts) NilabilityDeclared(function *types.Func) (nilability
 	declared, found := declaredNilability(models.Lookup(f.contracts, f.models, function))
 	f.nilabilityDeclared[function] = declaredEntry{declared: declared, found: found}
 	return declared, found
+}
+
+// NilabilityField returns the state a project contract declares for a
+// struct field: MayNil for nilable and NonNil for non-nil (DEVELOP-7093).
+func (f *nativeEffectFacts) NilabilityField(field *types.Var) (nilability.State, bool) {
+	if f == nil {
+		return nilability.Unknown, false
+	}
+	switch state, declared := f.contracts.Field(field); {
+	case !declared:
+		return nilability.Unknown, false
+	case state == contracts.FieldNilable:
+		return nilability.MayNil, true
+	default:
+		return nilability.NonNil, true
+	}
 }
 
 type declaredEntry struct {

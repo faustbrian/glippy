@@ -2063,7 +2063,6 @@ func freshLayersMatchColdLoad(
 		}
 	}
 	closure, err := localEffectClosure(roots, effectModulePrefixes(roots), seen)
-
 	if err != nil {
 		return false
 	}

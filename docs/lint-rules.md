@@ -12685,8 +12685,8 @@ None.
   transfers ownership only when the destination parameter itself has Close() error or the body is
   the request body of the net/http Post function, the Client Post method, NewRequest or
   NewRequestWithContext; passing Body as another io.Reader does not discharge the obligation. A body
-  passed into a variadic parameter is judged by its element type alone, because a summary does not
-  follow the slice's elements.
+  passed into a variadic parameter is judged by its element type alone, because the strict body
+  summary does not follow the slice's elements.
 - Passing the response to a statically resolved selected-module function completes the obligation
   when the strict body summary of its *http.Response parameter ends the body on every normally
   returning path, and leaves it open when the helper only reads Body, through Read or the exact io
@@ -19688,6 +19688,10 @@ None.
 - An //exhaustive:ignore on a type or constant declared in another package counts only as the doc
   comment of a top-level declaration in a file the build compiles; a trailing, detached or block
   comment does not, as upstream.
+- An enum whose package the analyzed package reaches only through another package's export data
+  takes its members from that package's compiled const declarations, so the same members count
+  whichever packages are selected; there, a member whose value needs a variable, a function, a
+  composite type or unsafe is left out unless that export data carries it.
 - Members declared on one line list by value, then name, rather than by column as upstream, so the
   order is the same whether the enum's package was type-checked from source or read from export
   data.
@@ -19766,6 +19770,10 @@ None.
 - An //exhaustive:ignore on a type or constant declared in another package counts only as the doc
   comment of a top-level declaration in a file the build compiles; a trailing, detached or block
   comment does not, as upstream.
+- An enum whose package the analyzed package reaches only through another package's export data
+  takes its members from that package's compiled const declarations, so the same members count
+  whichever packages are selected; there, a member whose value needs a variable, a function, a
+  composite type or unsafe is left out unless that export data carries it.
 - Members declared on one line list by value, then name, rather than by column as upstream, so the
   order is the same whether the enum's package was type-checked from source or read from export
   data.
@@ -20782,20 +20790,27 @@ None.
 ### Known limitations
 
 - Only struct fields locked through a sync.Mutex or sync.RWMutex field, named or embedded, of the
-  same struct value path are tracked, not mutexes held as a sync.Locker or reached through an index
-  expression or a call. A field is filled by field = append(field, ...) on a slice or field[key] =
-  value on a map, and drained by assigning it nil, an empty literal, make, or a slice of itself, or,
-  for a map, by clear, in a function that also reads it, as in batch := field or field[0]. The lock
-  is followed through the branches of one function: a mutex counts as held only when every path to
-  the operation holds it, so an unlock in a branch that returns or continues keeps it held after the
-  branch, while a lock taken in only one branch, or released by a loop before it loops back, does
-  not. Every path must hold the mutex through the same variable, so a branch that locks the same
-  field of another value does not count. A function that uses goto or fallthrough is skipped. When
-  two values of one type are locked at once, only the one locked first counts as held, and when
-  several mutexes of the same path are held, the first one locked is the queue's mutex. A variable
-  reassigned while it holds the mutex, as in q = q.next under q.mu, still counts as holding it
-  through that variable, so a drain after the reassignment can be reported for a value whose mutex
-  is not held.
+  same struct value path are tracked, not mutexes held as a sync.Locker or reached through a call.
+  The path may index a slice or array with a constant or with a local variable that is never
+  reassigned and whose address is never taken, and the same index must reach the mutex and the
+  field; map indexes and other indexes are not followed. A mutex reached through an index is
+  forgotten at any call other than a builtin that writes nothing, which excludes append, at a write
+  that may replace its element, the slice or the variable it is reached from, and at an unlock of
+  the same field or of a mutex variable. Calls inside the filling or draining statement itself, as
+  in field = make([]T, 0, f()), are taken as made while the mutex is held, even when they may move
+  the element. A range variable counts as a stable index only in files whose Go version is 1.22 or
+  later. A field is filled by field = append(field, ...) on a slice or field[key] = value on a map,
+  and drained by assigning it nil, an empty literal, make, or a slice of itself, or, for a map, by
+  clear, in a function that also reads it, as in batch := field or field[0]. The lock is followed
+  through the branches of one function: a mutex counts as held only when every path to the operation
+  holds it, so an unlock in a branch that returns or continues keeps it held after the branch, while
+  a lock taken in only one branch, or released by a loop before it loops back, does not. Every path
+  must hold the mutex through the same variable, so a branch that locks the same field of another
+  value does not count. A function that uses goto or fallthrough is skipped. When two values of one
+  type are locked at once, only the one locked first counts as held, and when several mutexes of the
+  same path are held, the first one locked is the queue's mutex. A variable reassigned while it
+  holds the mutex, as in q = q.next under q.mu, still counts as holding it through that variable, so
+  a drain after the reassignment can be reported for a value whose mutex is not held.
 - The filling and draining functions must differ, and at least one must be started by a go statement
   in the package, as a function literal or a function or method declared in the package, or be
   called directly from such a function. The drain must repeat: it sits inside a for or range loop,
