@@ -173,10 +173,36 @@ func TestInferredSentinelBesides(t *testing.T) {
 	body := `
 type rejected struct{}
 func (rejected) Error() string { return "" }
-var ErrRejected error = rejected{}
-var ErrCorrupt error = rejected{}
+var ErrRejected = errors.New("rejected")
+var ErrCorrupt = errors.New("corrupt")
+var ErrLimited = errors.New("limited")
+var ErrClosed = fmt.Errorf("%w: closed", ErrLimited)
+var ErrAlias = ErrCorrupt
 var ready bool
 func unknownErr() error
+
+func wrapped(current *T) (*T, error) {
+	if current == nil {
+		return nil, ErrClosed
+	}
+	return current, ErrLimited
+}
+
+func aliased(current *T) (*T, error) {
+	if current == nil {
+		return nil, ErrAlias
+	}
+	return current, ErrCorrupt
+}
+
+func rejectedValue(current *T) (*T, error) {
+	if current == nil {
+		return nil, ErrCorrupt
+	}
+	return current, ErrOpaque
+}
+
+var ErrOpaque error = rejected{}
 
 func mutate(current *T) (*T, error) {
 	if current == nil {
@@ -212,7 +238,12 @@ func silentCaller(current *T) int {
 `
 	pkg := buildTestPackage(
 		t,
-		strings.Replace(testPrelude, "package p\n", "package p\n\nimport \"errors\"\n", 1) +
+		strings.Replace(
+			testPrelude,
+			"package p\n",
+			"package p\n\nimport (\n\t\"errors\"\n\t\"fmt\"\n)\n",
+			1,
+		) +
 			body,
 	)
 	solved := NewPackage(pkg, Config{})
@@ -220,7 +251,7 @@ func silentCaller(current *T) int {
 	if got := summaryOf(t, solved, pkg, "mutate").Besides; !slices.Equal(got, want) {
 		t.Errorf("mutate besides = %v, want %v", got, want)
 	}
-	for _, name := range []string{"spoiled", "unknown"} {
+	for _, name := range []string{"spoiled", "unknown", "wrapped", "aliased", "rejectedValue"} {
 		if got := summaryOf(t, solved, pkg, name).Besides; len(got) != 0 {
 			t.Errorf("%s besides = %v, want none", name, got)
 		}
@@ -249,5 +280,11 @@ func silentCaller(current *T) int {
 	}
 	if _, err := invalid.MarshalBinary(); err == nil {
 		t.Error("a relation naming one index twice was accepted")
+	}
+	invalid.Besides = []BesideSummary{
+		{Result: 0, Error: 1, Sentinel: "example.com/p.A,example.com/p.B"},
+	}
+	if _, err := invalid.MarshalBinary(); err == nil {
+		t.Error("a sentinel holding the list separator was accepted")
 	}
 }

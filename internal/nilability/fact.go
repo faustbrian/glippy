@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"math/bits"
 	"slices"
+	"strings"
 )
 
 // FactSchema is the version of the fact encoding. Changing the encoding or
@@ -660,7 +661,8 @@ func (f FunctionNilability) validateRest() error {
 		if int(beside.Result) >= len(f.Results) ||
 			int(beside.Error) >= len(f.Results) ||
 			beside.Result == beside.Error ||
-			beside.Sentinel == "" {
+			beside.Sentinel == "" ||
+			strings.Contains(beside.Sentinel, ",") {
 			return fmt.Errorf("nilability sentinel relation %d is invalid", index)
 		}
 		if index > 0 {

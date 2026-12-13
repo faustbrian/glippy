@@ -127,6 +127,9 @@ type Package struct {
 	// skipped holds the functions over a limit, which are not analyzed.
 	skipped map[*ssa.Function]bool
 	statistics Statistics
+	// sentinels holds the package's distinct sentinel errors, computed on
+	// first use (DEVELOP-7123).
+	sentinels map[*ssa.Global]bool
 	// globals holds the state of each package variable of this package,
 	// computed after the summaries are solved (see globals.go).
 	globals map[*ssa.Global]Value
@@ -451,4 +454,13 @@ func (p *Package) zeroGlobalState(global *ssa.Global) Value {
 		return Value{State: Unknown}
 	}
 	return Value{State: MayNil}
+}
+
+// distinctSentinels returns the package variables that hold their own
+// errors.New value, computed once.
+func (p *Package) distinctSentinels() map[*ssa.Global]bool {
+	if p.sentinels == nil {
+		p.sentinels = distinctSentinels(p.pkg, p.functions)
+	}
+	return p.sentinels
 }

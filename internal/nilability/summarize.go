@@ -22,7 +22,7 @@ func summarize(result *analyzed) Summary {
 	written := result.flow.writtenParamPaths()
 	aliases := make(map[aliasKey][]ResultAlias)
 	returns := 0
-	besides := newBesideInference(function)
+	besides := newBesideInference(function, result.flow.resolver)
 	var valueShapes []valueShape
 	for _, block := range result.flow.order {
 		instructions := result.flow.instructions(block)
@@ -597,14 +597,19 @@ func convention(function *types.Func) (Summary, bool) {
 	return summary, true
 }
 
-// joinSummaries joins two summaries of one function entry by entry.
 // besideInference finds results not nil beside a sentinel error from a
 // function's returns (DEVELOP-7123): every return of the sentinel, as a
 // direct load of the package variable, returns a result that is not nil,
 // and every return of a result that may be nil returns nil or another
-// such sentinel as its error, so none of those can be the sentinel.
+// such sentinel as its error. Each such sentinel must be a variable of
+// the function's own package that its initializer sets, once, to a fresh
+// errors.New value, so `errors.Is` and `==` tell them apart: neither
+// wraps nor aliases another. A variable some other code reassigns is not
+// followed.
 type besideInference struct {
 	errors []int
+	// distinct holds the package's variables set only to errors.New.
+	distinct map[*ssa.Global]bool
 	// returned holds, by result and error index, the sentinels returned
 	// beside a non-nil result; spoiled those returned beside one that may
 	// be nil; unknown the pairs where a result that may be nil is returned
@@ -614,7 +619,7 @@ type besideInference struct {
 	unknown map[[2]int]bool
 }
 
-func newBesideInference(function *ssa.Function) *besideInference {
+func newBesideInference(function *ssa.Function, resolver Resolver) *besideInference {
 	inference := &besideInference{
 		returned: make(map[[2]int]map[string]bool),
 		spoiled: make(map[[2]int]map[string]bool),
@@ -627,17 +632,84 @@ func newBesideInference(function *ssa.Function) *besideInference {
 			inference.errors = append(inference.errors, index)
 		}
 	}
+	if pkg, isPackage := resolver.(*Package); isPackage && len(inference.errors) > 0 {
+		inference.distinct = pkg.distinctSentinels()
+	}
 	return inference
+}
+
+// distinctSentinels returns the package's variables its initializer sets
+// exactly once, to the result of errors.New, that none of its code stores
+// to otherwise or takes the address of.
+func distinctSentinels(pkg *ssa.Package, functions []*ssa.Function) map[*ssa.Global]bool {
+	fresh := make(map[*ssa.Global]bool)
+	spoiled := make(map[*ssa.Global]bool)
+	var operands []*ssa.Value
+	for _, function := range functions {
+		for _, block := range function.Blocks {
+			for _, instruction := range block.Instrs {
+				if store, isStore := instruction.(*ssa.Store); isStore {
+					global, isGlobal := store.Addr.(*ssa.Global)
+					if isGlobal && global.Pkg == pkg {
+						if fresh[global] ||
+							!initializedByErrorsNew(function, store) {
+							spoiled[global] = true
+						}
+						fresh[global] = true
+					}
+					continue
+				}
+				if load, isLoad := instruction.(*ssa.UnOp);
+					isLoad && load.Op == token.MUL {
+					continue
+				}
+				for _, operand := range instruction.Operands(operands[:0]) {
+					if global, isGlobal := (*operand).(*ssa.Global);
+						isGlobal && global.Pkg == pkg {
+						spoiled[global] = true
+					}
+				}
+			}
+		}
+	}
+	distinct := make(map[*ssa.Global]bool)
+	for global := range fresh {
+		if !spoiled[global] {
+			distinct[global] = true
+		}
+	}
+	return distinct
+}
+
+// initializedByErrorsNew reports whether a store is the package
+// initializer's, of a value errors.New returns.
+func initializedByErrorsNew(function *ssa.Function, store *ssa.Store) bool {
+	call, isCall := store.Val.(*ssa.Call)
+	if function.Synthetic != "package initializer" || !isCall {
+		return false
+	}
+	callee := call.Call.StaticCallee()
+	return callee != nil &&
+		callee.Pkg != nil &&
+		callee.Pkg.Pkg.Path() == "errors" &&
+		callee.Name() == "New"
 }
 
 // observe records one return's contribution to result index.
 func (b *besideInference) observe(ret *ssa.Return, index int, contribution Result) {
 	for _, errorIndex := range b.errors {
-		if errorIndex == index {
+		if errorIndex == index || !nilCapable(ret.Results[index].Type()) {
 			continue
 		}
 		key := [2]int{index, errorIndex}
-		sentinel := sentinelOf(ret.Results[errorIndex])
+		sentinel := ""
+		if load, isLoad := stripConversions(ret.Results[errorIndex]).(*ssa.UnOp);
+			isLoad && load.Op == token.MUL {
+			if global, isGlobal := load.X.(*ssa.Global);
+				isGlobal && b.distinct[global] {
+				sentinel = sentinelOf(ret.Results[errorIndex])
+			}
+		}
 		mayNil := contribution.State != ResultNonNil
 		switch {
 		case sentinel != "" && !mayNil:
@@ -701,6 +773,7 @@ func intersectBesides(left, right []Beside) []Beside {
 	return shared
 }
 
+// joinSummaries joins two summaries of one function entry by entry.
 func joinSummaries(left, right Summary) Summary {
 	joined := Summary{
 		Results: make([]Result, len(left.Results)),
@@ -799,7 +872,8 @@ func summariesEqual(left, right Summary) bool {
 		slices.Equal(left.FieldDemands, right.FieldDemands) &&
 		slices.Equal(left.FieldEffects, right.FieldEffects) &&
 		left.CompleteEffects == right.CompleteEffects &&
-		slices.Equal(left.ResultAliases, right.ResultAliases)
+		slices.Equal(left.ResultAliases, right.ResultAliases) &&
+		slices.Equal(left.Besides, right.Besides)
 }
 
 // pickReasons sets each result's reason code from the evidence seen while
