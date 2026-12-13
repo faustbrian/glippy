@@ -239,34 +239,54 @@ func (f *flow) stateContribution(
 			reasons: reasonSet(0).with(ReturnsParameter),
 		}
 	}
+	// The value whose guards extendedGuards maps: a passthrough's
+	// definition where it is inverted on its returned bool.
+	guarded := state
 	for _, guard := range guardResults(ret.Parent().Signature, index) {
 		bit, fits := guardBit(guard)
 		if !fits {
 			continue
 		}
 		// A callee's result, or one of its shape entries, returned beside
-		// the callee's own ok stays MayNil where it may be nil even where
-		// ok is true, as `return inner()` of a function that returns nil,
-		// nil, true does (DEVELOP-7440). Its definition decides, not its
-		// state here: a check before the return refines the value without
-		// changing what the callee returns.
+		// the callee's own ok keeps what the callee returns: its
+		// definition decides, not its state here, since a check before
+		// the return refines the value without changing what the callee
+		// returns (DEVELOP-7440, DEVELOP-7444).
 		// Only a bool guard: a nil beside an error the function cannot
 		// see keeps the convention that the error is non-nil, as a callee
 		// returning nil, errors.Join(cause, ...) for a non-nil cause has.
+		definition, written, passthrough := Value{}, false, false
 		if isBoolean(ret.Results[guard].Type()) &&
-			sameCallResults(ret.Results[index], ret.Results[guard]) &&
-			f.passthroughMayNil(ret, index, path) &&
+			sameCallResults(ret.Results[index], ret.Results[guard]) {
+			definition, written, passthrough = f.passthroughDefinition(ret, index, path)
+		}
+		// A guard the return's facts passed, as an error checked before
+		// it, no longer makes the value nil here.
+		if passthrough {
+			definition = withoutPassedGuards(definition, current)
+		}
+		// One that may be nil even where ok is true stays MayNil, as
+		// `return inner()` of a function that returns nil, nil, true does.
+		if passthrough &&
+			definition.State == MayNil &&
 			!f.guardKnownFailing(ret.Results[guard], current) {
 			continue
 		}
+		// One nil only where ok is true keeps that polarity: the guard's
+		// failing alone would make the inverted guard plain, so
+		// extendedGuards maps the definition's guards instead
+		// (DEVELOP-7318, DEVELOP-7416). Not where its elements may have
+		// been written since the call: a nil written there is nil
+		// whatever ok is.
+		if passthrough && !written && f.invertedOn(definition, ret.Results[guard]) {
+			guarded = definition
+			continue
+		}
 		// A value nil only where the returned bool is true keeps that
-		// polarity, as a callee's result or one of its shape entries
-		// returned beside the callee's own ok is: the guard's failing
-		// alone would make the inverted guard plain, so extendedGuards
-		// maps it instead (DEVELOP-7318, DEVELOP-7416). That holds where the
-		// bool is known false too, as a merge whose edge that knew it true
-		// is dead leaves it: the value is nil only where the bool is true,
-		// so the inverted guard stays sound.
+		// polarity too, also where the bool is known false, as a merge
+		// whose edge that knew it true is dead leaves it: the value is
+		// nil only where the bool is true, so the inverted guard stays
+		// sound.
 		if !f.invertedOn(state, ret.Results[guard]) &&
 			f.guardFails(ret.Results[guard], current) ||
 			(state.State == NilWithError &&
@@ -292,7 +312,7 @@ func (f *flow) stateContribution(
 	// Only where the rules above give nothing: a bool result whose value
 	// marks the nil, or guards that each map to a returned result. These
 	// only turn what would be MayNil into NilWithError.
-	if guards, inverted, found := f.extendedGuards(ret, index, state, current); found {
+	if guards, inverted, found := f.extendedGuards(ret, index, guarded, current); found {
 		// The value's own reasons stay, so a result that a conflicting
 		// return makes MayNil again explains itself as it did before.
 		return Result{
@@ -474,22 +494,28 @@ func (f *flow) guardKnownFailing(guard ssa.Value, current *facts) bool {
 	return known && !truth
 }
 
-// passthroughMayNil reports whether a callee's result that ret returns
-// directly as result index, or its shape entry at path, may be nil by its
-// definition through something other than this function's parameters:
-// the callee's summary instantiated with the facts at the call, without
-// the arguments that are only this function's parameters. A result nil only where such
-// a parameter is keeps its guard and that parameter instead, as a
-// recursive passthrough of a guarded result does.
-func (f *flow) passthroughMayNil(ret *ssa.Return, index int, path FieldPath) bool {
+// passthroughDefinition returns the state by its definition of a
+// callee's result that ret returns directly as result index, or of its
+// shape entry at path: the callee's summary instantiated with the facts
+// at the call, without the arguments that are only this function's
+// parameters. A result nil only where such a parameter is keeps its guard
+// and that parameter instead, as a recursive passthrough of a guarded
+// result does. It reports whether the elements, for the element path, may have
+// been written since the call, and false where the definition does not
+// decide, as for a field written after the call.
+func (f *flow) passthroughDefinition(
+	ret *ssa.Return,
+	index int,
+	path FieldPath,
+) (definition Value, elementsWritten, decides bool) {
 	root := stripConversions(ret.Results[index])
 	call, result, isCall := callRoot(root)
 	if !isCall {
-		return false
+		return Value{}, false, false
 	}
 	callee, known := f.resolver.Resolve(&call.Call)
 	if !known {
-		return false
+		return Value{}, false, false
 	}
 	var entry Result
 	switch {
@@ -500,10 +526,11 @@ func (f *flow) passthroughMayNil(ret *ssa.Return, index int, path FieldPath) boo
 		entry, found = callee.Summary.Shapes[result].entry(path)
 		// A field written after the call holds what was written.
 		if !found || path != elementPath && f.resultPathWritten(call, root, path, ret) {
-			return false
+			return Value{}, false, false
 		}
+		elementsWritten = path == elementPath && f.resultElementsWritten(call, root, ret)
 	default:
-		return false
+		return Value{}, false, false
 	}
 	// The facts just before the call, not at the return: a check after
 	// the call refines its result without changing what the callee returns.
@@ -513,28 +540,84 @@ func (f *flow) passthroughMayNil(ret *ssa.Return, index int, path FieldPath) boo
 	// the return's, which the summary reaches only when it is reachable.
 	entryFacts := f.entry[call.Block().Index]
 	if entryFacts == nil {
-		return false
+		return Value{}, false, false
 	}
-	definition := entryFacts.clone()
+	atCall := entryFacts.clone()
 	for _, instruction := range f.instructions(call.Block()) {
 		if instruction == call {
 			break
 		}
-		f.step(instruction, definition)
+		f.step(instruction, atCall)
 	}
 	for _, param := range paramIndexes(entry.Params) {
-		argument := f.argumentState(call, param, definition)
+		argument := f.argumentState(call, param, atCall)
 		if _, _, only := onlyParameterOrigins(argument); !only {
 			continue
 		}
 		// Nil only where every argument is, so only where this one is.
 		if entry.AllParams {
-			return false
+			return Value{}, false, false
 		}
 		bit, _ := paramBit(param)
 		entry.Params &^= bit
 	}
-	return f.instantiate(call, entry, Origin{Kind: CalleeResult}, definition).State == MayNil
+	return f.instantiate(call, entry, Origin{Kind: CalleeResult}, atCall), elementsWritten, true
+}
+
+// resultElementsWritten reports whether something between a call and at
+// may write an element of the call's collection result root: a store
+// into the same collection, a store that may reach any collection, as
+// writesElement counts one, or any other write, such as a call.
+func (f *flow) resultElementsWritten(call *ssa.Call, root ssa.Value, at ssa.Instruction) bool {
+	key := f.deepRoot(root)
+	return f.writesBetweenBy(
+		call,
+		at,
+		func(instruction ssa.Instruction) bool {
+			switch write := instruction.(type) {
+			case *ssa.Store:
+				if target, isIndex := write.Addr.(*ssa.IndexAddr); isIndex {
+					if _, isArray := write.Val.Type().Underlying().(*types.Array);
+						isArray {
+						return true
+					}
+					return f.deepRoot(target.X) == key
+				}
+				switch write.Val.Type().Underlying().(type) {
+				case *types.Array, *types.Struct:
+					return true
+				}
+				switch write.Addr.(type) {
+				case *ssa.FieldAddr, *ssa.Alloc:
+					return false
+				}
+				return true
+			case *ssa.MapUpdate:
+				return f.deepRoot(write.Map) == key
+			}
+			return mayWrite(instruction)
+		},
+	)
+}
+
+// withoutPassedGuards returns a nil-with-error value without the guards
+// that current knows passed, Unknown when none is left.
+func withoutPassedGuards(value Value, current *facts) Value {
+	if value.State != NilWithError {
+		return value
+	}
+	value.Guards = slices.DeleteFunc(
+		slices.Clone(value.Guards),
+		func(guard guardLiteral) bool {
+			passed, _, _ := current.literal(guard)
+			return passed
+		},
+	)
+	if len(value.Guards) == 0 {
+		// Unknown, as applyGuards gives a value whose guards all passed.
+		return Value{State: Unknown, deepParams: value.deepParams}
+	}
+	return value
 }
 
 // invertedOn reports whether a nil-with-error state is nil where the

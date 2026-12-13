@@ -674,3 +674,248 @@ func reportedFieldMutual() int {
 		}
 	}
 }
+
+// TestPassthroughKeepsRefinedInvertedGuard covers a check of a passed-through
+// value before the return: the callee's inverted guard stays, read from
+// the value's definition rather than its refined state (DEVELOP-7444).
+func TestPassthroughKeepsRefinedInvertedGuard(t *testing.T) {
+	solved, pkg := solveTest(
+		t,
+		`
+var dummy bool
+type S struct{ F *int }
+func inner() (*int, bool) {
+	if dummy {
+		return nil, true
+	}
+	return new(int), false
+}
+func p() (*int, bool) {
+	v, ok := inner()
+	if v == nil {
+		return v, ok
+	}
+	return v, ok
+}
+func silentP() int {
+	if v, ok := p(); !ok {
+		return *v
+	}
+	return 0
+}
+func reportedP() int {
+	if v, ok := p(); ok {
+		return *v
+	}
+	return 0
+}
+func fieldNilOnTrue() (*S, bool) {
+	if dummy {
+		return &S{}, true
+	}
+	return &S{F: new(int)}, false
+}
+func q() (*S, bool) {
+	s, ok := fieldNilOnTrue()
+	if s.F == nil {
+		return s, ok
+	}
+	return s, ok
+}
+func silentQ() int {
+	if s, ok := q(); !ok {
+		return *s.F
+	}
+	return 0
+}
+func reportedQ() int {
+	if s, ok := q(); ok {
+		return *s.F
+	}
+	return 0
+}
+`,
+		Config{},
+	)
+	if result := summaryOf(t, solved, pkg, "p").Results[0];
+		result.State != ResultNilWithError ||
+			result.Guards != 1 << 1 ||
+			result.Inverted != 1 << 1 {
+		t.Errorf("p result 0 = %+v, want nil-with-error on g2 inverted", result)
+	}
+	summary := summaryOf(t, solved, pkg, "q")
+	var entry Result
+	found := len(summary.Shapes) != 0
+	if found {
+		entry, found = summary.Shapes[0].entry(FieldPath{Len: 1})
+	}
+	if !found ||
+		entry.State != ResultNilWithError ||
+		entry.Guards != 1 << 1 ||
+		entry.Inverted != 1 << 1 {
+		t.Errorf(
+			"q field F = %+v (found %v), want nil-with-error on g2 inverted",
+			entry,
+			found,
+		)
+	}
+	for _, name := range []string{"silentP", "silentQ"} {
+		if sinks := Analyze(pkg.Func(name), solved).Sinks(); len(sinks) != 0 {
+			t.Errorf("%s: %v, want none", name, sinkLabels(sinks))
+		}
+	}
+	for _, name := range []string{"reportedP", "reportedQ"} {
+		if sinks := Analyze(pkg.Func(name), solved).Sinks(); len(sinks) != 1 {
+			t.Errorf("%s: %v, want one finding", name, sinkLabels(sinks))
+		}
+	}
+}
+
+// TestPassthroughDefinitionBounds covers where a passthrough's definition
+// does not decide alone: an element written after the call holds what was
+// written, and a guard the return's facts passed no longer applies
+// (DEVELOP-7444).
+func TestPassthroughDefinitionBounds(t *testing.T) {
+	solved, pkg := solveTest(
+		t,
+		`
+var dummy, other bool
+type failed struct{}
+func (failed) Error() string { return "" }
+var errFailed error = failed{}
+func elementNilOnTrue() ([]*int, bool) {
+	s := make([]*int, 1)
+	if dummy {
+		s[0] = nil
+		return s, true
+	}
+	s[0] = new(int)
+	return s, false
+}
+func passElementNilOnTrue() ([]*int, bool) { return elementNilOnTrue() }
+func elementWritten() ([]*int, bool) {
+	s, ok := elementNilOnTrue()
+	s[0] = nil
+	return s, ok
+}
+func reportedElementWritten() int {
+	if s, ok := elementWritten(); !ok {
+		return *s[0]
+	}
+	return 0
+}
+func elementNilOnBoth() ([]*int, bool) {
+	s := make([]*int, 1)
+	s[0] = nil
+	if dummy {
+		return s, true
+	}
+	return s, false
+}
+var calls int
+func unrelated() { calls++ }
+func elementNilOnBothAcrossCall() ([]*int, bool) {
+	s, ok := elementNilOnBoth()
+	unrelated()
+	return s, ok
+}
+func reportedElementAcrossCall() int {
+	if s, ok := elementNilOnBothAcrossCall(); ok {
+		return *s[0]
+	}
+	return 0
+}
+func nilOnTrueOrError() (*int, error, bool) {
+	if dummy {
+		return nil, nil, true
+	}
+	if other {
+		return nil, errFailed, false
+	}
+	return new(int), nil, false
+}
+func errorPassed() (*int, bool) {
+	v, err, ok := nilOnTrueOrError()
+	if err != nil {
+		return new(int), false
+	}
+	return v, ok
+}
+func silentErrorPassed() int {
+	if v, ok := errorPassed(); !ok {
+		return *v
+	}
+	return 0
+}
+func reportedErrorPassed() int {
+	if v, ok := errorPassed(); ok {
+		return *v
+	}
+	return 0
+}
+`,
+		Config{},
+	)
+	elementOf := func(name string) (Result, bool) {
+		summary := summaryOf(t, solved, pkg, name)
+		if len(summary.Shapes) == 0 {
+			return Result{}, false
+		}
+		return summary.Shapes[0].entry(elementPath)
+	}
+	// The callee's elements are nil only where ok is true, and a plain
+	// passthrough keeps that.
+	for _, name := range []string{"elementNilOnTrue", "passElementNilOnTrue"} {
+		if entry, found := elementOf(name);
+			!found ||
+				entry.State != ResultNilWithError ||
+				entry.Guards != 1 << 1 ||
+				entry.Inverted != 1 << 1 {
+			t.Errorf(
+				"%s elements = %+v (found %v), want nil-with-error on g2 inverted",
+				name,
+				entry,
+				found,
+			)
+		}
+	}
+	// A nil written over an element after the call is nil whatever ok is.
+	if entry, found := elementOf("elementWritten"); found && entry.Inverted != 0 {
+		t.Errorf("elementWritten elements = %+v, want no inverted guard", entry)
+	}
+	// An unrelated call after the call does not hide that the callee's
+	// elements may be nil whatever ok is.
+	for _, name := range []string{"elementNilOnBoth", "elementNilOnBothAcrossCall"} {
+		if entry, found := elementOf(name); !found || entry.State != ResultMayNil {
+			t.Errorf("%s elements = %+v (found %v), want may-nil", name, entry, found)
+		}
+	}
+	// The error guard has passed at the return, so only ok's remains.
+	for _, name := range []string{"errorPassed"} {
+		if result := summaryOf(t, solved, pkg, name).Results[0];
+			result.State != ResultNilWithError ||
+				result.Guards != 1 << 1 ||
+				result.Inverted != 1 << 1 {
+			t.Errorf(
+				"%s result 0 = %+v, want nil-with-error on g2 inverted",
+				name,
+				result,
+			)
+		}
+	}
+	for _, name := range []string{"silentErrorPassed"} {
+		if sinks := Analyze(pkg.Func(name), solved).Sinks(); len(sinks) != 0 {
+			t.Errorf("%s: %v, want none", name, sinkLabels(sinks))
+		}
+	}
+	for _, name := range
+		[]string{
+			"reportedElementWritten",
+			"reportedElementAcrossCall",
+			"reportedErrorPassed",
+		} {
+		if sinks := Analyze(pkg.Func(name), solved).Sinks(); len(sinks) != 1 {
+			t.Errorf("%s: %v, want one finding", name, sinkLabels(sinks))
+		}
+	}
+}
