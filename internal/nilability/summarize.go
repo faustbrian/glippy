@@ -474,8 +474,8 @@ func (f *flow) guardKnownFailing(guard ssa.Value, current *facts) bool {
 // passthroughMayNil reports whether a callee's result that ret returns
 // directly as result index, or its shape entry at path, may be nil by its
 // definition through something other than this function's parameters:
-// the callee's summary instantiated with no facts, without the arguments
-// that are only this function's parameters. A result nil only where such
+// the callee's summary instantiated with the facts at the call, without
+// the arguments that are only this function's parameters. A result nil only where such
 // a parameter is keeps its guard and that parameter instead, as a
 // recursive passthrough of a guarded result does.
 func (f *flow) passthroughMayNil(ret *ssa.Return, index int, path FieldPath) bool {
@@ -502,7 +502,15 @@ func (f *flow) passthroughMayNil(ret *ssa.Return, index int, path FieldPath) boo
 	default:
 		return false
 	}
-	definition := &facts{}
+	// The facts just before the call, not at the return: a check after
+	// the call refines its result without changing what the callee returns.
+	definition := f.entry[call.Block().Index].clone()
+	for _, instruction := range f.instructions(call.Block()) {
+		if instruction == call {
+			break
+		}
+		f.step(instruction, definition)
+	}
 	for _, param := range paramIndexes(entry.Params) {
 		argument := f.argumentState(call, param, definition)
 		if _, _, only := onlyParameterOrigins(argument); !only {
