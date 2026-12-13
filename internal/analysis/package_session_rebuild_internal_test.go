@@ -270,3 +270,47 @@ func TestSessionRebuildSkipsOnlyCoveredLayerResolution(t *testing.T) {
 		t.Error("a layer importing a package the roots do not reach is covered")
 	}
 }
+
+// TestPackageSessionRebuildSolvesNilabilityInOneProgram counts the SSA
+// programs a dependency-edit rebuild builds for nilability: its fresh
+// packages d and w sit at two heights, and one program solves both. It
+// does not run in parallel, since the count is shared.
+func TestPackageSessionRebuildSolvesNilabilityInOneProgram(t *testing.T) {
+	root := t.TempDir()
+	writeDependencyEditFixture(t, root, false)
+	dependency := filepath.Join(root, "d", "d.go")
+	consumer := filepath.Join(root, "r", "r.go")
+	text, err := os.ReadFile(consumer)
+	if err != nil {
+		t.Fatal(err)
+	}
+	options := PackageLoadOptions{
+		Dir: root,
+		Patterns: []string{"file=" + consumer},
+		Requirement: rules.RequireControlFlow,
+		Tests: true,
+		LoadEffectFacts: true,
+		LoadNilabilityFacts: true,
+		ModuleMode: ModuleReadonly,
+		Overlay: map[string][]byte{consumer: text},
+	}
+	session := NewPackageSession()
+	if _, err := session.load(context.Background(), "1.26", options); err != nil {
+		t.Fatal(err)
+	}
+	original, err := os.ReadFile(dependency)
+	if err != nil {
+		t.Fatal(err)
+	}
+	writePackageSessionFixture(t, dependency, string(original) + "\n// edited\n")
+	before := nilabilityWaveBuilds.Load()
+	if _, err := session.load(context.Background(), "1.26", options); err != nil {
+		t.Fatal(err)
+	}
+	if statistics := session.Statistics(); statistics.IncrementalLoads != 1 {
+		t.Fatalf("session statistics = %#v, want an incremental rebuild", statistics)
+	}
+	if builds := nilabilityWaveBuilds.Load() - before; builds != 1 {
+		t.Fatalf("the rebuild built %d nilability programs, want 1", builds)
+	}
+}

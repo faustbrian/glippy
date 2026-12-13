@@ -1,6 +1,7 @@
 package analysis
 
 import (
+	"sync/atomic"
 	"context"
 	"encoding/binary"
 	"go/ast"
@@ -332,10 +333,15 @@ func (f *nativeEffectFacts) DependencyGlobalState(variable *types.Var) (nilabili
 // order, with their imports created from export data. Like the rule tier's
 // SSA, calls to functions known never to return end their blocks, so a
 // dependency is summarized the same way as when it is linted.
+// nilabilityWaveBuilds counts the SSA programs built for nilability waves,
+// which a test reads to see how a run solves its packages.
+var nilabilityWaveBuilds atomic.Int64
+
 func buildNilabilityWave(wave []*packages.Package, noReturn func(*types.Func) bool) []*ssa.Package {
 	if len(wave) == 0 {
 		return nil
 	}
+	nilabilityWaveBuilds.Add(1)
 	program := ssa.NewProgram(wave[0].Fset, ssa.BuilderMode(0))
 	program.SetNoReturn(noReturn)
 	created := make(map[*types.Package]bool)
