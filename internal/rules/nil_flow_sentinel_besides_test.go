@@ -48,6 +48,26 @@ func Mutate(current *State, cost int) (*State, error) {
 	return current, nil
 }
 
+func Take(current *State) (*State, error) {
+	if current == nil {
+		return nil, ErrCorrupt
+	}
+	if current.N == 0 {
+		return current, ErrRejected
+	}
+	return current, nil
+}
+
+func Peek(current *State) (*State, error) {
+	if current == nil {
+		return nil, ErrCorrupt
+	}
+	if current.N == 0 {
+		return current, ErrRejected
+	}
+	return current, nil
+}
+
 func Spend(current *State, cost int) (int, error) {
 	next, err := Mutate(current, cost)
 	if err != nil {
@@ -72,6 +92,30 @@ func Remaining(current *state.State) int {
 		return 0
 	}
 	return next.N
+}
+
+func Taken(current *state.State) int {
+	next, err := state.Take(current)
+	if err != nil && !errors.Is(err, state.ErrRejected) {
+		return 0
+	}
+	return next.N
+}
+
+func Peeked(current *state.State) int {
+	next, err := state.Peek(current)
+	if err != nil && !errors.Is(err, state.ErrRejected) {
+		return 0
+	}
+	return next.N
+}
+
+func CarelessPeek(current *state.State) int {
+	next, err := state.Peek(current)
+	if err != nil && !errors.Is(err, state.ErrCorrupt) {
+		return 0
+	}
+	return next.N /* careless peek */
 }
 
 func Careless(current *state.State) int {
@@ -105,6 +149,10 @@ func Careless(current *state.State) int {
 
 [[functions]]
 symbol = "example.com/m/state.Mutate"
+non-nil-beside = [{ result = 0, error = 1, sentinel = "example.com/m/state.ErrRejected" }]
+
+[[functions]]
+symbol = "example.com/m/state.Take"
 non-nil-beside = [{ result = 0, error = 1, sentinel = "example.com/m/state.ErrRejected" }]
 `,
 				),
@@ -152,7 +200,10 @@ non-nil-beside = [{ result = 0, error = 1, sentinel = "example.com/m/state.ErrRe
 			}
 		}
 		slices.Sort(reported)
-		want := []string{"return next.N /* careless */"}
+		want := []string{
+			"return next.N /* careless */",
+			"return next.N /* careless peek */",
+		}
 		if !slices.Equal(reported, want) {
 			t.Errorf("%v: diagnostics on %q, want %q", patterns, reported, want)
 		}

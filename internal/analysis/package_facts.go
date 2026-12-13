@@ -850,6 +850,11 @@ func (s *analyzerFactSet) lessObjectFact(
 	return bytes.Compare(view.values[left], view.values[right]) < 0
 }
 
+// objectFactPosition returns where an object is declared, from the file
+// set of the package that declares it. An editor session keeps that file
+// set for a retained dependency (DEVELOP-7418), so such an object has its
+// real position, as in a CLI run, and its facts order as they do there,
+// where they had no position before.
 func (s *analyzerFactSet) objectFactPosition(object types.Object) token.Position {
 	if object.Pkg() == nil {
 		return token.Position{}
