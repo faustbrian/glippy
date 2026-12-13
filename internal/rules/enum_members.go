@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"fmt"
 	"go/ast"
+	"go/constant"
 	"go/parser"
 	"go/token"
 	"go/types"
@@ -20,6 +21,10 @@ import (
 type enumMember struct {
 	name string
 	value string
+	// exact orders members that share a line: a package read from export
+	// data has no columns, so its members could not otherwise be ordered
+	// as when it is type-checked from source.
+	exact constant.Value
 	position token.Position
 }
 
@@ -126,7 +131,7 @@ func collectPackageEnums(ctx *TypesContext) *packageEnums {
 		}
 		return directives & enumIgnore != 0
 	}
-	ignoredTypes := make(map[types.Type]struct{})
+	ignoredTypes := make(map[*types.TypeName]bool)
 	var constants []*ast.GenDecl
 	for _, file := range files {
 		ast.Inspect(
@@ -142,9 +147,11 @@ func collectPackageEnums(ctx *TypesContext) *packageEnums {
 					for _, spec := range declaration.Specs {
 						typeSpec := spec.(*ast.TypeSpec)
 						if ignoreAll || ignored(typeSpec.Doc) {
-							if object := ctx.Info().Defs[typeSpec.Name];
-								object != nil {
-								ignoredTypes[object.Type()] = struct{}{}
+							if object, isType := ctx.
+								Info().
+								Defs[typeSpec.Name].(*types.TypeName);
+								isType {
+								ignoredTypes[object] = true
 							}
 						}
 					}
@@ -169,7 +176,12 @@ func collectPackageEnums(ctx *TypesContext) *packageEnums {
 				if !ok {
 					continue
 				}
-				if _, skip := ignoredTypes[constant.Type()]; skip {
+				if enumTypeExcluded(
+					constant.Type(),
+					func(object *types.TypeName) bool {
+						return ignoredTypes[object]
+					},
+				) {
 					continue
 				}
 				typeName, member, ok := enumMemberOf(ctx.fileSet, constant)
@@ -186,14 +198,11 @@ func collectPackageEnums(ctx *TypesContext) *packageEnums {
 }
 
 // enumMemberOf reports the enum type a constant belongs to, if any.
-func enumMemberOf(
-	fileSet *token.FileSet,
-	constant *types.Const,
-) (*types.TypeName, enumMember, bool) {
-	if constant.Name() == "_" {
+func enumMemberOf(fileSet *token.FileSet, member *types.Const) (*types.TypeName, enumMember, bool) {
+	if member.Name() == "_" {
 		return nil, enumMember{}, false
 	}
-	named, ok := types.Unalias(constant.Type()).(*types.Named)
+	named, ok := types.Unalias(member.Type()).(*types.Named)
 	if !ok {
 		return nil, enumMember{}, false
 	}
@@ -201,14 +210,24 @@ func enumMemberOf(
 	if !ok || basic.Info() & (types.IsInteger | types.IsFloat | types.IsString) == 0 {
 		return nil, enumMember{}, false
 	}
-	if named.Obj().Parent() != constant.Parent() {
+	if named.Obj().Parent() != member.Parent() {
 		return nil, enumMember{}, false
 	}
 	return named.Obj(), enumMember{
-		name: constant.Name(),
-		value: constant.Val().ExactString(),
-		position: fileSet.Position(constant.Pos()),
+		name: member.Name(),
+		value: member.Val().ExactString(),
+		exact: member.Val(),
+		position: declaredAt(fileSet, member.Pos()),
 	}, true
+}
+
+// declaredAt returns a member's file and line as export data records
+// them: the file a //line directive names, but the physical line.
+func declaredAt(fileSet *token.FileSet, pos token.Pos) token.Position {
+	position := fileSet.Position(pos)
+	position.Line = fileSet.PositionFor(pos, false).Line
+	position.Column = 0
+	return position
 }
 
 // enumMembersOf returns the members of one enum type. Members of an enum
@@ -250,12 +269,12 @@ func importedEnumMembers(ctx *TypesContext, typeName *types.TypeName) ([]enumMem
 		constants = make(map[*types.TypeName][]*types.Const)
 		scope := imported.Scope()
 		for _, name := range scope.Names() {
-			constant, ok := scope.Lookup(name).(*types.Const)
+			declared, ok := scope.Lookup(name).(*types.Const)
 			if !ok {
 				continue
 			}
-			if owner, _, ok := enumMemberOf(ctx.fileSet, constant); ok {
-				constants[owner] = append(constants[owner], constant)
+			if owner, _, ok := enumMemberOf(ctx.fileSet, declared); ok {
+				constants[owner] = append(constants[owner], declared)
 			}
 		}
 		sets.constants[imported] = constants
@@ -274,11 +293,11 @@ func importedEnumMembers(ctx *TypesContext, typeName *types.TypeName) ([]enumMem
 		sets.ignores[imported] = ignores
 	}
 	var members []enumMember
-	for _, constant := range candidates {
-		if ignores.members[constant.Name()] || ignores.typeOf(imported, constant.Type()) {
+	for _, candidate := range candidates {
+		if ignores.members[candidate.Name()] || ignores.typeOf(imported, candidate.Type()) {
 			continue
 		}
-		_, member, _ := enumMemberOf(ctx.fileSet, constant)
+		_, member, _ := enumMemberOf(ctx.fileSet, candidate)
 		members = append(members, member)
 	}
 	return members, len(members) > 0
@@ -315,16 +334,26 @@ type enumIgnores struct {
 }
 
 // typeOf reports whether an enum constant's type, or an alias it is
-// declared with, is an excluded type of the imported package. The alias
-// chain of an enum constant's type ends in its named enum type.
+// declared with, is an excluded type of the imported package.
 func (i enumIgnores) typeOf(imported *types.Package, typ types.Type) bool {
-	excluded := func(object *types.TypeName) bool {
-		return object.Pkg() == imported && i.types[object.Name()]
-	}
+	return enumTypeExcluded(
+		typ,
+		func(object *types.TypeName) bool {
+			return object.Pkg() == imported && i.types[object.Name()]
+		},
+	)
+}
+
+// enumTypeExcluded reports whether a constant's type is excluded: its named
+// type or any alias on the chain the constant is declared with, so an alias
+// of an ignored alias counts the same in the declaring package and in its
+// importers.
+func enumTypeExcluded(typ types.Type, excluded func(*types.TypeName) bool) bool {
 	for {
 		alias, isAlias := typ.(*types.Alias)
 		if !isAlias {
-			return excluded(typ.(*types.Named).Obj())
+			named, isNamed := typ.(*types.Named)
+			return isNamed && excluded(named.Obj())
 		}
 		if excluded(alias.Obj()) {
 			return true
@@ -339,9 +368,12 @@ func (i enumIgnores) typeOf(imported *types.Package, typ types.Type) bool {
 // those that contain the directive.
 func importedEnumIgnores(ctx *TypesContext, imported *types.Package) (enumIgnores, error) {
 	result := enumIgnores{types: make(map[string]bool), members: make(map[string]bool)}
-	sources, _, err := ctx.ImportSources(imported.Path())
+	sources, listed, err := ctx.ImportSources(imported.Path())
 	if err != nil {
 		return result, fmt.Errorf("read enum directives of %s: %w", imported.Path(), err)
+	}
+	if !listed {
+		return result, fmt.Errorf("sources of %s are not listed", imported.Path())
 	}
 	ignored := func(group *ast.CommentGroup) bool {
 		directives, err := parseEnumDirectives([]*ast.CommentGroup{group})
@@ -570,6 +602,18 @@ func (c *enumChecklist) found(value string) {
 	c.remaining = kept
 }
 
+// comparableValues reports whether constant.Compare can order two enum
+// values: both numeric or both strings.
+func comparableValues(a, b constant.Value) bool {
+	numeric := func(value constant.Value) bool {
+		return value.Kind() == constant.Int || value.Kind() == constant.Float
+	}
+	if numeric(a) && numeric(b) {
+		return true
+	}
+	return a.Kind() == constant.String && b.Kind() == constant.String
+}
+
 // typeList renders the checked enum types as upstream does: pkg.T|pkg.U.
 func (c *enumChecklist) typeList() string {
 	names := make([]string, len(c.types))
@@ -580,7 +624,8 @@ func (c *enumChecklist) typeList() string {
 }
 
 // missingList renders the remaining members grouped by constant value and
-// ordered by enum type, then declaration position.
+// ordered by enum type, then declaration file and line, then value and
+// name. Columns are not used: export data drops them.
 func (c *enumChecklist) missingList() string {
 	ordered := append([]enumRequirement(nil), c.remaining...)
 	sort.SliceStable(
@@ -596,7 +641,11 @@ func (c *enumChecklist) missingList() string {
 			if a.member.position.Line != b.member.position.Line {
 				return a.member.position.Line < b.member.position.Line
 			}
-			return a.member.position.Column < b.member.position.Column
+			if comparableValues(a.member.exact, b.member.exact) &&
+				!constant.Compare(a.member.exact, token.EQL, b.member.exact) {
+				return constant.Compare(a.member.exact, token.LSS, b.member.exact)
+			}
+			return a.member.name < b.member.name
 		},
 	)
 	groups := make(map[string]int)

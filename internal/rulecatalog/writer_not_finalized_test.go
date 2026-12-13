@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"path/filepath"
+	"reflect"
 	"strings"
 	"testing"
 
@@ -1034,6 +1035,342 @@ func delegatedTypedNil(output io.Writer) error {
 			diagnostic.Range.End != writer + len("writer") {
 			t.Fatalf("delegated writer diagnostic[%d] = %#v", index, diagnostic)
 		}
+	}
+}
+
+func TestWriterNotFinalizedFollowsFreshWriterHelpers(t *testing.T) {
+	t.Parallel()
+
+	input := `package sample
+
+import (
+	"compress/gzip"
+	"encoding/base32"
+	"encoding/base64"
+	"errors"
+	"io"
+	"os"
+)
+
+var shared = gzip.NewWriter(io.Discard)
+
+func newEncoder(output io.Writer) io.WriteCloser {
+	return base64.NewEncoder(base64.StdEncoding, output)
+}
+
+func newGzip(output io.Writer, fast bool) *gzip.Writer {
+	if fast {
+		return gzip.NewWriter(output)
+	}
+	return gzip.NewWriter(output)
+}
+
+func sharedGzip() *gzip.Writer { return shared }
+
+func mixed(output io.Writer, raw bool) io.WriteCloser {
+	if raw {
+		return base32.NewEncoder(base32.StdEncoding, output)
+	}
+	return base64.NewEncoder(base64.StdEncoding, output)
+}
+
+func nested(output io.Writer) io.WriteCloser { return newEncoder(output) }
+
+func varied(output io.Writer, other io.Writer, raw bool) io.WriteCloser {
+	if raw {
+		return base64.NewEncoder(base64.StdEncoding, other)
+	}
+	return base64.NewEncoder(base64.StdEncoding, output)
+}
+
+func variadic(outputs ...io.Writer) io.WriteCloser {
+	return base64.NewEncoder(base64.StdEncoding, outputs[0])
+}
+
+func missingHelper(output io.Writer) error {
+	writer := newEncoder(output)
+	if _, err := writer.Write([]byte("payload")); err != nil {
+		return err
+	}
+	return nil
+}
+
+func missingGzipHelper(output io.Writer) error {
+	var writer = newGzip(output, true)
+	_, _ = writer.Write([]byte("payload"))
+	return nil
+}
+
+func variedSinks(output io.Writer) error {
+	writer := varied(output, output, false)
+	_, _ = writer.Write([]byte("payload"))
+	return nil
+}
+
+func closedHelper(output io.Writer) error {
+	writer := newEncoder(output)
+	if _, err := writer.Write([]byte("payload")); err != nil {
+		return err
+	}
+	return writer.Close()
+}
+
+func sharedHelper() error {
+	writer := sharedGzip()
+	_, _ = writer.Write([]byte("payload"))
+	return nil
+}
+
+func passedHelper(output io.Writer) error {
+	writer := newEncoder(output)
+	_, _ = writer.Write([]byte("payload"))
+	consume(writer)
+	return nil
+}
+
+func reboundOneBranch(output io.Writer, plain io.WriteCloser, raw bool) error {
+	writer := newEncoder(output)
+	if raw {
+		writer = plain
+	}
+	_, _ = writer.Write([]byte("payload"))
+	return writer.Close()
+}
+
+func abortedPipe() error {
+	_, pipe := io.Pipe()
+	writer := newEncoder(pipe)
+	_, _ = writer.Write([]byte("payload"))
+	pipe.CloseWithError(errors.New("aborted"))
+	return nil
+}
+
+func helperShapes(output io.Writer) error {
+	first := mixed(output, true)
+	_, _ = first.Write([]byte("payload"))
+	second := nested(output)
+	_, _ = second.Write([]byte("payload"))
+	third := variadic(output)
+	_, _ = third.Write([]byte("payload"))
+	return nil
+}
+
+func stdoutEncoder() io.WriteCloser {
+	return base64.NewEncoder(base64.StdEncoding, os.Stdout)
+}
+
+func missingStdout() error {
+	writer := stdoutEncoder()
+	_, _ = writer.Write([]byte("payload"))
+	return nil
+}
+
+func abortedVaried(output io.Writer) error {
+	_, pipe := io.Pipe()
+	writer := varied(pipe, output, false)
+	_, _ = writer.Write([]byte("payload"))
+	pipe.CloseWithError(errors.New("aborted"))
+	return nil
+}
+
+func closureEncoder(output io.Writer) io.WriteCloser {
+	_ = func() io.WriteCloser { return nil }
+	return base64.NewEncoder(base64.StdEncoding, output)
+}
+
+type factory struct{}
+
+func (factory) encoder(output io.Writer) io.WriteCloser {
+	return base64.NewEncoder(base64.StdEncoding, output)
+}
+
+func otherHelpers(output io.Writer) error {
+	writer := closureEncoder(output)
+	_, _ = writer.Write([]byte("payload"))
+	method := factory{}.encoder(output)
+	_, _ = method.Write([]byte("payload"))
+	return nil
+}
+
+func pair() (*base64.Encoding, io.Writer) { return base64.StdEncoding, io.Discard }
+
+func encodeTo(encoding *base64.Encoding, output io.Writer) io.WriteCloser {
+	return base64.NewEncoder(encoding, output)
+}
+
+func pairHelper() io.WriteCloser { return base64.NewEncoder(pair()) }
+
+func plainWriter(output io.Writer) io.Writer { return gzip.NewWriter(output) }
+
+func genericEncoder[T any](output io.Writer) io.WriteCloser {
+	return base64.NewEncoder(base64.StdEncoding, output)
+}
+
+type nopCloser struct{ io.Writer }
+
+func (nopCloser) Close() error { return nil }
+
+func deferredRebind(output io.Writer) (writer io.WriteCloser) {
+	defer func() { writer = nopCloser{writer} }()
+	return base64.NewEncoder(base64.StdEncoding, output)
+}
+
+func reboundSink(output io.Writer) io.WriteCloser {
+	output = io.Discard
+	return base64.NewEncoder(base64.StdEncoding, output)
+}
+
+func multiValue() error {
+	direct := base64.NewEncoder(pair())
+	_, _ = direct.Write([]byte("payload"))
+	helper := encodeTo(pair())
+	_, _ = helper.Write([]byte("payload"))
+	body := pairHelper()
+	_, _ = body.Write([]byte("payload"))
+	return nil
+}
+
+func secondSink(output io.Writer) error {
+	writer := encodeTo(base64.StdEncoding, output)
+	_, _ = writer.Write([]byte("payload"))
+	return nil
+}
+
+func secondSinkAborted() error {
+	_, pipe := io.Pipe()
+	writer := encodeTo(base64.StdEncoding, pipe)
+	_, _ = writer.Write([]byte("payload"))
+	pipe.CloseWithError(errors.New("aborted"))
+	return nil
+}
+
+func assertedClose(output io.Writer) error {
+	writer := plainWriter(output)
+	_, _ = writer.Write([]byte("payload"))
+	closer, _ := writer.(io.Closer)
+	_ = closer.Close()
+	return nil
+}
+
+func genericHelper(output io.Writer) error {
+	writer := genericEncoder[int](output)
+	_, _ = writer.Write([]byte("payload"))
+	return nil
+}
+
+func namedHelper(output io.Writer) error {
+	writer := deferredRebind(output)
+	_, _ = writer.Write([]byte("payload"))
+	return nil
+}
+
+func reboundSinkAborted() error {
+	_, pipe := io.Pipe()
+	writer := reboundSink(pipe)
+	_, _ = writer.Write([]byte("payload"))
+	pipe.CloseWithError(errors.New("aborted"))
+	return nil
+}
+
+func addressedSink(output io.Writer) io.WriteCloser {
+	_ = &output
+	return base64.NewEncoder(base64.StdEncoding, output)
+}
+
+func rangedSink(output io.Writer, others []io.Writer) io.WriteCloser {
+	for _, output = range others {
+	}
+	return base64.NewEncoder(base64.StdEncoding, output)
+}
+
+func reboundSinks(output io.Writer) error {
+	first := addressedSink(output)
+	_, _ = first.Write([]byte("payload"))
+	second := rangedSink(output, nil)
+	_, _ = second.Write([]byte("payload"))
+	return nil
+}
+
+func asmOpen(output io.Writer) io.WriteCloser
+
+func bodyless(output io.Writer) error {
+	writer := asmOpen(output)
+	_, _ = writer.Write([]byte("payload"))
+	return nil
+}
+
+func consume(io.Writer) {}
+`
+	root := t.TempDir()
+	writeFixture(
+		t,
+		filepath.Join(root, "go.mod"),
+		"module example.com/writerhelpers\n\ngo 1.26.0\n",
+	)
+	writeFixture(t, filepath.Join(root, "sample.go"), input)
+	writeFixture(t, filepath.Join(root, "stub.s"), "")
+	registry, err := rulecatalog.NewRegistry()
+	if err != nil {
+		t.Fatal(err)
+	}
+	result, err := runFixturePackages(
+		context.Background(),
+		registry,
+		analysis.RunOptions{
+			Presets: []rules.Preset{rules.PresetCorrectness, rules.PresetSuspicious},
+			SourceGoVersion: "go1.26",
+		},
+		analysis.PackageLoadOptions{
+			Dir: root,
+			Patterns: []string{"."},
+			ModuleMode: analysis.ModuleReadonly,
+		},
+	)
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := []string{
+		"writer-not-finalized 48 writer",
+		"writer-not-finalized 56 writer",
+		"resource-not-closed 62 writer",
+		"resource-not-closed 76 writer",
+		"resource-not-closed 106 first",
+		"resource-not-closed 108 second",
+		"writer-not-finalized 110 third",
+		"writer-not-finalized 120 writer",
+		"resource-not-closed 127 writer",
+		"writer-not-finalized 145 writer",
+		"resource-not-closed 147 method",
+		"resource-not-closed 183 helper",
+		"resource-not-closed 185 body",
+		"writer-not-finalized 191 writer",
+		"writer-not-finalized 213 writer",
+		"resource-not-closed 219 writer",
+		"resource-not-closed 226 writer",
+		"resource-not-closed 244 first",
+		"resource-not-closed 246 second",
+		"resource-not-closed 254 writer",
+	}
+	got := make([]string, 0)
+	if len(result.Files) == 1 {
+		for _, diagnostic := range result.Files[0].Diagnostics {
+			if diagnostic.RuleID != "writer-not-finalized" &&
+				diagnostic.RuleID != "resource-not-closed" {
+				continue
+			}
+			got = append(
+				got,
+				fmt.Sprintf(
+					"%s %d %s",
+					diagnostic.RuleID,
+					strings.Count(input[:diagnostic.Range.Start], "\n") + 1,
+					input[diagnostic.Range.Start:diagnostic.Range.End],
+				),
+			)
+		}
+	}
+	if !reflect.DeepEqual(got, want) {
+		t.Fatalf("writer helper diagnostics = %q, want %q", got, want)
 	}
 }
 

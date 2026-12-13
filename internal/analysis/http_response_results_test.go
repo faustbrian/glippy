@@ -5,6 +5,7 @@ import (
 	"go/types"
 	"testing"
 
+	"github.com/faustbrian/glippy/internal/rules"
 	"golang.org/x/tools/go/packages"
 )
 
@@ -296,5 +297,39 @@ func TestOwnedHTTPResponseFactsIntersectPackageVariants(t *testing.T) {
 	changed.httpResponses["example.com/project/remote.Other"] = map[int]struct{}{0: {}}
 	if changed.digest() == facts.digest() {
 		t.Fatal("effect fact digest ignored an owned response change")
+	}
+}
+
+func TestHTTPBodyFactsIntersectPackageVariants(t *testing.T) {
+	t.Parallel()
+
+	first := effectTestFunction("example.com/project/remote", "Close")
+	second := effectTestFunction("example.com/project/remote", "Close")
+	analysis := &httpBodyAnalysis{
+		definitions: map[*types.Func]*httpBodyDefinition{
+			first: {
+				summaries: map[int]rules.HTTPBodyEffect{
+					0: rules.HTTPBodyEnded,
+					1: rules.HTTPBodyBorrowed,
+				},
+			},
+			second: {
+				summaries: map[int]rules.HTTPBodyEffect{
+					0: rules.HTTPBodyEnded,
+					1: rules.HTTPBodyEnded,
+				},
+			},
+		},
+	}
+	facts := newNativeEffectFacts()
+	facts.addHTTPBodies(analysis)
+	if facts.HTTPBodyEffect(first, 0) != rules.HTTPBodyEnded ||
+		facts.HTTPBodyEffect(second, 1) != rules.HTTPBodyUnknown {
+		t.Fatalf("merged body effects = %#v", facts.httpBodies)
+	}
+	changed := cloneNativeEffectFacts(facts)
+	changed.httpBodies[stableFunctionIdentity(first)][0] = rules.HTTPBodyBorrowed
+	if facts.digest() == changed.digest() {
+		t.Fatal("effect fact digest ignored a body effect change")
 	}
 }

@@ -66,6 +66,7 @@ func (missingEnumSwitchCaseRule) Metadata() Metadata {
 			"Only constant identifiers and package-qualified constants in case clauses count; literals and calls do not, as upstream.",
 			"An //exhaustive:ignore on a type or constant declared in another package counts only as the doc comment of a top-level declaration in a file the build compiles; a trailing, detached or block comment does not, as upstream.",
 			"An //exhaustive:ignore in a file that imports \"C\" is read from the cgo-processed file the go command compiles, which is not shown to keep the doc comment, so it may apply only within its own package.",
+			"Members declared on one line list by value, then name, rather than by column as upstream, so the order is the same whether the enum's package was type-checked from source or read from export data.",
 			"Unexported members are required only for enums declared in the switch's own package.",
 			"The three modes apply to this rule only; missing-enum-map-key has no explicit-exhaustive-map or package-scope-only option.",
 			"An //exhaustive: directive above a labeled switch attaches to the label, not the switch, so it is not seen, as upstream.",

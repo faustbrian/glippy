@@ -383,23 +383,22 @@ The rules now read the directives on demand. The types-tier context
 gives a rule that declares `ReadsImportSource`, as both do, the text of
 the compiled Go files the go command lists for any package in the
 analyzed package's import closure, an overlay's text before the disk's.
-When a switch or map key uses an enum that another package declares,
-the rule reads that package's sources once per analyzed package; a
-package that declares no checked enum is never read. It parses only
-the files that contain `//exhaustive:ignore` and collects the top-level
-type and const declarations whose doc comment carries it. It leaves
-out those constants and the constants of those types, including
-constants declared with an excluded alias. Sources it cannot read or
-parse fail the run. A root's cached result
-is keyed by every dependency's export data, which the go command builds
-under an action ID that hashes the dependency's source files, so a
-change to the directive alone invalidates it; a test changes only the
-comment text and sees the finding flip. Three timed runs each on
-go-identity give 0.26 to 0.36 s for main and 0.27 to 0.65 s for this
-change, the slowest being the first, cold run; the other runs are within
-0.03 s of each other, and the findings are identical. Two runs over the
-whole corpus took 50 s and 50 s on main and 46 s and 49 s with this
-change, with the same 1,235 findings.
+When a switch or map key uses an enum that another package declares, the
+rule reads that package's sources once per analyzed package; a package
+that declares no checked enum is never read. It parses only the files
+that contain `//exhaustive:ignore` and collects the top-level type and
+const declarations whose doc comment carries it. It leaves out those
+constants and the constants of those types, including constants declared
+with an excluded alias or an alias of one, the same way in the declaring
+package and in its importers. Sources it cannot list, read or parse fail
+the run. The run cache's key digests the source files of every package
+the listing reaches, dependencies included, so changing only the
+directive gives a new key. Three timed runs each on go-identity give
+0.26 to 0.36 s for main and 0.27 to 0.65 s for this change, the slowest
+being the first, cold run; the other runs are within 0.03 s of each
+other, and the findings are identical. Two runs over the whole corpus
+took 50 s and 50 s on main and 46 s and 49 s with this change, with the
+same 1,235 findings.
 
 The declared scope widens from `package` to `closure`, because findings
 now depend on what imported packages declare. Fixtures cover a member,

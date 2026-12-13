@@ -295,7 +295,7 @@ func collectResourceUseCandidates(
 	seen := make(map[types.Object]struct{})
 	acquisitions := make(map[ast.Node]map[types.Object]struct{})
 	for _, candidate := range
-		localCloserCandidates(info, body, returnsAlias, nil, noOpCloser, false) {
+		localCloserCandidates(info, nil, body, returnsAlias, nil, noOpCloser, false) {
 		if _, found := seen[candidate.object]; !found {
 			seen[candidate.object] = struct{}{}
 			objects = append(objects, candidate.object)

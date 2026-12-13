@@ -12620,12 +12620,13 @@ Why it matters: an unclosed response body leaks the connection and prevents its 
 A successful net/http client request returns a response whose Body must be closed. A locally owned
 response that reaches a normal return without closing or conservatively transferring its body can
 leak connections and prevent transport reuse. This rule follows responses from net/http package and
-Client request functions, and from functions in the selected local-source modules whose effect facts
-prove that they return such a response with its body still open, through the shared control-flow
-graph from the acquisition onwards. A branch on which the request error is non-nil or the response
-is nil carries no obligation, wherever the check appears, because net/http returns a nil response,
-or one whose body is already closed, with any error. Versioned selected local-source module effects
-decide what helpers do with a body passed to them.
+Client request functions and the RoundTrip method of *http.Transport, and from functions in the
+selected local-source modules whose effect facts prove that they return such a response with its
+body still open, through the shared control-flow graph from the acquisition onwards. A branch on
+which the request error is non-nil or the response is nil carries no obligation, wherever the check
+appears, because net/http returns a nil response, or one whose body is already closed, with any
+error. Versioned selected local-source module effects decide what helpers do with a response or a
+body passed to them.
 
 - Default severity: `warn`
 - Presets: `suspicious`
@@ -12652,31 +12653,48 @@ None.
 - Taking the value's address, as in cleanup(&value) or p := &value, hands it off, without checking
   what the holder of the pointer does, except as a formatting argument.
 - Responses are recognized from net/http Get, Head, Post, and PostForm functions, Client.Do, Get,
-  Head, Post, and PostForm methods, and statically resolved functions and methods whose
-  owned-response fact holds, bound by an assignment or by any specification of a local var
-  declaration, including declarations with several specifications. Parallel multi-expression
-  assignments such as a, b := f(), g() remain conservative, and a response assigned to a parameter,
-  named result or package variable is handed on.
+  Head, Post, and PostForm methods, the RoundTrip method of *http.Transport, and statically resolved
+  functions and methods whose owned-response fact holds, bound by an assignment or by any
+  specification of a local var declaration, including declarations with several specifications.
+  Parallel multi-expression assignments such as a, b := f(), g() remain conservative, and a response
+  assigned to a parameter, named result or package variable is handed on.
 - A function's result has the owned-response fact when every explicit return yields nil, a
   recognized acquisition, or a local bound once to one beside only nil errors, the local is used
-  otherwise only for field reads, nil comparisons and formatting, and no use of its Body, no method
-  call on it, no other call receiving it, and no defer, go statement or function literal mentioning
-  it can reach a return that yields it. A result whose name a defer or function literal mentions,
-  bare returns of named results, recursion, interface dispatch, function values and helpers outside
-  the selected modules do not have the fact, so their callers are not checked.
+  otherwise only for field reads, nil comparisons, formatting and calls whose *http.Response
+  parameter provably borrows it, and no use of its Body, no method call on it, no other call
+  receiving it, and no defer, go statement or function literal mentioning it can reach a return that
+  yields it. A result whose name a defer or function literal mentions, bare returns of named
+  results, recursion, interface dispatch, function values and helpers outside the selected modules
+  do not have the fact, so their callers are not checked.
 - The request error may be checked anywhere after the call, but on every path its first read must be
   an if condition that only compares it with nil; an error read first by errors.Is, os.IsTimeout, a
   switch case or any other expression leaves the acquisition untracked, while a discarded error does
   not. A condition proves failure through err != nil, response == nil or response.Body == nil,
   combined with &&, || and !, only while err still holds the acquisition's error on every path to
   it.
-- Returning, passing, sending, storing, or capturing the response transfers ownership. A body
-  argument transfers ownership only when the destination parameter itself has Close() error; passing
-  Body as an io.Reader does not discharge the obligation.
+- Returning, sending, storing, or capturing the response, or copying it with *response, including as
+  a call argument or channel value other than for formatting, transfers ownership. A body argument
+  transfers ownership only when the destination parameter itself has Close() error or the body is
+  the request body of the net/http Post function, the Client Post method, NewRequest or
+  NewRequestWithContext; passing Body as another io.Reader does not discharge the obligation. A body
+  passed into a variadic parameter is judged by its element type alone, because a summary does not
+  follow the slice's elements.
+- Passing the response to a statically resolved selected-module function completes the obligation
+  when the strict body summary of its *http.Response parameter ends the body on every normally
+  returning path, and leaves it open when the helper only reads Body, through Read or the exact io
+  reads, fields, Cookies, Location or ProtoAtLeast on every path. A close inside an if condition
+  counts on every path through it, even behind && or ||, because the control-flow graph treats the
+  condition as one step. Any other destination, including a helper that closes on some paths only, a
+  parameter of another type, a function value or a dynamic call, takes over the response.
 - A statically resolved helper in a selected local-source module that provably borrows Body leaves
   the obligation open; guaranteed closure or transfer must cover every normally returning helper
-  path.
-- Responses from RoundTrip, middleware and other dynamic calls are not tracked.
+  path. For a *http.Response or io.ReadCloser parameter the rule uses its own strict body summary,
+  in which any use outside its allowlist, such as a method value or the address of the parameter, is
+  unknown, so the call hands the value on.
+- RoundTrip through an http.RoundTripper interface, function values and other dynamic calls are not
+  tracked, because a test double or a transport that builds a fresh response may stand behind them;
+  a middleware or custom transport is followed only through the owned-response fact, as when its
+  RoundTrip returns the result of a *http.Transport.
 - Passing the response or its Body to a fmt function, or as an any-typed argument of a log or
   log/slog function or method, only formats it and leaves the obligation open.
 - Generated files and packages with type errors are excluded.
@@ -19637,6 +19655,9 @@ None.
 - An //exhaustive:ignore in a file that imports "C" is read from the cgo-processed file the go
   command compiles, which is not shown to keep the doc comment, so it may apply only within its own
   package.
+- Members declared on one line list by value, then name, rather than by column as upstream, so the
+  order is the same whether the enum's package was type-checked from source or read from export
+  data.
 - Directive errors on type and const declarations are reported by missing-enum-switch-case only.
 - Findings in generated files and packages with type errors are excluded. Declarations in generated
   files still count, including those of a package made only of generated files.
@@ -19715,6 +19736,9 @@ None.
 - An //exhaustive:ignore in a file that imports "C" is read from the cgo-processed file the go
   command compiles, which is not shown to keep the doc comment, so it may apply only within its own
   package.
+- Members declared on one line list by value, then name, rather than by column as upstream, so the
+  order is the same whether the enum's package was type-checked from source or read from export
+  data.
 - Unexported members are required only for enums declared in the switch's own package.
 - The three modes apply to this rule only; missing-enum-map-key has no explicit-exhaustive-map or
   package-scope-only option.
@@ -28099,7 +28123,8 @@ None.
 - Acquisitions recognize one call returning into an assignment or a one-spec initialized local var
   declaration; declarations containing multiple specifications and parallel multi-expression
   declarations remain conservative.
-- Exact tar, gzip, and multipart writer constructors belong to writer-not-finalized, and
+- Exact tar, gzip, multipart, and streaming encoder writer constructors, and same-package helpers
+  that always return a fresh one over the same sink, belong to writer-not-finalized, and
   pgx.BatchResults belongs to pgx-batch-not-closed; both are excluded from this generic closer rule.
 - An exact selected-module Close() error method whose complete body only returns a field reached
   directly from its receiver is treated as a no-op closer. Returning nil or another expression,
@@ -36124,14 +36149,15 @@ Buffered, compressed, archive, multipart, and encoded writers can report their f
 or emit required trailers only from Flush or Close. Discarding that result can report success while
 leaving output truncated or structurally incomplete. The rule targets exact standard-library
 finalizers whose documented contract writes pending data or required framing, including direct
-stable values returned by the streaming encoder constructors. Finalizers are excluded when a stable
-bufio or tabwriter chain terminates at an exact bytes.Buffer, strings.Builder, or selected-module
-writer whose exact Write error result is proven nil; gzip additionally requires an unmodified
-default header. A deferred archive/tar Close is also excluded when a later straight-line Close on
-the same stable writer passes its error to a consumer and no later writer use remains, because
-subsequent Close calls are no-ops. Exact test recovery guards that fail when an immediately
-following finalizer is the function body's terminal action and does not panic are treated as
-expected-panic assertions rather than successful error discards.
+stable values returned by the streaming encoder constructors and local interface receivers whose
+every binding is proven to be one of these writers. Finalizers are excluded when a stable bufio or
+tabwriter chain terminates at an exact bytes.Buffer, strings.Builder, or selected-module writer
+whose exact Write error result is proven nil; gzip additionally requires an unmodified default
+header. A deferred archive/tar Close is also excluded when a later straight-line Close on the same
+stable writer passes its error to a consumer and no later writer use remains, because subsequent
+Close calls are no-ops. Exact test recovery guards that fail when an immediately following finalizer
+is the function body's terminal action and does not panic are treated as expected-panic assertions
+rather than successful error discards.
 
 - Default severity: `warn`
 - Presets: `correctness`
@@ -36175,9 +36201,12 @@ None.
   _test.go file whose exact recovered == nil branch calls a testing failure method and whose
   finalizer is the function body's terminal action; nested blocks, conditional guards, intervening
   statements, lookalike recovery, asynchronous calls, and non-test files remain diagnostics.
-- Streaming encoder coverage requires a direct constructor result or a direct identifier initialized
-  by encoding/ascii85, encoding/base32, or encoding/base64 NewEncoder and not reassigned before
-  Close.
+- Interface-dispatched finalizers report only when the receiver is an inline acquisition or a local
+  variable whose every declaration and assignment is an exact encoding/ascii85, encoding/base32, or
+  encoding/base64 NewEncoder result, a concrete checked writer other than bufio, compress/gzip,
+  text/tabwriter, or archive/tar, or a same-package function call whose every return yields such a
+  value. Zero-value, nil, tuple, range, address-escaped, parameter, field, package-variable, method,
+  named-result, bodyless, and recursive bindings remain unproven.
 - encoding/csv.Writer.Flush returns no error; unchecked-csv-writer-error owns its separate Flush
   then Error observation protocol.
 - No fix is offered because correct propagation from a deferred, asynchronous, or ordinary call
@@ -40073,8 +40102,9 @@ Why it matters: a writer that is never finalized can leave buffered bytes or tra
 unwritten.
 
 Archive, compression, encoded, and multipart writers can buffer bytes or require trailing framing
-that is emitted only by Close. This rule follows exact standard-library writer acquisitions and
-reports a used writer when a successfully returning path neither finalizes nor transfers it.
+that is emitted only by Close. This rule follows exact standard-library writer acquisitions,
+including fresh same-package helper results, and reports a used writer when a successfully returning
+path neither finalizes nor transfers it.
 
 - Default severity: `warn`
 - Presets: `correctness`
@@ -40101,7 +40131,10 @@ None.
 - The exact contract covers direct local assignment results and initialized variable declarations
   from archive/tar.NewWriter, compress/gzip.NewWriter or NewWriterLevel,
   encoding/ascii85.NewEncoder, encoding/base32.NewEncoder, encoding/base64.NewEncoder, and
-  mime/multipart.NewWriter.
+  mime/multipart.NewWriter. A call to a same-package function with one result whose every return
+  statement directly yields one such constructor kind over the same sink counts as a direct
+  acquisition; methods, bodyless assembly or linkname stubs, named results, nested helpers, nil or
+  shared returns, mixed kinds, and mixed sinks remain outside the contract.
 - Only exact output-producing receiver methods establish use; construction and configuration alone
   do not require finalization.
 - A function with one named error result may classify a bare return or that exact result as

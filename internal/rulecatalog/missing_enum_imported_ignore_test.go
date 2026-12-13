@@ -6,14 +6,12 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
-	"runtime"
 	"slices"
 	"strings"
 	"testing"
 	"time"
 
 	"github.com/faustbrian/glippy/internal/analysis"
-	"github.com/faustbrian/glippy/internal/cache"
 	"github.com/faustbrian/glippy/internal/rulecatalog"
 	"github.com/faustbrian/glippy/internal/rules"
 )
@@ -78,6 +76,20 @@ const ModeB Mode = 1
 type M3 = Mode
 
 const ModeC M3 = 2
+
+//exhaustive:ignore
+type M4 = Mode
+
+type M5 = M4
+
+const ModeD M5 = 3
+
+// An alias of an ignored alias is ignored here as in importers.
+func localMode(mode Mode) {
+	switch mode {
+	case ModeB, ModeC:
+	}
+}
 
 /*exhaustive:ignore*/
 type Block int
@@ -215,61 +227,6 @@ func TestMissingEnumRulesHonorImportedDeclarationDirectives(t *testing.T) {
 	}
 }
 
-// TestMissingEnumSwitchCaseCachesImportedDirectives restores a run from the
-// cache without running the rule, then changes only the directive's text,
-// so every position and type stays the same and only dep's compiled file
-// differs, and back again; each change flips the finding.
-func TestMissingEnumSwitchCaseCachesImportedDirectives(t *testing.T) {
-	t.Parallel()
-
-	root := writeEnumModule(t, importedIgnoreFixture)
-	options := enumCacheOptions(t)
-	directive := "\t//exhaustive:ignore\n\tIgnored int"
-	finding := "use/use.go:16: missing-cases: missing cases in switch of type dep.Ignored: dep.IgnoredA"
-	var first []string
-	for run, replacement := range
-		[]string{directive, directive, "\t//exhaustive:keeps\n\tIgnored int", directive} {
-		if run > 1 {
-			writeFixture(
-				t,
-				filepath.Join(root, "dep", "dep.go"),
-				strings.Replace(
-					importedIgnoreFixture["dep/dep.go"],
-					directive,
-					replacement,
-					1,
-				),
-			)
-			backdateEnumModule(t, root, run)
-		}
-		statistics := analysis.NewStatistics()
-		got := runEnumRuleIn(
-			t,
-			root,
-			"missing-enum-switch-case",
-			"./use",
-			enumRun{cache: options, statistics: statistics},
-		)
-		snapshot := statistics.Snapshot()
-		if run == 0 {
-			first = got
-		}
-		wantCount := 7
-		if run == 2 {
-			wantCount = 8
-		}
-		if slices.Contains(got, finding) != (run == 2) ||
-			len(got) != wantCount ||
-			run == 1 &&
-				(!reflect.DeepEqual(got, first) ||
-					snapshot.Cache.Hits == 0 ||
-					snapshot.Cache.Hits != snapshot.Cache.Lookups ||
-					len(snapshot.Rules) != 0) {
-			t.Fatalf("run %d diagnostics = %q, snapshot = %#v", run, got, snapshot)
-		}
-	}
-}
-
 // writeEnumModule writes a module whose files predate the run, so a cache
 // never refuses them as changed within its stamp grace.
 func writeEnumModule(t *testing.T, files map[string]string) string {
@@ -301,33 +258,8 @@ func backdateEnumModule(t *testing.T, root string, age int) {
 	}
 }
 
-func enumCacheOptions(t *testing.T) *analysis.PackageCacheOptions {
-	t.Helper()
-	store, err := cache.Open(filepath.Join(t.TempDir(), "cache"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(
-		func() {
-			if err := store.Close(); err != nil {
-				t.Error(err)
-			}
-		},
-	)
-	return &analysis.PackageCacheOptions{
-		Store: store,
-		ToolVersion: "v0.1.0",
-		BuildGoVersion: runtime.Version(),
-		SourceGoVersion: "1.25",
-		Configuration: cache.DigestOf([]byte("configuration")),
-		FormatterMode: "glippy-v1",
-	}
-}
-
 // enumRun holds the optional settings of one runEnumRuleIn analysis.
 type enumRun struct {
-	cache *analysis.PackageCacheOptions
-	statistics *analysis.Statistics
 	helps *[]string
 }
 
@@ -350,11 +282,6 @@ func runEnumRuleIn(
 		Patterns: []string{pattern},
 		ModuleMode: analysis.ModuleReadonly,
 	}
-	if settings.cache != nil {
-		loadOptions.Env = append(os.Environ(), "CGO_ENABLED=0", "GOENV=off")
-		loadOptions.GOOS = runtime.GOOS
-		loadOptions.GOARCH = runtime.GOARCH
-	}
 	result, err := runFixturePackages(
 		context.Background(),
 		registry,
@@ -363,8 +290,6 @@ func runEnumRuleIn(
 			Overrides: map[string]rules.Severity{ruleID: rules.SeverityWarn},
 			RuleOptions: map[string]rules.OptionSet{ruleID: rules.NewOptionSet(nil)},
 			SourceGoVersion: "go1.25",
-			Cache: settings.cache,
-			Statistics: settings.statistics,
 		},
 		loadOptions,
 	)

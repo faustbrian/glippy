@@ -13,7 +13,7 @@ import (
 
 // TestEnumRulesFailWhenAnImportedSourceCannotBeRead requires both rules to
 // fail rather than drop an imported package's directives when its sources
-// cannot be read or do not parse.
+// are not listed, cannot be read or do not parse.
 func TestEnumRulesFailWhenAnImportedSourceCannotBeRead(t *testing.T) {
 	t.Parallel()
 
@@ -37,6 +37,11 @@ func TestEnumRulesFailWhenAnImportedSourceCannotBeRead(t *testing.T) {
 				string,
 			) ([]ImportSource, bool, error) {
 				return broken, true, nil
+			},
+			"sources of example.com/dep are not listed": func(
+				string,
+			) ([]ImportSource, bool, error) {
+				return nil, false, nil
 			},
 		} {
 		for _, rule := range
