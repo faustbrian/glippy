@@ -221,11 +221,20 @@ func enumMemberOf(fileSet *token.FileSet, member *types.Const) (*types.TypeName,
 	}, true
 }
 
+// exportDataMaxLines is the most lines of a file that export data records:
+// the importer gives a later line as line 1.
+const exportDataMaxLines = 64 * 1024
+
 // declaredAt returns a member's file and line as export data records
-// them: the file a //line directive names, but the physical line.
+// them: the file a //line directive names, but the physical line, and
+// line 1 past exportDataMaxLines, so a member checked from source orders
+// as it does when read from export data.
 func declaredAt(fileSet *token.FileSet, pos token.Pos) token.Position {
 	position := fileSet.Position(pos)
 	position.Line = fileSet.PositionFor(pos, false).Line
+	if position.Line > exportDataMaxLines {
+		position.Line = 1
+	}
 	position.Column = 0
 	return position
 }
@@ -249,33 +258,55 @@ func enumMembersOf(ctx *TypesContext, typeName *types.TypeName) ([]enumMember, b
 // those that declare a checked enum, and the first error reading them.
 type importedEnumSets struct {
 	lock sync.Mutex
-	constants map[*types.Package]map[*types.TypeName][]*types.Const
+	constants map[*types.Package]map[*types.TypeName][]enumCandidate
 	ignores map[*types.Package]enumIgnores
+	sources *enumSourceChecker
 	err error
+}
+
+// enumCandidate is a constant of an imported enum before the declaring
+// package's directives are applied, with the type it is declared with.
+type enumCandidate struct {
+	member enumMember
+	typ types.Type
 }
 
 // importedEnumMembers returns the members of an enum declared in another
 // package, leaving out the types and constants that an //exhaustive:ignore
 // doc comment in that package's sources excludes. It reads a package's
-// sources only when the package declares the enum being checked, once per
-// analyzed package.
+// sources only when the package declares the enum being checked, or, for
+// a package known only through export data, an integer, float or string
+// type being checked, once per analyzed package.
 func importedEnumMembers(ctx *TypesContext, typeName *types.TypeName) ([]enumMember, bool) {
+	basic, ok := typeName.Type().Underlying().(*types.Basic)
+	if !ok || basic.Info() & (types.IsInteger | types.IsFloat | types.IsString) == 0 {
+		return nil, false
+	}
 	imported := typeName.Pkg()
 	sets := importedEnumSetsOf(ctx)
 	sets.lock.Lock()
 	defer sets.lock.Unlock()
 	constants, found := sets.constants[imported]
 	if !found {
-		constants = make(map[*types.TypeName][]*types.Const)
-		scope := imported.Scope()
-		for _, name := range scope.Names() {
-			declared, ok := scope.Lookup(name).(*types.Const)
-			if !ok {
-				continue
-			}
-			if owner, _, ok := enumMemberOf(ctx.fileSet, declared); ok {
-				constants[owner] = append(constants[owner], declared)
-			}
+		constants = make(map[*types.TypeName][]enumCandidate)
+		if imported.Complete() {
+			scopeEnumConstants(
+				ctx.DeclarationFileSet(imported),
+				imported,
+				func(
+					owner *types.TypeName,
+					declared *types.Const,
+					member enumMember,
+				) {
+					constants[owner] = append(
+						constants[owner],
+						enumCandidate{member: member, typ: declared.Type()},
+					)
+				},
+			)
+		} else if err := sourceEnumConstants(ctx, sets, imported, constants);
+			err != nil && sets.err == nil {
+			sets.err = err
 		}
 		sets.constants[imported] = constants
 	}
@@ -294,19 +325,265 @@ func importedEnumMembers(ctx *TypesContext, typeName *types.TypeName) ([]enumMem
 	}
 	var members []enumMember
 	for _, candidate := range candidates {
-		if ignores.members[candidate.Name()] || ignores.typeOf(imported, candidate.Type()) {
+		if ignores.members[candidate.member.name] ||
+			ignores.typeOf(imported, candidate.typ) {
 			continue
 		}
-		_, member, _ := enumMemberOf(ctx.fileSet, candidate)
-		members = append(members, member)
+		members = append(members, candidate.member)
 	}
 	return members, len(members) > 0
+}
+
+// scopeEnumConstants calls add for every enum constant in a package's
+// scope, with the enum type it belongs to.
+func scopeEnumConstants(
+	fileSet *token.FileSet,
+	pkg *types.Package,
+	add func(*types.TypeName, *types.Const, enumMember),
+) {
+	scope := pkg.Scope()
+	for _, name := range scope.Names() {
+		declared, ok := scope.Lookup(name).(*types.Const)
+		if !ok {
+			continue
+		}
+		if owner, member, ok := enumMemberOf(fileSet, declared); ok {
+			add(owner, declared, member)
+		}
+	}
+}
+
+// sourceEnumConstants fills constants for a package that the analyzed
+// package reaches only through another package's export data, whose
+// scope holds only the objects that export data carries. It type-checks
+// the package's const declarations from its compiled sources, so the
+// members are those a complete scope would give: the exported constants,
+// keyed by the enum types the partial scope holds. A member whose
+// constant the partial scope also holds takes its value from there, so it
+// compares equal to the cases read from export data.
+func sourceEnumConstants(
+	ctx *TypesContext,
+	sets *importedEnumSets,
+	imported *types.Package,
+	constants map[*types.TypeName][]enumCandidate,
+) error {
+	if sets.sources == nil {
+		sets.sources = &enumSourceChecker{
+			ctx: ctx,
+			fileSet: token.NewFileSet(),
+			checked: make(map[string]*types.Package),
+		}
+	}
+	checker := sets.sources
+	checked, err := checker.check(imported.Path())
+	if err == nil {
+		err = checker.err
+	}
+	if err != nil {
+		return err
+	}
+	scope := imported.Scope()
+	scopeEnumConstants(
+		checker.fileSet,
+		checked,
+		func(owner *types.TypeName, declared *types.Const, member enumMember) {
+			typeName, isType := scope.Lookup(owner.Name()).(*types.TypeName)
+			if !isType || !declared.Exported() {
+				return
+			}
+			if known, isConst := scope.Lookup(declared.Name()).(*types.Const); isConst {
+				member.value, member.exact = known.Val().ExactString(), known.Val()
+			} else if declared.Val().Kind() == constant.Unknown {
+				return
+			}
+			constants[typeName] = append(
+				constants[typeName],
+				enumCandidate{member: member, typ: declared.Type()},
+			)
+		},
+	)
+	return nil
+}
+
+// enumSourceChecker type-checks packages of the analyzed package's import
+// closure from their compiled sources, keeping only what constants need:
+// const declarations, type declarations that name another type, and the
+// imports those use. Each import is checked the same way, with the
+// analysis target's sizes, so a constant derived from another package's
+// constant or from a type's size has the same value whichever packages
+// the run selects. Type errors in what is left out are ignored; a constant
+// that depends on it has no value.
+type enumSourceChecker struct {
+	ctx *TypesContext
+	fileSet *token.FileSet
+	checked map[string]*types.Package
+	err error
+}
+
+// fail records the first error reading a package's sources, which
+// go/types would otherwise drop, and returns it.
+func (c *enumSourceChecker) fail(err error) error {
+	if c.err == nil {
+		c.err = err
+	}
+	return err
+}
+
+// check type-checks the package with the given package path once.
+func (c *enumSourceChecker) check(path string) (*types.Package, error) {
+	if checked, found := c.checked[path]; found {
+		return checked, nil
+	}
+	files, err := c.parse(path)
+	if err != nil {
+		return nil, c.fail(err)
+	}
+	for _, file := range files {
+		keepEnumDeclarations(file)
+		c.pruneImports(path, file)
+	}
+	config := types.Config{
+		Importer: enumImporter{checker: c, from: path},
+		Sizes: c.ctx.Sizes(),
+		Error: func(error) {},
+	}
+	checked, _ := config.Check(path, c.fileSet, files, nil)
+	c.checked[path] = checked
+	return checked, nil
+}
+
+// enumImporter resolves the imports of one package's source as the load
+// binds them, so a vendored import finds its vendor/ package.
+type enumImporter struct {
+	checker *enumSourceChecker
+	from string
+}
+
+func (i enumImporter) Import(path string) (*types.Package, error) {
+	imported, bound := i.checker.ctx.ResolveImport(i.from, path)
+	if !bound {
+		return nil, i.checker.fail(
+			fmt.Errorf("import %q of %s is not listed", path, i.from),
+		)
+	}
+	return i.checker.check(imported.Path)
+}
+
+// parse parses a package's compiled sources.
+func (c *enumSourceChecker) parse(path string) ([]*ast.File, error) {
+	sources, listed, err := c.ctx.ImportSources(path)
+	if err != nil {
+		return nil, fmt.Errorf("read enum constants of %s: %w", path, err)
+	}
+	if !listed {
+		return nil, fmt.Errorf("sources of %s are not listed", path)
+	}
+	files := make([]*ast.File, 0, len(sources))
+	for _, source := range sources {
+		file, err := parser.ParseFile(
+			c.fileSet,
+			source.Path,
+			source.Contents,
+			parser.SkipObjectResolution,
+		)
+		if err != nil {
+			return nil, fmt.Errorf("parse enum constants of %s: %w", path, err)
+		}
+		files = append(files, file)
+	}
+	return files, nil
+}
+
+// keepEnumDeclarations leaves a file's imports, const declarations and the
+// type declarations whose type is another named type, such as type T int
+// or type A = T, which are all a constant's type and value can use.
+func keepEnumDeclarations(file *ast.File) {
+	kept := file.Decls[:0]
+	for _, declaration := range file.Decls {
+		general, ok := declaration.(*ast.GenDecl)
+		if !ok || general.Tok == token.VAR {
+			continue
+		}
+		if general.Tok == token.TYPE {
+			specs := general.Specs[:0]
+			for _, spec := range general.Specs {
+				switch ast.Unparen(spec.(*ast.TypeSpec).Type).(type) {
+				case *ast.Ident, *ast.SelectorExpr:
+					specs = append(specs, spec)
+				}
+			}
+			general.Specs = specs
+		}
+		kept = append(kept, general)
+	}
+	file.Decls = kept
+}
+
+// pruneImports keeps only the imports of a file of the package from whose
+// names its kept declarations qualify, so only the packages constants use
+// are checked, and a dot import. An import the load does not bind is
+// kept, and fails the check, only while a used qualifier has no import.
+// Unsafe is dropped: unsafe.Sizeof of a left-out type would give a wrong
+// size rather than no value. Declarations left with no specs are dropped.
+func (c *enumSourceChecker) pruneImports(from string, file *ast.File) {
+	used := make(map[string]bool)
+	ast.Inspect(
+		file,
+		func(node ast.Node) bool {
+			if selector, ok := node.(*ast.SelectorExpr); ok {
+				if qualifier, ok := selector.X.(*ast.Ident); ok {
+					used[qualifier.Name] = true
+				}
+			}
+			return true
+		},
+	)
+	names := make(map[*ast.ImportSpec]string)
+	bound := make(map[string]bool)
+	for _, spec := range file.Imports {
+		name := ""
+		if spec.Name != nil {
+			name = spec.Name.Name
+		} else if imported, found := c.ctx.ResolveImport(
+			from,
+			strings.Trim(spec.Path.Value, `"`),
+		);
+			found {
+			name = imported.Name
+		}
+		names[spec], bound[name] = name, true
+	}
+	unbound := false
+	for qualifier := range used {
+		unbound = unbound || !bound[qualifier]
+	}
+	kept := file.Decls[:0]
+	for _, declaration := range file.Decls {
+		general := declaration.(*ast.GenDecl)
+		if general.Tok == token.IMPORT {
+			specs := general.Specs[:0]
+			for _, spec := range general.Specs {
+				spec := spec.(*ast.ImportSpec)
+				name := names[spec]
+				if spec.Path.Value != `"unsafe"` &&
+					(name == "." || used[name] || name == "" && unbound) {
+					specs = append(specs, spec)
+				}
+			}
+			general.Specs = specs
+		}
+		// An emptied declaration without parentheses has no end.
+		if len(general.Specs) > 0 {
+			kept = append(kept, general)
+		}
+	}
+	file.Decls = kept
 }
 
 func importedEnumSetsOf(ctx *TypesContext) *importedEnumSets {
 	build := func() any {
 		return &importedEnumSets{
-			constants: make(map[*types.Package]map[*types.TypeName][]*types.Const),
+			constants: make(map[*types.Package]map[*types.TypeName][]enumCandidate),
 			ignores: make(map[*types.Package]enumIgnores),
 		}
 	}
@@ -334,12 +611,13 @@ type enumIgnores struct {
 }
 
 // typeOf reports whether an enum constant's type, or an alias it is
-// declared with, is an excluded type of the imported package.
+// declared with, is an excluded type of the imported package, matched by
+// path so a type checked again from source counts too.
 func (i enumIgnores) typeOf(imported *types.Package, typ types.Type) bool {
 	return enumTypeExcluded(
 		typ,
 		func(object *types.TypeName) bool {
-			return object.Pkg() == imported && i.types[object.Name()]
+			return object.Pkg().Path() == imported.Path() && i.types[object.Name()]
 		},
 	)
 }

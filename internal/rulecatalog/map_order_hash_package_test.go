@@ -19,6 +19,8 @@ import (
 
 type state struct{ log bytes.Buffer }
 
+func (*state) rebuild() {}
+
 var (
 	shared bytes.Buffer
 	later bytes.Buffer
@@ -27,6 +29,7 @@ var (
 	cleared bytes.Buffer
 	replaced bytes.Buffer
 	whole state
+	method state
 	grown bytes.Buffer
 	appended []byte
 	early bytes.Buffer
@@ -63,6 +66,10 @@ func build(m map[string]string) {
 		whole.log.WriteString(k)
 	}
 	_ = sha256.Sum256(whole.log.Bytes())
+	for k := range m {
+		method.log.WriteString(k)
+	}
+	_ = sha256.Sum256(method.log.Bytes())
 	for k := range m {
 		grown.WriteString(k)
 	}
@@ -108,6 +115,10 @@ func normalize() {
 func replace() {
 	replaced = bytes.Buffer{}
 	whole = state{}
+}
+
+func touch() {
+	method.rebuild()
 }
 
 func refill() {

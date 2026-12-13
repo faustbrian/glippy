@@ -88,6 +88,16 @@ func analyze(function *ssa.Function, resolver Resolver) *analyzed {
 			for _, sink := range sinksOf(instruction) {
 				result.check(instruction, sink.kind, sink.operand, nil, 0, current)
 			}
+			if stored := result.flow.declaredFieldStore(instruction); stored != nil {
+				result.check(
+					instruction,
+					SinkDeclaredField,
+					stored,
+					nil,
+					0,
+					current,
+				)
+			}
 			// A literal made here that dereferences a parameter it
 			// captures, never written again and not checked by a
 			// comparison or a predicate, demands it non-nil, as templ's

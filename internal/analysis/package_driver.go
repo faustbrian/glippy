@@ -37,6 +37,12 @@ type PackageResult struct {
 	DirectoryReads map[string]map[string]cache.Digest
 }
 
+// afterRunListingKey keys a hook that only tests set, which runs between a
+// run's listing and its package load, where a root can appear that the
+// listing did not see. It runs on every attempt of a run, a restart's
+// included, and also when the run has no listing.
+type afterRunListingKey struct{}
+
 // RunPackages resolves a typed rule plan, loads its maximum prerequisite once,
 // and combines syntax, types, CFG, and SSA diagnostics before suppressing.
 func RunPackages(
@@ -100,37 +106,14 @@ func RunPackages(
 		)
 	}
 
-	loadOptions.Requirement = result.Requirement
-	needsNativeDependencies, err := nativePackageRulesNeedDependencies(registry, selection)
+	loadOptions, err = packageRunLoadOptions(registry, selection, options, loadOptions)
 	if err != nil {
 		return result, err
 	}
-	loadOptions.LoadDependencySyntax = needsNativeDependencies
-	loadOptions.compactDependencySource = false
-	loadOptions.rootEffectLayer = options.PackageSession == nil
-	needsNativeEffects, err := nativePackageRulesNeedEffects(registry, selection)
-	if err != nil {
+	if loadOptions, err = options.TargetFacts.use(options.VariantFacts, loadOptions);
+		err != nil {
 		return result, err
 	}
-	loadOptions.LoadEffectFacts = needsNativeEffects
-	loadOptions.LoadPurityFacts = slices.ContainsFunc(
-		selection,
-		func(selected rules.Selection) bool {
-			metadata, _ := registry.Metadata(selected.ID)
-			return metadata.RequiresPurityFacts
-		},
-	)
-	loadOptions.LoadNilabilityFacts = slices.ContainsFunc(
-		selection,
-		func(selected rules.Selection) bool {
-			metadata, _ := registry.Metadata(selected.ID)
-			return metadata.RequiresNilabilityFacts
-		},
-	)
-	if err := validatePackageOverlay(loadOptions.Overlay); err != nil {
-		return result, err
-	}
-	loadOptions = clonePackageLoadOptions(loadOptions)
 	cachePlan, err := preparePackageCachePlan(options.Cache, selection, loadOptions)
 	if err != nil {
 		return result, err
@@ -162,6 +145,11 @@ func RunPackages(
 	if err != nil {
 		return result, fmt.Errorf("digest rule metadata: %w", err)
 	}
+	// Facts other targets agreed on change what the rules report.
+	if options.VariantFacts != nil {
+		variants := options.VariantFacts.digest()
+		ruleIdentity = cache.DigestOf(append(ruleIdentity[:], variants[:]...))
+	}
 	// Syntax results depend only on each file, so session runs keep them too.
 	syntaxCache := newSyntaxResultCache(cachePlan, loadOptions, ruleIdentity)
 	// A package session keeps loaded packages between runs, so its runs
@@ -186,6 +174,15 @@ func RunPackages(
 		if err != nil {
 			return result, err
 		}
+	}
+	// Facts loaded before a source changed no longer describe it, so the
+	// run derives its own, withholding build-variant facts, and keeps no
+	// result: its keys were built with the stale facts' digest. The
+	// listing's stamps catch a change after this check.
+	if options.TargetFacts != nil && !options.TargetFacts.sourcesUnchanged() {
+		options.TargetFacts, options.VariantFacts = nil, nil
+		loadOptions.effectFacts = nil
+		runCache = nil
 	}
 	if runCache != nil {
 		core, restored, err := runCache.restore(
@@ -236,6 +233,9 @@ func RunPackages(
 			loadOptions.effectPrefixes = slices.Clone(runCache.effectPrefixes)
 			partial = true
 		}
+	}
+	if hook, ok := ctx.Value(afterRunListingKey{}).(func()); ok {
+		hook()
 	}
 	statistics := statisticsFromContext(ctx)
 	loadStarted := beginStatisticsMeasurement(statistics)
@@ -798,20 +798,17 @@ func nativePackageRulesNeedDependencies(
 	return false, nil
 }
 
-func nativePackageRulesNeedEffects(
-	registry *rules.Registry,
-	selection []rules.Selection,
-) (bool, error) {
-	for _, selected := range selection {
-		metadata, found := registry.Metadata(selected.ID)
-		if !found {
-			return false, fmt.Errorf("selected unknown rule %q", selected.ID)
-		}
-		if metadata.RequiresEffectFacts {
-			return true, nil
-		}
-	}
-	return false, nil
+// nativePackageRulesNeedEffects reports whether a selected rule reads
+// effect facts; nativePackageRulesNeedDependencies has rejected unknown
+// rules.
+func nativePackageRulesNeedEffects(registry *rules.Registry, selection []rules.Selection) bool {
+	return slices.ContainsFunc(
+		selection,
+		func(selected rules.Selection) bool {
+			metadata, _ := registry.Metadata(selected.ID)
+			return metadata.RequiresEffectFacts
+		},
+	)
 }
 
 func selectRequirement(
@@ -941,4 +938,42 @@ func onlyCgoBoundaries(diagnostics []PackageDiagnostic) bool {
 // load's layers.
 func layersMatchListing(partial bool, facts *nativeEffectFacts, listed cache.Digest) bool {
 	return partial || facts == nil || facts.layers == listed
+}
+
+// packageRunLoadOptions sets what a run's load must derive from its rule
+// selection.
+func packageRunLoadOptions(
+	registry *rules.Registry,
+	selection []rules.Selection,
+	options RunOptions,
+	loadOptions PackageLoadOptions,
+) (PackageLoadOptions, error) {
+	loadOptions.Requirement = rules.MaximumRequirement(selection)
+	needsNativeDependencies, err := nativePackageRulesNeedDependencies(registry, selection)
+	if err != nil {
+		return PackageLoadOptions{}, err
+	}
+	loadOptions.LoadDependencySyntax = needsNativeDependencies
+	loadOptions.compactDependencySource = false
+	loadOptions.rootEffectLayer = options.PackageSession == nil
+	loadOptions.LoadEffectFacts = nativePackageRulesNeedEffects(registry, selection)
+	loadOptions.LoadPurityFacts = slices.ContainsFunc(
+		selection,
+		func(selected rules.Selection) bool {
+			metadata, _ := registry.Metadata(selected.ID)
+			return metadata.RequiresPurityFacts
+		},
+	)
+	loadOptions.LoadNilabilityFacts = slices.ContainsFunc(
+		selection,
+		func(selected rules.Selection) bool {
+			metadata, _ := registry.Metadata(selected.ID)
+			return metadata.RequiresNilabilityFacts
+		},
+	)
+	if err := validatePackageOverlay(loadOptions.Overlay); err != nil {
+		return PackageLoadOptions{}, err
+	}
+	loadOptions = clonePackageLoadOptions(loadOptions)
+	return loadOptions, nil
 }

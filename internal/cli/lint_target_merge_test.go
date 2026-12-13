@@ -470,7 +470,7 @@ func TestRunLintTargetMatrixIntersectsUnreachableCode(t *testing.T) {
 	files := map[string]string{
 		"go.mod": "module example.com/stop\n\ngo 1.26.0\n",
 		"stop.go": "package stop\n\nfunc Run() {\n\tstop()\n\twork()\n}\n\nfunc Always() {\n\tpanic(\"done\")\n\twork()\n}\n\nfunc work() {}\n",
-		"stop_windows.go": "package stop\n\nfunc stop() { panic(\"windows\") }\n",
+		"stop_windows.go": "package stop\n\nfunc stop() { panic(\"windows\") }\n\nfunc Windows() {\n\thalt()\n\twork()\n}\n\nfunc halt() { panic(\"halt\") }\n",
 		"stop_other.go": "//go:build !windows\n\npackage stop\n\nfunc stop() {}\n",
 	}
 	for name, content := range files {
@@ -478,6 +478,9 @@ func TestRunLintTargetMatrixIntersectsUnreachableCode(t *testing.T) {
 	}
 	windowsTarget := "\n[[analysis.targets]]\ngoos = \"windows\"\ngoarch = \"amd64\"\n"
 	path := filepath.Join(root, "stop.go")
+	// halt is unexported and referenced only from its own windows file, so
+	// its no-return fact still reaches that caller.
+	windowsPath := filepath.Join(root, "stop_windows.go")
 	lint := func(targets string) (int, string, string) {
 		configurationPath := filepath.Join(root, ".glippy.toml")
 		writeChangedCLIFile(t, configurationPath, "version = 1\n" + targets)
@@ -497,9 +500,16 @@ func TestRunLintTargetMatrixIntersectsUnreachableCode(t *testing.T) {
 		)
 		return exitCode, stdout.String(), stderr.String()
 	}
+	// stop is defined in a GOOS-suffixed file, so its no-return fact is
+	// withheld from the shared caller in stop.go on every target, even
+	// when windows is the only one configured (DEVELOP-7410). Line 5 is
+	// therefore not reported; applying facts that every configured target
+	// agrees on would report it again (DEVELOP-7438).
 	if exitCode, stdout, stderr := lint(windowsTarget);
 		exitCode != ExitFindings ||
-			!strings.Contains(stdout, path + ":5:2: ") ||
+			!strings.Contains(stdout, path + ":10:2: ") ||
+			!strings.Contains(stdout, windowsPath + ":7:2: ") ||
+			strings.Contains(stdout, path + ":5:2: ") ||
 			stderr != "" {
 		t.Fatalf(
 			"runLintCheck(windows only) = exit %d\nstdout:\n%s\nstderr %q",
@@ -513,8 +523,14 @@ func TestRunLintTargetMatrixIntersectsUnreachableCode(t *testing.T) {
 	)
 	want := path +
 		":10:2: warn[unreachable-code][linux/amd64,windows/amd64]: unreachable code\n"
+	// Line 5 stays unreported after DEVELOP-7438 too, because linux and
+	// windows disagree about stop.
 	if exitCode != ExitFindings ||
 		!strings.HasPrefix(stdout, want) ||
+		!strings.Contains(
+			stdout,
+			windowsPath + ":7:2: warn[unreachable-code][windows/amd64]: ",
+		) ||
 		strings.Contains(stdout, ":5:2:") ||
 		stderr != "" {
 		t.Fatalf(

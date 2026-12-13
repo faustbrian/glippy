@@ -18,6 +18,9 @@ type noReturnDefinition struct {
 	noReturn bool
 	testingSkip bool
 	testingFailure bool
+	// variant marks a definition of a build-variant file, whose facts
+	// are not exported.
+	variant bool
 	// callers holds the definitions whose graphs asked about this one.
 	callers []*noReturnDefinition
 }
@@ -33,6 +36,9 @@ type noReturnAnalysis struct {
 	ctx context.Context
 	definitions map[*types.Func]*noReturnDefinition
 	ordered []*noReturnDefinition
+	// withheld holds the build-variant definitions no caller reads, which
+	// only a target matrix's variant facts evaluate.
+	withheld map[*types.Func]*noReturnDefinition
 	panicObject types.Object
 	effects *nativeEffectFacts
 	resolved bool
@@ -50,9 +56,12 @@ func newNoReturnAnalysis(
 		ctx: ctx,
 		definitions: make(map[*types.Func]*noReturnDefinition),
 		ordered: make([]*noReturnDefinition, 0),
+		withheld: make(map[*types.Func]*noReturnDefinition),
 		panicObject: types.Universe.Lookup("panic"),
 		effects: effects,
 	}
+	// A build variant's sibling may return on another target.
+	variants := buildVariantUses(packages_)
 	for _, pkg := range packages_ {
 		if ctx.Err() != nil {
 			break
@@ -79,6 +88,11 @@ func newNoReturnAnalysis(
 				definition := &noReturnDefinition{
 					body: function.Body,
 					info: pkg.TypesInfo,
+					variant: variants[object] != buildInvariant,
+				}
+				if variants[object] == variantWithheld {
+					analysis.withheld[object] = definition
+					continue
 				}
 				analysis.definitions[object] = definition
 				analysis.ordered = append(analysis.ordered, definition)
@@ -86,6 +100,21 @@ func newNoReturnAnalysis(
 		}
 	}
 	return analysis
+}
+
+// resolveWithheld evaluates the withheld definitions against the resolved
+// answers. Neither they nor their callers read each other, so a withheld
+// definition that only calls another one returns.
+func (a *noReturnAnalysis) resolveWithheld() {
+	a.resolve()
+	for _, definition := range a.withheld {
+		definition.graph = cfg.New(definition.body, a.mayReturn(definition.info))
+		definition.noReturn = definition.graph.NoReturn()
+		definition.testingSkip = definition.noReturn &&
+			a.terminalCallsAll(definition, a.testingSkip)
+		definition.testingFailure = definition.noReturn &&
+			a.terminalCallsAll(definition, a.testingFailure)
+	}
 }
 
 func (a *noReturnAnalysis) buildAll() {

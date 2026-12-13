@@ -212,12 +212,41 @@ func (p *Package) solve(component []*ssa.Function) {
 		slices.Contains(p.localCallees(component[0]), component[0])
 	for _, function := range component {
 		if !p.skipped[function] {
-			p.summaries[function] = pickReasons(p.summaries[function])
+			p.summaries[function] = pickReasons(neverReturning(p.summaries[function]))
 		}
 		if recursive {
 			delete(p.analyses, function)
 		}
 	}
+}
+
+// neverReturning makes a settled summary's results and field effects
+// that no normal return reached NonNil: the function never returns
+// normally. Only once its component has settled: while it solves, a
+// result still at Bottom may be one whose returns pass through a member
+// that has not returned yet, and NonNil there would rise above what a
+// later round finds, as a passthrough checked for nil before its return
+// reads it (DEVELOP-7446). The results it changes stay marked unreached,
+// so a return of one still contributes nothing and the summary stays a
+// fixed point.
+func neverReturning(summary Summary) Summary {
+	summary.Results = slices.Clone(summary.Results)
+	for index, result := range summary.Results {
+		if result.State != ResultBottom {
+			continue
+		}
+		summary.Results[index] = Result{State: ResultNonNil}
+		if bit, fits := guardBit(index); fits {
+			summary.unreached |= bit
+		}
+	}
+	summary.FieldEffects = slices.Clone(summary.FieldEffects)
+	for index, effect := range summary.FieldEffects {
+		if effect.Result.State == ResultBottom {
+			summary.FieldEffects[index].Result = Result{State: ResultNonNil}
+		}
+	}
+	return summary
 }
 
 // giveUp makes functions Unknown with no demands, recording why.

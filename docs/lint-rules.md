@@ -12685,8 +12685,8 @@ None.
   transfers ownership only when the destination parameter itself has Close() error or the body is
   the request body of the net/http Post function, the Client Post method, NewRequest or
   NewRequestWithContext; passing Body as another io.Reader does not discharge the obligation. A body
-  passed into a variadic parameter is judged by its element type alone, because a summary does not
-  follow the slice's elements.
+  passed into a variadic parameter is judged by its element type alone, because the strict body
+  summary does not follow the slice's elements.
 - Passing the response to a statically resolved selected-module function completes the obligation
   when the strict body summary of its *http.Response parameter ends the body on every normally
   returning path, and leaves it open when the helper only reads Body, through Read or the exact io
@@ -19044,12 +19044,23 @@ None.
   loop's function calls that function. A variable of another package that its own package aliases or
   resets is still reported. When a goto jumps back to a label after the loop and the span from the
   label to the goto holds the digest, the whole span is searched for resets, because the goto can
-  run them before the digest runs again. A call that takes the buffer by value, a []byte or
-  buf.Bytes() is not treated as a reset, although it can rewrite or reorder the contents in place
-  through the shared backing array, as slices.Sort(b) does, so such a digest is still reported. A
-  method call on the buffer or on a value that holds it, such as h.rebuild() for the sink h.log, is
-  not treated as a reset. Flows through other functions, fields, channels or later copies are not
-  followed.
+  run them before the digest runs again. A sort in place of the sink, or of a slice that shares its
+  backing array, after the loop ends the search: slices.Sort, SortFunc or SortStableFunc, also with
+  explicit type arguments, or sort.Slice, SliceStable, Sort, Stable, Strings, Ints or Float64s,
+  applied to the sink, a slice of it, buf.Bytes(), a conversion of one, such as byteOrder(b),
+  sort.Reverse of one, or a variable assigned one after the loop. A sort of only part of the buffer
+  ends the search too, although the rest keeps the iteration order. A sort of a copy, such as
+  slices.Clone(b), is not a reset, and a sort in the loop body is not followed. A variable assigned
+  a view before the loop counts only where the search passes its assignment before the sort, as it
+  does when it searches the whole body of an enclosing loop or a deferred function literal;
+  elsewhere a sort of it is not followed and the digest is still reported. Any other call that takes
+  the buffer by value, a []byte or buf.Bytes() is not treated as a reset, although it can rewrite
+  the contents in place through the shared backing array, so such a digest is still reported. A
+  method with a pointer receiver on a value that holds the sink, such as h.rebuild() for the sink
+  h.log, takes the address of that value, so a function that calls one anywhere is not reported, as
+  for &h; a method with a value receiver, and a method of the sink itself other than Reset or
+  Truncate(0), are not treated as a reset. Flows through other functions, fields, channels or later
+  copies are not followed.
 - A map range is a range over a value whose type is a map, or over maps.All, maps.Keys or
   maps.Values of one. A range over a type parameter whose type set holds only maps is not
   recognized.
@@ -19710,6 +19721,10 @@ None.
 - An //exhaustive:ignore on a type or constant declared in another package counts only as the doc
   comment of a top-level declaration in a file the build compiles; a trailing, detached or block
   comment does not, as upstream.
+- An enum whose package the analyzed package reaches only through another package's export data
+  takes its members from that package's compiled const declarations, so the same members count
+  whichever packages are selected; there, a member whose value needs a variable, a function, a
+  composite type or unsafe is left out unless that export data carries it.
 - Members declared on one line list by value, then name, rather than by column as upstream, so the
   order is the same whether the enum's package was type-checked from source or read from export
   data.
@@ -19788,6 +19803,10 @@ None.
 - An //exhaustive:ignore on a type or constant declared in another package counts only as the doc
   comment of a top-level declaration in a file the build compiles; a trailing, detached or block
   comment does not, as upstream.
+- An enum whose package the analyzed package reaches only through another package's export data
+  takes its members from that package's compiled const declarations, so the same members count
+  whichever packages are selected; there, a member whose value needs a variable, a function, a
+  composite type or unsafe is left out unless that export data carries it.
 - Members declared on one line list by value, then name, rather than by column as upstream, so the
   order is the same whether the enum's package was type-checked from source or read from export
   data.
@@ -20804,20 +20823,27 @@ None.
 ### Known limitations
 
 - Only struct fields locked through a sync.Mutex or sync.RWMutex field, named or embedded, of the
-  same struct value path are tracked, not mutexes held as a sync.Locker or reached through an index
-  expression or a call. A field is filled by field = append(field, ...) on a slice or field[key] =
-  value on a map, and drained by assigning it nil, an empty literal, make, or a slice of itself, or,
-  for a map, by clear, in a function that also reads it, as in batch := field or field[0]. The lock
-  is followed through the branches of one function: a mutex counts as held only when every path to
-  the operation holds it, so an unlock in a branch that returns or continues keeps it held after the
-  branch, while a lock taken in only one branch, or released by a loop before it loops back, does
-  not. Every path must hold the mutex through the same variable, so a branch that locks the same
-  field of another value does not count. A function that uses goto or fallthrough is skipped. When
-  two values of one type are locked at once, only the one locked first counts as held, and when
-  several mutexes of the same path are held, the first one locked is the queue's mutex. A variable
-  reassigned while it holds the mutex, as in q = q.next under q.mu, still counts as holding it
-  through that variable, so a drain after the reassignment can be reported for a value whose mutex
-  is not held.
+  same struct value path are tracked, not mutexes held as a sync.Locker or reached through a call.
+  The path may index a slice or array with a constant or with a local variable that is never
+  reassigned and whose address is never taken, and the same index must reach the mutex and the
+  field; map indexes and other indexes are not followed. A mutex reached through an index is
+  forgotten at any call other than a builtin that writes nothing, which excludes append, at a write
+  that may replace its element, the slice or the variable it is reached from, and at an unlock of
+  the same field or of a mutex variable. Calls inside the filling or draining statement itself, as
+  in field = make([]T, 0, f()), are taken as made while the mutex is held, even when they may move
+  the element. A range variable counts as a stable index only in files whose Go version is 1.22 or
+  later. A field is filled by field = append(field, ...) on a slice or field[key] = value on a map,
+  and drained by assigning it nil, an empty literal, make, or a slice of itself, or, for a map, by
+  clear, in a function that also reads it, as in batch := field or field[0]. The lock is followed
+  through the branches of one function: a mutex counts as held only when every path to the operation
+  holds it, so an unlock in a branch that returns or continues keeps it held after the branch, while
+  a lock taken in only one branch, or released by a loop before it loops back, does not. Every path
+  must hold the mutex through the same variable, so a branch that locks the same field of another
+  value does not count. A function that uses goto or fallthrough is skipped. When two values of one
+  type are locked at once, only the one locked first counts as held, and when several mutexes of the
+  same path are held, the first one locked is the queue's mutex. A variable reassigned while it
+  holds the mutex, as in q = q.next under q.mu, still counts as holding it through that variable, so
+  a drain after the reassignment can be reported for a value whose mutex is not held.
 - The filling and draining functions must differ, and at least one must be started by a go statement
   in the package, as a function literal or a function or method declared in the package, or be
   called directly from such a function. The drain must repeat: it sits inside a for or range loop,
@@ -22106,9 +22132,9 @@ None.
 - The shared SSA program propagates no-return behavior and explicit nil/error return relationships
   through selected local-source modules. Third-party helpers outside those modules remain
   conservative unless they match an exact standard-library terminal API.
-- Functions defined in build-constrained, GOOS/GOARCH-suffixed or cgo files do not export
-  return-state relationships because an unloaded platform, tag or !cgo variant may have a different
-  contract.
+- Functions defined in build-constrained, GOOS/GOARCH-suffixed or cgo files do not export no-return
+  behavior or return-state relationships because an unloaded platform, tag or !cgo variant may have
+  a different contract.
 - Return relationships require explicit results with exact nil, definitely non-nil allocation forms,
   errors.New, or fmt.Errorf. Exact static same-arity delegation may reuse a selected local-source
   relationship through a bounded recursion-rejecting summary. Bare returns, dynamic or recursive
@@ -24541,13 +24567,19 @@ None.
 - Only struct tags count as evidence that a value is stored or sent: values passed to database/sql,
   encoders or caches directly, and untagged fields of encoded structs, are not seen.
 - The field's type counts after removing pointers, slices, arrays and map values. Map keys count
-  only under a json tag, where encoding/json writes an integer key as its number; a key type with
-  MarshalText, AppendText, MarshalJSON or MarshalJSONTo on the type or its pointer is not reported,
-  because encoding/json/v2 writes it as text. The v1 API ignores MarshalJSON, MarshalJSONTo and a
-  pointer MarshalText or AppendText on keys, and in a build with GOEXPERIMENT=nojsonv2 also
-  AppendText on keys, and still writes those as numbers, which is a missed case. Keys under the
-  other tags, whose encoders treat them differently, and types nested inside other named types are
-  not followed.
+  only under a json tag, where encoding/json writes an integer key as its number unless a method
+  writes it as text. When the field's package passes encoding/json's Marshal, MarshalIndent or
+  Encoder.Encode a value whose static type reaches the field, through pointers, slices, arrays, map
+  values and the struct fields v1 writes under its embedding and duplicate-name rules, a key type is
+  not reported only when it has MarshalText on the value, or AppendText on the value in a build
+  whose v1 API is built on v2; the v1 API ignores pointer methods, MarshalJSON and MarshalJSONTo on
+  keys, and its legacy encoder in a build with GOEXPERIMENT=nojsonv2 also ignores AppendText. For
+  any other field a key type with MarshalText, AppendText, MarshalJSON or MarshalJSONTo on the type
+  or its pointer is not reported, because encoding/json/v2 writes it as text. A struct the v1 API
+  writes from another package, through an interface value such as an any parameter, or through a
+  type with a json method, including one promoted from an embedded field, is therefore a missed
+  case, as is a key in an embedded field. Keys under the other tags, whose encoders treat them
+  differently, and types nested inside other named types are not followed.
 - The enum type must be declared in the field's own module, and its declaring package must be in the
   load with its syntax; enums from other modules are not checked.
 - A type is an iota enum when at least two of its constants are declared in its own package and at
@@ -24560,7 +24592,10 @@ None.
   field as its number, and the legacy v1 encoder in a build with GOEXPERIMENT=nojsonv2 ignores
   AppendText and MarshalJSONTo; both are missed cases.
 - A tag whose value for the key is exactly "-" excludes the field from that encoder and is not
-  reported; "-," names the field "-" and is reported. Test files are not checked.
+  reported; "-," names the field "-" and is reported. An unexported field that is not embedded is
+  not reported, because the standard library and the common encoders do not write it; one written by
+  a tool that does, such as tinylib/msgp with -unexported, is a missed case. Test files are not
+  checked.
 - No fix is offered: whether to freeze the current numbers or switch to names depends on what is
   already stored.
 
@@ -25622,9 +25657,9 @@ None.
 - The CLI isolates the exact upstream fact graph in one serialized same-binary unitchecker process;
   internal callers without that runner use the bounded in-process fact scheduler.
 - The in-process fact scheduler, which a run whose packages failed to load also falls back to,
-  analyzes a dependency that a test recompiles once, against the non-test package, so findings
-  through a wrapper that only an internal test file makes one can differ from go vet's in the
-  external test.
+  analyzes a dependency that a test recompiles against the non-test package when that dependency is
+  built with cgo, so findings through a wrapper that only an internal test file makes one can differ
+  from go vet's there.
 - The configurable upstream funcs flag is not exposed as a Glippy rule option in this release.
 - The non-constant-format repair is suggestion-only because adding %s may not reflect the caller's
   intended formatting contract.
@@ -38431,9 +38466,9 @@ None.
   and the = form.
 - As upstream, any other read or write of the same field anywhere in the function counts as a use,
   so two dead writes to one field hide each other.
-- A dependency that a test recompiles is analyzed against the non-test package, so whether one of
-  its functions never returns can differ from go vet's when an internal test file adds a method that
-  shadows a promoted one.
+- A dependency that a test recompiles and that is built with cgo is analyzed against the non-test
+  package, so whether one of its functions never returns can differ from go vet's when an internal
+  test file adds a method that shadows a promoted one.
 
 ### Example: Update the element, not a copy
 
