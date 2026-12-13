@@ -62,6 +62,10 @@ func run(t testing.TB, bounds limits, root string, arguments ...string) string {
 		// fixture after git returns, racing the test's directory cleanup.
 		"-c",
 		"maintenance.auto=false",
+		// Git 2.28 and older run gc --auto from commit directly, without
+		// consulting maintenance.auto.
+		"-c",
+		"gc.auto=0",
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), bounds.command)
 	defer cancel()

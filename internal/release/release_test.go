@@ -82,6 +82,22 @@ func TestBuildProducesReproducibleVersionedArtifacts(t *testing.T) {
 	if err := errors.Join(errs...); err != nil {
 		t.Fatal(err)
 	}
+	// Running the builds one after the other made the second build's own
+	// clean-source check catch a first build that dirtied its source.
+	// Running them together loses that, so check both sources directly.
+	for _, source := range []string{root, rebuildRoot} {
+		status := gittest.Run(
+			t,
+			source,
+			"status",
+			"--porcelain=v1",
+			"--untracked-files=all",
+			"--ignored=matching",
+		)
+		if status != "" {
+			t.Fatalf("Build changed its source checkout %s:\n%s", source, status)
+		}
+	}
 	if len(manifests[0].Artifacts) != len(DefaultTargets()) {
 		t.Fatalf("manifest artifacts = %#v", manifests[0].Artifacts)
 	}
@@ -637,8 +653,9 @@ func committedFixture(t *testing.T) (string, string) {
 }
 
 // copyTree copies the regular files and directories under source to the
-// new path destination, keeping modes and modification times so git's
-// index still matches the copied files.
+// new path destination. It keeps permission bits, which git records; git
+// rehashes the copies on its next status because their inodes and change
+// times differ from the index anyway.
 func copyTree(source, destination string) error {
 	return filepath.WalkDir(
 		source,
@@ -663,15 +680,7 @@ func copyTree(source, destination string) error {
 				if err != nil {
 					return err
 				}
-				if err := os.WriteFile(target, contents, information.Mode().Perm());
-					err != nil {
-					return err
-				}
-				return os.Chtimes(
-					target,
-					information.ModTime(),
-					information.ModTime(),
-				)
+				return os.WriteFile(target, contents, information.Mode().Perm())
 			default:
 				return fmt.Errorf(
 					"copy fixture: %s is not a regular file or directory",
@@ -684,7 +693,9 @@ func copyTree(source, destination string) error {
 
 // prepareFixture commits a copy of the source checkout's tracked and
 // unignored files into a fresh repository that outlives the test that
-// built it; TestMain removes it.
+// built it. TestMain removes it after the tests return; a panic or a
+// go test timeout ends the process first and leaves the
+// glippy-release-fixture-* directory behind in the temporary directory.
 func prepareFixture(t *testing.T) {
 	t.Helper()
 
