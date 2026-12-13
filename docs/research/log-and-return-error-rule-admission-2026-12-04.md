@@ -337,3 +337,7 @@ that a function literal writes or whose address is taken anywhere in
 the file drops every report at that position, even when the write
 cannot run after the return, such as `err = nil` in a literal that is
 only called before the log.
+
+A read-only run over 248 Golib modules and nine private application
+modules on `d458bac0` reports no `log-and-return-error` finding, as on
+main.
