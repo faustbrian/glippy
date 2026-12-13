@@ -65,6 +65,7 @@ func (missingEnumSwitchCaseRule) Metadata() Metadata {
 		KnownLimitations: []string{
 			"Only constant identifiers and package-qualified constants in case clauses count; literals and calls do not, as upstream.",
 			"An //exhaustive:ignore on a type or constant declared in another package counts only as the doc comment of a top-level declaration in a file the build compiles; a trailing, detached or block comment does not, as upstream.",
+			"An enum whose package the analyzed package reaches only through another package's export data takes its members from that package's compiled const declarations, so the same members count whichever packages are selected; there, a member whose value needs a variable, a function, a composite type or unsafe is left out unless that export data carries it.",
 			"Members declared on one line list by value, then name, rather than by column as upstream, so the order is the same whether the enum's package was type-checked from source or read from export data.",
 			"Unexported members are required only for enums declared in the switch's own package.",
 			"The three modes apply to this rule only; missing-enum-map-key has no explicit-exhaustive-map or package-scope-only option.",

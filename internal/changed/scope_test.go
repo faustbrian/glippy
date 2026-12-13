@@ -3,12 +3,12 @@ package changed
 import (
 	"context"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
 
+	"github.com/faustbrian/glippy/internal/gittest"
 	"github.com/faustbrian/glippy/internal/rules"
 	"github.com/faustbrian/glippy/internal/source"
 )
@@ -32,17 +32,17 @@ func TestResolveTracksWorkingTreeLinesRenamesAndUntrackedFiles(t *testing.T) {
 		filepath.Join(root, "old_modified.go"),
 		"package sample\n\nconst (\n\tfirst = 1\n\tsecond = 2\n\tthird = 3\n\tmodified = true\n)\n",
 	)
-	runFixtureGit(t, root, "add", "source.go", "old_name.go", "old_modified.go")
-	runFixtureGit(t, root, "commit", "-m", "baseline")
-	baseline := strings.TrimSpace(runFixtureGit(t, root, "rev-parse", "HEAD"))
+	gittest.Run(t, root, "add", "source.go", "old_name.go", "old_modified.go")
+	gittest.Run(t, root, "commit", "-m", "baseline")
+	baseline := strings.TrimSpace(gittest.Run(t, root, "rev-parse", "HEAD"))
 
 	writeChangedFixture(
 		t,
 		filepath.Join(root, "source.go"),
 		"package sample\n\nfunc run() {\n\tprintln(\"new\")\n\tprintln(\"stable\")\n}\n",
 	)
-	runFixtureGit(t, root, "mv", "old_name.go", "new_name.go")
-	runFixtureGit(t, root, "mv", "old_modified.go", "new_modified.go")
+	gittest.Run(t, root, "mv", "old_name.go", "new_name.go")
+	gittest.Run(t, root, "mv", "old_modified.go", "new_modified.go")
 	writeChangedFixture(
 		t,
 		filepath.Join(root, "new_modified.go"),
@@ -104,8 +104,8 @@ func TestFilterDiagnosticsSeparatesPreexistingFindingsAndOwnsCompleteFixes(t *te
 	baseline := "package sample\n\nfunc run() {\n\tprintln(\"old\")\n\tprintln(\"stable\")\n}\n"
 	current := "package sample\n\nfunc run() {\n\tprintln(\"new\")\n\tprintln(\"stable\")\n}\n"
 	writeChangedFixture(t, path, baseline)
-	runFixtureGit(t, root, "add", "source.go")
-	runFixtureGit(t, root, "commit", "-m", "baseline")
+	gittest.Run(t, root, "add", "source.go")
+	gittest.Run(t, root, "commit", "-m", "baseline")
 	writeChangedFixture(t, path, current)
 
 	scope, err := Resolve(context.Background(), root, "HEAD")
@@ -167,8 +167,8 @@ func TestFilterDiagnosticsRejectsSourceChangedAfterScopeResolution(t *testing.T)
 	path := filepath.Join(root, "source.go")
 	baseline := "package sample\n\nconst value = 1\n"
 	writeChangedFixture(t, path, baseline)
-	runFixtureGit(t, root, "add", "source.go")
-	runFixtureGit(t, root, "commit", "-m", "baseline")
+	gittest.Run(t, root, "add", "source.go")
+	gittest.Run(t, root, "commit", "-m", "baseline")
 	writeChangedFixture(t, path, "package sample\n\nconst value = 2\n")
 	scope, err := Resolve(context.Background(), root, "HEAD")
 	if err != nil {
@@ -201,8 +201,8 @@ func TestResolveRejectsUnknownBase(t *testing.T) {
 
 	root := initializeRepository(t)
 	writeChangedFixture(t, filepath.Join(root, "source.go"), "package sample\n")
-	runFixtureGit(t, root, "add", "source.go")
-	runFixtureGit(t, root, "commit", "-m", "baseline")
+	gittest.Run(t, root, "add", "source.go")
+	gittest.Run(t, root, "commit", "-m", "baseline")
 
 	_, err := Resolve(context.Background(), root, "missing-reference")
 	if err == nil || !strings.Contains(err.Error(), "missing-reference") {
@@ -217,8 +217,8 @@ func TestResolveRejectsUnknownBase(t *testing.T) {
 func TestResolveIgnoresInheritedGitRepositoryOverrides(t *testing.T) {
 	root := initializeRepository(t)
 	writeChangedFixture(t, filepath.Join(root, "source.go"), "package sample\n")
-	runFixtureGit(t, root, "add", "source.go")
-	runFixtureGit(t, root, "commit", "-m", "baseline")
+	gittest.Run(t, root, "add", "source.go")
+	gittest.Run(t, root, "commit", "-m", "baseline")
 	t.Setenv("GIT_DIR", filepath.Join(t.TempDir(), "missing.git"))
 	t.Setenv("GIT_WORK_TREE", filepath.Join(t.TempDir(), "wrong-worktree"))
 
@@ -241,14 +241,14 @@ func TestResolveDoesNotExecuteRepositoryCleanFilters(t *testing.T) {
 	root := initializeRepository(t)
 	path := filepath.Join(root, "source.go")
 	writeChangedFixture(t, path, "package sample\n\nconst value = 1\n")
-	runFixtureGit(t, root, "add", "source.go")
-	runFixtureGit(t, root, "commit", "-m", "baseline")
+	gittest.Run(t, root, "add", "source.go")
+	gittest.Run(t, root, "commit", "-m", "baseline")
 	writeChangedFixture(t, filepath.Join(root, ".gitattributes"), "*.go filter=hostile\n")
-	runFixtureGit(t, root, "add", ".gitattributes")
-	runFixtureGit(t, root, "commit", "-m", "attributes")
-	runFixtureGit(t, root, "config", "filter.hostile.clean", "false")
-	runFixtureGit(t, root, "config", "filter.hostile.process", "false")
-	runFixtureGit(t, root, "config", "filter.hostile.required", "true")
+	gittest.Run(t, root, "add", ".gitattributes")
+	gittest.Run(t, root, "commit", "-m", "attributes")
+	gittest.Run(t, root, "config", "filter.hostile.clean", "false")
+	gittest.Run(t, root, "config", "filter.hostile.process", "false")
+	gittest.Run(t, root, "config", "filter.hostile.required", "true")
 	writeChangedFixture(t, path, "package sample\n\nconst value = 2\n")
 
 	scope, err := Resolve(context.Background(), root, "HEAD")
@@ -268,8 +268,8 @@ func TestOwnsTransformationRequiresEveryChangedSourceLine(t *testing.T) {
 	baseline := "package sample\n\nfunc run() {\n\tprintln(\"old\")\n\tprintln(\"stable\")\n}\n"
 	current := "package sample\n\nfunc run() {\n\tprintln(\"new\")\n\tprintln(\"stable\")\n}\n"
 	writeChangedFixture(t, path, baseline)
-	runFixtureGit(t, root, "add", "source.go")
-	runFixtureGit(t, root, "commit", "-m", "baseline")
+	gittest.Run(t, root, "add", "source.go")
+	gittest.Run(t, root, "commit", "-m", "baseline")
 	writeChangedFixture(t, path, current)
 	scope, err := Resolve(context.Background(), root, "HEAD")
 	if err != nil {
@@ -295,25 +295,8 @@ func TestOwnsTransformationRequiresEveryChangedSourceLine(t *testing.T) {
 func initializeRepository(t *testing.T) string {
 	t.Helper()
 	root := t.TempDir()
-	runFixtureGit(t, root, "init", "-b", "main")
-	runFixtureGit(t, root, "config", "user.name", "Glippy Test")
-	runFixtureGit(t, root, "config", "user.email", "glippy@example.invalid")
+	gittest.Run(t, root, "init", "-b", "main")
 	return root
-}
-
-func runFixtureGit(t *testing.T, root string, arguments ...string) string {
-	t.Helper()
-	command := exec.CommandContext(
-		context.Background(),
-		"git",
-		append([]string{"-C", root}, arguments...)...,
-	)
-	command.Env = append(os.Environ(), "GIT_CONFIG_NOSYSTEM=1")
-	output, err := command.CombinedOutput()
-	if err != nil {
-		t.Fatalf("git %s: %v: %s", strings.Join(arguments, " "), err, output)
-	}
-	return string(output)
 }
 
 func writeChangedFixture(t *testing.T, path, content string) {

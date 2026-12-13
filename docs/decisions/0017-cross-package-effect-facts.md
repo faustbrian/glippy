@@ -290,6 +290,20 @@ misses are unknown. The owned-response fact accepts calls that borrow
 the response, and the RoundTrip method of `*http.Transport` is an
 acquisition. The general parameter summary is unchanged.
 
+A range over a slice, array or variadic parameter now records what the loop
+body does with each element, so the active schema becomes 35 and the cache
+component `native-effects-v35`. The element is summarized like a receiver
+over the loop body. The parameter is ended only when it is never
+reassigned, ranged into, address-taken or used to select a method anywhere in
+the function, including its function literals, a ranged slice is not used
+again inside the loop body, every body path ends the element, the body has
+no return or branch statement and the element is never rebound. A body that
+never ends the element borrows it, and any other range, including one over a
+map, channel, integer or function, is ambiguous.
+`http-response-body-not-closed` still judges a body passed into a variadic
+parameter by its element type, because its strict body summary does not
+follow elements and a general borrow is weaker than its allowlist.
+
 On 2026-12-13 the build-variant guard covers the no-return,
 testing-skip, testing-failure, parameter, receiver, owned HTTP response
 and HTTP body facts; the active schema becomes 36 and the cache

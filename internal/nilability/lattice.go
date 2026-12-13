@@ -93,6 +93,9 @@ const (
 	// ArgumentField is a field of an argument's object that a callee may
 	// leave nil, as `x.f = nil` in the callee does.
 	ArgumentField
+	// DeclaredField is a read of a struct field a project contract declares
+	// nilable (DEVELOP-7093).
+	DeclaredField
 	maxOriginKind
 )
 

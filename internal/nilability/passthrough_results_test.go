@@ -135,6 +135,23 @@ func silentInvertedPassthroughChecked() int {
 	}
 	return 0
 }
+type box struct{ ok bool }
+func knownFalseByLoad(c bool) (*int, bool) {
+	v, ok := nilOnTrue()
+	bx := &box{ok: ok}
+	b := bx.ok
+	if c {
+		if b {
+			return new(int), true
+		}
+		if !ok {
+			return new(int), false
+		}
+	} else if b {
+		return new(int), true
+	}
+	return v, b
+}
 func silentGuardedPassthrough() int {
 	if v, ok := passGuarded(); ok {
 		return *v
@@ -169,7 +186,8 @@ func silentGuardedPassthrough() int {
 			t.Errorf("%s: %v, want one finding", name, sinkLabels(sinks))
 		}
 	}
-	// A passthrough whose guard is known false keeps the plain mapping.
+	// A value guarded only by a bool it is not returned beside, b, maps
+	// the returned bool a, known false at the return, as a plain guard.
 	if result := summaryOf(t, solved, pkg, "passKnownFalse").Results[0];
 		result.State != ResultNilWithError ||
 			result.Guards != 1 << 1 ||
@@ -200,6 +218,18 @@ func silentGuardedPassthrough() int {
 			t.Errorf("%s: %v", name, sinkLabels(sinks))
 		}
 	}
+	// A load that forwards to ok, known false only on a merge whose other
+	// edge is dead, keeps v's guard on ok inverted: the mapping stays
+	// sound where the returned bool is known false.
+	if result := summaryOf(t, solved, pkg, "knownFalseByLoad").Results[0];
+		result.State != ResultNilWithError ||
+			result.Guards != 1 << 1 ||
+			result.Inverted != 1 << 1 {
+		t.Errorf(
+			"knownFalseByLoad result 0 = %+v, want nil-with-error on g2 inverted",
+			result,
+		)
+	}
 	// A cycle whose function returns nil beside true is nil exactly where
 	// ok is true, which the passthrough now keeps as an inverted guard
 	// (DEVELOP-7318), so a caller checking ok is still reported.
@@ -217,5 +247,675 @@ func silentGuardedPassthrough() int {
 	}
 	if sinks := Analyze(pkg.Func("reportedMutualChecked"), solved).Sinks(); len(sinks) != 1 {
 		t.Errorf("reportedMutualChecked: %v, want one finding", sinkLabels(sinks))
+	}
+}
+
+// TestPassthroughKeepsShapeEntryPolarity covers the fields of a callee's
+// result returned directly: an entry nil only where ok is true keeps that
+// inverted guard, and one nil only where ok is false keeps its plain guard
+// (DEVELOP-7416).
+func TestPassthroughKeepsShapeEntryPolarity(t *testing.T) {
+	solved, pkg := solveTest(
+		t,
+		`
+var dummy bool
+type S struct{ F *int }
+func fieldNilOnTrue() (*S, bool) {
+	if dummy {
+		return &S{}, true
+	}
+	return &S{F: new(int)}, false
+}
+func fieldNilOnFalse() (*S, bool) {
+	if dummy {
+		return &S{F: new(int)}, true
+	}
+	return &S{}, false
+}
+func passFieldNilOnTrue() (*S, bool) { return fieldNilOnTrue() }
+func passFieldNilOnFalse() (*S, bool) { return fieldNilOnFalse() }
+func reportedDirect() int {
+	if s, ok := fieldNilOnTrue(); ok {
+		return *s.F
+	}
+	return 0
+}
+func reportedThroughPassthrough() int {
+	if s, ok := passFieldNilOnTrue(); ok {
+		return *s.F
+	}
+	return 0
+}
+func silentThroughPassthroughChecked() int {
+	if s, ok := passFieldNilOnTrue(); !ok {
+		return *s.F
+	}
+	return 0
+}
+func silentPlainThroughPassthrough() int {
+	if s, ok := passFieldNilOnFalse(); ok {
+		return *s.F
+	}
+	return 0
+}
+func reportedPlainThroughPassthroughUnchecked() int {
+	s, _ := passFieldNilOnFalse()
+	return *s.F
+}
+func fieldBesideOk() (*int, bool) {
+	s, ok := fieldNilOnTrue()
+	return s.F, ok
+}
+type failed struct{}
+func (failed) Error() string { return "" }
+var errFailed error = failed{}
+func fieldNilOnTrueOrError() (*S, bool, error) {
+	if dummy {
+		return &S{}, true, nil
+	}
+	if !dummy {
+		return &S{}, true, errFailed
+	}
+	return &S{F: new(int)}, false, nil
+}
+var lastErr error
+func errorNotReturned() (*int, bool) {
+	s, ok, err := fieldNilOnTrueOrError()
+	f := s.F
+	lastErr = err
+	return f, ok
+}
+func fieldMutualA(n int) (*S, bool) {
+	if n == 0 {
+		return &S{}, true
+	}
+	return fieldMutualB(n - 1)
+}
+func fieldMutualB(n int) (*S, bool) { return fieldMutualA(n) }
+func reportedFieldMutualChecked() int {
+	if s, ok := fieldMutualB(1); ok {
+		return *s.F
+	}
+	return 0
+}
+`,
+		Config{},
+	)
+	field := FieldPath{Len: 1}
+	for _, check := range
+		[]struct {
+			name string
+			inverted uint64
+		}{
+			{name: "passFieldNilOnTrue", inverted: 1 << 1},
+			{name: "passFieldNilOnFalse", inverted: 0},
+		} {
+		summary := summaryOf(t, solved, pkg, check.name)
+		if len(summary.Shapes) == 0 {
+			t.Errorf("%s: no shape, want an entry for F", check.name)
+			continue
+		}
+		entry, found := summary.Shapes[0].entry(field)
+		if !found ||
+			entry.State != ResultNilWithError ||
+			entry.Guards != 1 << 1 ||
+			entry.Inverted != check.inverted {
+			t.Errorf(
+				"%s field F = %+v (found %v), want nil-with-error on g2 inverted %b",
+				check.name,
+				entry,
+				found,
+				check.inverted,
+			)
+		}
+	}
+	// A shape entry returned beside the ok it is inverted on becomes a
+	// top-level result inverted on it.
+	if result := summaryOf(t, solved, pkg, "fieldBesideOk").Results[0];
+		result.State != ResultNilWithError ||
+			result.Guards != 1 << 1 ||
+			result.Inverted != 1 << 1 {
+		t.Errorf("fieldBesideOk result 0 = %+v, want nil-with-error on g2 inverted", result)
+	}
+	// A value also guarded by an error it is not returned beside cannot
+	// keep its guards, so it is may-nil.
+	if summary := summaryOf(t, solved, pkg, "fieldNilOnTrueOrError"); len(summary.Shapes) == 0 {
+		t.Errorf("fieldNilOnTrueOrError: no shape, want an entry for F")
+	} else if entry, found := summary.Shapes[0].entry(field);
+		!found ||
+			entry.State != ResultNilWithError ||
+			entry.Guards != 1 << 1 | 1 << 2 ||
+			entry.Inverted != 1 << 1 {
+		t.Errorf(
+			"fieldNilOnTrueOrError field F = %+v (found %v), want nil-with-error on g2 inverted and g3",
+			entry,
+			found,
+		)
+	}
+	if state := summaryOf(t, solved, pkg, "errorNotReturned").Results[0].State;
+		state != ResultMayNil {
+		t.Errorf(
+			"errorNotReturned result 0 = %+v, want may-nil",
+			summaryOf(t, solved, pkg, "errorNotReturned").Results[0],
+		)
+	}
+	// A cycle that returns a struct with a nil field beside true settles
+	// with the field nil exactly where ok is true.
+	for _, name := range []string{"fieldMutualA", "fieldMutualB"} {
+		summary := summaryOf(t, solved, pkg, name)
+		var entry Result
+		found := len(summary.Shapes) != 0
+		if found {
+			entry, found = summary.Shapes[0].entry(field)
+		}
+		if !found ||
+			entry.State != ResultNilWithError ||
+			entry.Guards != 1 << 1 ||
+			entry.Inverted != 1 << 1 {
+			t.Errorf(
+				"%s field F = %+v (found %v), want nil-with-error on g2 inverted",
+				name,
+				entry,
+				found,
+			)
+		}
+	}
+	for _, name := range
+		[]string{
+			"reportedDirect",
+			"reportedThroughPassthrough",
+			"reportedPlainThroughPassthroughUnchecked",
+			"reportedFieldMutualChecked",
+		} {
+		if sinks := Analyze(pkg.Func(name), solved).Sinks(); len(sinks) != 1 {
+			t.Errorf("%s: %v, want one finding", name, sinkLabels(sinks))
+		}
+	}
+	for _, name := range
+		[]string{"silentThroughPassthroughChecked", "silentPlainThroughPassthrough"} {
+		if sinks := Analyze(pkg.Func(name), solved).Sinks(); len(sinks) != 0 {
+			t.Errorf("%s: %v, want none", name, sinkLabels(sinks))
+		}
+	}
+}
+
+func TestPassthroughKeepsShapeEntryMayNil(t *testing.T) {
+	solved, pkg := solveTest(
+		t,
+		`
+var dummy, other bool
+type S struct{ F *int }
+func fieldNilOnBoth() (*S, bool) {
+	if dummy {
+		return &S{}, true
+	}
+	if other {
+		return &S{}, false
+	}
+	return &S{F: new(int)}, true
+}
+func fieldNilOnTrue() (*S, bool) {
+	if dummy {
+		return &S{}, true
+	}
+	return &S{F: new(int)}, false
+}
+func fieldNilOnFalse() (*S, bool) {
+	if dummy {
+		return &S{F: new(int)}, true
+	}
+	return &S{}, false
+}
+func passFieldNilOnBoth() (*S, bool) { return fieldNilOnBoth() }
+func passFieldNilOnTrue() (*S, bool) { return fieldNilOnTrue() }
+func passFieldNilOnFalse() (*S, bool) { return fieldNilOnFalse() }
+func reportedDirect() int {
+	if s, ok := fieldNilOnBoth(); ok {
+		return *s.F
+	}
+	return 0
+}
+func reportedThroughPassthrough() int {
+	if s, ok := passFieldNilOnBoth(); ok {
+		return *s.F
+	}
+	return 0
+}
+func reportedThroughPassthroughChecked() int {
+	if s, ok := passFieldNilOnBoth(); !ok {
+		return *s.F
+	}
+	return 0
+}
+func fieldMutualA(n int) (*S, bool) {
+	if n == 0 {
+		return fieldNilOnBoth()
+	}
+	return fieldMutualB(n - 1)
+}
+func fieldMutualB(n int) (*S, bool) { return fieldMutualA(n) }
+func nilOrParam(y *int, i int) (*int, bool) {
+	switch i {
+	case 1:
+		return nil, false
+	case 2:
+		return y, true
+	}
+	return nilOrParam(y, i - 1)
+}
+func silentParamPassthrough(i int) int {
+	if v, ok := nilOrParam(&i, i); ok {
+		return *v
+	}
+	return 0
+}
+func h() (*int, bool) { return nilOrParam(nil, 1) }
+func reportedH() int {
+	if v, ok := h(); ok {
+		return *v
+	}
+	return 0
+}
+func innerGuarded() (*int, bool) {
+	if dummy {
+		return nil, false
+	}
+	return new(int), true
+}
+func refinedPassthrough() (*int, bool) {
+	v, ok := innerGuarded()
+	if v == nil {
+		return v, ok
+	}
+	return v, ok
+}
+func silentRefined() int {
+	if v, ok := refinedPassthrough(); ok {
+		return *v
+	}
+	return 0
+}
+func id2(a, b *int) (*int, bool) {
+	if dummy {
+		return a, true
+	}
+	return b, true
+}
+func w(p *int) (*int, bool) { return id2(p, nil) }
+func reportedW(i int) int {
+	if v, ok := w(&i); ok {
+		return *v
+	}
+	return 0
+}
+func inner2(a, b *int, i int) (*int, bool) {
+	switch i {
+	case 1:
+		return nil, false
+	case 2:
+		return a, true
+	}
+	return b, true
+}
+var m map[string]*int
+func wrap(p *int, k string) (*int, bool) {
+	x := m[k]
+	if x == nil {
+		return nil, false
+	}
+	return inner2(x, p, 0)
+}
+func silentWrap(i int, k string) int {
+	if v, ok := wrap(&i, k); ok {
+		return *v
+	}
+	return 0
+}
+func reportedFieldMutual() int {
+	if s, ok := fieldMutualB(1); ok {
+		return *s.F
+	}
+	return 0
+}
+`,
+		Config{},
+	)
+	field := FieldPath{Len: 1}
+	entryOf := func(name string) (Result, bool) {
+		summary := summaryOf(t, solved, pkg, name)
+		if len(summary.Shapes) == 0 {
+			return Result{}, false
+		}
+		return summary.Shapes[0].entry(field)
+	}
+	// A field nil whether ok is true or false stays may-nil through a
+	// passthrough and a cycle of them.
+	for _, name := range
+		[]string{"fieldNilOnBoth", "passFieldNilOnBoth", "fieldMutualA", "fieldMutualB"} {
+		if entry, found := entryOf(name); !found || entry.State != ResultMayNil {
+			t.Errorf("%s field F = %+v (found %v), want may-nil", name, entry, found)
+		}
+	}
+	// The guarded polarities stay as they are.
+	for _, check := range
+		[]struct {
+			name string
+			inverted uint64
+		}{
+			{name: "passFieldNilOnTrue", inverted: 1 << 1},
+			{name: "passFieldNilOnFalse", inverted: 0},
+		} {
+		if entry, found := entryOf(check.name);
+			!found ||
+				entry.State != ResultNilWithError ||
+				entry.Guards != 1 << 1 ||
+				entry.Inverted != check.inverted {
+			t.Errorf(
+				"%s field F = %+v (found %v), want nil-with-error on g2 inverted %b",
+				check.name,
+				entry,
+				found,
+				check.inverted,
+			)
+		}
+	}
+	// A guarded result that a parameter may also make nil is may-nil at
+	// its own recursive passthrough only through that parameter, so it
+	// keeps its guard and the parameter rather than becoming may-nil.
+	if result := summaryOf(t, solved, pkg, "nilOrParam").Results[0];
+		result.State != ResultNilWithError ||
+			result.Guards != 1 << 1 ||
+			result.Inverted != 0 ||
+			result.Params != 1 << 1 {
+		t.Errorf("nilOrParam result 0 = %+v, want nil-with-error on g2 from y", result)
+	}
+	// A check of the passed-through value refines it at the return without
+	// changing what the callee returns, so the guard stays.
+	if result := summaryOf(t, solved, pkg, "refinedPassthrough").Results[0];
+		result.State != ResultNilWithError ||
+			result.Guards != 1 << 1 ||
+			result.Inverted != 0 {
+		t.Errorf("refinedPassthrough result 0 = %+v, want nil-with-error on g2", result)
+	}
+	// An argument checked non-nil before the call is no nil source, so the
+	// passthrough keeps its guard and the parameter beside it.
+	if result := summaryOf(t, solved, pkg, "wrap").Results[0];
+		result.State != ResultNilWithError ||
+			result.Guards != 1 << 1 ||
+			result.Inverted != 0 ||
+			result.Params != 1 << 1 {
+		t.Errorf("wrap result 0 = %+v, want nil-with-error on g2 from p", result)
+	}
+	for _, name := range []string{"silentParamPassthrough", "silentRefined", "silentWrap"} {
+		if sinks := Analyze(pkg.Func(name), solved).Sinks(); len(sinks) != 0 {
+			t.Errorf("%s: %v, want none", name, sinkLabels(sinks))
+		}
+	}
+	// A nil argument is a nil source of its own beside a parameter, and
+	// one passed for a guarded result's parameter makes it nil beside
+	// true, so both passthroughs are may-nil.
+	for _, name := range []string{"w", "h"} {
+		if result := summaryOf(t, solved, pkg, name).Results[0];
+			result.State != ResultMayNil {
+			t.Errorf("%s result 0 = %+v, want may-nil", name, result)
+		}
+	}
+	for _, name := range
+		[]string{
+			"reportedDirect",
+			"reportedThroughPassthrough",
+			"reportedThroughPassthroughChecked",
+			"reportedFieldMutual",
+			"reportedH",
+			"reportedW",
+		} {
+		if sinks := Analyze(pkg.Func(name), solved).Sinks(); len(sinks) != 1 {
+			t.Errorf("%s: %v, want one finding", name, sinkLabels(sinks))
+		}
+	}
+}
+
+// TestPassthroughKeepsRefinedInvertedGuard covers a check of a passed-through
+// value before the return: the callee's inverted guard stays, read from
+// the value's definition rather than its refined state (DEVELOP-7444).
+func TestPassthroughKeepsRefinedInvertedGuard(t *testing.T) {
+	solved, pkg := solveTest(
+		t,
+		`
+var dummy bool
+type S struct{ F *int }
+func inner() (*int, bool) {
+	if dummy {
+		return nil, true
+	}
+	return new(int), false
+}
+func p() (*int, bool) {
+	v, ok := inner()
+	if v == nil {
+		return v, ok
+	}
+	return v, ok
+}
+func silentP() int {
+	if v, ok := p(); !ok {
+		return *v
+	}
+	return 0
+}
+func reportedP() int {
+	if v, ok := p(); ok {
+		return *v
+	}
+	return 0
+}
+func fieldNilOnTrue() (*S, bool) {
+	if dummy {
+		return &S{}, true
+	}
+	return &S{F: new(int)}, false
+}
+func q() (*S, bool) {
+	s, ok := fieldNilOnTrue()
+	if s.F == nil {
+		return s, ok
+	}
+	return s, ok
+}
+func silentQ() int {
+	if s, ok := q(); !ok {
+		return *s.F
+	}
+	return 0
+}
+func reportedQ() int {
+	if s, ok := q(); ok {
+		return *s.F
+	}
+	return 0
+}
+`,
+		Config{},
+	)
+	if result := summaryOf(t, solved, pkg, "p").Results[0];
+		result.State != ResultNilWithError ||
+			result.Guards != 1 << 1 ||
+			result.Inverted != 1 << 1 {
+		t.Errorf("p result 0 = %+v, want nil-with-error on g2 inverted", result)
+	}
+	summary := summaryOf(t, solved, pkg, "q")
+	var entry Result
+	found := len(summary.Shapes) != 0
+	if found {
+		entry, found = summary.Shapes[0].entry(FieldPath{Len: 1})
+	}
+	if !found ||
+		entry.State != ResultNilWithError ||
+		entry.Guards != 1 << 1 ||
+		entry.Inverted != 1 << 1 {
+		t.Errorf(
+			"q field F = %+v (found %v), want nil-with-error on g2 inverted",
+			entry,
+			found,
+		)
+	}
+	for _, name := range []string{"silentP", "silentQ"} {
+		if sinks := Analyze(pkg.Func(name), solved).Sinks(); len(sinks) != 0 {
+			t.Errorf("%s: %v, want none", name, sinkLabels(sinks))
+		}
+	}
+	for _, name := range []string{"reportedP", "reportedQ"} {
+		if sinks := Analyze(pkg.Func(name), solved).Sinks(); len(sinks) != 1 {
+			t.Errorf("%s: %v, want one finding", name, sinkLabels(sinks))
+		}
+	}
+}
+
+// TestPassthroughDefinitionBounds covers where a passthrough's definition
+// does not decide alone: an element written after the call holds what was
+// written, and a guard the return's facts passed no longer applies
+// (DEVELOP-7444).
+func TestPassthroughDefinitionBounds(t *testing.T) {
+	solved, pkg := solveTest(
+		t,
+		`
+var dummy, other bool
+type failed struct{}
+func (failed) Error() string { return "" }
+var errFailed error = failed{}
+func elementNilOnTrue() ([]*int, bool) {
+	s := make([]*int, 1)
+	if dummy {
+		s[0] = nil
+		return s, true
+	}
+	s[0] = new(int)
+	return s, false
+}
+func passElementNilOnTrue() ([]*int, bool) { return elementNilOnTrue() }
+func elementWritten() ([]*int, bool) {
+	s, ok := elementNilOnTrue()
+	s[0] = nil
+	return s, ok
+}
+func reportedElementWritten() int {
+	if s, ok := elementWritten(); !ok {
+		return *s[0]
+	}
+	return 0
+}
+func elementNilOnBoth() ([]*int, bool) {
+	s := make([]*int, 1)
+	s[0] = nil
+	if dummy {
+		return s, true
+	}
+	return s, false
+}
+var calls int
+func unrelated() { calls++ }
+func elementNilOnBothAcrossCall() ([]*int, bool) {
+	s, ok := elementNilOnBoth()
+	unrelated()
+	return s, ok
+}
+func reportedElementAcrossCall() int {
+	if s, ok := elementNilOnBothAcrossCall(); ok {
+		return *s[0]
+	}
+	return 0
+}
+func nilOnTrueOrError() (*int, error, bool) {
+	if dummy {
+		return nil, nil, true
+	}
+	if other {
+		return nil, errFailed, false
+	}
+	return new(int), nil, false
+}
+func errorPassed() (*int, bool) {
+	v, err, ok := nilOnTrueOrError()
+	if err != nil {
+		return new(int), false
+	}
+	return v, ok
+}
+func silentErrorPassed() int {
+	if v, ok := errorPassed(); !ok {
+		return *v
+	}
+	return 0
+}
+func reportedErrorPassed() int {
+	if v, ok := errorPassed(); ok {
+		return *v
+	}
+	return 0
+}
+`,
+		Config{},
+	)
+	elementOf := func(name string) (Result, bool) {
+		summary := summaryOf(t, solved, pkg, name)
+		if len(summary.Shapes) == 0 {
+			return Result{}, false
+		}
+		return summary.Shapes[0].entry(elementPath)
+	}
+	// The callee's elements are nil only where ok is true, and a plain
+	// passthrough keeps that.
+	for _, name := range []string{"elementNilOnTrue", "passElementNilOnTrue"} {
+		if entry, found := elementOf(name);
+			!found ||
+				entry.State != ResultNilWithError ||
+				entry.Guards != 1 << 1 ||
+				entry.Inverted != 1 << 1 {
+			t.Errorf(
+				"%s elements = %+v (found %v), want nil-with-error on g2 inverted",
+				name,
+				entry,
+				found,
+			)
+		}
+	}
+	// A nil written over an element after the call is nil whatever ok is.
+	if entry, found := elementOf("elementWritten"); found && entry.Inverted != 0 {
+		t.Errorf("elementWritten elements = %+v, want no inverted guard", entry)
+	}
+	// An unrelated call after the call does not hide that the callee's
+	// elements may be nil whatever ok is.
+	for _, name := range []string{"elementNilOnBoth", "elementNilOnBothAcrossCall"} {
+		if entry, found := elementOf(name); !found || entry.State != ResultMayNil {
+			t.Errorf("%s elements = %+v (found %v), want may-nil", name, entry, found)
+		}
+	}
+	// The error guard has passed at the return, so only ok's remains.
+	for _, name := range []string{"errorPassed"} {
+		if result := summaryOf(t, solved, pkg, name).Results[0];
+			result.State != ResultNilWithError ||
+				result.Guards != 1 << 1 ||
+				result.Inverted != 1 << 1 {
+			t.Errorf(
+				"%s result 0 = %+v, want nil-with-error on g2 inverted",
+				name,
+				result,
+			)
+		}
+	}
+	for _, name := range []string{"silentErrorPassed"} {
+		if sinks := Analyze(pkg.Func(name), solved).Sinks(); len(sinks) != 0 {
+			t.Errorf("%s: %v, want none", name, sinkLabels(sinks))
+		}
+	}
+	for _, name := range
+		[]string{
+			"reportedElementWritten",
+			"reportedElementAcrossCall",
+			"reportedErrorPassed",
+		} {
+		if sinks := Analyze(pkg.Func(name), solved).Sinks(); len(sinks) != 1 {
+			t.Errorf("%s: %v, want one finding", name, sinkLabels(sinks))
+		}
 	}
 }

@@ -38,6 +38,10 @@ type parameterEffectAnalysis struct {
 	ordered []*parameterEffectDefinition
 	effects *nativeEffectFacts
 	noReturns *noReturnAnalysis
+	// rebound holds every variable that some selected function body,
+	// including its function literals, assigns, ranges into or takes the
+	// address of.
+	rebound map[types.Object]bool
 }
 
 func newParameterEffectAnalysis(
@@ -52,6 +56,7 @@ func newParameterEffectAnalysis(
 		ordered: make([]*parameterEffectDefinition, 0),
 		effects: effects,
 		noReturns: noReturns,
+		rebound: make(map[types.Object]bool),
 	}
 	variants := buildVariantUses(packages_)
 	for _, pkg := range packages_ {
@@ -87,12 +92,52 @@ func newParameterEffectAnalysis(
 					summaries: make(map[int]rules.ParameterEffectSummary),
 					started: make(map[int]bool),
 				}
+				markReboundVariables(pkg.TypesInfo, function.Body, analysis.rebound)
 				analysis.definitions[object] = definition
 				analysis.ordered = append(analysis.ordered, definition)
 			}
 		}
 	}
 	return analysis
+}
+
+// markReboundVariables records each variable that body assigns, ranges into
+// or takes the address of, explicitly or through a method selection, along
+// with newly declared ones. Increments are left out because they apply only
+// to numbers, never to a ranged slice or array.
+func markReboundVariables(info *types.Info, body *ast.BlockStmt, rebound map[types.Object]bool) {
+	mark := func(expressions ...ast.Expr) {
+		for _, expression := range expressions {
+			if identifier, ok := ast.Unparen(expression).(*ast.Ident); ok {
+				rebound[info.ObjectOf(identifier)] = true
+			}
+		}
+	}
+	ast.Inspect(
+		body,
+		func(node ast.Node) bool {
+			switch node := node.(type) {
+			case *ast.AssignStmt:
+				// A short declaration may redeclare a parameter, so its
+				// targets count too; marking a new variable is harmless.
+				mark(node.Lhs...)
+			case *ast.RangeStmt:
+				mark(node.Key, node.Value)
+			case *ast.UnaryExpr:
+				if node.Op == token.AND {
+					mark(node.X)
+				}
+			case *ast.SelectorExpr:
+				// A pointer-receiver method takes the address implicitly,
+				// so any method selection counts as a possible rebind.
+				if selection := info.Selections[node];
+					selection != nil && selection.Kind() == types.MethodVal {
+					mark(node.X)
+				}
+			}
+			return true
+		},
+	)
 }
 
 func conventionalCloseMethod(function *types.Func, signature *types.Signature) bool {
@@ -255,15 +300,7 @@ func (a *parameterEffectAnalysis) graphFor(definition *parameterEffectDefinition
 	if definition == nil || definition.body == nil || definition.info == nil {
 		return nil
 	}
-	if a.noReturns != nil {
-		return a.noReturns.graphFor(definition.function, definition.body, definition.info)
-	}
-	return cfg.New(
-		definition.body,
-		func(*ast.CallExpr) bool {
-			return true
-		},
-	)
+	return a.noReturns.graphFor(definition.function, definition.body, definition.info)
 }
 
 type parameterEffectWork struct {
@@ -299,12 +336,19 @@ func (a *parameterEffectAnalysis) summarizeParameter(
 		seen[current] = true
 		pathTerminated := false
 		for _, node := range current.block.Nodes[current.offset:] {
-			effect, guaranteed, partial, ambiguous := a.parameterNodeEffect(
-				info,
-				node,
-				parameter,
-				receiver,
-			)
+			var effect, guaranteed, partial rules.ParameterEffectKind
+			var ambiguous bool
+			if loop := rangeOperandLoop(current.block, node);
+				loop != nil && directEffectObject(info, loop.X) == parameter {
+				effect, guaranteed, ambiguous = a.rangeElementEffect(info, loop)
+			} else {
+				effect, guaranteed, partial, ambiguous = a.parameterNodeEffect(
+					info,
+					node,
+					parameter,
+					receiver,
+				)
+			}
 			kinds |= partial
 			if ambiguous {
 				known = false
@@ -348,6 +392,96 @@ func (a *parameterEffectAnalysis) summarizeParameter(
 			return guaranteedKinds
 		}(),
 	}
+}
+
+// rangeOperandLoop returns the range statement whose operand is node.
+// go/cfg adds only the operand, key and value of a range statement to the
+// block before the loop, so the statement is found through that block's
+// range-loop successor.
+func rangeOperandLoop(block *cfg.Block, node ast.Node) *ast.RangeStmt {
+	if len(block.Succs) != 1 || block.Succs[0].Kind != cfg.KindRangeLoop {
+		return nil
+	}
+	if loop, _ := block.Succs[0].Stmt.(*ast.RangeStmt); loop != nil && loop.X == node {
+		return loop
+	}
+	return nil
+}
+
+// rangeElementEffect summarizes a range over a slice or array parameter by
+// what the loop body does with each element. Every element is ended only
+// when the parameter is never rebound, every body path ends the element, the body cannot leave the loop
+// early and the element variable is never rebound; the element is
+// summarized in receiver mode, which makes rebinding, taking its address
+// and unknown method calls on it ambiguous. A body that never touches the
+// element borrows it, and anything else is ambiguous.
+func (a *parameterEffectAnalysis) rangeElementEffect(
+	info *types.Info,
+	loop *ast.RangeStmt,
+) (rules.ParameterEffectKind, rules.ParameterEffectKind, bool) {
+	parameter := directEffectObject(info, loop.X)
+	switch info.TypeOf(loop.X).Underlying().(type) {
+	case *types.Slice:
+		// The body may write to the shared backing array the loop reads.
+		if expressionUsesObjectForEffects(info, loop.Body, parameter) {
+			return 0, 0, true
+		}
+	case *types.Array:
+	default:
+		return 0, 0, true
+	}
+	if a.rebound[parameter] {
+		// The loop may range over another slice than the caller passed.
+		return 0, 0, true
+	}
+	if loop.Value == nil {
+		// Elements reached only through the index stay visible to the
+		// walk of the loop body as index expressions on the parameter.
+		return 0, 0, false
+	}
+	value, _ := loop.Value.(*ast.Ident)
+	if value != nil && value.Name == "_" {
+		return 0, 0, false
+	}
+	if loop.Tok != token.DEFINE {
+		return 0, 0, true
+	}
+	element, _ := info.Defs[value].(*types.Var)
+	summary := a.summarizeParameter(
+		a.noReturns.graphFor(loop, loop.Body, info),
+		info,
+		element,
+		true,
+	)
+	if !summary.Known {
+		return 0, 0, true
+	}
+	if summary.Kinds == 0 {
+		return 0, 0, false
+	}
+	if !summary.Always || loopBodyExits(loop.Body) {
+		return 0, 0, true
+	}
+	return summary.Kinds, summary.GuaranteedKinds, false
+}
+
+// loopBodyExits reports whether a loop body may skip later iterations or
+// the rest of its own iteration through a return or branch statement.
+func loopBodyExits(body *ast.BlockStmt) bool {
+	exits := false
+	ast.Inspect(
+		body,
+		func(node ast.Node) bool {
+			switch node.(type) {
+			case *ast.FuncLit:
+				return false
+			case *ast.ReturnStmt, *ast.BranchStmt:
+				exits = true
+			}
+			return !exits
+		},
+	)
+	return exits
 }
 
 func (a *parameterEffectAnalysis) parameterNodeEffect(
@@ -539,11 +673,6 @@ func (a *parameterEffectAnalysis) parameterNodeEffect(
 					return false
 				}
 			case *ast.SliceExpr:
-				if directEffectObject(info, current.X) == parameter {
-					ambiguous = true
-					return false
-				}
-			case *ast.RangeStmt:
 				if directEffectObject(info, current.X) == parameter {
 					ambiguous = true
 					return false

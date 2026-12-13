@@ -25,6 +25,7 @@ import (
 	"github.com/faustbrian/glippy/internal/changed"
 	"github.com/faustbrian/glippy/internal/config"
 	"github.com/faustbrian/glippy/internal/filesystem"
+	"github.com/faustbrian/glippy/internal/gittest"
 	fixengine "github.com/faustbrian/glippy/internal/fix"
 	glippyreport "github.com/faustbrian/glippy/internal/report"
 	"github.com/faustbrian/glippy/internal/rulecatalog"
@@ -4287,11 +4288,9 @@ func TestFilterChangedPackageResultIsAtomicOnInvalidSource(t *testing.T) {
 		path,
 		"package atomicfilter\n\nfunc target() {}\nfunc run() { target() }\n",
 	)
-	runChangedCLIGit(t, root, "init", "-b", "main")
-	runChangedCLIGit(t, root, "config", "user.name", "Glippy Test")
-	runChangedCLIGit(t, root, "config", "user.email", "glippy@example.invalid")
-	runChangedCLIGit(t, root, "add", "go.mod", "source.go")
-	runChangedCLIGit(t, root, "commit", "-m", "baseline")
+	gittest.Run(t, root, "init", "-b", "main")
+	gittest.Run(t, root, "add", "go.mod", "source.go")
+	gittest.Run(t, root, "commit", "-m", "baseline")
 
 	result, err := analysis.RunPackages(
 		context.Background(),
@@ -4669,11 +4668,9 @@ goos = "linux"
 goarch = "amd64"
 `,
 	)
-	runChangedCLIGit(t, root, "init", "-b", "main")
-	runChangedCLIGit(t, root, "config", "user.name", "Glippy Test")
-	runChangedCLIGit(t, root, "config", "user.email", "glippy@example.invalid")
-	runChangedCLIGit(t, root, "add", "go.mod", ".glippy.toml", "source.go", "baseline.json")
-	runChangedCLIGit(t, root, "commit", "-m", "baseline")
+	gittest.Run(t, root, "init", "-b", "main")
+	gittest.Run(t, root, "add", "go.mod", ".glippy.toml", "source.go", "baseline.json")
+	gittest.Run(t, root, "commit", "-m", "baseline")
 	stdout.Reset()
 	stderr.Reset()
 	exitCode = runLintCheck(
@@ -5550,9 +5547,7 @@ func TestRunLintFixDiffReselectsChangedTypedFixesAgainstAccumulatedOverlay(t *te
 	t.Parallel()
 
 	root := t.TempDir()
-	runChangedCLIGit(t, root, "init", "-b", "main")
-	runChangedCLIGit(t, root, "config", "user.name", "Glippy Test")
-	runChangedCLIGit(t, root, "config", "user.email", "glippy@example.invalid")
+	gittest.Run(t, root, "init", "-b", "main")
 	writeChangedCLIFile(
 		t,
 		filepath.Join(root, "go.mod"),
@@ -5575,8 +5570,8 @@ func TestRunLintFixDiffReselectsChangedTypedFixesAgainstAccumulatedOverlay(t *te
 		secondPath,
 		"package project\n\nfunc run() {\n\tother()\n}\n\nfunc other() {}\n",
 	)
-	runChangedCLIGit(t, root, "add", "go.mod", ".glippy.toml", "a.go", "b.go")
-	runChangedCLIGit(t, root, "commit", "-m", "baseline")
+	gittest.Run(t, root, "add", "go.mod", ".glippy.toml", "a.go", "b.go")
+	gittest.Run(t, root, "commit", "-m", "baseline")
 	firstInput := []byte(
 		"package project\n\nconst Gate = true\n\nfunc retain() {\n\ttarget()\n}\n\nfunc target() {}\n\nfunc primary() {}\n",
 	)

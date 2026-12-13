@@ -175,7 +175,7 @@ assumes-only-if = [{ param = 1, state = "non-nil" }]
 | Field | Contract |
 | --- | --- |
 | `nil-results` | One nil-capable result is `non-nil`, `may-nil`, `unknown`, `from-params`: nil only when one of the listed nil-capable `params` is nil, or `from-all-params`: nil only when every listed parameter is nil, each element of a variadic one counted |
-| `non-nil-beside` | Each entry `{ result = r, error = e, sentinel = "package/path.Name" }` states that nil-capable result `r` is not nil whenever `error` result `e` is the package variable `sentinel`, as for a function that returns its current state beside a rejection error. The sentinel MUST be a package variable whose type is assignable to `error`. Where the function resolves, a sentinel missing from a complete loaded copy of its package fails strict loading, and one whose package has no complete loaded copy stays deferred. The result and error indexes MUST differ, a relation MUST NOT repeat, the field MUST contain at most 64 entries, and it MUST NOT name a result that a `nil-error` relation makes nil beside every non-nil value of the same error. Library models cannot declare it yet. Until a rule reads it, the field is validated and bound into the contract identity but changes no finding |
+| `non-nil-beside` | Each entry `{ result = r, error = e, sentinel = "package/path.Name" }` states that nil-capable result `r` is not nil whenever `errors.Is(e, sentinel)` holds for `error` result `e`, so the function MUST NOT return a nil `r` beside the package variable `sentinel` or any error that wraps it, as for a function that returns its current state beside a rejection error. The sentinel MUST be a package variable whose type is assignable to `error`. Where the function resolves, a sentinel missing from a complete loaded copy of its package fails strict loading, and one whose package has no complete loaded copy stays deferred. The result and error indexes MUST differ, a relation MUST NOT repeat, the field MUST contain at most 64 entries, and it MUST NOT name a result that a `nil-error` relation makes nil beside every non-nil value of the same error. Library models cannot declare it yet. `nil-flow` then reads the result as not nil wherever the error is known to be the sentinel, by `errors.Is(err, sentinel)` or `err == sentinel`, or to be nil or the sentinel, as past `if err != nil && !errors.Is(err, sentinel) { return }` |
 | `requires-non-nil` | Each listed nil-capable parameter must not be nil |
 | `receiver-requires-non-nil` | The method's receiver must not be nil when `true` |
 | `returns-only-if` | The call returns normally only when each listed condition holds |
@@ -270,8 +270,14 @@ strict loading; one whose package is not loaded stays deferred. A declared
 field MUST be able to hold nil, and two declarations that name one field, as
 through a defined type with the same struct, MUST NOT disagree. Field
 declarations contribute to the canonical contract identity only when present.
-Until a rule reads them, field declarations are validated and bound into the
-contract identity but change no finding.
+
+`nil-flow` reads a declared field where nothing in the function says more,
+such as an earlier store in it: a read of a `nilable` field may be nil, and a
+read of a `non-nil` field is not nil. A value that may be nil stored into a
+`non-nil` field is reported with the `nil-annotation-contract` class, and a
+parameter stored there is demanded non-nil of the function's callers. A
+composite literal or `new` that leaves a `non-nil` field unset is not
+reported.
 
 ## Wire Types
 
