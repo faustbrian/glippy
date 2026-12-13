@@ -1307,11 +1307,19 @@ func (r Resolved) Merge(other Resolved) Resolved {
 	merged := Resolved{
 		functions: make(map[string]Function, len(r.functions) + len(other.functions)),
 		objects: make(map[string]*types.Func, len(r.objects) + len(other.objects)),
+		fields: make(map[string]FieldState, len(r.fields) + len(other.fields)),
+		fieldPaths: make(map[string]bool, len(r.fieldPaths) + len(other.fieldPaths)),
 	}
 	for _, source := range []Resolved{other, r} {
 		for identity, function := range source.functions {
 			merged.functions[identity] = function
 			merged.objects[identity] = source.objects[identity]
+		}
+		for symbol, state := range source.fields {
+			merged.fields[symbol] = state
+		}
+		for path := range source.fieldPaths {
+			merged.fieldPaths[path] = true
 		}
 	}
 	return merged
