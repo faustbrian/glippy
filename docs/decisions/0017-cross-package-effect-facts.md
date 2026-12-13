@@ -274,11 +274,13 @@ active schema 33 and the cache component `native-effects-v33`.
 The 2026-12-13 response-helper refinement advances the active schema to
 34 and the cache component to `native-effects-v34`. The parameter
 summary of a `*http.Response` parameter now follows its body:
-`Body.Close` and a helper that ends the body on every path close it,
-reads borrow it, and any other use of the body or the response is
-unknown. The owned-response fact accepts a call whose `*http.Response`
-parameter borrows the body on every path, and the RoundTrip method of
-`*http.Transport` is an acquisition.
+`Body.Close`, a helper that ends the body on every path and a net/http
+request body close or transfer it, the exact `io` reads borrow it, and
+any other use of the body or the response is unknown. A type assertion
+on any parameter and a `var` declaration whose value uses it make that
+parameter's summary unknown. The owned-response fact accepts a call
+whose `*http.Response` parameter borrows the body on every path, and the
+RoundTrip method of `*http.Transport` is an acquisition.
 
 ## Alternatives
 

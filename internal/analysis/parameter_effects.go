@@ -530,6 +530,20 @@ func (a *parameterEffectAnalysis) parameterNodeEffect(
 					guaranteed = effect
 					return false
 				}
+			case *ast.TypeAssertExpr:
+				// The asserted value, such as an io.Closer, is the
+				// parameter under another name.
+				if directEffectObject(info, current.X) == parameter {
+					ambiguous = true
+					return false
+				}
+			case *ast.ValueSpec:
+				for _, value := range current.Values {
+					if expressionUsesObjectForEffects(info, value, parameter) {
+						ambiguous = true
+						return false
+					}
+				}
 			case *ast.IndexExpr:
 				if directEffectObject(info, current.X) == parameter {
 					ambiguous = true

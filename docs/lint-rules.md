@@ -12648,17 +12648,24 @@ None.
   not. A condition proves failure through err != nil, response == nil or response.Body == nil,
   combined with &&, || and !, only while err still holds the acquisition's error on every path to
   it.
-- Returning, sending, storing, or capturing the response transfers ownership. A body argument
-  transfers ownership only when the destination parameter itself has Close() error; passing Body as
-  an io.Reader does not discharge the obligation. A body passed into a variadic parameter is judged
-  by its element type alone, because a summary does not follow the slice's elements.
+- Returning, sending, storing, or capturing the response, or copying it with *response, transfers
+  ownership. A body argument transfers ownership only when the destination parameter itself has
+  Close() error or the body is the request body of the net/http Post function, the Client Post
+  method, NewRequest or NewRequestWithContext; passing Body as another io.Reader does not discharge
+  the obligation. A body passed into a variadic parameter is judged by its element type alone,
+  because a summary does not follow the slice's elements.
 - Passing the response to a statically resolved selected-module function completes the obligation
   when the *http.Response parameter's summary closes or hands on the body on every normally
-  returning path, and leaves it open when the helper only reads the body, fields, Cookies, Location
-  or ProtoAtLeast on every path. Any other destination takes over the response: a helper that closes
-  the body on some paths only, replaces or aliases Body, copies the response or takes its address,
-  calls another method such as Write, or hands the response to a parameter of another type, and also
-  a parameter of another type, a function value or a dynamic call at the caller.
+  returning path, and leaves it open when the helper only reads the body directly or through
+  io.ReadAll, ReadAtLeast, ReadFull, Copy, CopyN or CopyBuffer, fields, Cookies, Location or
+  ProtoAtLeast on every path. A close inside an if condition counts on every path through the
+  condition, even behind && or ||, because the control-flow graph treats the whole condition as one
+  step. Any other destination takes over the response: a helper that closes the body on some paths
+  only, passes the body to any other helper whose summary is unknown, replaces or aliases Body,
+  asserts the type of a value derived from it, binds it in a var declaration, copies the response or
+  takes its address, calls another method such as Write, or hands the response to a parameter of
+  another type, and also a parameter of another type, a function value or a dynamic call at the
+  caller.
 - A statically resolved helper in a selected local-source module that provably borrows Body leaves
   the obligation open; guaranteed closure or transfer must cover every normally returning helper
   path.

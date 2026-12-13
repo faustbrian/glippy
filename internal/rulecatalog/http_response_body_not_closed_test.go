@@ -1013,6 +1013,8 @@ func TestHTTPResponseBodyNotClosedFollowsResponseHelpers(t *testing.T) {
 		`package remote
 
 import (
+	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
@@ -1022,21 +1024,15 @@ import (
 )
 
 var kept *http.Response
-
 func Close(response *http.Response) { response.Body.Close() }
-
 func Drain(response *http.Response) error {
 	defer response.Body.Close()
 	_, err := io.Copy(io.Discard, response.Body)
 	return err
 }
-
 func CloseVia(response *http.Response) { Close(response) }
-
 func CloseBody(body io.ReadCloser) { body.Close() }
-
 func CloseBodyVia(response *http.Response) { CloseBody(response.Body) }
-
 func CloseOnFailure(response *http.Response) error {
 	if response.StatusCode != http.StatusOK {
 		response.Body.Close()
@@ -1044,114 +1040,111 @@ func CloseOnFailure(response *http.Response) error {
 	}
 	return nil
 }
-
 func CloseUnlessNil(response *http.Response) {
 	if response == nil { return }
 	response.Body.Close()
 }
-
 func Read(response *http.Response) ([]byte, error) {
 	defer fmt.Println(response.Status)
 	response.Body.Read(nil)
 	return io.ReadAll(response.Body)
 }
-
 func ReadVia(response *http.Response) { Read(response) }
-
 func Status(response *http.Response) {
 	log.Println(response.StatusCode, response.Cookies(), response.ProtoAtLeast(1, 1))
 }
-
 func Keep(response *http.Response) { kept = response }
-
 func Replace(response *http.Response) {
 	response.Body = io.NopCloser(strings.NewReader(""))
 }
-
 func Write(response *http.Response, writer io.Writer) { response.Write(writer) }
-
 func Address(response *http.Response) { _ = &response }
-
 func Copy(response *http.Response) { copied := *response; _ = copied }
-
 func Alias(response *http.Response) { body := response.Body; _ = body }
-
 func Rebind(response *http.Response, other *http.Response) {
 	response = other
 	response.Body.Close()
 }
-
 func Keeper(body io.ReadCloser) { go body.Close() }
-
 func KeepBody(response *http.Response) { Keeper(response.Body) }
-
 func Limit(response *http.Response) { http.MaxBytesReader(nil, response.Body, 1) }
-
 func Switch(response *http.Response) {
 	switch response {
 	}
 	switch response.Body {
 	}
 }
-
 func Method(response *http.Response) { close := response.Body.Close; _ = close }
-
 func Partial(body io.ReadCloser, now bool) { if now { body.Close() } }
-
 func PartialBody(response *http.Response) { Partial(response.Body, true) }
-
 func Erase(value any) { _ = value }
-
 func EraseVia(response *http.Response) { Erase(response) }
-
 func Dynamic(response *http.Response, use func(*http.Response)) { use(response) }
-
 func Body(response *http.Response, use func(io.ReadCloser)) { use(response.Body) }
-
 func Wrap(response *http.Response) *http.Response {
 	Status(response)
 	return response
 }
-
 type Transport struct{ Base *http.Transport }
-
 func (t Transport) RoundTrip(request *http.Request) (*http.Response, error) {
 	return t.Base.RoundTrip(request)
 }
-
 type Middleware struct{ Next http.RoundTripper }
-
 func (m Middleware) RoundTrip(request *http.Request) (*http.Response, error) {
 	return m.Next.RoundTrip(request)
 }
-
 type Fresh struct{}
-
 func (Fresh) RoundTrip(*http.Request) (*http.Response, error) {
 	return &http.Response{StatusCode: http.StatusOK, Body: http.NoBody}, nil
 }
-
 func Format(response *http.Response) { fmt.Println(response.Body) }
-
 func CloseAll(bodies ...io.ReadCloser) {
 	for _, body := range bodies { body.Close() }
 }
-
 func CloseAllVia(response *http.Response) { CloseAll(response.Body) }
-
 func FetchErased(request *http.Request) (*http.Response, error) {
 	response, err := http.DefaultClient.Do(request)
 	if err != nil { return nil, err }
 	Erase(response)
 	return response, nil
 }
-
 func Fetch(request *http.Request) (*http.Response, error) {
 	response, err := http.DefaultClient.Do(request)
 	if err != nil { return nil, err }
 	Status(response)
 	return response, nil
 }
+func Forward(response *http.Response) { http.Post("u", "t", response.Body) }
+func ForwardClient(response *http.Response, client *http.Client) { client.Post("u", "t", response.Body) }
+func ForwardRequest(response *http.Response) error {
+	request, err := http.NewRequest(http.MethodPost, "u", response.Body)
+	if err != nil { return err }
+	_, err = http.DefaultClient.Do(request)
+	return err
+}
+func ForwardContext(response *http.Response, ctx context.Context) {
+	http.NewRequestWithContext(ctx, http.MethodPost, "u", response.Body)
+}
+func Decode(response *http.Response) { json.NewDecoder(response.Body).Decode(nil) }
+func finish(body io.Reader) { if closer, ok := body.(io.Closer); ok { closer.Close() } }
+func Finish(response *http.Response) { finish(response.Body) }
+func finishVar(body io.ReadCloser) { var closer io.Closer = body; closer.Close() }
+func FinishVar(response *http.Response) { finishVar(response.Body) }
+func CloseAsync(response *http.Response) { go response.Body.Close() }
+func CloseLater(response *http.Response) { func() { response.Body.Close() }() }
+func Send(response *http.Response, sent chan<- *http.Response) { sent <- response }
+func Recurse(response *http.Response, depth int) { if depth > 0 { Recurse(response, depth - 1) } }
+func Ping(response *http.Response, depth int) { if depth > 0 { Pong(response, depth - 1) } }
+func Pong(response *http.Response, depth int) { Ping(response, depth) }
+type Holder struct{ Response *http.Response }
+func (h *Holder) Store(response *http.Response) { h.Response = response }
+func (*Holder) Done(response *http.Response) { response.Body.Close() }
+func (*Holder) Peek(response *http.Response) { _ = response.StatusCode }
+func CloseGeneric[T any](response *http.Response, _ T) { response.Body.Close() }
+func PeekGeneric[T any](response *http.Response, _ T) { _ = response.StatusCode }
+type Box[T any] struct{}
+func (Box[T]) Done(response *http.Response) { response.Body.Close() }
+func (Box[T]) Peek(response *http.Response) { _ = response.StatusCode }
 `,
 	)
 	input := `package sample
@@ -1164,186 +1157,103 @@ import (
 )
 
 func closeLocal(response *http.Response) { defer response.Body.Close() }
-
 func readLocal(response *http.Response) { io.ReadAll(response.Body) }
-
-func closedByHelper() error {
+func dereferenced() (http.Response, error) {
 	response, err := http.Get("https://example.com")
-	if err != nil { return err }
-	remote.Close(response)
-	return nil
-}
-
-func closedByDrain() error {
-	response, err := http.Get("https://example.com")
-	if err != nil { return err }
-	return remote.Drain(response)
-}
-
-func closedByChain() error {
-	response, err := http.Get("https://example.com")
-	if err != nil { return err }
-	remote.CloseVia(response)
-	return nil
-}
-
-func closedByBodyHelper() error {
-	response, err := http.Get("https://example.com")
-	if err != nil { return err }
-	remote.CloseBodyVia(response)
-	return nil
-}
-
-func closedLocally() error {
-	response, err := http.Get("https://example.com")
-	if err != nil { return err }
-	closeLocal(response)
-	return nil
-}
-
-func closedOnFailureOnly() error {
-	response, err := http.Get("https://example.com")
-	if err != nil { return err }
-	return remote.CloseOnFailure(response)
-}
-
-func closedUnlessNil() error {
-	response, err := http.Get("https://example.com")
-	if err != nil { return err }
-	remote.CloseUnlessNil(response)
-	return nil
-}
-
-func readByHelper() error {
-	response, err := http.Get("https://example.com")
-	if err != nil { return err }
-	_, err = remote.Read(response)
-	return err
-}
-
-func readByChain() error {
-	response, err := http.Get("https://example.com")
-	if err != nil { return err }
-	remote.ReadVia(response)
-	return nil
-}
-
-func statusByHelper() error {
-	response, err := http.Get("https://example.com")
-	if err != nil { return err }
-	remote.Status(response)
-	return nil
-}
-
-func readLocally() error {
-	response, err := http.Get("https://example.com")
-	if err != nil { return err }
-	readLocal(response)
-	return nil
-}
-
-func wrapped() error {
-	response, err := http.Get("https://example.com")
-	if err != nil { return err }
-	remote.Wrap(response)
-	return nil
-}
-
-func transport(base *http.Transport, request *http.Request) error {
-	response, err := base.RoundTrip(request)
-	if err != nil { return err }
-	_ = response.StatusCode
-	return nil
-}
-
-func transportWrapper(wrapper remote.Transport, request *http.Request) error {
-	response, err := wrapper.RoundTrip(request)
-	if err != nil { return err }
-	_ = response.StatusCode
-	return nil
-}
-
-func roundTripper(next http.RoundTripper, request *http.Request) error {
-	response, err := next.RoundTrip(request)
-	if err != nil { return err }
-	_ = response.StatusCode
-	return nil
-}
-
-func middleware(wrapper remote.Middleware, request *http.Request) error {
-	response, err := wrapper.RoundTrip(request)
-	if err != nil { return err }
-	_ = response.StatusCode
-	return nil
-}
-
-func fresh(request *http.Request) error {
-	response, err := remote.Fresh{}.RoundTrip(request)
-	if err != nil { return err }
-	_ = response.StatusCode
-	return nil
-}
-
-func closedByVariadic() error {
-	response, err := http.Get("https://example.com")
-	if err != nil { return err }
-	remote.CloseAll(response.Body)
-	return nil
-}
-
-func formatByHelper() error {
-	response, err := http.Get("https://example.com")
-	if err != nil { return err }
-	remote.Format(response)
-	return nil
-}
-
-func fetchedErased(request *http.Request) error {
-	response, err := remote.FetchErased(request)
-	if err != nil { return err }
-	_ = response.StatusCode
-	return nil
-}
-
-func dynamicFetch(fetch func(*http.Request) (*http.Response, error), request *http.Request) error {
-	response, err := fetch(request)
-	if err != nil { return err }
-	_ = response.StatusCode
-	return nil
-}
-
-func fetched(request *http.Request) error {
-	response, err := remote.Fetch(request)
-	if err != nil { return err }
-	_ = response.StatusCode
-	return nil
+	if err != nil { return http.Response{}, err }
+	return *response, nil
 }
 `
-	for index, call := range
-		[]string{
-			"Keep(response)",
-			"Replace(response)",
-			"Write(response, writer)",
-			"Address(response)",
-			"Copy(response)",
-			"Alias(response)",
-			"Rebind(response, nil)",
-			"KeepBody(response)",
-			"PartialBody(response)",
-			"EraseVia(response)",
-			"Dynamic(response, use)",
-			"Body(response, useBody)",
-			"Limit(response)",
-			"Switch(response)",
-			"Method(response)",
-			"CloseAllVia(response)",
-			"Erase(response)",
+	want := make([]string, 0)
+	for index, current := range
+		[]struct {
+			acquisition string
+			statement string
+			reported bool
+		}{
+			{"", "remote.Close(response)", false},
+			{"", "remote.Drain(response)", false},
+			{"", "remote.CloseVia(response)", false},
+			{"", "remote.CloseBodyVia(response)", false},
+			{"", "closeLocal(response)", false},
+			{"", "remote.CloseOnFailure(response)", false},
+			{"", "remote.CloseUnlessNil(response)", false},
+			{"", "remote.Read(response)", true},
+			{"", "remote.ReadVia(response)", true},
+			{"", "remote.Status(response)", true},
+			{"", "readLocal(response)", true},
+			{"", "remote.Wrap(response)", false},
+			{"", "remote.CloseAll(response.Body)", false},
+			{"", "remote.Format(response)", true},
+			{"base.RoundTrip(request)", "_ = response.StatusCode", true},
+			{
+				"remote.Transport{Base: base}.RoundTrip(request)",
+				"_ = response.StatusCode",
+				true,
+			},
+			{"next.RoundTrip(request)", "_ = response.StatusCode", false},
+			{
+				"remote.Middleware{Next: next}.RoundTrip(request)",
+				"_ = response.StatusCode",
+				false,
+			},
+			{"remote.Fresh{}.RoundTrip(request)", "_ = response.StatusCode", false},
+			{"remote.Fetch(request)", "_ = response.StatusCode", true},
+			{"remote.FetchErased(request)", "_ = response.StatusCode", false},
+			{"fetch(request)", "_ = response.StatusCode", false},
+			{"", "remote.Keep(response)", false},
+			{"", "remote.Replace(response)", false},
+			{"", "remote.Write(response, writer)", false},
+			{"", "remote.Address(response)", false},
+			{"", "remote.Copy(response)", false},
+			{"", "remote.Alias(response)", false},
+			{"", "remote.Rebind(response, nil)", false},
+			{"", "remote.KeepBody(response)", false},
+			{"", "remote.PartialBody(response)", false},
+			{"", "remote.EraseVia(response)", false},
+			{"", "remote.Dynamic(response, use)", false},
+			{"", "remote.Body(response, useBody)", false},
+			{"", "remote.Limit(response)", false},
+			{"", "remote.Switch(response)", false},
+			{"", "remote.Method(response)", false},
+			{"", "remote.CloseAllVia(response)", false},
+			{"", "remote.Erase(response)", false},
+			{"", "remote.Forward(response)", false},
+			{"", "remote.ForwardClient(response, nil)", false},
+			{"", "remote.ForwardRequest(response)", false},
+			{"", "remote.ForwardContext(response, nil)", false},
+			{"", "remote.Decode(response)", false},
+			{"", "remote.Finish(response)", false},
+			{"", "remote.FinishVar(response)", false},
+			{"", "remote.CloseAsync(response)", false},
+			{"", "remote.CloseLater(response)", false},
+			{"", "remote.Send(response, nil)", false},
+			{"", "remote.Recurse(response, 1)", false},
+			{"", "remote.Ping(response, 1)", false},
+			{"", "(&remote.Holder{}).Store(response)", false},
+			{"", "(&remote.Holder{}).Done(response)", false},
+			{"", "remote.CloseGeneric(response, 0)", false},
+			{"", "remote.Box[int]{}.Done(response)", false},
+			{"", "http.Post(\"u\", \"t\", response.Body)", false},
+			{"", "clone := *response; _ = &clone", false},
+			{"", "var clone = *response; _ = clone", false},
+			{"", "_ = []http.Response{*response}", false},
+			{"", "(&remote.Holder{}).Peek(response)", true},
+			{"", "remote.PeekGeneric(response, 0)", true},
+			{"", "remote.Box[int]{}.Peek(response)", true},
 		} {
+		if current.acquisition == "" {
+			current.acquisition = `http.Get("https://example.com")`
+		}
 		input += fmt.Sprintf(
-			"\nfunc escape%d(writer io.Writer, use func(*http.Response), useBody func(io.ReadCloser)) error {\n\tresponse, err := http.Get(\"https://example.com\")\n\tif err != nil { return err }\n\tremote.%s\n\treturn nil\n}\n",
+			"\nfunc case%d(writer io.Writer, use func(*http.Response), useBody func(io.ReadCloser), base *http.Transport, next http.RoundTripper, request *http.Request, fetch func(*http.Request) (*http.Response, error)) error {\n\tresponse, err := %s\n\tif err != nil { return err }\n\t%s\n\treturn nil\n}\n",
 			index,
-			call,
+			current.acquisition,
+			current.statement,
 		)
+		if current.reported {
+			want = append(want, fmt.Sprintf("case%d", index))
+		}
 	}
 	path := filepath.Join(root, "sample.go")
 	writeFixture(t, path, input)
@@ -1374,16 +1284,6 @@ func fetched(request *http.Request) error {
 		t.Fatalf("response helper result = %#v", result.Files)
 	}
 	got := httpResponseDiagnosticFunctions(t, input, result.Files[0].Diagnostics)
-	want := []string{
-		"readByHelper",
-		"readByChain",
-		"statusByHelper",
-		"readLocally",
-		"transport",
-		"transportWrapper",
-		"formatByHelper",
-		"fetched",
-	}
 	if !reflect.DeepEqual(got, want) {
 		t.Fatalf("response helper diagnostics = %#v, want %#v", got, want)
 	}

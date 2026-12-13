@@ -95,8 +95,12 @@ func (a *parameterEffectAnalysis) httpResponseSelectorEffect(
 		return 0, false
 	case *ast.CallExpr:
 		index := slices.Index(parent.Args, ast.Expr(selector))
-		if rules.FormattingBorrow(info, parent, index) {
+		switch {
+		case rules.FormattingBorrow(info, parent, index),
+			rules.IOReaderArgument(info, parent) == index:
 			return 0, false
+		case rules.HTTPRequestBodySink(info, parent, index):
+			return rules.ParameterEffectTransfer, false
 		}
 		callee := typeutil.StaticCallee(info, parent)
 		parameter, valid := rules.StaticCallParameter(info, parent, callee, index)
@@ -115,12 +119,10 @@ func (a *parameterEffectAnalysis) httpResponseSelectorEffect(
 			return rules.ParameterEffectClose, false
 		case summary.GuaranteesAny(rules.ParameterEffectTransfer):
 			return rules.ParameterEffectTransfer, false
-		case summary.Known:
-			return 0, summary.Kinds != 0
 		}
-		// As at the caller, an unknown helper takes over the body only
-		// through a parameter that can close it.
-		return 0, hasCloseMethod(signature.Params().At(parameter).Type())
+		// An unknown helper may close the body or hand it on, even
+		// through an io.Reader parameter.
+		return 0, !summary.Known || summary.Kinds != 0
 	}
 	return 0, true
 }

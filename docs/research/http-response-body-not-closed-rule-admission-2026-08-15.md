@@ -185,12 +185,39 @@ borrow and its caller was reported. The fixture `closedByVariadic`
 reproduced that false positive; the earlier `passBodyVariadic` fixture,
 a no-op variadic helper, is now a hand-off and no longer reported.
 
+Review of the first version found four more ways a helper or caller can
+end a body that the summaries read as a borrow. The body may become the
+request body of the net/http Post function, the Client Post method,
+`NewRequest` or `NewRequestWithContext`, and net/http closes it when the
+request is sent; such an argument now transfers the body, at the caller
+as well as in a helper. A helper that passes the body to any other
+callee without a summary, such as `json.NewDecoder`, is now unknown
+instead of a borrow, and only the exact `io` reads `ReadAll`,
+`ReadAtLeast`, `ReadFull`, `Copy`, `CopyN` and `CopyBuffer` still borrow
+it. The general parameter summary now treats a type assertion on the
+parameter and a `var` declaration whose value uses it as unknown,
+because `closer, ok := body.(io.Closer)` and
+`var closer io.Closer = body` close it under another name. A caller that
+copies the response with `*response` into an assignment, a `var`
+declaration, a composite literal or a return hands the open body to the
+copy.
+
+A close counts on every path through an `if` condition even behind `&&`
+or `||`, because the control-flow graph treats the whole condition as
+one step. That can only hide a finding, not add one.
+
 The fixtures in `TestHTTPResponseBodyNotClosedFollowsResponseHelpers`
 cover closing helpers, a deferred close, helper chains, a body helper, a
 local helper, near misses that close on one path or only when the
 response is not nil, helpers that read or log without closing, every
-unknown use listed above, `*http.Transport` and interface RoundTrip, a
-middleware over an interface, a transport that returns a fresh response,
-and wrappers. The meaning of the parameter-effect and owned-response
-facts changed, so the cache component is now `native-effects-v34`. No
-corpus or hit run was made for this change.
+unknown use listed above, request-body forwarding in a helper and at the
+caller, `json.NewDecoder`, type assertion and `var` closes through a
+`Finish` helper, closes in a goroutine or function literal, a channel
+send, a field store, recursion and mutual recursion, method helpers,
+generic functions and methods of generic types, dereferenced copies,
+`*http.Transport` and interface RoundTrip, a middleware over an
+interface, a transport that returns a fresh response, and wrappers. The
+meaning of the parameter-effect and owned-response facts changed, so the
+fact schema is now 34 and the cache component `native-effects-v34`. A
+read-only run over 248 Golib modules and nine private application
+modules reports no finding before or after.
