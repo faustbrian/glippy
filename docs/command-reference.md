@@ -69,6 +69,27 @@ target-specific output. Syntax-only lint and the LSP continue using their
 single file or base-analysis policy. Fix and fix-preview modes reject a target
 matrix.
 
+### Workspace Members
+
+The project root of an input is the nearest directory above it that holds
+`go.work`, `go.mod`, or `.git`. Package loading, file discovery, and source
+writes use that root. The baseline path, baseline entry keys, and relative
+`contract-files` paths use the go.work directory instead when all of these
+hold, so `glippy check` run from the workspace, from inside the member, and
+the language server key the member's entries alike, as `a/x.go`:
+
+- the project root holds `go.mod` and no `go.work`;
+- the nearest `go.work` on disk above the module lists the module in a `use`
+  directive; the `GOWORK` environment variable is ignored, so CI and editors
+  agree whatever it is set to;
+- no `.glippy.toml`, legacy `.gox.toml`, or `.git` exists in the module or in
+  a directory between it and the go.work directory;
+- `--config` was not given.
+
+Otherwise the module directory is used. A `go.work` that cannot be parsed is a
+source error. Baseline generation rejects a selection whose files resolve to
+different baseline roots.
+
 ## Format
 
 ### Standard input and one file

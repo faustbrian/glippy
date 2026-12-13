@@ -657,12 +657,42 @@ func (w *execRedirectWalker) forgetParameters(
 	}
 }
 
-// harmless reports whether every node in node, outside function literals,
-// is an allowed form: an expression that runs no code, an assignment or
-// increment of a variable of the walked function or a field of parameter
-// or of a command the walker proves is new, a range over a value that is
-// neither a function nor a channel, control flow, or a harmless call.
+// harmless reports whether node is made only of forms that cannot change
+// the command parameter points to, with assignments allowed to variables
+// of the walked function and to fields of parameter or of a command the
+// walker proves is new. When checking is set, the Output and
+// CombinedOutput calls that node makes on parameter are the calls under
+// check and count as harmless.
 func (w *execRedirectWalker) harmless(node ast.Node, parameter types.Object, checking bool) bool {
+	info := w.ctx.Info()
+	return execHarmlessForms{
+		info: info,
+		target: func(target ast.Expr) bool {
+			return w.harmlessTarget(target, parameter)
+		},
+		exempt: func(call *ast.CallExpr) bool {
+			object, method := execCmdMethod(info, call)
+			return checking &&
+				object == parameter &&
+				(method == "Output" || method == "CombinedOutput")
+		},
+	}.node(node)
+}
+
+// execHarmlessForms decides whether code is made only of forms that cannot
+// change a command through another name. target decides which assignment
+// targets are harmless, and exempt names the calls under check.
+type execHarmlessForms struct {
+	info *types.Info
+	target func(ast.Expr) bool
+	exempt func(*ast.CallExpr) bool
+}
+
+// node reports whether every node in node, outside function literals, is
+// an allowed form: an expression that runs no code, an assignment or
+// increment of a harmless target, a range over a value that is neither a
+// function nor a channel, control flow, a harmless call or an exempt call.
+func (forms execHarmlessForms) node(node ast.Node) bool {
 	if node == nil {
 		return true
 	}
@@ -674,15 +704,15 @@ func (w *execRedirectWalker) harmless(node ast.Node, parameter types.Object, che
 			case *ast.FuncLit:
 				return false
 			case *ast.CallExpr:
-				allowed = allowed && w.harmlessCall(current, parameter, checking)
+				allowed = allowed && (forms.exempt(current) || forms.call(current))
 			case *ast.AssignStmt:
 				for _, target := range current.Lhs {
-					allowed = allowed && w.harmlessTarget(target, parameter)
+					allowed = allowed && forms.target(target)
 				}
 			case *ast.IncDecStmt:
-				allowed = allowed && w.harmlessTarget(current.X, parameter)
+				allowed = allowed && forms.target(current.X)
 			case *ast.RangeStmt:
-				allowed = allowed && w.harmlessRange(current, parameter)
+				allowed = allowed && forms.rangeStatement(current)
 			case *ast.UnaryExpr:
 				allowed = allowed && current.Op != token.ARROW
 			case nil,
@@ -756,32 +786,22 @@ var execWritingBuiltins = map[string]bool{
 	"close": true,
 }
 
-// harmlessCall reports whether call is a conversion, a builtin other than
-// append, copy, clear and close, a harmless os/exec function, or, when
-// checking, Output or CombinedOutput on parameter.
-func (w *execRedirectWalker) harmlessCall(
-	call *ast.CallExpr,
-	parameter types.Object,
-	checking bool,
-) bool {
-	info := w.ctx.Info()
-	if info.Types[call.Fun].IsType() {
+// call reports whether call is a conversion, a builtin other than append,
+// copy, clear and close, or a harmless os/exec function.
+func (forms execHarmlessForms) call(call *ast.CallExpr) bool {
+	if forms.info.Types[call.Fun].IsType() {
 		return true
 	}
 	if identifier, ok := ast.Unparen(call.Fun).(*ast.Ident); ok {
-		if builtin, ok := info.Uses[identifier].(*types.Builtin); ok {
+		if builtin, ok := forms.info.Uses[identifier].(*types.Builtin); ok {
 			return !execWritingBuiltins[builtin.Name()]
 		}
 	}
-	function := typeutil.StaticCallee(info, call)
-	if function == nil || function.Pkg() == nil || function.Pkg().Path() != "os/exec" {
-		return false
-	}
-	object, method := execCmdMethod(info, call)
-	return execHarmlessFunctions[function.Name()] ||
-		checking &&
-			object == parameter &&
-			(method == "Output" || method == "CombinedOutput")
+	function := typeutil.StaticCallee(forms.info, call)
+	return function != nil &&
+		function.Pkg() != nil &&
+		function.Pkg().Path() == "os/exec" &&
+		execHarmlessFunctions[function.Name()]
 }
 
 // harmlessTarget reports whether assigning to target cannot change the
@@ -802,13 +822,13 @@ func (w *execRedirectWalker) harmlessTarget(target ast.Expr, parameter types.Obj
 		object != nil && object.Pos() >= w.function.Pos() && object.Pos() < w.function.End()
 }
 
-// harmlessRange reports whether range runs no code of the caller and does
-// not synchronize with another goroutine: it ranges over an integer, a
-// string, a slice, an array, a pointer to an array or a map, never a
+// rangeStatement reports whether range runs no code of the caller and
+// does not synchronize with another goroutine: it ranges over an integer,
+// a string, a slice, an array, a pointer to an array or a map, never a
 // function, a channel or a type parameter, and assigns only harmless
 // targets.
-func (w *execRedirectWalker) harmlessRange(range_ *ast.RangeStmt, parameter types.Object) bool {
-	switch w.ctx.Info().TypeOf(range_.X).Underlying().(type) {
+func (forms execHarmlessForms) rangeStatement(range_ *ast.RangeStmt) bool {
+	switch forms.info.TypeOf(range_.X).Underlying().(type) {
 	case *types.Basic, *types.Slice, *types.Array, *types.Map, *types.Pointer:
 	default:
 		return false
@@ -816,8 +836,7 @@ func (w *execRedirectWalker) harmlessRange(range_ *ast.RangeStmt, parameter type
 	if range_.Tok != token.ASSIGN {
 		return true
 	}
-	return w.harmlessTarget(range_.Key, parameter) &&
-		(range_.Value == nil || w.harmlessTarget(range_.Value, parameter))
+	return forms.target(range_.Key) && (range_.Value == nil || forms.target(range_.Value))
 }
 
 // ownCommand reports whether expression names parameter itself or a

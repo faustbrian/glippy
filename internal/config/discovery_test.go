@@ -1,6 +1,7 @@
 package config_test
 
 import (
+	"errors"
 	"os"
 	"path/filepath"
 	"strings"
@@ -323,5 +324,203 @@ func writeTestFile(t *testing.T, path string) {
 	}
 	if err := os.WriteFile(path, []byte("version = 1\n"), 0o600); err != nil {
 		t.Fatal(err)
+	}
+}
+
+// writeWorkspaceTree writes the space-separated entries of tree below
+// workspace: "dir/" is a directory, "name=use1,use2" a workspace file using
+// those directories ("name=!" is malformed), and any other name a Glippy
+// configuration. WORKSPACE in a use is the workspace path.
+func writeWorkspaceTree(t *testing.T, workspace, tree string) {
+	t.Helper()
+	for _, entry := range strings.Fields(tree) {
+		name, uses, isWorkspace := strings.Cut(entry, "=")
+		path := filepath.Join(workspace, filepath.FromSlash(name))
+		if strings.HasSuffix(name, "/") {
+			if err := os.MkdirAll(path, 0o755); err != nil {
+				t.Fatal(err)
+			}
+			continue
+		}
+		writeTestFile(t, path)
+		contents := "use (\n"
+		if uses != "!" {
+			uses = strings.ReplaceAll(uses, "WORKSPACE", filepath.ToSlash(workspace))
+			contents = "go 1.26.0\n\nuse (\n\t" +
+				strings.ReplaceAll(uses, ",", "\n\t") +
+				"\n)\n"
+		}
+		if !isWorkspace {
+			continue
+		}
+		if err := os.WriteFile(path, []byte(contents), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+}
+
+// TestDiscoverSelectsWorkspaceBaselineRootForMemberModule covers the
+// baseline root of a module below a go.work: the go.work directory when it
+// uses the module and nothing between them scopes the module on its own,
+// while Root stays at the module.
+func TestDiscoverSelectsWorkspaceBaselineRootForMemberModule(t *testing.T) {
+	const legacy = " a/" + config.LegacyFilename
+	// tree also takes "module:dir" (default "a"), "GOWORK:value" (default
+	// unset), and "explicit:path" settings. want is the baseline root and
+	// configuration relative to the workspace, or "error:text".
+	tests := []struct {
+		name, tree, want string
+	}{
+		{"workspace configuration", "go.work=./a .glippy.toml", ". .glippy.toml"},
+		{"use with a trailing separator", "go.work=./b,a/", "."},
+		{"use by absolute path", "go.work=WORKSPACE/a", "."},
+		{
+			"member configuration",
+			"go.work=./a .glippy.toml a/.glippy.toml",
+			"a a/.glippy.toml",
+		},
+		{"member legacy configuration", "go.work=./a" + legacy, "a" + legacy},
+		{
+			"intermediate configuration",
+			"go.work=./mid/a mid/.glippy.toml module:mid/a",
+			"mid/a mid/.glippy.toml",
+		},
+		{"intermediate repository", "go.work=./mid/a mid/.git/ module:mid/a", "mid/a"},
+		{"member repository", "go.work=./a a/.git/", "a"},
+		{
+			"nested workspace uses member",
+			"go.work=./mid/a mid/go.work=./a module:mid/a",
+			"mid",
+		},
+		{
+			"nested workspace skips member",
+			"go.work=./mid/a mid/go.work=./b module:mid/a",
+			"mid/a",
+		},
+		{"unused module", "go.work=./b", "a"},
+		{"module is a workspace", "go.work=./a a/go.work=.", "a"},
+		// GOWORK is ignored: each case matches the same tree without it.
+		{"GOWORK auto", "go.work=./a GOWORK:auto", "."},
+		{"GOWORK off", "go.work=./a GOWORK:off", "."},
+		{"GOWORK auto single module", "GOWORK:auto", "a"},
+		{"GOWORK off single module", "GOWORK:off", "a"},
+		{
+			"explicit configuration",
+			"go.work=./a .glippy.toml explicit:.glippy.toml" + legacy,
+			"a .glippy.toml",
+		},
+		{
+			"conflicting configurations",
+			"go.work=./a .glippy.toml" + legacy,
+			"error:both .glippy.toml",
+		},
+		{"malformed workspace", "go.work=!", "error:parse workspace"},
+		{"unreadable workspace", "go.work/", "error:read workspace"},
+	}
+	for _, test := range tests {
+		t.Run(
+			test.name,
+			func(t *testing.T) {
+				workspace := t.TempDir()
+				settings := map[string]string{"module": "a"}
+				tree := make([]string, 0)
+				for _, entry := range strings.Fields(test.tree) {
+					key, value, found := strings.Cut(entry, ":")
+					if !found {
+						tree = append(tree, entry)
+						continue
+					}
+					settings[key] = strings.ReplaceAll(
+						value,
+						"WORKSPACE",
+						workspace,
+					)
+				}
+				writeWorkspaceTree(t, workspace, strings.Join(tree, " "))
+				module := filepath.Join(
+					workspace,
+					filepath.FromSlash(settings["module"]),
+				)
+				writeTestFile(t, filepath.Join(module, "go.mod"))
+				inputPath := filepath.Join(module, "pkg", "source.go")
+				writeTestFile(t, inputPath)
+				t.Setenv("GOWORK", settings["GOWORK"])
+				explicit := ""
+				if settings["explicit"] != "" {
+					explicit = filepath.Join(workspace, settings["explicit"])
+				}
+				wantErr, wantsErr := strings.CutPrefix(test.want, "error:")
+				wantRoot, wantPath, _ := strings.Cut(test.want, " ")
+				want := filepath.Join(workspace, filepath.FromSlash(wantRoot))
+				if wantPath != "" {
+					wantPath = filepath.Join(
+						workspace,
+						filepath.FromSlash(wantPath),
+					)
+				}
+				for _, discover := range
+					[]func(
+						string,
+						string,
+					) (
+						config.Selection,
+						error,
+					){config.Discover, config.DiscoverFileContext} {
+					selection, err := discover(inputPath, explicit)
+					if wantsErr {
+						if err == nil ||
+							!strings.Contains(err.Error(), wantErr) ||
+							errors.Is(err, config.ErrWorkspace) !=
+								(wantErr == "parse workspace") {
+							t.Fatalf(
+								"discover() error = %v, want %q",
+								err,
+								wantErr,
+							)
+						}
+						continue
+					}
+					if err != nil ||
+						selection.Root != module ||
+						selection.BaselineRoot != want ||
+						selection.PolicyRoot() != want ||
+						selection.Path != wantPath {
+						t.Fatalf(
+							"discover() = %#v, %v, want %q",
+							selection,
+							err,
+							test.want,
+						)
+					}
+				}
+			},
+		)
+	}
+}
+
+func TestDiscoverReportsWorkspaceMarkerInspectionFailure(t *testing.T) {
+	workspace := t.TempDir()
+	writeWorkspaceTree(t, workspace, "go.work=./a")
+	writeTestFile(t, filepath.Join(workspace, "a", "go.mod"))
+	inputPath := filepath.Join(workspace, "a", "source.go")
+	writeTestFile(t, inputPath)
+	restore := config.ReplaceWorkspaceInspection(
+		func(string) (os.FileInfo, error) {
+			return nil, os.ErrPermission
+		},
+	)
+	defer restore()
+
+	_, err := config.Discover(inputPath, "")
+	if err == nil || !strings.Contains(err.Error(), "permission denied") {
+		t.Fatalf("Discover() error = %v, want inspection failure", err)
+	}
+}
+
+func TestSelectionPolicyRootDefaultsToRoot(t *testing.T) {
+	t.Parallel()
+
+	if root := (config.Selection{Root: "root"}).PolicyRoot(); root != "root" {
+		t.Fatalf("PolicyRoot() = %q, want root", root)
 	}
 }

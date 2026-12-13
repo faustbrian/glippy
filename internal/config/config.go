@@ -390,7 +390,7 @@ func Load(selection Selection, options ParseOptions) (Config, error) {
 	if len(loaded.Analysis.ContractFiles) == 0 {
 		return loaded, nil
 	}
-	root := selection.Root
+	root := selection.PolicyRoot()
 	if root == "" {
 		root = filepath.Dir(selection.Path)
 	}

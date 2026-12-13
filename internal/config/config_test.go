@@ -1521,3 +1521,25 @@ func TestParseSchemaFieldsNameTheirTOMLKeys(t *testing.T) {
 	}
 	visit(config.FileConfigType())
 }
+
+func TestLoadResolvesContractFilesFromBaselineRoot(t *testing.T) {
+	t.Parallel()
+
+	root := t.TempDir()
+	configurationPath := filepath.Join(root, config.Filename)
+	input := "version = 1\n[analysis]\ncontract-files = [\"missing.toml\"]\n"
+	if err := os.WriteFile(configurationPath, []byte(input), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	_, err := config.Load(
+		config.Selection{
+			Root: filepath.Join(root, "a"),
+			Path: configurationPath,
+			BaselineRoot: root,
+		},
+		config.ParseOptions{},
+	)
+	if err == nil || !strings.Contains(err.Error(), filepath.Join(root, "missing.toml")) {
+		t.Fatalf("Load() error = %v, want the contract file at the baseline root", err)
+	}
+}
