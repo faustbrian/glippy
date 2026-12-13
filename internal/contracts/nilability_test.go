@@ -1192,11 +1192,11 @@ state = "non-nil"
 		t.Fatal(err)
 	}
 	for field, want := range map[*types.Var]FieldState{next: FieldNilable, name: FieldNonNil} {
-		if got, found := resolved.Field(field); !found || got != want {
+		if got, found := resolved.Field(NewFieldOwners(), field); !found || got != want {
 			t.Errorf("Field(%s) = %v, %t, want %v", field.Name(), got, found, want)
 		}
 	}
-	if _, found := resolved.Field(other); found {
+	if _, found := resolved.Field(NewFieldOwners(), other); found {
 		t.Error("an undeclared field resolved")
 	}
 	missing, err := ParseFiles(
@@ -1249,7 +1249,7 @@ state = "non-nil"
 	added := types.NewTypeName(token.NoPos, copyPkg, "AAdded", nil)
 	types.NewNamed(added, copyStruct, nil)
 	copyPkg.Scope().Insert(added)
-	if got, found := resolved.Field(copyNext); !found || got != FieldNilable {
+	if got, found := resolved.Field(NewFieldOwners(), copyNext); !found || got != FieldNilable {
 		t.Errorf("Field(copy of Next) = %v, %t, want nilable", got, found)
 	}
 }
@@ -1294,7 +1294,7 @@ func TestFieldLookupKeepsNoPackage(t *testing.T) {
 	func() {
 		pkg, fields := build("Config")
 		edited = weak.Make(pkg)
-		if _, found := resolved.Field(fields[0]); !found {
+		if _, found := resolved.Field(NewFieldOwners(), fields[0]); !found {
 			t.Error("the edited copy's field found no declaration")
 		}
 	}()
@@ -1524,11 +1524,55 @@ func TestResolvedMergeKeepsFieldDeclarations(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, found := roots.Field(next); found {
+	if _, found := roots.Field(NewFieldOwners(), next); found {
 		t.Fatal("the roots' resolution found a field of a package it did not load")
 	}
-	if state, found := roots.Merge(layer).Field(next); !found || state != FieldNilable {
+	if state, found := roots.Merge(layer).Field(NewFieldOwners(), next);
+		!found || state != FieldNilable {
 		t.Errorf("merged Field(Next) = %v, %t, want nilable", state, found)
+	}
+}
+
+// TestFieldOwnersWalkEachPackageOnce checks that one run's field owner
+// index walks a declaring package's scope once, however many of its fields
+// are looked up, and that a package without declarations is never walked
+// (DEVELOP-7389).
+func TestFieldOwnersWalkEachPackageOnce(t *testing.T) {
+	t.Parallel()
+
+	const contract = "version = 1\n[[fields]]\nsymbol = \"example.com/p.Config.Next\"\nstate = \"nilable\"\n" +
+		"[[fields]]\nsymbol = \"example.com/p.Config.Name\"\nstate = \"non-nil\"\n"
+	set, err := ParseFiles([]File{{Path: "c.toml", Bytes: []byte(contract)}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	pointer := types.NewPointer(types.Typ[types.Int])
+	pkg := types.NewPackage("example.com/p", "p")
+	next := types.NewField(token.NoPos, pkg, "Next", pointer, false)
+	name := types.NewField(token.NoPos, pkg, "Name", pointer, false)
+	typeName := types.NewTypeName(token.NoPos, pkg, "Config", nil)
+	types.NewNamed(typeName, types.NewStruct([]*types.Var{next, name}, nil), nil)
+	pkg.Scope().Insert(typeName)
+	elsewhere := types.NewPackage("example.com/q", "q")
+	plain := types.NewField(token.NoPos, elsewhere, "Next", pointer, false)
+	resolved, err := Resolve(set, []*types.Package{pkg})
+	if err != nil {
+		t.Fatal(err)
+	}
+	owners := NewFieldOwners()
+	for field, want := range map[*types.Var]FieldState{next: FieldNilable, name: FieldNonNil} {
+		if got, found := resolved.Field(owners, field); !found || got != want {
+			t.Errorf("Field(%s) = %v, %t, want %v", field.Name(), got, found, want)
+		}
+	}
+	if _, found := resolved.Field(owners, plain); found {
+		t.Error("a field of a package without declarations resolved")
+	}
+	if owners.Walks() != 1 {
+		t.Errorf(
+			"two fields of one package walked its scope %d times, want 1",
+			owners.Walks(),
+		)
 	}
 }
 
@@ -1633,7 +1677,8 @@ func TestFieldDeclarationsApplyToInstantiatedGenericTypes(t *testing.T) {
 				"B.Next": {structField(config, "B", "Next"), false},
 				"G.Next": {structField(config, "G", "Next"), false},
 			} {
-			if _, declared := resolved.Field(test.field); declared != test.declared {
+			if _, declared := resolved.Field(NewFieldOwners(), test.field);
+				declared != test.declared {
 				t.Errorf(
 					"%s: %s declared = %t, want %t",
 					definition,
@@ -1660,7 +1705,8 @@ func TestFieldDeclarationsOnAGenericTypeApplyToItsInstances(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, declared := resolved.Field(structField(packages[0], "A", "Next")); !declared {
+	if _, declared := resolved.Field(NewFieldOwners(), structField(packages[0], "A", "Next"));
+		!declared {
 		t.Error("a declaration on G does not cover the field of an instance")
 	}
 }
@@ -1736,7 +1782,10 @@ func TestFieldDeclarationsRejectInstancesOverTheirOwnTypeParameters(t *testing.T
 			)
 		}
 		if err == nil {
-			if _, declared := resolved.Field(structField(packages[0], "A", "Next"));
+			if _, declared := resolved.Field(
+				NewFieldOwners(),
+				structField(packages[0], "A", "Next"),
+			);
 				!declared {
 				t.Errorf("%s: the declaration does not apply", definition)
 			}
