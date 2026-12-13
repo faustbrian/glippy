@@ -652,6 +652,21 @@ done:
 	return err
 }
 
+func returnsBeforeBreak(kind int, retry bool, n int) error {
+	err := load()
+	switch kind {
+	case 1:
+		log.Print(err)
+		if retry {
+			if n > 2 {
+				return nil
+			}
+			break
+		}
+	}
+	return err
+}
+
 func breaksThenReturnsNil(kind int) error {
 	err := load()
 	switch kind {

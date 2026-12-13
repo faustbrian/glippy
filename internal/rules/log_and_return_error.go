@@ -378,7 +378,7 @@ func logAndReturnPassesThrough(
 			case *ast.ReturnStmt:
 				passes = false
 			case *ast.BranchStmt:
-				passes = allowed[value]
+				passes = passes && allowed[value]
 			case *ast.ForStmt:
 				passes = passes && value.Cond != nil
 			case *ast.SelectStmt:
