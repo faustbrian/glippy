@@ -34,6 +34,8 @@ type G[X any] struct{}
 func (G[X]) get() *T { return nil }
 func silentGeneric() int { var g getter = G[int]{}; return g.get().f }
 func reportedConvention() int { t, _ := Fetch(); return t.f }
+func Open() (*T, error) { return &T{}, nil }
+func reportedOpen() int { t, _ := Open(); return t.f }
 `
 	// A variant method is not devirtualized, even a local one.
 	variant := func(function *types.Func) (bool, bool) {
@@ -42,7 +44,7 @@ func reportedConvention() int { t, _ := Fetch(); return t.f }
 			return name == "example.com/p.V" || name == "example.com/p.G[X]", false
 		}
 		switch function.Name() {
-		case "Variant", "Fetch", "Declared":
+		case "Variant", "Fetch", "Open", "Declared":
 			return true, true
 		case "Local":
 			return true, false
@@ -73,14 +75,16 @@ func reportedConvention() int { t, _ := Fetch(); return t.f }
 			t.Errorf("%s: %v", name, sinkLabels(sinks))
 		}
 	}
-	// The error convention of a withheld Fetch still reports a pointer
-	// used after its error is discarded.
+	// The error convention of a withheld Fetch or Open still reports a
+	// pointer used after its error is discarded, even when Open's own body
+	// never returns nil, so the report comes from the convention.
 	for _, name := range
 		[]string{
 			"reportedShared",
 			"reportedLocal",
 			"reportedDevirtualized",
 			"reportedConvention",
+			"reportedOpen",
 		} {
 		if sinks := Analyze(pkg.Func(name), solved).Sinks(); len(sinks) != 1 {
 			t.Errorf("%s: %v, want one dereference", name, sinkLabels(sinks))

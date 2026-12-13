@@ -332,9 +332,9 @@ never returns, `nilness`, the nilability rules and path rules such as
 a build-variant file that closes it. And the error convention can report
 a result that the withheld summary proved non-nil, as when a caller
 discards the error of a withheld `Open() (*T, error)` and dereferences
-the pointer. Declared contracts and library models still apply. The
-states of exported package variables can still carry one variant's
-contract, which predates this guard and is tracked in DEVELOP-7462.
+the pointer. Declared contracts and library models still apply.
+Package variable states can still carry one variant's contract, which
+predates this guard and is tracked in DEVELOP-7462.
 Merging nilability facts per target, as DEVELOP-7438 does for the other
 families, is DEVELOP-7453.
 
