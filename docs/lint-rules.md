@@ -10284,20 +10284,20 @@ starting the command when Cmd.Stdout is not nil. Cmd.CombinedOutput does the sam
 also returns "exec: Stderr already set" when Cmd.Stderr is not nil. StdoutPipe and StderrPipe set
 those fields too. This rule reports Output after Stdout or StdoutPipe, and CombinedOutput after
 Stdout, Stderr or either pipe, on the same local Cmd variable when the redirect runs on every path
-to the call. A command returned by a same-package helper whose every return statement hands back a
-new command from exec.Command or exec.CommandContext unchanged counts as a new command. A *exec.Cmd
-parameter may point to the same command as another parameter, a field or a package variable, so its
-redirect holds only across statements made entirely of forms that cannot reach a command through
-another name. Only values that are never nil count as a redirect: a nil assignment, or a value of
-interface type that may hold nil, does not.
+to the call. A command returned by a helper whose every return statement hands back a new command
+from exec.Command or exec.CommandContext unchanged counts as a new command. A *exec.Cmd parameter
+may point to the same command as another parameter, a field or a package variable, so its redirect
+holds only across statements made entirely of forms that cannot reach a command through another
+name. Only values that are never nil count as a redirect: a nil assignment, or a value of interface
+type that may hold nil, does not.
 
 - Default severity: `warn`
 - Presets: `correctness`
 - Minimum Go: `1.25`
-- Analysis tier: types
-- Node interests: `func-decl`, `func-lit`
+- Analysis tier: control flow
+- Node interests: none
 - Dependency syntax: not required
-- Effect facts: not required
+- Effect facts: required
 - Generated files: excluded
 - Type-error packages: excluded
 - Target matrix: union
@@ -10327,10 +10327,11 @@ None.
   copying it to an alias or using it as a range variable; when it is named inside a nested function
   literal or, for a function literal, declared outside it; when the address of its Stdout or Stderr
   field is taken; or when a *exec.Cmd variable is assigned anything but exec.Command,
-  exec.CommandContext, the address of an exec.Cmd literal or a same-package helper that returns a
-  new command from the first two unchanged, since it may then alias a command held in a field. A
-  helper in another package, or one that changes the command or may return another command, is not
-  followed.
+  exec.CommandContext, the address of an exec.Cmd literal or a helper that returns a new command
+  from the first two unchanged, since it may then alias a command held in a field. A helper that
+  changes the command or may return another command is not followed, and one in another package
+  counts only through the effect facts, which record helpers of selected local-source modules
+  outside build-constrained, GOOS/GOARCH-suffixed and cgo files.
 - A *exec.Cmd parameter may point to the same command as another parameter, a receiver field, a
   container or a package variable, so its redirect survives only statements made entirely of
   harmless forms: expressions that run no code, assignments to variables of the function or to
@@ -10431,12 +10432,12 @@ open.
 After a successful Cmd.Start, the os/exec documentation requires Cmd.Wait to release the command's
 resources. Until Wait runs, the exited child stays a zombie in the process table and the pipes and
 copying goroutines that Start created stay open. This rule follows an exec.Cmd created in the
-function with exec.Command, exec.CommandContext, an exec.Cmd literal or a same-package helper whose
-every return statement hands back a new command from exec.Command or exec.CommandContext unchanged,
-and reports its Start call when a normally returning path after a successful Start reaches neither
-Cmd.Wait, Cmd.Process.Wait nor Cmd.Process.Release. A Cmd that leaves the function, by being
-returned, stored, passed to a call, sent, captured by a function literal or having its Process
-handed on, belongs to its new owner and is not followed.
+function with exec.Command, exec.CommandContext, an exec.Cmd literal or a helper whose every return
+statement hands back a new command from exec.Command or exec.CommandContext unchanged, and reports
+its Start call when a normally returning path after a successful Start reaches neither Cmd.Wait,
+Cmd.Process.Wait nor Cmd.Process.Release. A Cmd that leaves the function, by being returned, stored,
+passed to a call, sent, captured by a function literal or having its Process handed on, belongs to
+its new owner and is not followed.
 
 - Default severity: `warn`
 - Presets: `restriction`
@@ -10444,7 +10445,7 @@ handed on, belongs to its new owner and is not followed.
 - Analysis tier: control flow
 - Node interests: none
 - Dependency syntax: not required
-- Effect facts: not required
+- Effect facts: required
 - Generated files: excluded
 - Type-error packages: excluded
 - Target matrix: union
@@ -10461,15 +10462,17 @@ None.
 ### Known limitations
 
 - Only a Cmd declared in the function and assigned only from exec.Command, exec.CommandContext, an
-  exec.Cmd literal or a same-package helper is followed; one received as a parameter, taken from a
-  range loop or held in a field or container is not.
+  exec.Cmd literal or such a helper is followed; one received as a parameter, taken from a range
+  loop or held in a field or container is not.
 - A helper counts only when it has one unnamed *exec.Cmd result and every return statement yields an
   exec.Command or exec.CommandContext call, or a local defined in the helper with such a call and
-  used for nothing but being returned, and an earlier return of anything else rejects the helper; a
-  helper in another package, one that changes or hands on the command before returning it, returns
-  it with an error, through a named result or from another helper, or may return another command,
-  nil, a field, a package variable, a parameter or a type switch variable is not followed, so
-  recursion is not followed either.
+  used for nothing but being returned, and an earlier return of anything else rejects the helper;
+  one that changes or hands on the command before returning it, returns it with an error, through a
+  named result or from another helper, or may return another command, nil, a field, a package
+  variable, a parameter or a type switch variable is not followed, so recursion is not followed
+  either. A helper in another package counts only through the effect facts, which record helpers of
+  selected local-source modules outside build-constrained, GOOS/GOARCH-suffixed and cgo files, so
+  one in a downloaded dependency or a build-variant file is not followed.
 - Any use of the Cmd other than calling its methods, reading its fields, reading through
   cmd.Process, or comparing it with nil counts as a hand-off, so the whole function is skipped.
 - A path on which Start failed is recognized only through an err != nil or err == nil comparison of
@@ -19036,24 +19039,31 @@ None.
   the loop, or that takes the address of the buffer or of a value that holds it anywhere other than
   as the writer of those write functions, as in w := &buf before the loop, is not reported, because
   the goto can rerun a reset the search does not follow and the pointer can reset it under another
-  name. When a goto jumps back to a label after the loop and the span from the label to the goto
-  holds the digest, the whole span is searched for resets, because the goto can run them before the
-  digest runs again. A sort in place of the sink, or of a slice that shares its backing array, after
-  the loop ends the search: slices.Sort, SortFunc or SortStableFunc, also with explicit type
-  arguments, or sort.Slice, SliceStable, Sort, Stable, Strings, Ints or Float64s, applied to the
-  sink, a slice of it, buf.Bytes(), a conversion of one, such as byteOrder(b), sort.Reverse of one,
-  or a variable assigned one after the loop. A sort of only part of the buffer ends the search too,
-  although the rest keeps the iteration order. A sort of a copy, such as slices.Clone(b), is not a
-  reset, and a sort in the loop body is not followed. A variable assigned a view before the loop
-  counts only where the search passes its assignment before the sort, as it does when it searches
-  the whole body of an enclosing loop or a deferred function literal; elsewhere a sort of it is not
-  followed and the digest is still reported. Any other call that takes the buffer by value, a []byte
-  or buf.Bytes() is not treated as a reset, although it can rewrite the contents in place through
-  the shared backing array, so such a digest is still reported. A method with a pointer receiver on
-  a value that holds the sink, such as h.rebuild() for the sink h.log, takes the address of that
-  value, so a function that calls one anywhere is not reported, as for &h; a method with a value
-  receiver, and a method of the sink itself other than Reset or Truncate(0), are not treated as a
-  reset. Flows through other functions, fields, channels or later copies are not followed.
+  name. For a package-level buffer, or a field of one, every top-level declaration of the package
+  that mentions it is searched too, in every file: an address of it or of a value that holds it, in
+  a package-level initializer such as var w = &buf or in any function, or a Reset, a Truncate(0) or
+  an assignment of a value not built from it to the buffer or to a value that holds it, in any
+  function other than the outermost one that holds the loop, drops the candidate, whether or not the
+  loop's function calls that function. A variable of another package that its own package aliases or
+  resets is still reported. When a goto jumps back to a label after the loop and the span from the
+  label to the goto holds the digest, the whole span is searched for resets, because the goto can
+  run them before the digest runs again. A sort in place of the sink, or of a slice that shares its
+  backing array, after the loop ends the search: slices.Sort, SortFunc or SortStableFunc, also with
+  explicit type arguments, or sort.Slice, SliceStable, Sort, Stable, Strings, Ints or Float64s,
+  applied to the sink, a slice of it, buf.Bytes(), a conversion of one, such as byteOrder(b),
+  sort.Reverse of one, or a variable assigned one after the loop. A sort of only part of the buffer
+  ends the search too, although the rest keeps the iteration order. A sort of a copy, such as
+  slices.Clone(b), is not a reset, and a sort in the loop body is not followed. A variable assigned
+  a view before the loop counts only where the search passes its assignment before the sort, as it
+  does when it searches the whole body of an enclosing loop or a deferred function literal;
+  elsewhere a sort of it is not followed and the digest is still reported. Any other call that takes
+  the buffer by value, a []byte or buf.Bytes() is not treated as a reset, although it can rewrite
+  the contents in place through the shared backing array, so such a digest is still reported. A
+  method with a pointer receiver on a value that holds the sink, such as h.rebuild() for the sink
+  h.log, takes the address of that value, so a function that calls one anywhere is not reported, as
+  for &h; a method with a value receiver, and a method of the sink itself other than Reset or
+  Truncate(0), are not treated as a reset. Flows through other functions, fields, channels or later
+  copies are not followed.
 - A map range is a range over a value whose type is a map, or over maps.All, maps.Keys or
   maps.Values of one. A range over a type parameter whose type set holds only maps is not
   recognized.

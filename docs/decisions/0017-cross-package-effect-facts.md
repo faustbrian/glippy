@@ -354,6 +354,33 @@ value off as well as when it closes it, since a managed result only
 hides `resource-not-closed` reports. The active schema becomes 37 and
 the cache component `native-effects-v37`.
 
+The 2026-12-13 new-command refinement advances the active schema to 38
+and the cache component to `native-effects-v38`. A new fact records
+each function whose one unnamed `*exec.Cmd` result every return
+statement builds with `exec.Command` or `exec.CommandContext` and
+hands back unchanged, so `exec-start-not-waited` and
+`exec-output-after-redirect` follow such a helper in another package.
+It is kept only when every package variant proves it, and a function
+defined in a build-constrained, GOOS/GOARCH-suffixed or cgo file
+exports none. `exec-output-after-redirect` moves from the types tier
+to the control-flow tier to read it, and both rules now require
+effect facts. The fact takes no part in a target matrix's variant
+facts, so a helper in a build-variant file stays unfollowed.
+
+On 2026-12-13 the parameter and receiver summaries look through two
+forms. A composite literal that holds only the address of one of the
+value's fields, as in `policy{timeout: &c.timeout}`, no longer hands the
+value off, because a field address cannot end it; a field whose type
+has a Close method, or that is the value itself, still does. A copy
+made with `copy := *value` shares what the value holds, so it is
+summarized like a receiver: the value is borrowed when the copy is a
+borrow, and handed off otherwise, including when the copy is closed,
+returned through its address or stored. Before, the copy was invisible,
+so a method that closed or returned the copy was read as a borrow. A
+borrow can add `resource-not-closed` reports to callers that never
+close the value. The active schema becomes 39 and the cache component
+`native-effects-v39`.
+
 ## Alternatives
 
 - Load the complete dependency syntax closure with `packages.NeedDeps`:

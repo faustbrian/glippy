@@ -387,6 +387,13 @@ func (a *parameterEffectAnalysis) summarizeParameter(
 			if loop := rangeOperandLoop(current.block, node);
 				loop != nil && directEffectObject(info, loop.X) == parameter {
 				effect, guaranteed, ambiguous = a.rangeElementEffect(info, loop)
+			} else if local := valueCopy(info, node, parameter); local != nil {
+				// A copy shares what the value holds, so the value is
+				// borrowed only when the copy is a borrow.
+				if summary := a.summarizeParameter(graph, info, local, true);
+					!summary.Known || summary.Kinds != 0 {
+					effect, guaranteed = rules.ParameterEffectTransfer, rules.ParameterEffectTransfer
+				}
 			} else {
 				effect, guaranteed, partial, ambiguous = a.parameterNodeEffect(
 					info,
@@ -668,7 +675,10 @@ func (a *parameterEffectAnalysis) parameterNodeEffect(
 			case *ast.AssignStmt:
 				if receiver {
 					for _, target := range current.Lhs {
-						if directEffectObject(info, target) == parameter {
+						// A copy's own declaration does not rebind it.
+						declared, _ := ast.Unparen(target).(*ast.Ident)
+						if directEffectObject(info, target) == parameter &&
+							info.Defs[declared] != parameter {
 							ambiguous = true
 							return false
 						}
@@ -708,7 +718,7 @@ func (a *parameterEffectAnalysis) parameterNodeEffect(
 					return false
 				}
 			case *ast.CompositeLit:
-				if expressionUsesObjectForEffects(info, current, parameter) {
+				if compositeHoldsObject(info, current, parameter) {
 					effect = rules.ParameterEffectTransfer
 					guaranteed = effect
 					return false
@@ -735,6 +745,49 @@ func (a *parameterEffectAnalysis) parameterNodeEffect(
 		},
 	)
 	return effect, guaranteed, partial, ambiguous
+}
+
+// valueCopy returns the variable that node declares as a copy of the
+// value parameter points to, as in copy := *parameter.
+func valueCopy(info *types.Info, node ast.Node, parameter types.Object) *types.Var {
+	assignment, _ := node.(*ast.AssignStmt)
+	if assignment == nil || assignment.Tok != token.DEFINE || len(assignment.Lhs) != 1 {
+		return nil
+	}
+	star, _ := ast.Unparen(assignment.Rhs[0]).(*ast.StarExpr)
+	if star == nil || directEffectObject(info, star.X) != parameter {
+		return nil
+	}
+	local, _ := info.Defs[assignment.Lhs[0].(*ast.Ident)].(*types.Var)
+	return local
+}
+
+// compositeHoldsObject reports whether a composite literal holds object. The
+// address of one of its fields does not count, since it cannot end the
+// value, unless the field is the value itself or can be closed.
+func compositeHoldsObject(info *types.Info, literal *ast.CompositeLit, object types.Object) bool {
+	held := false
+	ast.Inspect(
+		literal,
+		func(node ast.Node) bool {
+			if held {
+				return false
+			}
+			if address, ok := node.(*ast.UnaryExpr); ok && address.Op == token.AND {
+				field, _ := ast.Unparen(address.X).(*ast.SelectorExpr)
+				if field != nil &&
+					directEffectObject(info, field.X) == object &&
+					ownedEffectObject(info, field) != object &&
+					!hasCloseMethod(info.TypeOf(field)) {
+					return false
+				}
+			}
+			identifier, ok := node.(*ast.Ident)
+			held = ok && info.Uses[identifier] == object
+			return !held
+		},
+	)
+	return held
 }
 
 func staticCallReceiverObject(info *types.Info, call *ast.CallExpr) types.Object {
