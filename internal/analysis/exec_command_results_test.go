@@ -69,10 +69,18 @@ func TestExecCommandFactsIntersectPackageVariants(t *testing.T) {
 			t.Fatal("a new-command fact survived a disagreeing package variant")
 		}
 	}
-	// A later layer that disproves a fact removes it.
+	// A later layer that disproves a fact removes it, and no layer after
+	// that adds it back, in these facts or a clone of them.
 	facts.addExecCommandResults([]*packages.Package{changed})
 	if facts.NewExecCommandResult(function("Build")) {
 		t.Fatal("a disproved new-command fact was kept")
+	}
+	readded := cloneNativeEffectFacts(facts)
+	facts.addExecCommandResults([]*packages.Package{fresh})
+	readded.addExecCommandResults([]*packages.Package{fresh})
+	if facts.NewExecCommandResult(function("Build")) ||
+		readded.NewExecCommandResult(function("Build")) {
+		t.Fatal("a later layer re-added a disproved new-command fact")
 	}
 
 	illTyped := returnStateTestPackage(t, execCommandFixture)

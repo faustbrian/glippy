@@ -265,6 +265,23 @@ func inspect() {
 			t.Errorf("%s summary = %#v, want every element ended", name, summary)
 		}
 	}
+	// A parameter the function may rebind is handed off before its range
+	// is reached.
+	for _, name := range
+		[]string{
+			"closeUnlessSkip",
+			"closeRedeclared",
+			"closeAddressed",
+			"closeRangedInto",
+			"closeReset",
+			"closeResetValue",
+		} {
+		summary := summaries[name]
+		if !summary.GuaranteesAny(rules.ParameterEffectTransfer) ||
+			summary.Kinds != rules.ParameterEffectTransfer {
+			t.Errorf("%s summary = %#v, want a hand-off", name, summary)
+		}
+	}
 	for _, name := range []string{"readAll", "countAll"} {
 		if summary := summaries[name]; !summary.Known || summary.Kinds != 0 {
 			t.Errorf("%s summary = %#v, want a borrow", name, summary)
@@ -280,16 +297,10 @@ func inspect() {
 			"closeIndexed",
 			"closeOpaque",
 			"closeMap",
-			"closeUnlessSkip",
-			"closeRedeclared",
-			"closeAddressed",
-			"closeRangedInto",
 			"closeAlias",
 			"closeLabeled",
 			"rangeInt",
 			"rangeFunc",
-			"closeReset",
-			"closeResetValue",
 			"closeOverwriting",
 		} {
 		if summary := summaries[name]; summary.Known {

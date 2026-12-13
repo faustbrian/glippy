@@ -34,6 +34,7 @@ func addNilabilityFacts(
 ) error {
 	facts.noteTestVariants(packages_)
 	facts.noteForeignGlobalWrites(packages_)
+	facts.noteBuildVariants(packages_)
 	// A package recompiled for another package's test shares the ordinary
 	// package's identity; solving it would join a test's view into the
 	// facts its ordinary importers read.
@@ -56,6 +57,7 @@ func addNilabilityFacts(
 					Declared: facts.NilabilityDeclared,
 					DependencyGlobal: facts.DependencyGlobalState,
 					DeclaredField: facts.NilabilityField,
+					BuildVariant: facts.BuildVariant,
 				},
 			)
 			if err := facts.addPackageNilability(solved); err != nil {
@@ -522,4 +524,23 @@ func recordedNoReturn(facts *nativeEffectFacts) func(*types.Func) bool {
 	return func(function *types.Func) bool {
 		return isAuthoritativeNoReturn(function) || facts.noReturn(function)
 	}
+}
+
+// noteBuildVariants classifies the functions packages_ define in
+// build-variant or cgo files. A function withheld in any run stays so.
+func (f *nativeEffectFacts) noteBuildVariants(packages_ []*packages.Package) {
+	for function, use := range buildVariantUses(packages_) {
+		f.buildVariants[function] = max(f.buildVariants[function], use)
+	}
+}
+
+// BuildVariant implements rules.EffectFacts: whether function is defined
+// in a build-variant or cgo file, so its nilability fact is not exported,
+// and whether its summary is withheld from callers in its package too.
+func (f *nativeEffectFacts) BuildVariant(function *types.Func) (variant bool, withheld bool) {
+	if f == nil {
+		return false, false
+	}
+	use := f.buildVariants[function]
+	return use != buildInvariant, use == variantWithheld
 }

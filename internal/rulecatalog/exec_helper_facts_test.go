@@ -31,10 +31,18 @@ func Stored() *exec.Cmd { return stored }
 const execImportedCallers = `package sample
 
 import (
+	"log"
 	"os"
 
 	"example.com/exechelpers/helper"
 )
+
+func reused() {
+	r := helper.Build()
+	_ = r.Run()
+	log.Print()
+	_ = r.Run()
+}
 
 func built() error { a := helper.Build(); return a.Start() }
 func method() error { b := helper.Factory{}.Build(); return b.Start() }
@@ -68,7 +76,7 @@ func execImportedHelperModule(t *testing.T) string {
 	writeFixture(
 		t,
 		filepath.Join(root, "go.mod"),
-		"module example.com/exechelpers\n\ngo 1.25.0\n",
+		"module example.com/exechelpers\n\ngo 1.26.0\n",
 	)
 	writeFixture(t, filepath.Join(root, "helper", "helper.go"), execImportedHelpers)
 	writeFixture(
@@ -99,7 +107,7 @@ func execImportedHelperFindings(
 	options := analysis.RunOptions{
 		Presets: []rules.Preset{},
 		Overrides: make(map[string]rules.Severity, len(ruleIDs)),
-		SourceGoVersion: "go1.25",
+		SourceGoVersion: "go1.26",
 		PackageSession: session,
 	}
 	for _, ruleID := range ruleIDs {
@@ -110,7 +118,7 @@ func execImportedHelperFindings(
 			Store: store,
 			ToolVersion: "v0.1.0",
 			BuildGoVersion: runtime.Version(),
-			SourceGoVersion: "1.25",
+			SourceGoVersion: "1.26",
 			Configuration: cache.DigestOf([]byte("configuration")),
 			FormatterMode: "glippy-v1",
 		}
@@ -220,16 +228,7 @@ func TestExecHelperFactsInvalidateTheNativeCache(t *testing.T) {
 	}
 	// Only the dependency changes: Build now returns the stored command,
 	// so the cached findings that relied on it must not be restored.
-	writeFixture(
-		t,
-		filepath.Join(root, "helper", "helper.go"),
-		strings.Replace(
-			execImportedHelpers,
-			"func Build() *exec.Cmd { return exec.Command(\"worker\") }",
-			"func Build() *exec.Cmd { return stored }",
-			1,
-		),
-	)
+	execStoredBuild(t, root)
 	changed := execImportedHelperFindings(
 		t,
 		root,
@@ -241,5 +240,81 @@ func TestExecHelperFactsInvalidateTheNativeCache(t *testing.T) {
 	want := []string{"exec-start-not-waited b.Start()"}
 	if !slices.Equal(changed, want) {
 		t.Fatalf("changed findings = %q, want %q", changed, want)
+	}
+}
+
+// execStoredBuild changes the module's helper.Build to return the stored
+// command.
+func execStoredBuild(t *testing.T, root string) {
+	t.Helper()
+	writeFixture(
+		t,
+		filepath.Join(root, "helper", "helper.go"),
+		strings.Replace(
+			execImportedHelpers,
+			"func Build() *exec.Cmd { return exec.Command(\"worker\") }",
+			"func Build() *exec.Cmd { return stored }",
+			1,
+		),
+	)
+}
+
+func TestExecHelperFactsFollowEditsInAPackageSession(t *testing.T) {
+	t.Parallel()
+
+	// A second run in the same editor session, after Build starts
+	// returning the stored command, no longer follows it.
+	for _, patterns := range [][]string{{"."}, {"./..."}} {
+		root := execImportedHelperModule(t)
+		session := analysis.NewPackageSession()
+		before := execImportedHelperFindings(
+			t,
+			root,
+			patterns,
+			nil,
+			session,
+			execHelperRules...,
+		)
+		execStoredBuild(t, root)
+		after := execImportedHelperFindings(
+			t,
+			root,
+			patterns,
+			nil,
+			session,
+			execHelperRules...,
+		)
+		want := []string{"exec-start-not-waited b.Start()"}
+		if len(before) != 3 || !slices.Equal(after, want) {
+			t.Errorf(
+				"%v findings before = %q, after = %q, want %q",
+				patterns,
+				before,
+				after,
+				want,
+			)
+		}
+	}
+}
+
+func TestExecCmdReusedIgnoresImportedHelperFacts(t *testing.T) {
+	t.Parallel()
+
+	// exec-cmd-reused does not require effect facts, so selecting a rule
+	// that loads them must not change what it reports.
+	root := execImportedHelperModule(t)
+	reused := func(ruleIDs ...string) []string {
+		findings := execImportedHelperFindings(t, root, []string{"."}, nil, nil, ruleIDs...)
+		return slices.DeleteFunc(
+			findings,
+			func(finding string) bool {
+				return !strings.HasPrefix(finding, "exec-cmd-reused ")
+			},
+		)
+	}
+	alone := reused("exec-cmd-reused")
+	together := reused("exec-cmd-reused", "exec-start-not-waited")
+	if !slices.Equal(alone, together) {
+		t.Fatalf("exec-cmd-reused alone = %q, with effect facts = %q", alone, together)
 	}
 }

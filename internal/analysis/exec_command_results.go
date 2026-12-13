@@ -19,7 +19,8 @@ func (f *nativeEffectFacts) NewExecCommandResult(function *types.Func) bool {
 
 // addExecCommandResults exports the functions of well-typed packages that
 // always return a new command, as rules.ExecNewCommandHelper decides,
-// keeping one only when every package variant defines it so. A function
+// keeping one only when every package variant of every layer defines it
+// so. A function
 // defined in a build-variant or cgo file exports nothing, since a sibling
 // file of another build may define it differently.
 func (f *nativeEffectFacts) addExecCommandResults(packages_ []*packages.Package) {
@@ -50,11 +51,15 @@ func (f *nativeEffectFacts) addExecCommandResults(packages_ []*packages.Package)
 		}
 	}
 	for identity, fresh := range aggregated {
-		if fresh {
+		_, disproved := f.staleExecCommands[identity]
+		if fresh && !disproved {
 			f.execCommands[identity] = struct{}{}
-		} else {
-			delete(f.execCommands, identity)
+			continue
 		}
+		// A layer that shows a function not fresh rules it out for the
+		// rest of the load, so a later layer cannot add it back.
+		delete(f.execCommands, identity)
+		f.staleExecCommands[identity] = struct{}{}
 	}
 }
 

@@ -20,7 +20,7 @@ import (
 	"golang.org/x/tools/go/packages"
 )
 
-const nativeEffectFactSchemaVersion = 37
+const nativeEffectFactSchemaVersion = 38
 
 type returnStateKey struct {
 	value int
@@ -53,6 +53,9 @@ type nativeEffectFacts struct {
 	// execCommands holds the functions that always return a new
 	// *exec.Cmd.
 	execCommands map[string]struct{}
+	// staleExecCommands holds the functions a layer showed not to return
+	// a new command. Neither the digest nor execCommands carries them.
+	staleExecCommands map[string]struct{}
 	pure map[string]struct{}
 	typedness map[string]rules.TypednessSummary
 	// nilability holds nilability facts by package path and objectpath,
@@ -82,6 +85,9 @@ type nativeEffectFacts struct {
 	// sees depends only on the variant it imports, never on which
 	// variants the run loads or the order they are solved in.
 	testVariants map[*types.Package]string
+	// buildVariants classifies the functions defined in build-variant or
+	// cgo files, for nilability.
+	buildVariants map[*types.Func]buildVariantUse
 	// nilabilityIdentities memoizes fact identities for lookups.
 	nilabilityMutex sync.Mutex
 	nilabilityIdentities map[*types.Func]string
@@ -119,6 +125,7 @@ func newNativeEffectFacts() *nativeEffectFacts {
 		httpResponses: make(map[string]map[int]struct{}),
 		httpBodies: make(map[string]map[int]rules.HTTPBodyEffect),
 		execCommands: make(map[string]struct{}),
+		staleExecCommands: make(map[string]struct{}),
 		pure: make(map[string]struct{}),
 		typedness: make(map[string]rules.TypednessSummary),
 		nilability: make(map[string]nilability.FunctionNilability),
@@ -127,6 +134,7 @@ func newNativeEffectFacts() *nativeEffectFacts {
 		foreignWrittenGlobals: make(map[string]bool),
 		nilabilityIdentities: make(map[*types.Func]string),
 		testVariants: make(map[*types.Package]string),
+		buildVariants: make(map[*types.Func]buildVariantUse),
 		nilabilityDeclared: make(map[*types.Func]declaredEntry),
 	}
 }
@@ -216,6 +224,7 @@ func cloneNativeEffectFacts(facts *nativeEffectFacts) *nativeEffectFacts {
 		result.httpBodies[identity] = maps.Clone(indexes)
 	}
 	maps.Copy(result.execCommands, facts.execCommands)
+	maps.Copy(result.staleExecCommands, facts.staleExecCommands)
 	for identity := range facts.pure {
 		result.pure[identity] = struct{}{}
 	}
@@ -239,6 +248,7 @@ func cloneNativeEffectFacts(facts *nativeEffectFacts) *nativeEffectFacts {
 	for types_, forTest := range facts.testVariants {
 		result.testVariants[types_] = forTest
 	}
+	maps.Copy(result.buildVariants, facts.buildVariants)
 	result.contracts = facts.contracts
 	result.models = facts.models
 	return result
