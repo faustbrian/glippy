@@ -2162,6 +2162,7 @@ func rebuildPackageSessionEffectFacts(
 		prefixes,
 		layers,
 		facts,
+		true,
 	);
 		err != nil {
 		return nil, err

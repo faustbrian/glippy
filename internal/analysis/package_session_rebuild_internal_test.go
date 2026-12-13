@@ -10,6 +10,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/faustbrian/glippy/internal/contracts"
 	"github.com/faustbrian/glippy/internal/rules"
 	"golang.org/x/tools/go/packages"
 )
@@ -44,7 +45,24 @@ func assertDependencyEditRebuild(t *testing.T, recompiled bool) {
 	root := t.TempDir()
 	writeDependencyEditFixture(t, root, recompiled)
 	dependency := filepath.Join(root, "d", "d.go")
+	// d.Close's contract closes its file although its body does not, so w's
+	// forwarding Done closes it only when d's facts, contract first, are
+	// known before w is solved.
+	contractSet, err := contracts.ParseFiles(
+		[]contracts.File{
+			{
+				Path: "contracts.toml",
+				Bytes: []byte(
+					"version = 1\n[[functions]]\nsymbol = \"example.com/m/d.Close\"\ncloses = [0]\n",
+				),
+			},
+		},
+	)
+	if err != nil {
+		t.Fatal(err)
+	}
 	options := PackageLoadOptions{
+		Contracts: contractSet,
 		Dir: root,
 		Patterns: []string{"file=" + filepath.Join(root, "r", "r.go")},
 		Requirement: rules.RequireControlFlow,
@@ -69,7 +87,7 @@ func assertDependencyEditRebuild(t *testing.T, recompiled bool) {
 	writePackageSessionFixture(
 		t,
 		dependency,
-		"package d\n\nimport \"log\"\n\nvar Default = new(int)\n\nvar Other = new(int)\n\nfunc GetOther() *int { return Other }\n\n// Die stops.\nfunc Die() { log.Fatal(\"die\") }\n",
+		"package d\n\nimport (\n\t\"log\"\n\t\"os\"\n)\n\nvar Default = new(int)\n\nvar Other = new(int)\n\nfunc GetOther() *int { return Other }\n\nfunc Close(f *os.File) { _ = f }\n\n// Die stops.\nfunc Die() { log.Fatal(\"die\") }\n",
 	)
 	rebuilt, err := session.load(context.Background(), "1.26", options)
 	if err != nil {
@@ -147,12 +165,13 @@ func writeDependencyEditFixture(t *testing.T, root string, recompiled bool) {
 	writePackageSessionFixture(
 		t,
 		dependency,
-		"package d\n\nimport \"log\"\n\nvar Default = new(int)\n\nvar Other = new(int)\n\nfunc GetOther() *int { return Other }\n\nfunc Die() { log.Fatal(\"die\") }\n",
+		"package d\n\nimport (\n\t\"log\"\n\t\"os\"\n)\n\nvar Default = new(int)\n\nvar Other = new(int)\n\nfunc GetOther() *int { return Other }\n\nfunc Close(f *os.File) { _ = f }\n\nfunc Die() { log.Fatal(\"die\") }\n",
 	)
 	writePackageSessionFixture(
 		t,
 		filepath.Join(root, "w", "w.go"),
-		"package w\n\nimport \"example.com/m/d\"\n\nfunc init() { d.Default = nil }\n",
+		"package w\n\nimport (\n\t\"os\"\n\n\t\"example.com/m/d\"\n)\n\nfunc init() { d.Default = nil }\n\n" +
+			"// Done forwards to d.Close, whose contract closes its file.\nfunc Done(f *os.File) { d.Close(f) }\n",
 	)
 	writePackageSessionFixture(
 		t,
@@ -236,5 +255,83 @@ func TestFreshLayersMatchColdLoad(t *testing.T) {
 		map[string]*packages.Package{nested.ID: nested, stray.ID: stray},
 	) {
 		t.Error("a fresh package outside the closure matches a cold load")
+	}
+}
+
+// TestSessionRebuildSkipsOnlyCoveredLayerResolution covers when the
+// rebuild skips a layer's own contract and model resolution: only when
+// the roots reach every package the layer does.
+func TestSessionRebuildSkipsOnlyCoveredLayerResolution(t *testing.T) {
+	t.Parallel()
+
+	shared := &packages.Package{ID: "example.com/m/shared", PkgPath: "example.com/m/shared"}
+	extra := &packages.Package{ID: "example.com/logger", PkgPath: "example.com/logger"}
+	layer := &packages.Package{
+		ID: "example.com/m/d",
+		PkgPath: "example.com/m/d",
+		Imports: map[string]*packages.Package{shared.PkgPath: shared},
+	}
+	root := &packages.Package{
+		ID: "example.com/m/r",
+		PkgPath: "example.com/m/r",
+		Imports: map[string]*packages.Package{layer.PkgPath: layer},
+	}
+	reached := reachedPackagePaths([]*packages.Package{root})
+	if !pathsCovered(reachedPackagePaths([]*packages.Package{layer}), reached) {
+		t.Error("a layer the roots reach entirely is not covered")
+	}
+	wider := &packages.Package{
+		ID: layer.ID,
+		PkgPath: layer.PkgPath,
+		Imports: map[string]*packages.Package{shared.PkgPath: shared, extra.PkgPath: extra},
+	}
+	if pathsCovered(reachedPackagePaths([]*packages.Package{wider}), reached) {
+		t.Error("a layer importing a package the roots do not reach is covered")
+	}
+}
+
+// TestPackageSessionRebuildSolvesNilabilityInOneProgram counts the SSA
+// programs a dependency-edit rebuild builds for nilability: its fresh
+// packages d and w sit at two heights, and one program solves both. It
+// counts the rebuilt facts' own programs.
+func TestPackageSessionRebuildSolvesNilabilityInOneProgram(t *testing.T) {
+	t.Parallel()
+
+	root := t.TempDir()
+	writeDependencyEditFixture(t, root, false)
+	dependency := filepath.Join(root, "d", "d.go")
+	consumer := filepath.Join(root, "r", "r.go")
+	text, err := os.ReadFile(consumer)
+	if err != nil {
+		t.Fatal(err)
+	}
+	options := PackageLoadOptions{
+		Dir: root,
+		Patterns: []string{"file=" + consumer},
+		Requirement: rules.RequireControlFlow,
+		Tests: true,
+		LoadEffectFacts: true,
+		LoadNilabilityFacts: true,
+		ModuleMode: ModuleReadonly,
+		Overlay: map[string][]byte{consumer: text},
+	}
+	session := NewPackageSession()
+	if _, err := session.load(context.Background(), "1.26", options); err != nil {
+		t.Fatal(err)
+	}
+	original, err := os.ReadFile(dependency)
+	if err != nil {
+		t.Fatal(err)
+	}
+	writePackageSessionFixture(t, dependency, string(original) + "\n// edited\n")
+	rebuilt, err := session.load(context.Background(), "1.26", options)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if statistics := session.Statistics(); statistics.IncrementalLoads != 1 {
+		t.Fatalf("session statistics = %#v, want an incremental rebuild", statistics)
+	}
+	if builds := rebuilt.effectFacts.nilabilityPrograms; builds != 1 {
+		t.Fatalf("the rebuild built %d nilability programs, want 1", builds)
 	}
 }
