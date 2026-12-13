@@ -18,9 +18,12 @@ const packageGraphMetadataLoadMode = packages.NeedName |
 	packages.NeedModule
 
 // PackageGraphResult is one metadata-only package identity snapshot.
+// MainModuleFiles holds the go.mod files that a package run over the same
+// load checks: those of the main modules owning a root package's Go file.
 type PackageGraphResult struct {
 	RootPackagePaths []string
 	DependencyPackagePaths []string
+	MainModuleFiles []string
 	Diagnostics []PackageDiagnostic
 }
 
@@ -71,9 +74,16 @@ func DiscoverPackageGraph(
 	if err != nil {
 		return PackageGraphResult{}, err
 	}
+	owners := make([]*packages.Package, 0, len(ordered))
+	for _, pkg := range ordered {
+		if len(pkg.GoFiles) > 0 {
+			owners = append(owners, pkg)
+		}
+	}
 	return PackageGraphResult{
 		RootPackagePaths: rootPaths,
 		DependencyPackagePaths: dependencyPaths,
+		MainModuleFiles: mainModuleFiles(owners),
 		Diagnostics: packageDiagnostics(ordered),
 	}, nil
 }

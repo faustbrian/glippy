@@ -2292,3 +2292,113 @@ func decodeFrames(t *testing.T, input []byte) []map[string]any {
 		result = append(result, message)
 	}
 }
+
+type workspaceFoldersBackend struct {
+	testBackend
+	folders chan []string
+}
+
+func (b *workspaceFoldersBackend) SetWorkspaceFolders(folders []string) {
+	b.folders <- folders
+}
+
+// TestServeHandsWorkspaceFoldersToBackend covers the folders initialize
+// passes on: the folder list wins over the root URI, the root URI stands in
+// for a missing list, neither means no folder, and a folder that is not a
+// local path fails initialization.
+func TestServeHandsWorkspaceFoldersToBackend(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name string
+		params map[string]any
+		want []string
+		wantErr string
+	}{
+		{name: "no folder", params: map[string]any{"rootUri": nil}, want: []string{}},
+		{
+			name: "root URI",
+			params: map[string]any{"rootUri": "file:///project"},
+			want: []string{"/project"},
+		},
+		{
+			name: "folder list",
+			params: map[string]any{
+				"rootUri": "file:///project",
+				"workspaceFolders": []any{
+					map[string]any{"uri": "file:///project/a", "name": "a"},
+					map[string]any{"uri": "file:///project/b/", "name": "b"},
+				},
+			},
+			want: []string{"/project/a", "/project/b"},
+		},
+		{
+			name: "remote folder",
+			params: map[string]any{
+				"workspaceFolders": []any{
+					map[string]any{
+						"uri": "https://example.com/project",
+						"name": "remote",
+					},
+				},
+			},
+			wantErr: `workspace folder: unsupported document URI \"https://example.com/project\"`,
+		},
+	}
+	for _, test := range tests {
+		t.Run(
+			test.name,
+			func(t *testing.T) {
+				t.Parallel()
+
+				backend := &workspaceFoldersBackend{folders: make(chan []string, 1)}
+				reader, writer := io.Pipe()
+				defer reader.Close()
+				output := newWaitBuffer()
+				serveDone := make(chan error, 1)
+				ctx, cancel := context.WithTimeout(
+					context.Background(),
+					5 * time.Second,
+				)
+				defer cancel()
+				go func() {
+					serveDone <- lsp.Serve(ctx, reader, output, backend)
+				}()
+				writeLSPMessages(
+					t,
+					writer,
+					map[string]any{
+						"jsonrpc": "2.0",
+						"id": 1,
+						"method": "initialize",
+						"params": test.params,
+					},
+				)
+				if !output.waitContains(ctx, []byte(`"id":1`)) {
+					t.Fatalf("initialize was not answered: %s", output.bytes())
+				}
+				if err := writer.Close(); err != nil {
+					t.Fatal(err)
+				}
+				if err := <-serveDone; err != nil {
+					t.Fatalf("Serve() error = %v", err)
+				}
+				if test.wantErr != "" {
+					if !bytes.Contains(output.bytes(), []byte(test.wantErr)) ||
+						len(backend.folders) != 0 {
+						t.Fatalf("initialize output = %s", output.bytes())
+					}
+					return
+				}
+				got := <-backend.folders
+				if got == nil || !slices.Equal(got, test.want) {
+					t.Fatalf(
+						"workspace folders = %#v, want %#v",
+						got,
+						test.want,
+					)
+				}
+			},
+		)
+	}
+}

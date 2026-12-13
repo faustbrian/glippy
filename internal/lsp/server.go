@@ -138,6 +138,12 @@ type WorkspaceFileBackend interface {
 	WorkspaceFilesChanged(context.Context, WorkspaceFileChanges) error
 }
 
+// WorkspaceFoldersBackend receives the editor's workspace folders, as cleaned
+// absolute paths, once at initialization and before any document opens.
+type WorkspaceFoldersBackend interface {
+	SetWorkspaceFolders([]string)
+}
+
 type rpcMessage struct {
 	JSONRPC string `json:"jsonrpc"`
 	ID json.RawMessage `json:"id,omitempty"`
@@ -226,6 +232,10 @@ type cancelRequestParams struct {
 }
 
 type initializeParams struct {
+	RootURI *string `json:"rootUri"`
+	WorkspaceFolders *[]struct {
+		URI string `json:"uri"`
+	} `json:"workspaceFolders"`
 	Capabilities struct {
 		Workspace struct {
 			DidChangeWatchedFiles struct {
@@ -233,6 +243,29 @@ type initializeParams struct {
 			} `json:"didChangeWatchedFiles"`
 		} `json:"workspace"`
 	} `json:"capabilities"`
+}
+
+// folders returns the paths of the workspace folders, or of the root when the
+// client sends no folder list.
+func (p initializeParams) folders() ([]string, error) {
+	var uris []string
+	switch {
+	case p.WorkspaceFolders != nil:
+		for _, folder := range *p.WorkspaceFolders {
+			uris = append(uris, folder.URI)
+		}
+	case p.RootURI != nil:
+		uris = []string{*p.RootURI}
+	}
+	folders := make([]string, 0, len(uris))
+	for _, uri := range uris {
+		path, err := filePath(uri)
+		if err != nil {
+			return nil, fmt.Errorf("workspace folder: %w", err)
+		}
+		folders = append(folders, path)
+	}
+	return folders, nil
 }
 
 type protocolPosition struct {
@@ -445,6 +478,13 @@ func (s *server) handle(message rpcMessage) (bool, error) {
 		var params initializeParams
 		if err := decodeParams(message.Params, &params); err != nil {
 			return false, err
+		}
+		if backend, supported := s.backend.(WorkspaceFoldersBackend); supported {
+			folders, err := params.folders()
+			if err != nil {
+				return false, s.respondError(message.ID, -32602, err.Error())
+			}
+			backend.SetWorkspaceFolders(folders)
 		}
 		s.watchingDynamicRegistration = params.
 			Capabilities.

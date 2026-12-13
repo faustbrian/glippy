@@ -116,6 +116,13 @@ edits, and no code actions are offered. The buffer never replaces the go.mod on
 disk in the package loads of open Go documents, so an unsaved go.mod edit does
 not change their analysis.
 
+A go.mod buffer gets findings only when `glippy check ./...` run from the
+deepest workspace folder that contains it would check it: the go.mod of a main
+module that owns a package of that run. A testdata fixture, a nested module, a
+module without packages, and a dependency's go.mod outside every workspace
+folder get none. A client that names no workspace folder runs that check from
+the go.mod's own directory.
+
 Analysis runs asynchronously from protocol message handling. Full-document
 changes are briefly debounced, supersede and cancel older analysis, and can
 publish only the exact current workspace versions. A code-action request that

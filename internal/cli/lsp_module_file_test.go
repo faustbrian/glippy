@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"io"
 	"os"
 	"path/filepath"
@@ -11,6 +12,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/faustbrian/glippy/internal/analysis"
 	"github.com/faustbrian/glippy/internal/lsp"
 	glippyreport "github.com/faustbrian/glippy/internal/report"
 	"github.com/faustbrian/glippy/internal/rulecatalog"
@@ -428,6 +430,13 @@ func TestLSPGoModDocumentAnalysis(t *testing.T) {
 					disk = test.disk
 				}
 				writeChangedCLIFile(t, path, disk)
+				// glippy check reaches only the go.mod of a module with a
+				// package.
+				writeChangedCLIFile(
+					t,
+					filepath.Join(root, "sample.go"),
+					"package sample\n",
+				)
 				writeChangedCLIFile(
 					t,
 					filepath.Join(root, ".glippy.toml"),
@@ -490,6 +499,248 @@ func TestLSPGoModDocumentAnalysis(t *testing.T) {
 				formatted, err := backend.Format(context.Background(), document)
 				if err != nil || !bytes.Equal(formatted, test.text) {
 					t.Fatalf("Format() = %q, %v", formatted, err)
+				}
+			},
+		)
+	}
+}
+
+// TestRunLSPChecksOnlyGoModFilesThatCheckReaches opens a main module go.mod
+// beside go.mod files that glippy check ./... from the editor's workspace
+// folders never reaches: a testdata fixture, a nested module, a module
+// without packages in a second folder, and a dependency outside every folder
+// that the main module replaces with a local path. Every go.mod lacks the
+// required module, but only the main module's go.mod gets the finding.
+func TestRunLSPChecksOnlyGoModFilesThatCheckReaches(t *testing.T) {
+	t.Parallel()
+
+	work := t.TempDir()
+	mainRoot := filepath.Join(work, "main")
+	emptyRoot := filepath.Join(work, "empty")
+	writeModule := func(directory, module, extra string, packageName string) string {
+		t.Helper()
+		if err := os.MkdirAll(directory, 0o755); err != nil {
+			t.Fatal(err)
+		}
+		path := filepath.Join(directory, "go.mod")
+		writeChangedCLIFile(t, path, "module " + module + "\n\ngo 1.26.0\n" + extra)
+		if packageName != "" {
+			writeChangedCLIFile(
+				t,
+				filepath.Join(directory, packageName + ".go"),
+				"package " + packageName + "\n",
+			)
+		}
+		return path
+	}
+	writeChangedCLIFile(
+		t,
+		filepath.Join(work, ".glippy.toml"),
+		"version = 1\n[lint]\npresets = []\n\n[lint.rules]\n" +
+			"\"architecture/module-require\" = \"warn\"\n\n" +
+			"[[lint.policy.required-modules]]\nmodule = \"example.com/telemetry\"\n" +
+			"reason = \"shared observability\"\n",
+	)
+	mainGoMod := writeModule(
+		mainRoot,
+		"example.com/editor",
+		"\nrequire example.com/dependency v1.0.0\n\n" +
+			"replace example.com/dependency => ../dependency\n",
+		"sample",
+	)
+	excluded := []string{
+		writeModule(
+			filepath.Join(mainRoot, "testdata", "fixture"),
+			"example.com/fixture",
+			"",
+			"fixture",
+		),
+		writeModule(filepath.Join(mainRoot, "nested"), "example.com/nested", "", "nested"),
+		writeModule(emptyRoot, "example.com/empty", "", ""),
+		writeModule(
+			filepath.Join(work, "dependency"),
+			"example.com/dependency",
+			"",
+			"dependency",
+		),
+	}
+	uri := func(path string) string {
+		return "file://" + filepath.ToSlash(path)
+	}
+	messages := []map[string]any{
+		{
+			"jsonrpc": "2.0",
+			"id": 1,
+			"method": "initialize",
+			"params": map[string]any{
+				"rootUri": uri(work),
+				"workspaceFolders": []any{
+					map[string]any{"uri": uri(mainRoot), "name": "main"},
+					map[string]any{"uri": uri(emptyRoot), "name": "empty"},
+				},
+			},
+		},
+	}
+	for _, path := range append([]string{mainGoMod}, excluded...) {
+		contents, err := os.ReadFile(path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		messages = append(
+			messages,
+			map[string]any{
+				"jsonrpc": "2.0",
+				"method": "textDocument/didOpen",
+				"params": map[string]any{
+					"textDocument": map[string]any{
+						"uri": uri(path),
+						"languageId": "go.mod",
+						"version": 1,
+						"text": string(contents),
+					},
+				},
+			},
+		)
+	}
+	published := make(map[string]lspPublication)
+	stdout, stderr, exitCode := runCLILSPSteps(
+		t,
+		[]string{"lsp"},
+		cliLSPStep{
+			input: cliLSPFrames(t, messages...),
+			ready: func(output string) bool {
+				publications := lspPublications(t, output)
+				for _, path := range append([]string{mainGoMod}, excluded...) {
+					publication, found := lastLSPPublication(
+						publications,
+						uri(path),
+						1,
+					)
+					if !found {
+						return false
+					}
+					published[path] = publication
+				}
+				return true
+			},
+		},
+		cliLSPStep{
+			input: cliLSPFrames(
+				t,
+				map[string]any{"jsonrpc": "2.0", "id": 2, "method": "shutdown"},
+				map[string]any{"jsonrpc": "2.0", "method": "exit"},
+			),
+		},
+	)
+	if exitCode != ExitSuccess || stderr != "" {
+		t.Fatalf(
+			"RunContext(lsp) = exit %d, stdout %q, stderr %q",
+			exitCode,
+			stdout,
+			stderr,
+		)
+	}
+	kept := published[mainGoMod]
+	if len(kept.Diagnostics) != 1 || kept.Diagnostics[0].Code != "architecture/module-require" {
+		t.Fatalf("main module go.mod diagnostics = %+v", kept.Diagnostics)
+	}
+	for _, path := range excluded {
+		if diagnostics := published[path].Diagnostics; len(diagnostics) != 0 {
+			t.Fatalf("%s diagnostics = %+v", path, diagnostics)
+		}
+	}
+}
+
+// TestLSPGoModDocumentCheckSelectionFailures covers the failures of deciding
+// whether glippy check reaches an open go.mod: a workspace folder whose
+// check plan or package graph cannot be resolved.
+func TestLSPGoModDocumentCheckSelectionFailures(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name string
+		folderGoMod string
+		graphErr error
+		wantErr string
+	}{
+		{
+			name: "unparsable folder go.mod",
+			folderGoMod: "module example.com/folder\n\nrequire (\n",
+			wantErr: "parse source language file",
+		},
+		{
+			name: "folder without a project root",
+			wantErr: "requires a module, workspace, or repository root",
+		},
+		{
+			name: "package graph",
+			folderGoMod: "module example.com/folder\n\ngo 1.26.0\n",
+			graphErr: errors.New("graph unavailable"),
+			wantErr: "graph unavailable",
+		},
+	}
+	for _, test := range tests {
+		t.Run(
+			test.name,
+			func(t *testing.T) {
+				t.Parallel()
+
+				folder := t.TempDir()
+				if test.folderGoMod != "" {
+					writeChangedCLIFile(
+						t,
+						filepath.Join(folder, "go.mod"),
+						test.folderGoMod,
+					)
+				}
+				module := filepath.Join(folder, "module")
+				if err := os.MkdirAll(module, 0o755); err != nil {
+					t.Fatal(err)
+				}
+				path := filepath.Join(module, "go.mod")
+				writeChangedCLIFile(t, path, lspModuleFileGoMod)
+				configurationPath := filepath.Join(module, ".glippy.toml")
+				writeChangedCLIFile(
+					t,
+					configurationPath,
+					lspModuleFileConfiguration,
+				)
+				registry, err := rulecatalog.NewRegistry()
+				if err != nil {
+					t.Fatal(err)
+				}
+				backend := &lspBackend{
+					registry: registry,
+					invocation: lspInvocation{configPath: configurationPath},
+					runPackageGraphDiscovery: func(
+						context.Context,
+						analysis.PackageLoadOptions,
+					) (analysis.PackageGraphResult, error) {
+						return analysis.PackageGraphResult{}, test.graphErr
+					},
+				}
+				backend.SetWorkspaceFolders([]string{folder})
+				results, err := backend.AnalyzeWorkspace(
+					context.Background(),
+					[]lsp.Document{
+						{
+							URI: "file://" + filepath.ToSlash(path),
+							Path: path,
+							Version: 1,
+							Text: []byte(lspModuleFileGoMod),
+						},
+					},
+				)
+				if err != nil {
+					t.Fatal(err)
+				}
+				if got := results[0].Err;
+					got == nil || !strings.Contains(got.Error(), test.wantErr) {
+					t.Fatalf(
+						"AnalyzeWorkspace() error = %v, want %q",
+						got,
+						test.wantErr,
+					)
 				}
 			},
 		)

@@ -115,6 +115,16 @@ type lspBackend struct {
 		context.Context,
 		analysis.PackageLoadOptions,
 	) (analysis.PackageGraphResult, error)
+	workspaceFoldersMu sync.Mutex
+	workspaceFolders []string
+}
+
+// SetWorkspaceFolders records the editor's workspace folders, the
+// directories glippy check runs from for an open go.mod.
+func (b *lspBackend) SetWorkspaceFolders(folders []string) {
+	b.workspaceFoldersMu.Lock()
+	defer b.workspaceFoldersMu.Unlock()
+	b.workspaceFolders = slices.Clone(folders)
 }
 
 func (b *lspBackend) typedPackageSession() *analysis.PackageSession {
@@ -1117,6 +1127,13 @@ func (b *lspBackend) analyzeModuleFileDocument(
 	if err != nil {
 		return lsp.Analysis{}, err
 	}
+	checked, err := b.checkedModuleFile(ctx, document.Path)
+	if err != nil {
+		return lsp.Analysis{}, err
+	}
+	if !checked {
+		selected = nil
+	}
 	packageResult, file, err := analysis.RunModuleFile(
 		ctx,
 		b.registry,
@@ -1142,6 +1159,49 @@ func (b *lspBackend) analyzeModuleFileDocument(
 	}
 	result := packageResult.Files[0]
 	return editorAnalysis(file, result, &lspAnalysisState{task: task, result: result}), nil
+}
+
+// checkedModuleFile reports whether glippy check ./... from the deepest
+// workspace folder that contains the go.mod at path checks it. Without
+// workspace folders, check runs from the go.mod's directory, the directory
+// whose project root the editor uses for every document there. A go.mod
+// outside every workspace folder is never checked.
+func (b *lspBackend) checkedModuleFile(ctx context.Context, path string) (bool, error) {
+	b.workspaceFoldersMu.Lock()
+	folders := slices.Clone(b.workspaceFolders)
+	b.workspaceFoldersMu.Unlock()
+	directory := ""
+	if len(folders) == 0 {
+		directory = filepath.Dir(path)
+	}
+	for _, folder := range folders {
+		if pathWithinLSPWorkspace(folder, path) && len(folder) > len(directory) {
+			directory = folder
+		}
+	}
+	if directory == "" {
+		return false, nil
+	}
+	plans, _, err := prepareLintInputPlans(
+		ctx,
+		lintInvocation{
+			configPath: b.invocation.configPath,
+			paths: []string{filepath.Join(directory, "...")},
+		},
+		b.registry,
+	)
+	if err != nil {
+		return false, err
+	}
+	task, typed, _, err := prepareLintPackageTask(plans)
+	if err != nil || !typed {
+		return false, err
+	}
+	graph, err := b.discoverPackageGraph(ctx, packageLoadOptions(task, nil))
+	if err != nil {
+		return false, err
+	}
+	return slices.Contains(graph.MainModuleFiles, path), nil
 }
 
 func editorWorkspaceOverlay(

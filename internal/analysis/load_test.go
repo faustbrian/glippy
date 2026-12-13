@@ -244,6 +244,46 @@ func TestDiscoverPackageGraphUsesMetadataForIllTypedPackage(t *testing.T) {
 	if len(result.Diagnostics) != 0 {
 		t.Fatalf("metadata discovery type-checked the package: %#v", result.Diagnostics)
 	}
+	if !slices.Equal(result.MainModuleFiles, []string{filepath.Join(root, "go.mod")}) {
+		t.Fatalf("main module files = %q", result.MainModuleFiles)
+	}
+}
+
+// TestDiscoverPackageGraphListsGoModOnlyForPackagesWithGoFiles covers a main
+// module whose only root package has no Go file for the build: a package run
+// analyzes no file of it, so its go.mod is not listed.
+func TestDiscoverPackageGraphListsGoModOnlyForPackagesWithGoFiles(t *testing.T) {
+	t.Parallel()
+
+	root := t.TempDir()
+	writeLoadFixture(
+		t,
+		filepath.Join(root, "go.mod"),
+		"module example.com/project\n\ngo 1.26.0\n",
+	)
+	writeLoadFixture(
+		t,
+		filepath.Join(root, "ignored", "ignored.go"),
+		"//go:build ignore\n\npackage ignored\n",
+	)
+	result, err := analysis.DiscoverPackageGraph(
+		context.Background(),
+		analysis.PackageLoadOptions{
+			Dir: root,
+			Patterns: []string{"./ignored"},
+			Tests: true,
+		},
+	)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(result.RootPackagePaths) != 1 || len(result.MainModuleFiles) != 0 {
+		t.Fatalf(
+			"roots = %q, main module files = %q",
+			result.RootPackagePaths,
+			result.MainModuleFiles,
+		)
+	}
 }
 
 func TestDiscoverPackageGraphPreservesCancellation(t *testing.T) {
