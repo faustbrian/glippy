@@ -511,56 +511,57 @@ type item struct{ id int }
 
 func send([]item) {}
 
-type ticker struct {
+type hub struct {
 	mu sync.Mutex
-	stopped bool
-	ready []item
+	stopped, idle, shared, paused, locked, first bool
+	mode int
+	ready, handed, work, buf, jumped, fell, paired, swapped []item
+	posted, outer, inner, switched, ranged []item
 }
 
-func (t *ticker) Push(value item) {
-	t.mu.Lock()
-	t.ready = append(t.ready, value)
-	t.mu.Unlock()
+func (h *hub) Put(value item) {
+	h.mu.Lock()
+	h.ready = append(h.ready, value)
+	h.handed = append(h.handed, value)
+	h.work = append(h.work, value)
+	h.buf = append(h.buf, value)
+	h.jumped = append(h.jumped, value)
+	h.fell = append(h.fell, value)
+	h.paired = append(h.paired, value)
+	h.swapped = append(h.swapped, value)
+	h.posted = append(h.posted, value)
+	h.outer = append(h.outer, value)
+	h.inner = append(h.inner, value)
+	h.switched = append(h.switched, value)
+	h.ranged = append(h.ranged, value)
+	h.mu.Unlock()
 }
 
 // The stop case returns holding the lock; the drain after the select
 // runs without it.
-func (t *ticker) run(stop <-chan struct{}) {
+func (h *hub) stop(stop <-chan struct{}) {
 	for {
 		select {
 		case <-stop:
-			t.mu.Lock()
-			defer t.mu.Unlock()
-			t.stopped = true
+			h.mu.Lock()
+			defer h.mu.Unlock()
+			h.stopped = true
 			return
 		case <-time.After(time.Second):
 		}
-		batch := t.ready
-		t.ready = nil
+		batch := h.ready
+		h.ready = nil
 		send(batch)
 	}
 }
 
-func (t *ticker) Start(stop <-chan struct{}) { go t.run(stop) }
-
-type handoff struct {
-	mu sync.Mutex
-	items []item
-}
-
-func (h *handoff) Put(value item) {
-	h.mu.Lock()
-	h.items = append(h.items, value)
-	h.mu.Unlock()
-}
-
 // Only the first iteration holds the lock.
-func (h *handoff) run() {
+func (h *hub) handOff() {
 	h.mu.Lock()
 	locked := true
 	for {
-		batch := h.items
-		h.items = nil
+		batch := h.handed
+		h.handed = nil
 		if locked {
 			h.mu.Unlock()
 			locked = false
@@ -569,109 +570,190 @@ func (h *handoff) run() {
 	}
 }
 
-func (h *handoff) Start() { go h.run() }
-
-type resumer struct {
-	mu sync.Mutex
-	idle bool
-	work []item
-	shared bool
-	buf []item
-}
-
-func (r *resumer) Put(value item) {
-	r.mu.Lock()
-	r.work = append(r.work, value)
-	r.buf = append(r.buf, value)
-	r.mu.Unlock()
-}
-
 // Iterations after the continue run without the lock.
-func (r *resumer) run() {
-	r.mu.Lock()
+func (h *hub) resume() {
+	h.mu.Lock()
 	for {
-		if r.idle {
-			r.mu.Unlock()
+		if h.idle {
+			h.mu.Unlock()
 			continue
 		}
-		batch := r.work
-		r.work = nil
+		batch := h.work
+		h.work = nil
 		send(batch)
 	}
 }
 
 // Only shared instances lock.
-func (r *resumer) loop() {
+func (h *hub) share() {
 	for {
-		if r.shared {
-			r.mu.Lock()
+		if h.shared {
+			h.mu.Lock()
 		}
-		batch := r.buf
-		r.buf = nil
-		if r.shared {
-			r.mu.Unlock()
+		batch := h.buf
+		h.buf = nil
+		if h.shared {
+			h.mu.Unlock()
 		}
 		send(batch)
 	}
 }
 
-func (r *resumer) Start() {
-	go r.run()
-	go r.loop()
-}
-
-type jumper struct {
-	mu sync.Mutex
-	paused bool
-	queue []item
-	pending []item
-}
-
-func (j *jumper) Put(value item) {
-	j.mu.Lock()
-	j.queue = append(j.queue, value)
-	j.pending = append(j.pending, value)
-	j.mu.Unlock()
-}
-
 // The goto reaches the drain after the unlock.
-func (j *jumper) run() {
+func (h *hub) jump() {
 	for {
-		j.mu.Lock()
-		if j.paused {
-			j.mu.Unlock()
+		h.mu.Lock()
+		if h.paused {
+			h.mu.Unlock()
 			goto reset
 		}
-		_ = j.queue[0]
+		_ = h.jumped[0]
 	reset:
-		j.queue = nil
-		if !j.paused {
-			j.mu.Unlock()
+		h.jumped = nil
+		if !h.paused {
+			h.mu.Unlock()
 		}
 	}
 }
 
 // The fallthrough reaches the drain after the unlock.
-func (j *jumper) loop() {
+func (h *hub) fall() {
 	for {
-		j.mu.Lock()
+		h.mu.Lock()
 		switch {
-		case j.paused:
-			j.mu.Unlock()
+		case h.paused:
+			h.mu.Unlock()
 			fallthrough
 		default:
-			_ = j.pending[0]
-			j.pending = nil
+			_ = h.fell[0]
+			h.fell = nil
 		}
-		if !j.paused {
-			j.mu.Unlock()
+		if !h.paused {
+			h.mu.Unlock()
 		}
 	}
 }
 
-func (j *jumper) Start() {
-	go j.run()
-	go j.loop()
+// Each branch locks the mutex of a different value.
+func (h *hub) pair(other *hub) {
+	for {
+		if h.first {
+			h.mu.Lock()
+		} else {
+			other.mu.Lock()
+		}
+		batch := h.paired
+		h.paired = nil
+		send(batch)
+		if h.first {
+			h.mu.Unlock()
+		} else {
+			other.mu.Unlock()
+		}
+	}
+}
+
+// After the first iteration only the other value's mutex is held.
+func (h *hub) swap(other *hub) {
+	h.mu.Lock()
+	for {
+		batch := h.swapped
+		h.swapped = nil
+		send(batch)
+		h.mu.Unlock()
+		other.mu.Lock()
+	}
+}
+
+// The continue reaches the post statement after the unlock.
+func (h *hub) post() {
+	for ; ; h.posted = nil {
+		h.mu.Lock()
+		if h.idle {
+			h.mu.Unlock()
+			continue
+		}
+		send(h.posted)
+	}
+}
+
+// The continue of the inner loop reaches the outer loop unlocked.
+func (h *hub) continueOuter() {
+	h.mu.Lock()
+outer:
+	for {
+		batch := h.outer
+		h.outer = nil
+		send(batch)
+		for h.idle {
+			h.mu.Unlock()
+			continue outer
+		}
+	}
+}
+
+// Only the first pass of the outer loop holds the lock in the inner one.
+func (h *hub) nest() {
+	h.mu.Lock()
+	h.locked = true
+	for {
+		for range 2 {
+			batch := h.inner
+			h.inner = nil
+			send(batch)
+		}
+		if h.locked {
+			h.mu.Unlock()
+			h.locked = false
+		}
+	}
+}
+
+// A switch without a default may lock in none of its cases.
+func (h *hub) switchMode() {
+	for {
+		switch h.mode {
+		case 1:
+			h.mu.Lock()
+		}
+		batch := h.switched
+		h.switched = nil
+		send(batch)
+		if h.mode == 1 {
+			h.mu.Unlock()
+		}
+	}
+}
+
+// Only the first call of the range function's body holds the lock.
+func (h *hub) rangeFunc(each func(func(int) bool)) {
+	h.mu.Lock()
+	locked := true
+	for range each {
+		batch := h.ranged
+		h.ranged = nil
+		send(batch)
+		if locked {
+			h.mu.Unlock()
+			locked = false
+		}
+	}
+}
+
+func (h *hub) Start(stop <-chan struct{}, other *hub, each func(func(int) bool)) {
+	go h.stop(stop)
+	go h.handOff()
+	go h.resume()
+	go h.share()
+	go h.jump()
+	go h.fall()
+	go h.pair(other)
+	go h.swap(other)
+	go h.post()
+	go h.continueOuter()
+	go h.nest()
+	go h.switchMode()
+	go h.rangeFunc(each)
 }
 
 type shard struct {
@@ -700,184 +782,6 @@ func (p *pool) run() {
 }
 
 func (p *pool) Start() { go p.run() }
-
-type pair struct {
-	mu sync.Mutex
-	first bool
-	items []item
-	spare []item
-}
-
-func (p *pair) Put(value item) {
-	p.mu.Lock()
-	p.items = append(p.items, value)
-	p.spare = append(p.spare, value)
-	p.mu.Unlock()
-}
-
-// Each branch locks the mutex of a different value.
-func (p *pair) run(other *pair) {
-	for {
-		if p.first {
-			p.mu.Lock()
-		} else {
-			other.mu.Lock()
-		}
-		batch := p.items
-		p.items = nil
-		send(batch)
-		if p.first {
-			p.mu.Unlock()
-		} else {
-			other.mu.Unlock()
-		}
-	}
-}
-
-// After the first iteration only the other value's mutex is held.
-func (p *pair) loop(other *pair) {
-	p.mu.Lock()
-	for {
-		batch := p.spare
-		p.spare = nil
-		send(batch)
-		p.mu.Unlock()
-		other.mu.Lock()
-	}
-}
-
-func (p *pair) Start(other *pair) {
-	go p.run(other)
-	go p.loop(other)
-}
-
-type poster struct {
-	mu sync.Mutex
-	idle bool
-	queue []item
-}
-
-func (p *poster) Put(value item) {
-	p.mu.Lock()
-	p.queue = append(p.queue, value)
-	p.mu.Unlock()
-}
-
-// The continue reaches the post statement after the unlock.
-func (p *poster) run() {
-	for ; ; p.queue = nil {
-		p.mu.Lock()
-		if p.idle {
-			p.mu.Unlock()
-			continue
-		}
-		send(p.queue)
-	}
-}
-
-func (p *poster) Start() { go p.run() }
-
-type nester struct {
-	mu sync.Mutex
-	idle bool
-	locked bool
-	items []item
-	more []item
-}
-
-func (n *nester) Put(value item) {
-	n.mu.Lock()
-	n.items = append(n.items, value)
-	n.more = append(n.more, value)
-	n.mu.Unlock()
-}
-
-// The continue of the inner loop reaches the outer loop unlocked.
-func (n *nester) run() {
-	n.mu.Lock()
-outer:
-	for {
-		batch := n.items
-		n.items = nil
-		send(batch)
-		for n.idle {
-			n.mu.Unlock()
-			continue outer
-		}
-	}
-}
-
-// Only the first pass of the outer loop holds the lock in the inner one.
-func (n *nester) loop() {
-	n.mu.Lock()
-	n.locked = true
-	for {
-		for range 2 {
-			batch := n.more
-			n.more = nil
-			send(batch)
-		}
-		if n.locked {
-			n.mu.Unlock()
-			n.locked = false
-		}
-	}
-}
-
-func (n *nester) Start() {
-	go n.run()
-	go n.loop()
-}
-
-type switcher struct {
-	mu sync.Mutex
-	mode int
-	items []item
-	pending []item
-}
-
-func (s *switcher) Put(value item) {
-	s.mu.Lock()
-	s.items = append(s.items, value)
-	s.pending = append(s.pending, value)
-	s.mu.Unlock()
-}
-
-// A switch without a default may lock in none of its cases.
-func (s *switcher) run() {
-	for {
-		switch s.mode {
-		case 1:
-			s.mu.Lock()
-		}
-		batch := s.items
-		s.items = nil
-		send(batch)
-		if s.mode == 1 {
-			s.mu.Unlock()
-		}
-	}
-}
-
-// Only the first call of the range function's body holds the lock.
-func (s *switcher) loop(each func(func(int) bool)) {
-	s.mu.Lock()
-	locked := true
-	for range each {
-		batch := s.pending
-		s.pending = nil
-		send(batch)
-		if locked {
-			s.mu.Unlock()
-			locked = false
-		}
-	}
-}
-
-func (s *switcher) Start(each func(func(int) bool)) {
-	go s.run()
-	go s.loop(each)
-}
 `
 	result := runOnePedanticRule(t, "mutex-as-queue", input)
 	if len(result.Files) != 1 || len(result.Files[0].Diagnostics) != 0 {
