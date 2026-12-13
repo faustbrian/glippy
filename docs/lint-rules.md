@@ -24491,17 +24491,21 @@ None.
   only under a json tag, where encoding/json writes an integer key as its number; a key type with
   MarshalText, AppendText, MarshalJSON or MarshalJSONTo on the type or its pointer is not reported,
   because encoding/json/v2 writes it as text. The v1 API ignores MarshalJSON, MarshalJSONTo and a
-  pointer MarshalText on keys and still writes those as numbers, which is a missed case. Keys under
-  the other tags, whose encoders treat them differently, and types nested inside other named types
-  are not followed.
+  pointer MarshalText or AppendText on keys, and in a build with GOEXPERIMENT=nojsonv2 also
+  AppendText on keys, and still writes those as numbers, which is a missed case. Keys under the
+  other tags, whose encoders treat them differently, and types nested inside other named types are
+  not followed.
 - The enum type must be declared in the field's own module, and its declaring package must be in the
   load with its syntax; enums from other modules are not checked.
 - A type is an iota enum when at least two of its constants are declared in its own package and at
   least one takes its value from an expression that uses iota, including implicit repetition of such
   a specification.
-- A type with a method that changes how the tag's encoder writes it, such as MarshalJSON or
-  MarshalText for json, or Value for db, is not reported for that tag. The methods are matched by
-  name, on the type or its pointer.
+- A type with a method that changes how the tag's encoder writes it, such as MarshalJSON,
+  MarshalJSONTo, MarshalText or AppendText for json, or Value for db, is not reported for that tag.
+  The methods are matched by name, on the type or its pointer. The v1 json API honors a pointer
+  method only when the field is addressable, so a struct marshaled by value still writes such a
+  field as its number, and the legacy v1 encoder in a build with GOEXPERIMENT=nojsonv2 ignores
+  AppendText and MarshalJSONTo; both are missed cases.
 - A tag whose value for the key is exactly "-" excludes the field from that encoder and is not
   reported; "-," names the field "-" and is reported. Test files are not checked.
 - No fix is offered: whether to freeze the current numbers or switch to names depends on what is
