@@ -396,6 +396,25 @@ func TestRunPackagesKeepsNoResultFromStaleTargetFacts(t *testing.T) {
 		snapshot.AnalysisLoads != 0 {
 		t.Fatalf("a run with current facts was not restored: %+v", snapshot.Cache)
 	}
+	// A file added to an analyzed package between the facts' load and the
+	// run, even one this target does not compile, keeps nothing either.
+	edit("func Added() {}\n")
+	linux, merged = collect()
+	if err := os.WriteFile(
+		filepath.Join(root, "only_darwin.go"),
+		[]byte("package fixture\nfunc Only() {}\n"),
+		0o600,
+	);
+		err != nil {
+		t.Fatal(err)
+	}
+	edit("func Added() {}\n")
+	runVariantTarget(context.Background(), t, store, linux, merged)
+	linux, merged = collect()
+	if snapshot := runVariantTarget(context.Background(), t, store, linux, merged);
+		snapshot.AnalysisLoads != 1 {
+		t.Fatalf("a run after an added file restored a stale result: %+v", snapshot.Cache)
+	}
 	// The facts take one record only.
 	if _, err := linux.use(newVariantFacts(), linux.options); err == nil {
 		t.Error("target facts took a second, different record")

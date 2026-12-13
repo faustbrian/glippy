@@ -2,6 +2,8 @@ package analysis
 
 import (
 	"fmt"
+	"os"
+	"path/filepath"
 	"slices"
 	"go/ast"
 	"go/build/constraint"
@@ -29,6 +31,9 @@ type VariantFacts struct {
 	// sources holds the digest of every source the target's facts were
 	// derived from; it takes no part in the intersection.
 	sources map[string]source.Digest
+	// directories holds the Go files each source's directory listed, so
+	// a file added to an analyzed package shows too.
+	directories map[string][]string
 }
 
 // variantFunction records one variant function: the identity its target
@@ -87,6 +92,7 @@ func newVariantFacts() *VariantFacts {
 		functions: make(map[string]*variantFunction),
 		packages: make(map[string]variantPackage),
 		sources: make(map[string]source.Digest),
+		directories: make(map[string][]string),
 	}
 }
 
@@ -384,7 +390,24 @@ func (v *VariantFacts) noteSources(sources PackageSourceSet) {
 	for _, path := range sources.Paths() {
 		file, _ := sources.Lookup(path)
 		v.sources[path] = file.Digest()
+		directory := filepath.Dir(path)
+		if _, listed := v.directories[directory]; !listed {
+			v.directories[directory] = goFilesIn(directory)
+		}
 	}
+}
+
+// goFilesIn lists the Go files of a directory, or nil when it cannot be
+// read.
+func goFilesIn(directory string) []string {
+	entries, _ := os.ReadDir(directory)
+	names := make([]string, 0, len(entries))
+	for _, entry := range entries {
+		if strings.HasSuffix(entry.Name(), ".go") {
+			names = append(names, entry.Name())
+		}
+	}
+	return names
 }
 
 // digest identifies the record's facts, which key every run that reads
