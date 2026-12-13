@@ -1,8 +1,12 @@
 package analysis
 
 import (
+	"context"
+	"os"
+	"path/filepath"
 	"testing"
 
+	"github.com/faustbrian/glippy/internal/rules"
 	"golang.org/x/tools/go/packages"
 )
 
@@ -71,6 +75,92 @@ func TestMissesRecompiledDependency(t *testing.T) {
 				test.name,
 				got,
 				test.want,
+			)
+		}
+	}
+}
+
+// TestPackageSessionLoadsInFullForANewRecompiledImport adds an import of
+// helper, which imports p, to p's external test. A full load recompiles
+// helper for p's test when p has internal test files; an import the
+// session resolves without tests would not, so the session loads in full.
+// Without internal test files nothing is recompiled, and the session stays
+// incremental.
+func TestPackageSessionLoadsInFullForANewRecompiledImport(t *testing.T) {
+	t.Parallel()
+
+	for _, internalTest := range []bool{true, false} {
+		root := t.TempDir()
+		for _, directory := range []string{"p", "helper"} {
+			if err := os.MkdirAll(filepath.Join(root, directory), 0o755); err != nil {
+				t.Fatal(err)
+			}
+		}
+		writePackageSessionFixture(
+			t,
+			filepath.Join(root, "go.mod"),
+			"module example.com/order\n\ngo 1.26.0\n",
+		)
+		writePackageSessionFixture(
+			t,
+			filepath.Join(root, "p", "p.go"),
+			"package p\n\nconst P = 1\n",
+		)
+		if internalTest {
+			writePackageSessionFixture(
+				t,
+				filepath.Join(root, "p", "p_internal_test.go"),
+				"package p\n\nconst T = 1\n",
+			)
+		}
+		writePackageSessionFixture(
+			t,
+			filepath.Join(root, "helper", "helper.go"),
+			"package helper\n\nimport \"example.com/order/p\"\n\nconst H = p.P\n",
+		)
+		external := filepath.Join(root, "p", "p_test.go")
+		writePackageSessionFixture(
+			t,
+			external,
+			"package p_test\n\nimport \"example.com/order/p\"\n\nvar _ = p.P\n",
+		)
+		session := NewPackageSession()
+		options := PackageLoadOptions{
+			Dir: filepath.Join(root, "p"),
+			Patterns: []string{"."},
+			Requirement: rules.RequireTypes,
+			Tests: true,
+			ModuleMode: ModuleReadonly,
+		}
+		if _, err := session.load(context.Background(), "1.26", options); err != nil {
+			t.Fatal(err)
+		}
+		options.Overlay = map[string][]byte{
+			external: []byte(
+				"package p_test\n\nimport (\n\t\"example.com/order/helper\"\n\t\"example.com/order/p\"\n)\n\nvar _ = p.P + helper.H\n",
+			),
+		}
+		loaded, err := session.load(context.Background(), "1.26", options)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if missesRecompiledDependency(loaded.Packages) {
+			t.Errorf(
+				"internal test %t: the session's graph left helper ordinary",
+				internalTest,
+			)
+		}
+		statistics := session.Statistics()
+		wantFull := uint64(1)
+		if internalTest {
+			wantFull = 2
+		}
+		if statistics.FullLoads != wantFull {
+			t.Errorf(
+				"internal test %t: session statistics = %#v, want %d full loads",
+				internalTest,
+				statistics,
+				wantFull,
 			)
 		}
 	}

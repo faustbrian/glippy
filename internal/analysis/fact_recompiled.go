@@ -18,14 +18,21 @@ import (
 // stay under its own ID, so only the test variant that imports it reads
 // them; importers outside the test keep the ordinary package's facts.
 type recompiledFactRun struct {
-	plan packageFactPlan
+	// recompiled lists them, in dependency order, from the roots' reload,
+	// which loads with tests in full whatever load planned the run.
+	recompiled []packageFactRecompiled
 	byID map[string]*packages.Package
 	done map[string]bool
+	// checked holds the types each recompiled package was checked to, which
+	// a recompiled package that imports it, such as `helper [p.test]` for a
+	// recompiled `p [p.test]`, must see instead of the load's.
+	checked map[string]*types.Package
 }
 
 func newRecompiledFactRun(plan packageFactPlan, loaded PackageLoadResult) *recompiledFactRun {
+	recompiled := recompiledPackages(loaded.Packages, plan.roots)
 	byID := make(map[string]*packages.Package)
-	if len(plan.recompiled) > 0 {
+	if len(recompiled) > 0 {
 		packages.Visit(
 			loaded.Packages,
 			nil,
@@ -34,7 +41,12 @@ func newRecompiledFactRun(plan packageFactPlan, loaded PackageLoadResult) *recom
 			},
 		)
 	}
-	return &recompiledFactRun{plan: plan, byID: byID, done: make(map[string]bool)}
+	return &recompiledFactRun{
+		recompiled: recompiled,
+		byID: byID,
+		done: make(map[string]bool),
+		checked: make(map[string]*types.Package),
+	}
 }
 
 // before runs, in dependency order, the recompiled packages that root
@@ -51,7 +63,8 @@ func (r *packageAnalyzerRule) runRecompiledBefore(
 	store *retainedPackageFactStore,
 	base *packageCacheBaseMemo,
 ) error {
-	if len(run.plan.recompiled) == 0 {
+	// Only a test variant or external test reaches a recompiled package.
+	if len(run.done) == len(run.recompiled) || root.ForTest == "" {
 		return nil
 	}
 	reached := make(map[string]bool)
@@ -62,7 +75,7 @@ func (r *packageAnalyzerRule) runRecompiledBefore(
 			reached[pkg.ID] = true
 		},
 	)
-	for _, recompiled := range run.plan.recompiled {
+	for _, recompiled := range run.recompiled {
 		if run.done[recompiled.id] || !reached[recompiled.id] {
 			continue
 		}
@@ -74,13 +87,20 @@ func (r *packageAnalyzerRule) runRecompiledBefore(
 				recompiled.id,
 			)
 		}
-		checked, sources, err := checkRecompiledPackage(node, loaded, rootOptions, limits)
+		checked, sources, err := checkRecompiledPackage(
+			node,
+			run.checked,
+			loaded,
+			rootOptions,
+			limits,
+		)
 		if err != nil {
 			return err
 		}
 		if checked == nil {
 			continue
 		}
+		run.checked[checked.ID] = checked.Types
 		withSources := loaded
 		withSources.Sources = sources
 		if _, err := r.runRetainedFactPackage(
@@ -110,6 +130,7 @@ func (r *packageAnalyzerRule) runRecompiledBefore(
 // package's facts.
 func checkRecompiledPackage(
 	node *packages.Package,
+	checkedTypes map[string]*types.Package,
 	loaded PackageLoadResult,
 	rootOptions PackageLoadOptions,
 	limits packageResourceLimits,
@@ -175,7 +196,7 @@ func checkRecompiledPackage(
 		goVersion = "go" + node.Module.GoVersion
 	}
 	configuration := types.Config{
-		Importer: recompiledImporter{node: node},
+		Importer: recompiledImporter{node: node, checked: checkedTypes},
 		Sizes: node.TypesSizes,
 		GoVersion: goVersion,
 	}
@@ -197,11 +218,20 @@ func checkRecompiledPackage(
 // they have in the root load.
 type recompiledImporter struct {
 	node *packages.Package
+	checked map[string]*types.Package
 }
 
 func (i recompiledImporter) Import(path string) (*types.Package, error) {
-	if imported := i.node.Imports[path]; imported != nil && imported.Types != nil {
-		return imported.Types, nil
+	imported := i.node.Imports[path]
+	if imported != nil {
+		if checked := i.checked[imported.ID]; checked != nil {
+			return checked, nil
+		}
+		// A package the load did not type-check, such as a recompiled one
+		// that was not checked here, has no complete types to import.
+		if imported.Types != nil && imported.Types.Complete() {
+			return imported.Types, nil
+		}
 	}
 	return nil, fmt.Errorf("recompiled package %q import %q is unavailable", i.node.ID, path)
 }
