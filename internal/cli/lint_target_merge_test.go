@@ -497,9 +497,15 @@ func TestRunLintTargetMatrixIntersectsUnreachableCode(t *testing.T) {
 		)
 		return exitCode, stdout.String(), stderr.String()
 	}
+	// stop is defined in a GOOS-suffixed file, so its no-return fact is
+	// withheld from the shared caller in stop.go on every target, even
+	// when windows is the only one configured (DEVELOP-7410). Line 5 is
+	// therefore not reported; applying facts that every configured target
+	// agrees on would report it again (DEVELOP-7438).
 	if exitCode, stdout, stderr := lint(windowsTarget);
 		exitCode != ExitFindings ||
-			!strings.Contains(stdout, path + ":5:2: ") ||
+			!strings.Contains(stdout, path + ":10:2: ") ||
+			strings.Contains(stdout, path + ":5:2: ") ||
 			stderr != "" {
 		t.Fatalf(
 			"runLintCheck(windows only) = exit %d\nstdout:\n%s\nstderr %q",
