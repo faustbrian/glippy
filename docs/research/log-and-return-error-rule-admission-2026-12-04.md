@@ -202,6 +202,69 @@ case or a `select` clause.
 A read-only run over 248 Golib modules and nine private application
 modules after the change reports no finding, as before.
 
+## Update, 2026-12-13: Same-List Logs Of Errors Changed Out Of Sight
+
+A log followed by a return of the same error in one statement list was
+reported even when the error could change between them without a write
+the walk sees. With `defer ignoreClosed(&err)` or
+`defer func() { err = nil }()` earlier in a function with a named
+`err` result, followed by `log.Print(err)` and `return err`, the
+deferred call can clear `err` after the return, so the caller may get
+`nil` and the error is handled only once. A package-level error that a
+named function resets between the log and the return has the same gap.
+
+Same-list candidates now consult the out-of-sight set that branch logs
+already use: package-level variables, variables whose address is taken
+anywhere in the file, and variables that a function literal in the
+file assigns. Unlike branch logs, a same-list candidate in that set is
+dropped only when something can change it between the log and the
+return:
+
+- a call other than a conversion runs in a statement between them, or
+  in the return results without taking the variable, as in
+  `return errors.Join(errLast, load())`;
+- a channel receive or send, a `select` with cases, or a `range` over a
+  channel or a function runs between them, since each lets other code
+  run as a call does; or
+- the variable is a named result of a function in the file, which a
+  deferred call may change after the return sets it.
+
+A package-level variable is never a named result, so an adjacent
+`log.Printf("%v", ErrInvalid)` and `return ErrInvalid` is still
+reported, as is `return fmt.Errorf("wrapped: %w", errLast)`, whose
+only call takes the variable. An address-taken local logged and
+returned with nothing in between, a function literal between the log
+and the return that is never called, and a named result outside the
+set are still reported too.
+
+New near misses cover a deferred named function that takes `&err`, a
+deferred function literal that writes `err`, a package-level error
+reset by a call between the log and the return, a return that calls
+another function beside the logged error, and a receive, a send, a
+`select`, and a `range` over a channel or a function between the log
+and the return. A `range` over a slice or a negation between them
+still leaves the report.
+
+Cases still lost, all in the safe direction of no report:
+
+- Any call, channel operation, `select` with cases, or `range` over a
+  channel or a function between the log and the return drops an
+  out-of-sight candidate, even one that cannot change it, such as a
+  second log call, `fmt.Sprint`, or a `select` with only a `default`.
+- A named result in the out-of-sight set is never reported in the same
+  list, even when no deferred call in its function touches it.
+- Branch logs of out-of-sight variables are still never followed; the
+  call and named-result refinement applies only to the same list.
+
+A deferred call that clears a named result while a different variable
+is logged and returned is still reported. That false positive is a
+separate follow-up.
+
+A read-only run of `log-and-return-error`,
+`malformed-deprecation-notice`, and `persisted-iota-enum` over 248
+Golib modules and nine private application modules at `e6c39b73` found
+33 findings, the same as main, with no differences.
+
 ## Update, 2026-12-13: Breaks That Leave A Switch Or Select
 
 The branch follow used to stop at any `break`. A `break` that only

@@ -237,6 +237,162 @@ func message() (string, error) {
 	}
 }
 
+func TestLogAndReturnErrorSameListLogsOfErrorsChangedOutOfSight(t *testing.T) {
+	t.Parallel()
+
+	input := `package sample
+
+import (
+	"errors"
+	"fmt"
+	"io"
+	"log"
+)
+
+var ErrInvalid = errors.New("invalid")
+
+var errLast error
+
+func load() error { return errors.New("load") }
+
+func ignoreClosed(err *error) {
+	if errors.Is(*err, io.ErrClosedPipe) {
+		*err = nil
+	}
+}
+
+func reset() { errLast = nil }
+
+func deferredNamed() (err error) {
+	defer ignoreClosed(&err)
+	err = load()
+	log.Print(err)
+	return err
+}
+
+func deferredLiteral() (err error) {
+	defer func() { err = nil }()
+	err = load()
+	log.Print(err)
+	return err
+}
+
+func packageLevel() error {
+	errLast = load()
+	log.Print(errLast)
+	reset()
+	return errLast
+}
+
+func callInReturn() error {
+	log.Print(errLast)
+	return errors.Join(errLast, load())
+}
+
+func doubleHandled() error {
+	err := load()
+	log.Println(err)
+	return err
+}
+
+func namedDoubleHandled() (err error) {
+	err = load()
+	log.Printf("named: %v", err)
+	return err
+}
+
+func packageAdjacent() error {
+	log.Printf("%v", ErrInvalid)
+	return ErrInvalid
+}
+
+func packageWrapped() error {
+	log.Println("wrapped", errLast)
+	return fmt.Errorf("wrapped %d: %w", int64(1), errLast)
+}
+
+func literalBetween() error {
+	log.Printf("literal: %v", errLast)
+	later := func() { reset() }
+	_ = later
+	return errLast
+}
+
+func receiveBetween(ch chan int) error {
+	log.Print(errLast)
+	<-ch
+	return errLast
+}
+
+func sendBetween(ch chan int) error {
+	log.Print(errLast)
+	ch <- 1
+	return errLast
+}
+
+func selectBetween() error {
+	log.Print(errLast)
+	select {
+	default:
+	}
+	return errLast
+}
+
+func rangeChannelBetween(ch chan int) error {
+	log.Print(errLast)
+	for range ch {
+	}
+	return errLast
+}
+
+func rangeFunctionBetween(seq func(func() bool)) error {
+	log.Print(errLast)
+	for range seq {
+	}
+	return errLast
+}
+
+func rangeSliceBetween(values []int) error {
+	log.Printf("slice: %v", errLast)
+	for range values {
+	}
+	return errLast
+}
+
+func negationBetween() error {
+	log.Printf("negated: %v", errLast)
+	negated := -1
+	_ = negated
+	return errLast
+}
+
+func addressedAdjacent(fill func(*error)) error {
+	err := load()
+	fill(&err)
+	log.Printf("addressed: %v", err)
+	return err
+}
+`
+	result := runOnePedanticRule(t, "log-and-return-error", input)
+	assertRuleRanges(
+		t,
+		input,
+		result,
+		"log-and-return-error",
+		"log-and-return-error",
+		[]string{
+			`log.Println(err)`,
+			`log.Printf("named: %v", err)`,
+			`log.Printf("%v", ErrInvalid)`,
+			`log.Println("wrapped", errLast)`,
+			`log.Printf("literal: %v", errLast)`,
+			`log.Printf("slice: %v", errLast)`,
+			`log.Printf("negated: %v", errLast)`,
+			`log.Printf("addressed: %v", err)`,
+		},
+	)
+}
+
 func TestLogAndReturnErrorReportsBranchLogsBeforeALaterReturn(t *testing.T) {
 	t.Parallel()
 
@@ -492,6 +648,17 @@ func serve(conn net.Conn) (err error) {
 	_, err = io.Copy(io.Discard, conn)
 	if err != nil {
 		log.Printf("copy: %v", err)
+	}
+	return err
+}
+
+func serveKind(kind int, conn net.Conn) (err error) {
+	defer ignoreClosed(&err)
+	_, err = io.Copy(io.Discard, conn)
+	switch kind {
+	case 1:
+		log.Print(err)
+		break
 	}
 	return err
 }
