@@ -1317,6 +1317,7 @@ func lspModuleDirectories(ctx context.Context, root string) (map[string]cache.Di
 	}
 	result := make(map[string]cache.Digest)
 	seen := make(map[string]bool)
+	read := make(map[string]bool)
 	var walk func(string) error
 	walk = func(directory string) error {
 		if err := ctx.Err(); err != nil {
@@ -1342,6 +1343,7 @@ func lspModuleDirectories(ctx context.Context, root string) (map[string]cache.Di
 				}
 			}
 		}
+		read[directory] = true
 		names := make([]string, 0, len(entries))
 		var subdirectories []string
 		for _, entry := range entries {
@@ -1390,7 +1392,7 @@ func lspModuleDirectories(ctx context.Context, root string) (map[string]cache.Di
 	if err := walk(resolved); err != nil {
 		return nil, err
 	}
-	lspGoFileSelections.prune(resolved, seen)
+	lspGoFileSelections.prune(read, seen)
 	return result, nil
 }
 
@@ -1425,13 +1427,14 @@ type lspGoFileSelectionEntry struct {
 	selection string
 }
 
-// prune drops the entries under root that its walk no longer saw.
-func (m *lspGoFileSelectionMemo) prune(root string, seen map[string]bool) {
-	prefix := root + string(filepath.Separator)
+// prune drops the entries of files in directories a walk read that it no
+// longer saw, and keeps those of directories other walks read, such as a
+// nested module another folder lists.
+func (m *lspGoFileSelectionMemo) prune(read, seen map[string]bool) {
 	m.Lock()
 	defer m.Unlock()
 	for path := range m.entries {
-		if strings.HasPrefix(path, prefix) && !seen[path] {
+		if read[filepath.Dir(path)] && !seen[path] {
 			delete(m.entries, path)
 		}
 	}
@@ -1458,7 +1461,12 @@ func lspGoFileSelection(path string) (string, error) {
 		return "", err
 	}
 	defer file.Close()
-	selection := lspGoHeaderSelection(bufio.NewScanner(file))
+	scanner := bufio.NewScanner(file)
+	scanner.Buffer(make([]byte, 0, 64 << 10), 4 << 20)
+	selection, err := lspGoHeaderSelection(scanner)
+	if err != nil {
+		return "", fmt.Errorf("read Go file header %q: %w", path, err)
+	}
 	if time.Since(information.ModTime()) > 2 * time.Second {
 		lspGoFileSelections.Lock()
 		lspGoFileSelections.entries[path] = lspGoFileSelectionEntry{
@@ -1473,11 +1481,13 @@ func lspGoFileSelection(path string) (string, error) {
 
 // lspGoHeaderSelection reads a Go file's constraint lines before its package
 // clause, and whether its imports, up to the first declaration, name "C".
-func lspGoHeaderSelection(scanner *bufio.Scanner) string {
+func lspGoHeaderSelection(scanner *bufio.Scanner) (string, error) {
 	var constraints []string
 	cgo := false
 	pastPackage := false
 	first := true
+	// A cgo preamble is a block comment, whose lines are not declarations.
+	inBlock := false
 	for scanner.Scan() {
 		line := scanner.Text()
 		if first {
@@ -1496,6 +1506,17 @@ func lspGoHeaderSelection(scanner *bufio.Scanner) string {
 			}
 			continue
 		}
+		if inBlock {
+			inBlock = !strings.Contains(trimmed, "*/")
+			continue
+		}
+		if strings.HasPrefix(trimmed, "/*") {
+			inBlock = !strings.Contains(trimmed[2:], "*/")
+			continue
+		}
+		if strings.HasPrefix(trimmed, "//") {
+			continue
+		}
 		if strings.HasPrefix(trimmed, "func ") ||
 			strings.HasPrefix(trimmed, "type ") ||
 			strings.HasPrefix(trimmed, "var ") ||
@@ -1506,11 +1527,14 @@ func lspGoHeaderSelection(scanner *bufio.Scanner) string {
 			cgo = true
 		}
 	}
+	if err := scanner.Err(); err != nil {
+		return "", err
+	}
 	result := strings.Join(constraints, "|")
 	if cgo {
 		result += "|cgo"
 	}
-	return result
+	return result, nil
 }
 
 // selectedRules resolves the rules that a task's options select.

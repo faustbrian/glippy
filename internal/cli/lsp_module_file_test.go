@@ -1202,23 +1202,28 @@ func TestLSPGoModListingCacheFollowsBuildConstraints(t *testing.T) {
 			return analysis.DiscoverMainModuleFiles(ctx, options)
 		},
 	}
-	list := func(want int) {
+	goMod := filepath.Join(root, "go.mod")
+	list := func(want int, listed bool) {
 		t.Helper()
-		if _, _, err := backend.checkedModuleFiles(context.Background(), root);
-			err != nil || listings != want {
+		moduleFiles, _, err := backend.checkedModuleFiles(context.Background(), root)
+		if err != nil || listings != want || slices.Contains(moduleFiles, goMod) != listed {
 			t.Fatalf(
-				"checkedModuleFiles() error %v after %d listings, want %d",
+				"checkedModuleFiles() = %q, %v after %d listings, want %d listings and go.mod listed %t",
+				moduleFiles,
 				err,
 				listings,
 				want,
+				listed,
 			)
 		}
 	}
-	list(1)
+	list(1, true)
 	writeChangedCLIFile(t, path, "package flip\n\nfunc F() {}\n")
-	list(1)
+	list(1, true)
 	writeChangedCLIFile(t, path, "//go:build ignore\n\npackage flip\n\nfunc F() {}\n")
-	list(2)
+	list(2, false)
+	writeChangedCLIFile(t, path, "package flip\n\nfunc F() {}\n")
+	list(3, true)
 }
 
 // TestLSPGoHeaderSelection covers what the kept listing reads of a Go
@@ -1241,9 +1246,11 @@ func TestLSPGoHeaderSelection(t *testing.T) {
 			{"package p\n\nimport \"C\"\n", "|cgo"},
 			{"package p\n\nimport (\n\t\"C\"\n\t\"os\"\n)\n", "|cgo"},
 			{"package p\n\nfunc f() {}\n\n// import \"C\"\nimport \"C\"\n", ""},
+			{"package p\n\n/*\nconst int x = 1;\n*/\nimport \"C\"\n", "|cgo"},
+			{"package p\n\n// const in a comment\nimport \"C\"\n", "|cgo"},
 		} {
-		got := lspGoHeaderSelection(bufio.NewScanner(strings.NewReader(test.source)))
-		if got != test.want {
+		got, err := lspGoHeaderSelection(bufio.NewScanner(strings.NewReader(test.source)))
+		if err != nil || got != test.want {
 			t.Errorf(
 				"lspGoHeaderSelection(%q) = %q, want %q",
 				test.source,
