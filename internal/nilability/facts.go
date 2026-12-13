@@ -22,6 +22,10 @@ type facts struct {
 	checkedNil map[ssa.Value]checkedFact
 	// passed holds error guards known not to have failed.
 	passed map[ssa.Value]struct{}
+	// sentinels holds error guards known to be nil or one of the listed
+	// sentinel errors, comma-separated and sorted, as past
+	// `errors.Is(err, ErrRejected)` (DEVELOP-7123).
+	sentinels map[ssa.Value]string
 	// failed holds error guards known to have failed, with the origin to add.
 	failed map[ssa.Value]Origin
 	// truth holds the observed value of bools, such as an ok result, with
@@ -50,6 +54,7 @@ func (f *facts) clone() *facts {
 		nonNil: maps.Clone(f.nonNil),
 		checkedNil: maps.Clone(f.checkedNil),
 		passed: maps.Clone(f.passed),
+		sentinels: maps.Clone(f.sentinels),
 		failed: maps.Clone(f.failed),
 		truth: maps.Clone(f.truth),
 		unsure: maps.Clone(f.unsure),
@@ -62,6 +67,19 @@ func (f *facts) clone() *facts {
 // either may have run. An assumption stays wherever its fact stays, since
 // it may hold on either side.
 func (f *facts) intersect(other *facts) {
+	// A guard nil or a sentinel on one side and nil or a sentinel on the
+	// other is nil or either sentinel.
+	sentinels := make(map[ssa.Value]string)
+	for _, side := range []*facts{f, other} {
+		for value := range side.sentinels {
+			left, leftKnown := f.sentinelState(value)
+			right, rightKnown := other.sentinelState(value)
+			if leftKnown && rightKnown && (left != "" || right != "") {
+				sentinels[value] = unionSentinels(left, right)
+			}
+		}
+	}
+	f.sentinels = sentinels
 	keep := func(present func(ssa.Value) bool, delete_ func(ssa.Value), values []ssa.Value) {
 		for _, value := range values {
 			if !present(value) {
@@ -156,6 +174,9 @@ func (f *facts) overlay(other *facts) {
 	}
 	for guard := range other.passed {
 		f.pass(guard)
+	}
+	for guard, sentinels := range other.sentinels {
+		f.isSentinel(guard, sentinels)
 	}
 	for guard, origin := range other.failed {
 		f.fail(guard, origin)
@@ -264,6 +285,7 @@ func (f *facts) assumedNil(value ssa.Value) bool {
 // pass records that guard did not fail.
 func (f *facts) pass(guard ssa.Value) {
 	delete(f.failed, guard)
+	delete(f.sentinels, guard)
 	if f.passed == nil {
 		f.passed = make(map[ssa.Value]struct{})
 	}
@@ -326,11 +348,36 @@ func (f *facts) literal(guard guardLiteral) (passed, failed bool, origin Origin)
 		}
 		return false, true, Origin{Kind: GuardFailed, Pos: f.truth[guard.value].pos}
 	}
+	// A guard known to be one of the sentinels the value is not nil beside
+	// passes for it.
+	if sentinels, known := f.sentinels[guard.value];
+		known && !guard.inverted && coversSentinels(sentinels, guard.besides) {
+		return true, false, Origin{}
+	}
 	if origin, failed := f.failed[guard.value]; failed {
 		return false, true, origin
 	}
 	_, passed = f.passed[guard.value]
 	return passed, false, Origin{}
+}
+
+// sentinelState returns what is known of an error guard: passed, as the
+// empty list, or the sentinels it may be, and whether either is known.
+func (f *facts) sentinelState(guard ssa.Value) (string, bool) {
+	if _, passed := f.passed[guard]; passed {
+		return "", true
+	}
+	sentinels, known := f.sentinels[guard]
+	return sentinels, known
+}
+
+// isSentinel records that an error guard is the sentinel, as on the true
+// branch of `errors.Is(err, ErrRejected)`.
+func (f *facts) isSentinel(guard ssa.Value, sentinel string) {
+	if f.sentinels == nil {
+		f.sentinels = make(map[ssa.Value]string)
+	}
+	f.sentinels[guard] = sentinel
 }
 
 // passedAll reports whether every guard of a set is known to have passed.
