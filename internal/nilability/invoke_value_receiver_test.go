@@ -72,9 +72,33 @@ func silentGuarded(p *valueErr) string {
 
 type outer struct{ valueErr }
 
-func silentPromoted() string {
+// A promoted method reaches its embedded field through the outer pointer,
+// so the call dereferences a nil one whatever the method's receiver kind
+// (DEVELOP-7298).
+func reportedPromoted() string {
 	var p *outer
 	var err error = p
+	return err.Error()
+}
+
+type outerPointer struct{ pointerErr }
+
+func reportedPromotedPointerReceiver() string {
+	var p *outerPointer
+	var err error = p
+	return err.Error()
+}
+
+type outerEmbeddedPointer struct{ *pointerErr }
+
+func reportedPromotedThroughEmbeddedPointer() string {
+	var p *outerEmbeddedPointer
+	var err error = p
+	return err.Error()
+}
+
+func silentPromotedNonNil() string {
+	var err error = &outer{}
 	return err.Error()
 }
 
@@ -131,8 +155,8 @@ func silentValueInInterface() string {
 			}
 		}
 	}
-	if checked != 11 {
-		t.Errorf("checked %d probes, want 11", checked)
+	if checked != 14 {
+		t.Errorf("checked %d probes, want 14", checked)
 	}
 	if !summaryOf(t, solved, pkg, "parameterDemand").Params[0].Demands.Has(SinkLoad) {
 		t.Error("a parameter dereferenced through an interface call gets no demand")

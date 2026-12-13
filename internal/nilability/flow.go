@@ -3084,7 +3084,8 @@ func namesSymbol(value ssa.Value, symbol string) bool {
 // holds a value converted from a pointer, the pointer when the method has a
 // value receiver declared on the pointee: the call dereferences the pointer to get
 // the receiver, so a nil one panics, as `var p *T; var e error = p;
-// e.Error()` does for `func (T) Error() string`.
+// e.Error()` does for `func (T) Error() string`, or when the method is
+// promoted from an embedded field, which the call reads through it.
 func (f *flow) dynamicValueReceiver(instruction ssa.Instruction) ssa.Value {
 	call, isCall := instruction.(ssa.CallInstruction)
 	if !isCall || !call.Common().IsInvoke() {
@@ -3129,8 +3130,14 @@ func (f *flow) findValueReceiver(call ssa.CallInstruction) ssa.Value {
 		return nil
 	}
 	receiver := object.Type().(*types.Signature).Recv()
-	if receiver == nil || len(selection.Index()) != 1 {
+	if receiver == nil {
 		return nil
+	}
+	// A promoted method's wrapper reads the embedded field through the
+	// pointer, which panics when it is nil, whatever the method's
+	// receiver kind (DEVELOP-7298).
+	if len(selection.Index()) > 1 {
+		return made.X
 	}
 	if _, pointerReceiver := receiver.Type().Underlying().(*types.Pointer); pointerReceiver {
 		return nil
