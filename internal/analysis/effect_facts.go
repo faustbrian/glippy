@@ -20,7 +20,7 @@ import (
 	"golang.org/x/tools/go/packages"
 )
 
-const nativeEffectFactSchemaVersion = 33
+const nativeEffectFactSchemaVersion = 34
 
 type returnStateKey struct {
 	value int
@@ -49,6 +49,7 @@ type nativeEffectFacts struct {
 	aliases map[string]map[returnAliasKey]struct{}
 	cleanupManaged map[string]map[int]struct{}
 	httpResponses map[string]map[int]struct{}
+	httpBodies map[string]map[int]rules.HTTPBodyEffect
 	pure map[string]struct{}
 	typedness map[string]rules.TypednessSummary
 	// nilability holds nilability facts by package path and objectpath,
@@ -101,6 +102,7 @@ func newNativeEffectFacts() *nativeEffectFacts {
 		aliases: make(map[string]map[returnAliasKey]struct{}),
 		cleanupManaged: make(map[string]map[int]struct{}),
 		httpResponses: make(map[string]map[int]struct{}),
+		httpBodies: make(map[string]map[int]rules.HTTPBodyEffect),
 		pure: make(map[string]struct{}),
 		typedness: make(map[string]rules.TypednessSummary),
 		nilability: make(map[string]nilability.FunctionNilability),
@@ -193,6 +195,9 @@ func cloneNativeEffectFacts(facts *nativeEffectFacts) *nativeEffectFacts {
 			cloned[index] = struct{}{}
 		}
 		result.httpResponses[identity] = cloned
+	}
+	for identity, indexes := range facts.httpBodies {
+		result.httpBodies[identity] = maps.Clone(indexes)
 	}
 	for identity := range facts.pure {
 		result.pure[identity] = struct{}{}
@@ -405,6 +410,39 @@ func (f *nativeEffectFacts) OwnedHTTPResponseResult(function *types.Func, result
 	}
 	_, found := f.httpResponses[stableFunctionIdentity(function.Origin())][result]
 	return found
+}
+
+// HTTPBodyEffect implements rules.EffectFacts.
+func (f *nativeEffectFacts) HTTPBodyEffect(function *types.Func, index int) rules.HTTPBodyEffect {
+	return f.httpBodies[stableFunctionIdentity(function.Origin())][index]
+}
+
+// addHTTPBodies exports known body effects, keeping one only when every
+// package variant of its function agrees.
+func (f *nativeEffectFacts) addHTTPBodies(analysis *httpBodyAnalysis) {
+	aggregated := make(map[string]map[int]rules.HTTPBodyEffect)
+	for function, definition := range analysis.definitions {
+		identity := stableFunctionIdentity(function)
+		if existing, seen := aggregated[identity]; seen {
+			maps.DeleteFunc(
+				existing,
+				func(index int, effect rules.HTTPBodyEffect) bool {
+					return definition.summaries[index] != effect
+				},
+			)
+			continue
+		}
+		aggregated[identity] = maps.Clone(definition.summaries)
+		maps.DeleteFunc(
+			aggregated[identity],
+			func(_ int, effect rules.HTTPBodyEffect) bool {
+				return effect == rules.HTTPBodyUnknown
+			},
+		)
+	}
+	for identity, effects := range aggregated {
+		f.httpBodies[identity] = effects
+	}
 }
 
 // Pure implements rules.EffectFacts. A function is pure when its own analysis
@@ -1290,6 +1328,14 @@ func (f *nativeEffectFacts) digest() cache.Digest {
 		binary.BigEndian.PutUint64(version[:], uint64(record.index))
 		_, _ = digest.Write(version[:])
 	}
+	for _, identity := range slices.Sorted(maps.Keys(f.httpBodies)) {
+		for _, index := range slices.Sorted(maps.Keys(f.httpBodies[identity])) {
+			_, _ = digest.Write([]byte{21, byte(f.httpBodies[identity][index])})
+			writeEffectIdentity(digest, version[:], identity)
+			binary.BigEndian.PutUint64(version[:], uint64(index))
+			_, _ = digest.Write(version[:])
+		}
+	}
 	pure := make([]string, 0)
 	if f != nil {
 		for identity := range f.pure {
@@ -1665,6 +1711,9 @@ func addEffectLayer(
 		return err
 	}
 	facts.addCleanupManagedResults(managedResults)
+	httpBodies := newHTTPBodyAnalysis(ctx, layer, facts, analysis)
+	httpBodies.buildAll()
+	facts.addHTTPBodies(httpBodies)
 	httpResponses := newHTTPResponseResultAnalysis(ctx, layer, facts, analysis)
 	httpResponses.buildAll()
 	facts.addHTTPResponseResults(httpResponses)

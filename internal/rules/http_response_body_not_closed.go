@@ -8,6 +8,7 @@ import (
 	"slices"
 
 	"golang.org/x/tools/go/cfg"
+	"golang.org/x/tools/go/types/typeutil"
 )
 
 const netHTTPPackagePath = "net/http"
@@ -36,7 +37,7 @@ func (httpResponseBodyNotClosedRule) Metadata() Metadata {
 	return Metadata{
 		ID: "http-response-body-not-closed",
 		Summary: "detects HTTP response bodies not closed on every normal return",
-		Documentation: "A successful net/http client request returns a response whose Body must be closed. A locally owned response that reaches a normal return without closing or conservatively transferring its body can leak connections and prevent transport reuse. This rule follows responses from net/http package and Client request functions, and from functions in the selected local-source modules whose effect facts prove that they return such a response with its body still open, through the shared control-flow graph from the acquisition onwards. A branch on which the request error is non-nil or the response is nil carries no obligation, wherever the check appears, because net/http returns a nil response, or one whose body is already closed, with any error. Versioned selected local-source module effects decide what helpers do with a body passed to them.",
+		Documentation: "A successful net/http client request returns a response whose Body must be closed. A locally owned response that reaches a normal return without closing or conservatively transferring its body can leak connections and prevent transport reuse. This rule follows responses from net/http package and Client request functions and the RoundTrip method of *http.Transport, and from functions in the selected local-source modules whose effect facts prove that they return such a response with its body still open, through the shared control-flow graph from the acquisition onwards. A branch on which the request error is non-nil or the response is nil carries no obligation, wherever the check appears, because net/http returns a nil response, or one whose body is already closed, with any error. Versioned selected local-source module effects decide what helpers do with a response or a body passed to them.",
 		DefaultSeverity: SeverityWarn,
 		Presets: []Preset{PresetSuspicious},
 		MinimumGoVersion: "1.25",
@@ -45,12 +46,13 @@ func (httpResponseBodyNotClosedRule) Metadata() Metadata {
 		Categories: []Category{CategoryCorrectness, CategorySafety, CategorySuspicious},
 		KnownLimitations: []string{
 			"Taking the value's address, as in cleanup(&value) or p := &value, hands it off, without checking what the holder of the pointer does, except as a formatting argument.",
-			"Responses are recognized from net/http Get, Head, Post, and PostForm functions, Client.Do, Get, Head, Post, and PostForm methods, and statically resolved functions and methods whose owned-response fact holds, bound by an assignment or by any specification of a local var declaration, including declarations with several specifications. Parallel multi-expression assignments such as a, b := f(), g() remain conservative, and a response assigned to a parameter, named result or package variable is handed on.",
-			"A function's result has the owned-response fact when every explicit return yields nil, a recognized acquisition, or a local bound once to one beside only nil errors, the local is used otherwise only for field reads, nil comparisons and formatting, and no use of its Body, no method call on it, no other call receiving it, and no defer, go statement or function literal mentioning it can reach a return that yields it. A result whose name a defer or function literal mentions, bare returns of named results, recursion, interface dispatch, function values and helpers outside the selected modules do not have the fact, so their callers are not checked.",
+			"Responses are recognized from net/http Get, Head, Post, and PostForm functions, Client.Do, Get, Head, Post, and PostForm methods, the RoundTrip method of *http.Transport, and statically resolved functions and methods whose owned-response fact holds, bound by an assignment or by any specification of a local var declaration, including declarations with several specifications. Parallel multi-expression assignments such as a, b := f(), g() remain conservative, and a response assigned to a parameter, named result or package variable is handed on.",
+			"A function's result has the owned-response fact when every explicit return yields nil, a recognized acquisition, or a local bound once to one beside only nil errors, the local is used otherwise only for field reads, nil comparisons, formatting and calls whose *http.Response parameter provably borrows it, and no use of its Body, no method call on it, no other call receiving it, and no defer, go statement or function literal mentioning it can reach a return that yields it. A result whose name a defer or function literal mentions, bare returns of named results, recursion, interface dispatch, function values and helpers outside the selected modules do not have the fact, so their callers are not checked.",
 			"The request error may be checked anywhere after the call, but on every path its first read must be an if condition that only compares it with nil; an error read first by errors.Is, os.IsTimeout, a switch case or any other expression leaves the acquisition untracked, while a discarded error does not. A condition proves failure through err != nil, response == nil or response.Body == nil, combined with &&, || and !, only while err still holds the acquisition's error on every path to it.",
-			"Returning, passing, sending, storing, or capturing the response transfers ownership. A body argument transfers ownership only when the destination parameter itself has Close() error; passing Body as an io.Reader does not discharge the obligation.",
-			"A statically resolved helper in a selected local-source module that provably borrows Body leaves the obligation open; guaranteed closure or transfer must cover every normally returning helper path.",
-			"Responses from RoundTrip, middleware and other dynamic calls are not tracked.",
+			"Returning, sending, storing, or capturing the response, or copying it with *response, including as a call argument or channel value other than for formatting, transfers ownership. A body argument transfers ownership only when the destination parameter itself has Close() error or the body is the request body of the net/http Post function, the Client Post method, NewRequest or NewRequestWithContext; passing Body as another io.Reader does not discharge the obligation. A body passed into a variadic parameter is judged by its element type alone, because a summary does not follow the slice's elements.",
+			"Passing the response to a statically resolved selected-module function completes the obligation when the strict body summary of its *http.Response parameter ends the body on every normally returning path, and leaves it open when the helper only reads Body, through Read or the exact io reads, fields, Cookies, Location or ProtoAtLeast on every path. A close inside an if condition counts on every path through it, even behind && or ||, because the control-flow graph treats the condition as one step. Any other destination, including a helper that closes on some paths only, a parameter of another type, a function value or a dynamic call, takes over the response.",
+			"A statically resolved helper in a selected local-source module that provably borrows Body leaves the obligation open; guaranteed closure or transfer must cover every normally returning helper path. For a *http.Response or io.ReadCloser parameter the rule uses its own strict body summary, in which any use outside its allowlist, such as a method value or the address of the parameter, is unknown, so the call hands the value on.",
+			"RoundTrip through an http.RoundTripper interface, function values and other dynamic calls are not tracked, because a test double or a transport that builds a fresh response may stand behind them; a middleware or custom transport is followed only through the owned-response fact, as when its RoundTrip returns the result of a *http.Transport.",
 			"Passing the response or its Body to a fmt function, or as an any-typed argument of a log or log/slog function or method, only formats it and leaves the obligation open.",
 			"Generated files and packages with type errors are excluded.",
 		},
@@ -183,7 +185,7 @@ func httpResponseAcquisition(
 ) (httpResponseCandidate, bool) {
 	info := ctx.Info()
 	call := acquisition.call
-	direct := httpResponseAcquisitionCall(info, call)
+	direct := HTTPResponseAcquisitionCall(info, call)
 	var candidate httpResponseCandidate
 	for index, identifier := range acquisition.identifiers {
 		object := info.ObjectOf(identifier)
@@ -543,11 +545,82 @@ func guardedHTTPResponseAcquisition(
 }
 
 // HTTPResponseAcquisitionCall reports whether a call is a net/http Get,
-// Head, Post or PostForm function or a Client Do, Get, Head, Post or
-// PostForm method, each of which returns a response whose body the caller
-// must close.
+// Head, Post or PostForm function, a Client Do, Get, Head, Post or PostForm
+// method, or the RoundTrip method of *http.Transport, each of which returns
+// a response whose body the caller must close.
 func HTTPResponseAcquisitionCall(info *types.Info, call *ast.CallExpr) bool {
-	return info != nil && call != nil && httpResponseAcquisitionCall(info, call)
+	return info != nil &&
+		call != nil &&
+		(httpResponseAcquisitionCall(info, call) || transportRoundTripCall(info, call))
+}
+
+// transportRoundTripCall reports whether a call is the RoundTrip method
+// declared on *http.Transport. RoundTrip of an http.RoundTripper interface
+// is not one, since any implementation, such as a test double, may stand
+// behind it.
+func transportRoundTripCall(info *types.Info, call *ast.CallExpr) bool {
+	selector, _ := ast.Unparen(call.Fun).(*ast.SelectorExpr)
+	if selector == nil {
+		return false
+	}
+	selection := info.Selections[selector]
+	function, _ := selectionObject(selection).(*types.Func)
+	return function != nil &&
+		function.Name() == "RoundTrip" &&
+		function.Pkg() != nil &&
+		function.Pkg().Path() == netHTTPPackagePath &&
+		namedReceiver(selection.Recv(), netHTTPPackagePath, "Transport")
+}
+
+// HTTPResponseParameter returns the static callee and parameter index that
+// argument index of a call binds, and whether that parameter has type
+// *http.Response, the only parameters whose effect summaries say what
+// happens to a response's body.
+func HTTPResponseParameter(
+	info *types.Info,
+	call *ast.CallExpr,
+	index int,
+) (*types.Func, int, bool) {
+	callee := typeutil.StaticCallee(info, call)
+	parameter, valid := StaticCallParameter(info, call, callee, index)
+	return callee, parameter, valid &&
+		HTTPResponsePointer(callee.Signature().Params().At(parameter).Type())
+}
+
+// HTTPRequestBodySink reports whether argument index of a call is the
+// request body of the net/http Post function, the Client Post method,
+// NewRequest or NewRequestWithContext. net/http closes a request body that
+// has Close when it sends the request, so the body passes to the request.
+func HTTPRequestBodySink(info *types.Info, call *ast.CallExpr, index int) bool {
+	function, _ := typeutil.Callee(info, call).(*types.Func)
+	parameter, valid := StaticCallParameter(info, call, function, index)
+	if !valid || function.Pkg() == nil || function.Pkg().Path() != netHTTPPackagePath {
+		return false
+	}
+	switch function.Name() {
+	case "Post", "NewRequest":
+		return parameter == 2
+	case "NewRequestWithContext":
+		return parameter == 3
+	}
+	return false
+}
+
+// IOReaderArgument returns the index of the reader argument of io.ReadAll,
+// ReadAtLeast, ReadFull, Copy, CopyN or CopyBuffer, which read from the
+// reader without closing it, or -1 for any other call.
+func IOReaderArgument(info *types.Info, call *ast.CallExpr) int {
+	function, _ := typeutil.Callee(info, call).(*types.Func)
+	if function == nil || function.Pkg() == nil || function.Pkg().Path() != ioPackagePath {
+		return -1
+	}
+	switch function.Name() {
+	case "ReadAll", "ReadAtLeast", "ReadFull":
+		return 0
+	case "Copy", "CopyN", "CopyBuffer":
+		return 1
+	}
+	return -1
 }
 
 // HTTPResponsePointer reports whether a type is *net/http.Response.
@@ -602,7 +675,40 @@ func httpResponseObligationEffect(
 	if nodeTransfersResponseBody(ctx, node, response) {
 		return obligationTransferred
 	}
-	return objectObligationEffect(info, node, response, nil, nil, nil, 0, nil)
+	return objectObligationEffect(
+		info,
+		node,
+		response,
+		nil,
+		nil,
+		func(call *ast.CallExpr, index int) ParameterEffectSummary {
+			return httpResponseParameterEffect(ctx, call, index)
+		},
+		ParameterEffectClose | ParameterEffectTransfer,
+		nil,
+	)
+}
+
+// httpResponseParameterEffect returns the strict body summary of the
+// parameter a response argument binds; any other parameter is unknown, so
+// the response counts as handed off.
+func httpResponseParameterEffect(
+	ctx *ControlFlowContext,
+	call *ast.CallExpr,
+	index int,
+) ParameterEffectSummary {
+	switch ctx.HTTPBodyEffect(call, index) {
+	case HTTPBodyEnded:
+		return ParameterEffectSummary{
+			Known: true,
+			Always: true,
+			Kinds: ParameterEffectClose,
+			GuaranteedKinds: ParameterEffectClose,
+		}
+	case HTTPBodyBorrowed:
+		return ParameterEffectSummary{Known: true}
+	}
+	return ParameterEffectSummary{}
 }
 
 func nodeContainsResponseBodyClose(info *types.Info, node ast.Node, response types.Object) bool {
@@ -666,24 +772,34 @@ func nodeTransfersResponseBody(ctx *ControlFlowContext, node ast.Node, response 
 				}
 			case *ast.ReturnStmt:
 				for _, expression := range current.Results {
-					if directResponseBody(info, expression, response) {
+					if directResponseBody(info, expression, response) ||
+						dereferencedResponse(info, expression, response) {
 						transferred = true
 						return false
 					}
 				}
 			case *ast.SendStmt:
-				if directResponseBody(info, current.Value, response) {
+				if directResponseBody(info, current.Value, response) ||
+					dereferencedResponse(info, current.Value, response) {
 					transferred = true
 					return false
 				}
 			case *ast.AssignStmt:
 				for _, expression := range current.Rhs {
 					if directResponseBody(info, expression, response) ||
+						dereferencedResponse(info, expression, response) ||
 						responseBodyMethodValue(
 							info,
 							expression,
 							response,
 						) {
+						transferred = true
+						return false
+					}
+				}
+			case *ast.ValueSpec:
+				for _, expression := range current.Values {
+					if dereferencedResponse(info, expression, response) {
 						transferred = true
 						return false
 					}
@@ -717,19 +833,37 @@ func callTransfersResponseBody(
 		return false
 	}
 	for index, argument := range call.Args {
+		if dereferencedResponse(info, argument, response) &&
+			!FormattingBorrow(info, call, index) {
+			return true
+		}
 		if !directResponseBody(info, argument, response) {
 			continue
 		}
+		if HTTPRequestBodySink(info, call, index) {
+			return true
+		}
+		parameterIndex := index
+		variadic := signature.Variadic() && parameterIndex >= signature.Params().Len() - 1
+		if variadic {
+			parameterIndex = signature.Params().Len() - 1
+		}
+		// A summary does not follow variadic elements; judge their type.
 		summary := ctx.ParameterEffect(call, index)
-		if summary.Known {
-			if summary.GuaranteesAny(ParameterEffectClose | ParameterEffectTransfer) {
+		if !variadic &&
+			types.TypeString(signature.Params().At(parameterIndex).Type(), nil) ==
+				"io.ReadCloser" {
+			// The strict body summary hands the body on unless it borrows.
+			if ctx.HTTPBodyEffect(call, index) != HTTPBodyBorrowed {
 				return true
 			}
 			continue
 		}
-		parameterIndex := index
-		if signature.Variadic() && parameterIndex >= signature.Params().Len() - 1 {
-			parameterIndex = signature.Params().Len() - 1
+		if summary.Known && !variadic {
+			if summary.GuaranteesAny(ParameterEffectClose | ParameterEffectTransfer) {
+				return true
+			}
+			continue
 		}
 		if parameterIndex < 0 || parameterIndex >= signature.Params().Len() {
 			continue
@@ -776,5 +910,13 @@ func compositeElementUsesResponseBody(
 	if keyed, ok := element.(*ast.KeyValueExpr); ok {
 		element = keyed.Value
 	}
-	return directResponseBody(info, element, response)
+	return directResponseBody(info, element, response) ||
+		dereferencedResponse(info, element, response)
+}
+
+// dereferencedResponse reports whether an expression copies the response
+// value, as in clone := *response, whose copy shares the open body.
+func dereferencedResponse(info *types.Info, expression ast.Expr, response types.Object) bool {
+	star, _ := ast.Unparen(expression).(*ast.StarExpr)
+	return star != nil && directObject(info, star.X) == response
 }

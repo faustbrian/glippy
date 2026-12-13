@@ -208,9 +208,10 @@ type Metadata struct {
 	// ReadsImportSource marks a rule that reads what only source type
 	// checking gives an imported package, such as its unexported names, so
 	// its findings for a package depend on whether its imports were
-	// type-checked from source. Runs do not act on it yet; loading roots
-	// from export data must load every import from source while such a
-	// rule is selected.
+	// type-checked from source, or that reads imported packages' source
+	// text through TypesContext.ImportSources, which the types tier gives
+	// only to such a rule. Loading roots from export data must load every
+	// import from source while such a rule is selected.
 	ReadsImportSource bool
 	RequiresEffectFacts bool
 	// RequiresPurityFacts derives the SSA function facts, purity and
@@ -369,6 +370,9 @@ type TypesContext struct {
 	// importPaths returns a loaded package's direct imports as listed by
 	// the go command, or false when the load did not list it.
 	importPaths func(path string) ([]string, bool)
+	// importSources returns a loaded package's compiled Go files, as listed
+	// by the go command, with the text the run analyzes.
+	importSources func(path string) ([]ImportSource, bool, error)
 	memoLock sync.Mutex
 	memo map[string]any
 }
@@ -1113,6 +1117,7 @@ type EffectFacts interface {
 	ReturnAliasesArgument(*types.Func, int, int) bool
 	CleanupManagedResult(*types.Func, int) bool
 	OwnedHTTPResponseResult(*types.Func, int) bool
+	HTTPBodyEffect(*types.Func, int) HTTPBodyEffect
 	Pure(*types.Func) bool
 	Typedness(*types.Func) (TypednessSummary, bool)
 	Nilability(*types.Func) (nilability.Summary, bool)
@@ -1629,6 +1634,28 @@ func (c *ControlFlowContext) OwnedHTTPResponseResult(call *ast.CallExpr, result 
 	return callee != nil && result >= 0 && c.effects.OwnedHTTPResponseResult(callee, result)
 }
 
+// HTTPBodyEffect is what a function does on every normally returning path
+// to the body of a *http.Response or io.ReadCloser parameter, under the
+// strict allowlist that only http-response-body-not-closed reads.
+type HTTPBodyEffect uint8
+
+const (
+	HTTPBodyUnknown HTTPBodyEffect = iota
+	HTTPBodyBorrowed
+	HTTPBodyEnded
+)
+
+// HTTPBodyEffect returns the body effect of the parameter that argument
+// binds in a statically resolved call.
+func (c *ControlFlowContext) HTTPBodyEffect(call *ast.CallExpr, argument int) HTTPBodyEffect {
+	callee := c.staticCallee(call)
+	parameter, valid := StaticCallParameter(c.Info(), call, callee, argument)
+	if !valid {
+		return HTTPBodyUnknown
+	}
+	return c.effects.HTTPBodyEffect(callee, parameter)
+}
+
 // Pure reports whether a statically resolved call has no side effects: its
 // callee is pure and no argument is a function value. Interface dispatch,
 // function values, and unknown functions are impure.
@@ -1863,6 +1890,7 @@ func (c *TypesContext) WithModulePath(path string) *TypesContext {
 		options: c.options,
 		modulePath: path,
 		importPaths: c.importPaths,
+		importSources: c.importSources,
 	}
 }
 
@@ -1884,7 +1912,41 @@ func (c *TypesContext) WithImportPaths(lookup func(path string) ([]string, bool)
 		options: c.options,
 		modulePath: c.modulePath,
 		importPaths: lookup,
+		importSources: c.importSources,
 	}
+}
+
+// ImportSource is one compiled Go file of a package and the exact text the
+// run analyzes for it. Callers must not change Contents.
+type ImportSource struct {
+	Path string
+	Contents []byte
+}
+
+// WithImportSources returns a copy of the context that answers
+// ImportSources from the load's package listing.
+func (c *TypesContext) WithImportSources(
+	lookup func(path string) ([]ImportSource, bool, error),
+) *TypesContext {
+	if c == nil {
+		return nil
+	}
+	copied := c.WithImportPaths(c.importPaths)
+	copied.importSources = lookup
+	return copied
+}
+
+// ImportSources returns the compiled Go files, as the go command lists
+// them, of a package the analyzed package reaches, with the text the run
+// analyzes: an overlay's text before the captured or on-disk file, so a
+// rule can read what export data drops, such as comments. Only types-tier
+// rules that declare ReadsImportSource receive it; it reports false for
+// any other rule and for a package the load did not list.
+func (c *TypesContext) ImportSources(path string) ([]ImportSource, bool, error) {
+	if c == nil || c.importSources == nil {
+		return nil, false, nil
+	}
+	return c.importSources(path)
 }
 
 // ImportPaths returns the direct imports of a package the analyzed package

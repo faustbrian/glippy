@@ -123,7 +123,7 @@ func (writerNotFinalizedRule) Metadata() Metadata {
 	return Metadata{
 		ID: "writer-not-finalized",
 		Summary: "detects successful output paths that omit required writer finalization",
-		Documentation: "Archive, compression, encoded, and multipart writers can buffer bytes or require trailing framing that is emitted only by Close. This rule follows exact standard-library writer acquisitions and reports a used writer when a successfully returning path neither finalizes nor transfers it.",
+		Documentation: "Archive, compression, encoded, and multipart writers can buffer bytes or require trailing framing that is emitted only by Close. This rule follows exact standard-library writer acquisitions, including fresh same-package helper results, and reports a used writer when a successfully returning path neither finalizes nor transfers it.",
 		DefaultSeverity: SeverityWarn,
 		Presets: []Preset{PresetCorrectness},
 		MinimumGoVersion: "1.25",
@@ -131,7 +131,7 @@ func (writerNotFinalizedRule) Metadata() Metadata {
 		RequiresEffectFacts: true,
 		Categories: []Category{CategoryCorrectness, CategorySafety},
 		KnownLimitations: []string{
-			"The exact contract covers direct local assignment results and initialized variable declarations from archive/tar.NewWriter, compress/gzip.NewWriter or NewWriterLevel, encoding/ascii85.NewEncoder, encoding/base32.NewEncoder, encoding/base64.NewEncoder, and mime/multipart.NewWriter.",
+			"The exact contract covers direct local assignment results and initialized variable declarations from archive/tar.NewWriter, compress/gzip.NewWriter or NewWriterLevel, encoding/ascii85.NewEncoder, encoding/base32.NewEncoder, encoding/base64.NewEncoder, and mime/multipart.NewWriter. A call to a same-package function with one result whose every return statement directly yields one such constructor kind over the same sink counts as a direct acquisition; methods, bodyless assembly or linkname stubs, named results, nested helpers, nil or shared returns, mixed kinds, and mixed sinks remain outside the contract.",
 			"Only exact output-producing receiver methods establish use; construction and configuration alone do not require finalization.",
 			"A function with one named error result may classify a bare return or that exact result as successful only while CFG dataflow proves nil from zero initialization, direct nil or self assignment, or an exact == nil or != nil edge. An exact statically resolved delegated call is successful only when every explicit normal return of the selected local helper or bounded delegation chain proves that error result nil. Compound conditions, address escape, closure capture, multiple errors, dynamic calls, recursive delegation, typed nil errors, and unknown joins remain conservative.",
 			"Aliases, fields, containers, closures, method values, asynchronous calls, and transfers stop analysis because exact ownership or execution order is unavailable.",
@@ -211,6 +211,7 @@ func writerLifecycleCandidateAt(
 		identifier *ast.Ident
 		call *ast.CallExpr
 		spec writerLifecycleSpec
+		sinkIndex int
 	)
 	switch node := node.(type) {
 	case *ast.AssignStmt:
@@ -218,22 +219,30 @@ func writerLifecycleCandidateAt(
 			return writerLifecycleCandidate{}, false
 		}
 		call, _ = ast.Unparen(node.Rhs[0]).(*ast.CallExpr)
-		candidate, resultIndex, matched := writerLifecycleConstructor(ctx.Info(), call)
+		candidate, resultIndex, sinkArgument, matched := writerLifecycleAcquisition(
+			ctx,
+			call,
+		)
 		if !matched || resultIndex >= len(node.Lhs) {
 			return writerLifecycleCandidate{}, false
 		}
 		spec = candidate
+		sinkIndex = sinkArgument
 		identifier, _ = node.Lhs[resultIndex].(*ast.Ident)
 	case *ast.ValueSpec:
 		if len(node.Values) != 1 {
 			return writerLifecycleCandidate{}, false
 		}
 		call, _ = ast.Unparen(node.Values[0]).(*ast.CallExpr)
-		candidate, resultIndex, matched := writerLifecycleConstructor(ctx.Info(), call)
+		candidate, resultIndex, sinkArgument, matched := writerLifecycleAcquisition(
+			ctx,
+			call,
+		)
 		if !matched || resultIndex >= len(node.Names) {
 			return writerLifecycleCandidate{}, false
 		}
 		spec = candidate
+		sinkIndex = sinkArgument
 		identifier = node.Names[resultIndex]
 	default:
 		return writerLifecycleCandidate{}, false
@@ -242,10 +251,13 @@ func writerLifecycleCandidateAt(
 		return writerLifecycleCandidate{}, false
 	}
 	object := ctx.Info().ObjectOf(identifier)
-	if spec.sinkArgument < 0 || spec.sinkArgument >= len(call.Args) {
+	if sinkIndex >= len(call.Args) {
 		return writerLifecycleCandidate{}, false
 	}
-	sink := directObject(ctx.Info(), call.Args[spec.sinkArgument])
+	var sink types.Object
+	if sinkIndex >= 0 {
+		sink = directObject(ctx.Info(), call.Args[sinkIndex])
+	}
 	start, found := obligationStartAfter(ctx.Graph(), node)
 	if object == nil || !found {
 		return writerLifecycleCandidate{}, false
@@ -259,6 +271,113 @@ func writerLifecycleCandidateAt(
 		spec: spec,
 		start: start,
 	}, true
+}
+
+// writerLifecycleAcquisition maps a direct exact constructor or a fresh
+// same-package helper to its lifecycle kind, result index, and the call
+// argument that supplies the sink, or -1 when no argument does.
+func writerLifecycleAcquisition(
+	ctx *ControlFlowContext,
+	call *ast.CallExpr,
+) (writerLifecycleSpec, int, int, bool) {
+	if spec, result, matched := writerLifecycleConstructor(ctx.Info(), call); matched {
+		return spec, result, spec.sinkArgument, true
+	}
+	spec, sink, matched := writerLifecycleHelper(ctx.Info(), ctx.PackageSyntax(), call)
+	return spec, 0, sink, matched
+}
+
+// writerLifecycleHelper resolves a same-package function with one result
+// whose every return statement directly yields a fresh exact constructor of
+// one lifecycle kind over the same sink. The returned index names the helper
+// parameter that supplies that sink, or -1 when none does. Shared, nil,
+// nested-helper, mixed-kind, and mixed-sink returns remain outside the
+// contract.
+func writerLifecycleHelper(
+	info *types.Info,
+	files *PackageSyntax,
+	call *ast.CallExpr,
+) (writerLifecycleSpec, int, bool) {
+	if call == nil {
+		return writerLifecycleSpec{}, -1, false
+	}
+	function := typeutil.StaticCallee(info, call)
+	if function == nil {
+		return writerLifecycleSpec{}, -1, false
+	}
+	declaration := writerHelperDeclaration(info, files, function)
+	if declaration == nil {
+		return writerLifecycleSpec{}, -1, false
+	}
+	signature := function.Signature()
+	var spec writerLifecycleSpec
+	sink := -1
+	returns := 0
+	matched := true
+	ast.Inspect(
+		declaration.Body,
+		func(node ast.Node) bool {
+			returned, isReturn := node.(*ast.ReturnStmt)
+			if _, nested := node.(*ast.FuncLit); nested || !matched {
+				return false
+			}
+			if !isReturn {
+				return true
+			}
+			var constructor *ast.CallExpr
+			if len(returned.Results) == 1 {
+				constructor, _ = ast.Unparen(returned.Results[0]).(*ast.CallExpr)
+			}
+			current, _, found := writerLifecycleConstructor(info, constructor)
+			if !found ||
+				current.sinkArgument >= len(constructor.Args) ||
+				!types.Identical(
+					info.TypeOf(constructor),
+					signature.Results().At(0).Type(),
+				) {
+				matched = false
+				return false
+			}
+			parameter := directObject(info, constructor.Args[current.sinkArgument])
+			index := writerFunctionParameterIndex(info, declaration.Type, parameter)
+			if index >= 0 && writerObjectRebound(info, declaration.Body, parameter) {
+				matched = false
+				return false
+			}
+			matched = returns == 0 ||
+				current.packagePath == spec.packagePath && index == sink
+			spec, sink = current, index
+			returns++
+			return false
+		},
+	)
+	return spec, sink, matched && returns > 0
+}
+
+// writerObjectRebound reports whether a body assigns, ranges over into, or
+// takes the address of one object, including inside nested closures.
+func writerObjectRebound(info *types.Info, body ast.Node, object types.Object) bool {
+	rebound := false
+	ast.Inspect(
+		body,
+		func(node ast.Node) bool {
+			switch node := node.(type) {
+			case *ast.AssignStmt:
+				for _, left := range node.Lhs {
+					rebound = rebound || directObject(info, left) == object
+				}
+			case *ast.UnaryExpr:
+				rebound = rebound ||
+					node.Op == token.AND && directObject(info, node.X) == object
+			case *ast.RangeStmt:
+				rebound = rebound ||
+					directObject(info, node.Key) == object ||
+					directObject(info, node.Value) == object
+			}
+			return !rebound
+		},
+	)
+	return rebound
 }
 
 func writerLifecycleConstructor(

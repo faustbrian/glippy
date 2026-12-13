@@ -345,7 +345,8 @@ Port an unported exhaustive mode when a consumer needs it. Move regular
 expression validation to configuration load if the rule-option contract
 gains per-rule validators. Read imported
 enum directives only if a consumer relies on `//exhaustive:ignore` across
-packages. Promote `missing-sum-type-case` toward `correctness` after corpus
+packages; superseded on 2026-12-13, when the enum rules began reading
+them from the imported packages' compiled files. Promote `missing-sum-type-case` toward `correctness` after corpus
 evidence shows its findings are defects. NilAway stays out of scope.
 
 ## Promotion Of missing-sum-type-case, 2026-12-12
@@ -359,3 +360,60 @@ Zero findings show no defect, so the bar is unmet, and the strict
 default of `default-signifies-exhaustive`, which reports deliberate
 default clauses, remains a project policy choice. The rule stays in
 `restriction`.
+
+## Imported Ignore Directives, 2026-12-13
+
+DEVELOP-6723 closes the semantic boundary that "Adapter Or Native"
+recorded: an `//exhaustive:ignore` doc comment on a type or constant
+declaration now applies to switches and map literals in every package
+that imports it, as upstream's facts make it do. Both rules stay native
+types-tier rules.
+
+A first version ran both rules through the typed adapter with a package
+fact, as `missing-sum-type-case` does. It found the same 1,235 findings
+over 248 Golib modules and nine private application modules, but the
+run took 133 s against 54 s, and go-identity 0.55 s against 0.26 s.
+The added time was the fixed cost of the shared fact pass, paid even
+when no package holds the directive: its go list metadata load, the
+filter stat-reading every dependency's compiled sources, and the reload
+of the roots. The timings above include a fact-only prerequisite
+analyzer that dependencies ran alone; it did not reduce that cost.
+
+The rules now read the directives on demand. The types-tier context
+gives a rule that declares `ReadsImportSource`, as both do, the text of
+the compiled Go files the go command lists for any package in the
+analyzed package's import closure, an overlay's text before the disk's.
+When a switch or map key uses an enum that another package declares, the
+rule reads that package's sources once per analyzed package; a package
+that declares no checked enum is never read. It parses only the files
+that contain `//exhaustive:ignore` and collects the top-level type and
+const declarations whose doc comment carries it. It leaves out those
+constants and the constants of those types, including constants declared
+with an excluded alias or an alias of one, the same way in the declaring
+package and in its importers. Sources it cannot list, read or parse fail
+the run. The run cache's key digests the source files of every package
+the listing reaches, dependencies included, so changing only the
+directive gives a new key; a test changes only the comment text between
+cached runs and sees the finding flip end to end. Three timed runs each
+on go-identity give 0.26 to 0.36 s for main and 0.27 to 0.65 s for this
+change, the slowest being the first, cold run; the other runs are within
+0.03 s of each other, and the findings are identical. Two runs over the
+whole corpus took 50 s and 50 s on main and 46 s and 49 s with this
+change, with the same 1,235 findings.
+
+The declared scope widens from `package` to `closure`, because findings
+now depend on what imported packages declare. Fixtures cover a member,
+a type, an alias and a whole `type ( ... )` group, a test-only enum seen
+from an external test, and an enum that the switch's package reaches
+only through another package. The near misses are a trailing or
+detached comment, a block comment, an ignore on one type of a grouped
+declaration, which leaves its neighbor checked, and a directive in a
+file the build excludes. An ignore in a file that imports "C" holds,
+because the cgo-processed file the go command lists keeps the doc
+comment.
+
+An enum whose package the switch's package reaches only through another
+package's export data has only the constants that export data carries,
+so whether it is checked depends on the packages selected
+(DEVELOP-7412). The `ignore-enum-types` and `ignore-enum-members`
+options remain for enums whose packages cannot be edited.

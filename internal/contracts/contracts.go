@@ -36,6 +36,8 @@ const (
 	MaxTotalBytes = 4 << 20
 	// MaxWireTypes bounds wire-type declarations across one snapshot.
 	MaxWireTypes = 4096
+	// MaxFields bounds field declarations across one snapshot.
+	MaxFields = 4096
 	// MaxWireFields bounds the encoded fields of one wire type.
 	MaxWireFields = 1024
 )
@@ -66,6 +68,8 @@ type Source struct {
 	// WireType is set.
 	Function int
 	WireType bool
+	// Field marks the index as one of the [[fields]] tables.
+	Field bool
 	Line int
 	Column int
 }
@@ -244,10 +248,31 @@ type WireType struct {
 	Source Source
 }
 
+// FieldState is the nilability a contract declares for a struct field.
+type FieldState uint8
+
+const (
+	// FieldNilable declares that the field may hold nil, so a read of it
+	// may be nil.
+	FieldNilable FieldState = iota + 1
+	// FieldNonNil declares that the field never holds nil, so storing a
+	// value that may be nil into it is reported.
+	FieldNonNil
+)
+
+// Field is one struct field's declared nilability (DEVELOP-7093).
+type Field struct {
+	// Symbol names the field as package.Type.field.
+	Symbol string
+	State FieldState
+	Source Source
+}
+
 // Set is one immutable, canonical collection of project contracts.
 type Set struct {
 	functions []Function
 	wireTypes []WireType
+	fields []Field
 	canonical []byte
 }
 
@@ -285,6 +310,12 @@ type document struct {
 	Version *int `toml:"version"`
 	Functions []functionDocument `toml:"functions"`
 	WireTypes []wireTypeDocument `toml:"wire-types"`
+	Fields []fieldDocument `toml:"fields"`
+}
+
+type fieldDocument struct {
+	Symbol string `toml:"symbol"`
+	State string `toml:"state"`
 }
 
 type wireTypeDocument struct {
@@ -436,6 +467,8 @@ func ParseFiles(files []File) (Set, error) {
 	wireTypes := make([]WireType, 0)
 	seenSymbols := make(map[string]Source)
 	seenWireTypes := make(map[string]Source)
+	fields := make([]Field, 0)
+	seenFields := make(map[string]Source)
 	for _, file := range ordered {
 		var decoded document
 		if err := toml.
@@ -513,7 +546,38 @@ func ParseFiles(files []File) (Set, error) {
 			seenWireTypes[wire.Symbol] = source
 			wireTypes = append(wireTypes, wire)
 		}
+		if len(fields) + len(decoded.Fields) > MaxFields {
+			return Set{}, contractError(
+				file.Path,
+				"contract snapshot exceeds %d-field limit",
+				MaxFields,
+			)
+		}
+		for index, raw := range decoded.Fields {
+			source := Source{Path: file.Path, Function: index + 1, Field: true}
+			field, err := normalizeField(raw, source)
+			if err != nil {
+				return Set{}, err
+			}
+			if previous, duplicate := seenFields[field.Symbol]; duplicate {
+				return Set{}, sourceError(
+					source,
+					"duplicate field contract %q; first declared in %s field %d",
+					field.Symbol,
+					previous.Path,
+					previous.Function,
+				)
+			}
+			seenFields[field.Symbol] = source
+			fields = append(fields, field)
+		}
 	}
+	sort.Slice(
+		fields,
+		func(left, right int) bool {
+			return fields[left].Symbol < fields[right].Symbol
+		},
+	)
 	sort.Slice(
 		wireTypes,
 		func(left, right int) bool {
@@ -529,11 +593,51 @@ func ParseFiles(files []File) (Set, error) {
 	return Set{
 		functions: functions,
 		wireTypes: wireTypes,
-		canonical: appendWireTypes(
-			appendNilability(canonicalFunctions(functions), functions),
-			wireTypes,
+		fields: fields,
+		canonical: appendFields(
+			appendWireTypes(
+				appendNilability(canonicalFunctions(functions), functions),
+				wireTypes,
+			),
+			fields,
 		),
 	}, nil
+}
+
+// normalizeField validates one field declaration.
+func normalizeField(raw fieldDocument, source Source) (Field, error) {
+	if !validSymbol(raw.Symbol) {
+		return Field{}, sourceError(source, "invalid field symbol %q", raw.Symbol)
+	}
+	field := Field{Symbol: raw.Symbol, Source: source}
+	switch raw.State {
+	case "nilable":
+		field.State = FieldNilable
+	case "non-nil":
+		field.State = FieldNonNil
+	default:
+		return Field{}, sourceError(
+			source,
+			"field state %q is not nilable or non-nil",
+			raw.State,
+		)
+	}
+	return field, nil
+}
+
+// appendFields extends the canonical identity with field declarations. A
+// snapshot without them keeps the identity it had before they existed.
+func appendFields(encoded []byte, fields []Field) []byte {
+	if len(fields) == 0 {
+		return encoded
+	}
+	encoded = append(encoded, "fields-v1"...)
+	encoded = binary.AppendUvarint(encoded, uint64(len(fields)))
+	for _, field := range fields {
+		encoded = appendString(encoded, field.Symbol)
+		encoded = append(encoded, byte(field.State))
+	}
+	return encoded
 }
 
 // normalizeWireType validates one wire-type declaration and orders its
@@ -1003,8 +1107,11 @@ func cloneFunctions(input []Function) []Function {
 
 func sourceError(source Source, format string, arguments ...any) error {
 	kind := "function"
-	if source.WireType {
+	switch {
+	case source.WireType:
 		kind = "wire type"
+	case source.Field:
+		kind = "field"
 	}
 	return &Error{
 		Path: source.Path,
@@ -1128,10 +1235,68 @@ func functionLocations(input []byte) []Source {
 	return result
 }
 
-// Resolved is an immutable lookup keyed by stable package-qualified identity.
+// Resolved is an immutable, stateless lookup keyed by stable
+// package-qualified identity.
 type Resolved struct {
 	functions map[string]Function
 	objects map[string]*types.Func
+	// fields holds field declarations by their symbol, package.Type.field,
+	// so a field from any type-check of its package finds its declaration
+	// through the named types that own it, a test copy's added ones
+	// included.
+	fields map[string]FieldState
+	// fieldPaths holds the package paths with a field declaration, so a
+	// lookup elsewhere returns at once.
+	fieldPaths map[string]bool
+}
+
+// Field returns the declared nilability of one struct field. It keeps no
+// state: a caller that asks about many fields remembers the answers for
+// as long as it keeps the packages, as the nilability engine does per
+// solve.
+func (r Resolved) Field(field *types.Var) (FieldState, bool) {
+	if field == nil || len(r.fields) == 0 {
+		return 0, false
+	}
+	field = field.Origin()
+	if field.Pkg() == nil || !r.fieldPaths[field.Pkg().Path()] {
+		return 0, false
+	}
+	for _, owner := range fieldOwners(field.Pkg(), field) {
+		if state, declared := r.fields[field.Pkg().Path() +
+			"." +
+			owner +
+			"." +
+			field.Name()];
+			declared {
+			return state, true
+		}
+	}
+	return 0, false
+}
+
+// fieldOwners lists, in name order, the package's named struct types that
+// own field.
+func fieldOwners(package_ *types.Package, field *types.Var) []string {
+	var owners []string
+	scope := package_.Scope()
+	for _, name := range scope.Names() {
+		typeName, isType := scope.Lookup(name).(*types.TypeName)
+		if !isType {
+			continue
+		}
+		structure, isStruct := typeName.Type().Underlying().(*types.Struct)
+		if !isStruct {
+			continue
+		}
+		for index := range structure.NumFields() {
+			if structure.Field(index) == field {
+				owners = append(owners, name)
+				break
+			}
+		}
+	}
+	return owners
 }
 
 // Merge returns the declarations of r and other together, as resolved
@@ -1192,6 +1357,53 @@ func (r Resolved) Bindings() []Binding {
 	return result
 }
 
+// resolveField finds the struct field a declaration names as
+// package.Type.field among the loaded packages. A declaration for a package
+// that is not loaded stays deferred, and one whose package is loaded but
+// whose type or field is missing is invalid.
+func resolveField(declaration Field, packages []*types.Package) (*types.Var, error) {
+	// Every loaded copy of the package with the longest matching path is
+	// tried, so a struct type only a test copy declares resolves too.
+	longest := ""
+	for _, candidate := range packages {
+		if candidate != nil &&
+			strings.HasPrefix(declaration.Symbol, candidate.Path() + ".") &&
+			len(candidate.Path()) > len(longest) {
+			longest = candidate.Path()
+		}
+	}
+	if longest == "" {
+		return nil, nil
+	}
+	typeName, fieldName, split := strings.Cut(
+		strings.TrimPrefix(declaration.Symbol, longest + "."),
+		".",
+	)
+	for _, package_ := range packages {
+		if package_ == nil || package_.Path() != longest || !split {
+			continue
+		}
+		object, isType := package_.Scope().Lookup(typeName).(*types.TypeName)
+		if !isType {
+			continue
+		}
+		structure, isStruct := object.Type().Underlying().(*types.Struct)
+		if !isStruct {
+			continue
+		}
+		for index := range structure.NumFields() {
+			if field := structure.Field(index); field.Name() == fieldName {
+				return field, nil
+			}
+		}
+	}
+	return nil, sourceError(
+		declaration.Source,
+		"field symbol %q does not resolve in loaded package",
+		declaration.Symbol,
+	)
+}
+
 // Resolve binds declarations to exact functions available in a loaded type graph.
 // Declarations for packages absent from the graph, or present only as an
 // incomplete package that an import's export data filled in part way, remain
@@ -1241,6 +1453,37 @@ func Resolve(set Set, packages []*types.Package) (Resolved, error) {
 	resolved := Resolved{
 		functions: make(map[string]Function),
 		objects: make(map[string]*types.Func),
+	}
+	resolved.fields = make(map[string]FieldState, len(set.fields))
+	resolved.fieldPaths = make(map[string]bool)
+	declaredStates := make(map[*types.Var]FieldState, len(set.fields))
+	for _, declaration := range set.fields {
+		field, err := resolveField(declaration, packages)
+		if err != nil {
+			return Resolved{}, err
+		}
+		if field == nil {
+			continue
+		}
+		if !nilabilityCapable(field.Type()) {
+			return Resolved{}, sourceError(
+				declaration.Source,
+				"field %q cannot be nil",
+				declaration.Symbol,
+			)
+		}
+		// Two declarations can name one field, as through a defined type
+		// whose underlying type is another's struct.
+		if previous, seen := declaredStates[field]; seen && previous != declaration.State {
+			return Resolved{}, sourceError(
+				declaration.Source,
+				"field %q is declared both nilable and non-nil",
+				declaration.Symbol,
+			)
+		}
+		declaredStates[field] = declaration.State
+		resolved.fields[declaration.Symbol] = declaration.State
+		resolved.fieldPaths[field.Pkg().Path()] = true
 	}
 	for _, contract := range set.functions {
 		candidates := bySymbol[contract.Symbol]

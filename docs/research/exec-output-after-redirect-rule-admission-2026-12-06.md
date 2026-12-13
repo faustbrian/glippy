@@ -176,3 +176,18 @@ analysis, which the rule tier does not have.
 `internal/rulecatalog/exec_output_after_redirect_test.go` now reports
 a parameter followed only by allowed forms. Near misses cover each
 name, call, iterator, channel operation and position listed above.
+
+## Commands Built By Helpers, 2026-12-13
+
+A `*exec.Cmd` variable assigned from a helper declared in the same
+package is now tracked like one assigned from `exec.Command`, when the
+helper has one unnamed `*exec.Cmd` result and every return statement
+yields an `exec.Command` or `exec.CommandContext` call, or a local
+defined in the helper with one and used for nothing but being
+returned. Such a command cannot alias another one, so the earlier
+reason for dropping helper results does not apply. A helper with two
+results, one that changes the command, may return another command, or
+lives in another package is still not followed; the types tier has no
+cross-package facts. The fixture reports `Output` and
+`CombinedOutput` on commands from a helper, declared with `:=` and
+`var`, and keeps a two-result helper as a near miss.

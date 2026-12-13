@@ -40,7 +40,7 @@ func (resourceNotClosedRule) Metadata() Metadata {
 			"Taking the value's address, as in cleanup(&value) or p := &value, hands it off, without checking what the holder of the pointer does, except as a formatting argument.",
 			"Only direct resource == nil and resource != nil conditions discharge the nil branch; compound nilness, aliases, and indirect comparisons remain conservative.",
 			"Acquisitions recognize one call returning into an assignment or a one-spec initialized local var declaration; declarations containing multiple specifications and parallel multi-expression declarations remain conservative.",
-			"Exact tar, gzip, and multipart writer constructors belong to writer-not-finalized, and pgx.BatchResults belongs to pgx-batch-not-closed; both are excluded from this generic closer rule.",
+			"Exact tar, gzip, multipart, and streaming encoder writer constructors, and same-package helpers that always return a fresh one over the same sink, belong to writer-not-finalized, and pgx.BatchResults belongs to pgx-batch-not-closed; both are excluded from this generic closer rule.",
 			"An exact selected-module Close() error method whose complete body only returns a field reached directly from its receiver is treated as a no-op closer. Returning nil or another expression, mutation, calls, additional statements, unavailable source, and package-variant disagreement retain the resource obligation.",
 			"A direct function-literal constructor argument, or the final stable direct same-block assignment to a local argument, that captures the assigned resource conservatively transfers ownership because callback retention and execution are unknown; intervening mutation, call exposure, address escape, and conditional or nested assignments do not prove transfer.",
 			"A statically resolved helper in a selected local-source module that provably borrows the resource leaves the obligation open; guaranteed closure or transfer must cover every normally returning helper path.",
@@ -78,6 +78,7 @@ func (resourceNotClosedRule) RunControlFlow(ctx *ControlFlowContext) ([]Finding,
 	for _, candidate := range
 		localCloserCandidates(
 			ctx.Info(),
+			ctx.PackageSyntax(),
 			ctx.Body(),
 			ctx.ReturnAliasesArgument,
 			ctx.CleanupManagedResult,
@@ -149,6 +150,7 @@ func edgeProvesResourceNil(
 
 func localCloserCandidates(
 	info *types.Info,
+	files *PackageSyntax,
 	body *ast.BlockStmt,
 	returnsAlias func(*ast.CallExpr, int, int) bool,
 	cleanupManaged func(*ast.CallExpr, int) bool,
@@ -173,9 +175,13 @@ func localCloserCandidates(
 				}
 				call := acquisition.call
 				_, _, specializedWriter := writerLifecycleConstructor(info, call)
+				// A helper acquisition belongs to writer-not-finalized only
+				// when that rule can map its sink to an argument of this call.
+				_, sink, helperWriter := writerLifecycleHelper(info, files, call)
 				if call == nil ||
 					commandManagedPipe(info, call) ||
-					specializedWriter {
+					specializedWriter ||
+					helperWriter && sink < len(call.Args) {
 					continue
 				}
 				signature, _ := types.Unalias(

@@ -110,3 +110,12 @@ the other name, as in `*other = *exec.Command("deploy")` between two
 runs, gives the variable a fresh command and the second run succeeds,
 but the rule still reports it. DEVELOP-7404 tracks it, and the rule's
 known limitations list it.
+
+## Commands Built By Helpers, 2026-12-13
+
+The "commands built by helpers" limitation recorded for the `os/exec`
+rules does not apply here. The rule follows any local variable or
+parameter whatever built its value, so a `Cmd` returned by a helper is
+already followed; the parameter fixture above is the evidence. The
+recorded miss is a helper that runs a `Cmd` it receives, which needs
+callee summaries and stays a boundary.

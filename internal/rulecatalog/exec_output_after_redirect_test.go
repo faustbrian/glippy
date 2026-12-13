@@ -147,6 +147,20 @@ func selected(ch chan int) ([]byte, error) {
 	}
 }
 
+func build() *exec.Cmd { return exec.Command("git") }
+
+func built() ([]byte, error) {
+	r := build()
+	r.Stdout = os.Stdout
+	return r.Output()
+}
+
+func declaredBuilt() ([]byte, error) {
+	var s = build()
+	s.StderrPipe()
+	return s.CombinedOutput()
+}
+
 func freshBeside(t *exec.Cmd, values []exec.Cmd) ([]byte, error) {
 	t.Stdout = os.Stdout
 	local := exec.Command("git")
@@ -204,6 +218,8 @@ func freshBeside(t *exec.Cmd, values []exec.Cmd) ([]byte, error) {
 			"p.Output()",
 			"q.Output()",
 			"n.Output()",
+			"r.Output()",
+			"s.CombinedOutput()",
 			"t.Output()",
 		},
 	)
@@ -328,12 +344,6 @@ func declaredAlias(r runner) ([]byte, error) {
 	return command.Output()
 }
 
-func built() ([]byte, error) {
-	command := build()
-	command.Stdout = os.Stdout
-	return command.Output()
-}
-
 func builtTwo() ([]byte, error) {
 	command, err := buildTwo()
 	if err != nil {
@@ -342,8 +352,6 @@ func builtTwo() ([]byte, error) {
 	command.Stdout = os.Stdout
 	return command.Output()
 }
-
-func build() *exec.Cmd { return exec.Command("git") }
 
 func buildTwo() (*exec.Cmd, error) { return exec.Command("git"), nil }
 
