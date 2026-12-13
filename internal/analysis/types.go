@@ -108,6 +108,7 @@ func runTypes(
 		packageRules,
 		loaded.Tests,
 		loaded.wireTypes,
+		loaded.constrainedTypes,
 		loaded.builds,
 	)
 	if err != nil {
@@ -115,6 +116,8 @@ func runTypes(
 	}
 	packageSyntax := make(map[string]*rules.PackageSyntax, len(packages_))
 	importPathsByPackage := make(map[string]func(string) ([]string, bool))
+	importSourcesByPackage := make(map[string]func(string) ([]rules.ImportSource, bool, error))
+	importSourceReader := newImportSourceReader(loaded)
 	for _, work := range files {
 		if err := ctx.Err(); err != nil {
 			return nil, nil, err
@@ -130,9 +133,13 @@ func runTypes(
 		}
 		ruleContexts := make(map[string]*rules.TypesContext)
 		importPaths := importPathsByPackage[pkg.ID]
+		importSources := importSourcesByPackage[pkg.ID]
 		if importPaths == nil {
-			importPaths = packageImportPaths(pkg)
+			graph := packageGraph(pkg)
+			importPaths = packageImportPaths(graph)
 			importPathsByPackage[pkg.ID] = importPaths
+			importSources = packageImportSources(graph, importSourceReader)
+			importSourcesByPackage[pkg.ID] = importSources
 		}
 		var runErr error
 		ast.Inspect(
@@ -181,6 +188,11 @@ func runTypes(
 						ruleContext = ruleContext.WithImportPaths(
 							importPaths,
 						)
+						if active.metadata.ReadsImportSource {
+							ruleContext = ruleContext.WithImportSources(
+								importSources,
+							)
+						}
 						ruleContexts[active.metadata.ID] = ruleContext
 					}
 					ruleStarted := beginRuleMeasurement(statistics)
@@ -373,6 +385,23 @@ func constrainedTypeNames(packageName string, paths []string) map[string]bool {
 	return names
 }
 
+// constrainedTypesByPackage returns, when there are wire types, the type
+// names each package declares in the files its build excludes, by package
+// ID.
+func constrainedTypesByPackage(
+	packages_ []*packages.Package,
+	wireTypes []contracts.WireType,
+) map[string]map[string]bool {
+	names := make(map[string]map[string]bool)
+	if len(wireTypes) == 0 {
+		return names
+	}
+	for _, pkg := range packages_ {
+		names[pkg.ID] = constrainedTypeNames(pkg.Name, pkg.IgnoredFiles)
+	}
+	return names
+}
+
 func implementsNonTypesExecution(rule rules.Rule) bool {
 	_, syntax := rule.(rules.SyntaxRule)
 	_, syntaxFile := rule.(rules.SyntaxFileRule)
@@ -389,6 +418,7 @@ func runNativePackageRules(
 	activeRules []activePackageRule,
 	testsLoaded bool,
 	wireTypes []contracts.WireType,
+	constrainedTypes map[string]map[string]bool,
 	builds *packageBuildMemo,
 ) ([]rules.Diagnostic, []packageAbstention, error) {
 	if builds == nil {
@@ -410,7 +440,6 @@ func runNativePackageRules(
 		}
 	}
 	testVariantViews := make(map[*packages.Package]rules.PackageDependency)
-	constrainedTypes := make(map[*packages.Package]map[string]bool)
 	for _, active := range activeRules {
 		var programValues *rules.ProgramValues
 		if active.metadata.RequiresDependencySyntax {
@@ -494,12 +523,9 @@ func runNativePackageRules(
 			}
 			ruleContext = ruleContext.WithWireTypes(wireTypes).WithCancellation(ctx)
 			if len(wireTypes) > 0 {
-				names, found := constrainedTypes[pkg]
-				if !found {
-					names = constrainedTypeNames(pkg.Name, pkg.IgnoredFiles)
-					constrainedTypes[pkg] = names
-				}
-				ruleContext = ruleContext.WithConstrainedTypeNames(names)
+				ruleContext = ruleContext.WithConstrainedTypeNames(
+					constrainedTypes[pkg.ID],
+				)
 			}
 			if active.metadata.RequiresPackageBuild {
 				build, err := builds.get(pkg)
@@ -934,15 +960,14 @@ func preferTypedPackage(candidate, current *packages.Package) bool {
 	return candidate.ID < current.ID
 }
 
-// packageImportPaths returns a lookup of the direct imports, as the go
-// command lists them, of every package in pkg's import closure. Each path
-// names one package there, since a test variant's closure holds only its
-// own recompiled variants. The first lookup maps each path in the closure
-// to its package; a path's import list is built only when asked for.
-func packageImportPaths(pkg *packages.Package) func(path string) ([]string, bool) {
+// packageGraph returns a lookup of every package in pkg's import closure
+// by path. Each path names one package there, since a test variant's
+// closure holds only its own recompiled variants. The first lookup maps
+// each path in the closure to its package.
+func packageGraph(pkg *packages.Package) func(path string) (*packages.Package, bool) {
 	var once sync.Once
 	var byPath map[string]*packages.Package
-	return func(path string) ([]string, bool) {
+	return func(path string) (*packages.Package, bool) {
 		once.Do(
 			func() {
 				byPath = make(map[string]*packages.Package)
@@ -956,9 +981,89 @@ func packageImportPaths(pkg *packages.Package) func(path string) ([]string, bool
 			},
 		)
 		found, listed := byPath[path]
+		return found, listed
+	}
+}
+
+// packageImportPaths returns a lookup of the direct imports, as the go
+// command lists them, of every package in a closure; a path's import list
+// is built only when asked for.
+func packageImportPaths(
+	graph func(string) (*packages.Package, bool),
+) func(path string) ([]string, bool) {
+	return func(path string) ([]string, bool) {
+		found, listed := graph(path)
 		if !listed {
 			return nil, false
 		}
 		return slices.Sorted(maps.Keys(found.Imports)), true
 	}
+}
+
+// packageImportSources returns a lookup of the compiled Go files, as the go
+// command lists them, of every package in a closure, with their text.
+func packageImportSources(
+	graph func(string) (*packages.Package, bool),
+	reader *importSourceReader,
+) func(path string) ([]rules.ImportSource, bool, error) {
+	return func(path string) ([]rules.ImportSource, bool, error) {
+		found, listed := graph(path)
+		if !listed {
+			return nil, false, nil
+		}
+		result := make([]rules.ImportSource, len(found.CompiledGoFiles))
+		for index, file := range found.CompiledGoFiles {
+			contents, err := reader.contents(file)
+			if err != nil {
+				return nil, true, err
+			}
+			// Each rule gets its own copy, so none can change another's.
+			result[index] = rules.ImportSource{
+				Path: file,
+				Contents: slices.Clone(contents),
+			}
+		}
+		return result, true, nil
+	}
+}
+
+// importSourceReader reads each compiled file once per run, preferring an
+// overlay's text, then the source the load captured, then the file on
+// disk, so a rule sees the text the run's cache key covers.
+type importSourceReader struct {
+	overlay map[string][]byte
+	sources PackageSourceSet
+	lock sync.Mutex
+	read map[string][]byte
+}
+
+func newImportSourceReader(loaded PackageLoadResult) *importSourceReader {
+	return &importSourceReader{
+		overlay: loaded.overlay,
+		sources: loaded.Sources,
+		read: make(map[string][]byte),
+	}
+}
+
+func (r *importSourceReader) contents(path string) ([]byte, error) {
+	r.lock.Lock()
+	defer r.lock.Unlock()
+	if contents, found := r.read[path]; found {
+		return contents, nil
+	}
+	contents, found := r.overlay[path]
+	if !found {
+		if file, captured := r.sources.Lookup(path); captured {
+			contents, found = file.Bytes(), true
+		}
+	}
+	if !found {
+		var err error
+		contents, err = source.ReadFile(path)
+		if err != nil {
+			return nil, fmt.Errorf("read imported package source %q: %w", path, err)
+		}
+	}
+	r.read[path] = contents
+	return contents, nil
 }

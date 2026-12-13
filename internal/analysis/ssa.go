@@ -300,7 +300,7 @@ func runSSAProgramPackage(
 	statistics := statisticsFromContext(ctx)
 	diagnostics := make([]rules.Diagnostic, 0)
 	packageSyntax := rules.NewPackageSyntax(pkg.Syntax)
-	importPaths := packageImportPaths(pkg)
+	importPaths := packageImportPaths(packageGraph(pkg))
 	for _, work := range files {
 		file := work.file
 		if pkg.IllTyped ||

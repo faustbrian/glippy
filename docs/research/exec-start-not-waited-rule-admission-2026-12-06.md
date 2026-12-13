@@ -104,3 +104,36 @@ for projects that enable that preset and ships in a minor release.
 
 One pass over the function body per `Start` candidate to check its
 construction and uses, and the shared obligation walk. No SSA.
+
+## Commands Built By Helpers, 2026-12-13
+
+The rule now follows a `Cmd` returned by a helper declared in the same
+package, closing the "built by a helper" false negative. A helper
+counts when it has one unnamed `*exec.Cmd` result and every return
+statement, outside function literals, yields an `exec.Command` or
+`exec.CommandContext` call, or a local defined in the helper with
+one and used for nothing but being returned. The walk stops at the
+first return that yields anything else, so a later `return local`
+cannot accept the helper. The caller then
+holds a new command that nothing else references, exactly as after a
+direct `exec.Command`, so every report keeps the existing contract: a
+process that is never reaped. Helpers are found once per package
+through the package syntax the rule tier already shares.
+
+`internal/rulecatalog/exec_cmd_lifecycle_test.go` reports helpers that
+return the call directly, through a local, from two fresh branches, as
+a method and as a generic function. Near misses cover a helper that
+may return a cached command or nil, mutates the command, hands it to a
+call or a function literal, recurses, calls another helper, returns it
+with an error or through a named result, returns an `exec.Cmd`
+literal or a parameter, declares the local without a value, or
+replaces it with another command, returns a field, a package
+variable, a parameter or nil before `return local`, or returns a type
+switch variable, and a helper in another package.
+
+Helpers in other packages stay a boundary of this change. The
+control-flow tier has cross-package effect facts, such as
+`OwnedHTTPResponseResult`, so the rule could follow them, but that
+needs a new fact kind in the analysis layer and its cache records.
+Recursion and helper chains are not followed, because a helper that
+returns another helper's result is treated like any other call.

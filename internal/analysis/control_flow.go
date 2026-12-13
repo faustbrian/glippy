@@ -82,6 +82,9 @@ func RunControlFlow(
 			return nil, err
 		}
 		effects.addCleanupManagedResults(managedResults)
+		httpBodies := newHTTPBodyAnalysis(ctx, packages_, effects, noReturns)
+		httpBodies.buildAll()
+		effects.addHTTPBodies(httpBodies)
 		httpResponses := newHTTPResponseResultAnalysis(ctx, packages_, effects, noReturns)
 		httpResponses.buildAll()
 		effects.addHTTPResponseResults(httpResponses)
@@ -121,7 +124,7 @@ func RunControlFlow(
 		}
 		importPaths := importPathsByPackage[pkg.ID]
 		if importPaths == nil {
-			importPaths = packageImportPaths(pkg)
+			importPaths = packageImportPaths(packageGraph(pkg))
 			importPathsByPackage[pkg.ID] = importPaths
 		}
 		typesContexts := make(map[string]*rules.TypesContext, len(eligible))

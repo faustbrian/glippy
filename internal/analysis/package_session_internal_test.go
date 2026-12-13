@@ -489,7 +489,7 @@ func TestPackageSessionFallsBackWhenIncrementalImportLoadFails(t *testing.T) {
 	}
 }
 
-func TestRebuildPackageSessionEffectFactsIncludesWriterBorrows(t *testing.T) {
+func TestRebuildPackageSessionEffectFactsIncludesWriterBorrowsAndBodies(t *testing.T) {
 	t.Parallel()
 
 	root := t.TempDir()
@@ -505,7 +505,8 @@ func TestRebuildPackageSessionEffectFactsIncludesWriterBorrows(t *testing.T) {
 		t,
 		filepath.Join(root, "sink", "sink.go"),
 		"package sink\n\nimport \"io\"\n\n" +
-			"func Display(output io.Writer) { _, _ = output.Write(nil) }\n",
+			"func Display(output io.Writer) { _, _ = output.Write(nil) }\n" +
+			"func Close(body io.ReadCloser) { _ = body.Close() }\n",
 	)
 	writePackageSessionFixture(
 		t,
@@ -529,11 +530,12 @@ func TestRebuildPackageSessionEffectFactsIncludesWriterBorrows(t *testing.T) {
 		t.Fatal(err)
 	}
 	freshByID := make(map[string]*packages.Package, len(graph))
-	var display *types.Func
+	var display, closer *types.Func
 	for _, pkg := range graph {
 		freshByID[pkg.ID] = pkg
 		if pkg.PkgPath == "example.com/sample/sink" && pkg.Types != nil {
 			display, _ = pkg.Types.Scope().Lookup("Display").(*types.Func)
+			closer, _ = pkg.Types.Scope().Lookup("Close").(*types.Func)
 		}
 	}
 	if display == nil {
@@ -550,6 +552,9 @@ func TestRebuildPackageSessionEffectFactsIncludesWriterBorrows(t *testing.T) {
 	}
 	if !facts.WriterBorrow(display, 0) {
 		t.Fatal("incremental effect rebuild omitted sink.Display writer borrow")
+	}
+	if facts.HTTPBodyEffect(closer, 0) != rules.HTTPBodyEnded {
+		t.Fatal("incremental effect rebuild omitted sink.Close body effect")
 	}
 }
 
@@ -678,5 +683,58 @@ func writePackageSessionFixture(t *testing.T, path, contents string) {
 	t.Helper()
 	if err := os.WriteFile(path, []byte(contents), 0o600); err != nil {
 		t.Fatal(err)
+	}
+}
+
+// TestPackageSessionReloadCarriesTheOverlayToImportSources reloads a root
+// incrementally with an overlay on its file: the reloaded result keeps the
+// overlay, so rules read the overlay's text for that package.
+func TestPackageSessionReloadCarriesTheOverlayToImportSources(t *testing.T) {
+	t.Parallel()
+
+	root := t.TempDir()
+	usePath := filepath.Join(root, "use.go")
+	writePackageSessionFixture(
+		t,
+		filepath.Join(root, "go.mod"),
+		"module example.com/sample\n\ngo 1.26.0\n",
+	)
+	writePackageSessionFixture(t, usePath, "package use\n\n// On disk.\nconst Value = 1\n")
+	session := NewPackageSession()
+	options := PackageLoadOptions{
+		Dir: root,
+		Patterns: []string{"."},
+		Requirement: rules.RequireTypes,
+		ModuleMode: ModuleReadonly,
+	}
+	if _, err := session.load(context.Background(), "1.26", options); err != nil {
+		t.Fatal(err)
+	}
+	overlaid := "package use\n\n// Overlaid.\nconst Value = 1\n"
+	options.Overlay = map[string][]byte{usePath: []byte(overlaid)}
+	loaded, err := session.load(context.Background(), "1.26", options)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if statistics := session.Statistics(); statistics.IncrementalLoads != 1 {
+		t.Fatalf("session statistics = %#v, want an incremental reload", statistics)
+	}
+	reader := newImportSourceReader(loaded)
+	sources, listed, err := packageImportSources(
+		packageGraph(loaded.Packages[0]),
+		reader,
+	)("example.com/sample")
+	if string(reader.overlay[usePath]) != overlaid ||
+		err != nil ||
+		!listed ||
+		len(sources) != 1 ||
+		string(sources[0].Contents) != overlaid {
+		t.Fatalf(
+			"reloaded overlay = %q, sources = %q, %t, %v",
+			reader.overlay,
+			sources,
+			listed,
+			err,
+		)
 	}
 }
