@@ -395,7 +395,9 @@ change to the directive alone invalidates it; a test changes only the
 comment text and sees the finding flip. Three timed runs each on
 go-identity give 0.26 to 0.36 s for main and 0.27 to 0.65 s for this
 change, the slowest being the first, cold run; the other runs are within
-0.03 s of each other, and the findings are identical.
+0.03 s of each other, and the findings are identical. Two runs over the
+whole corpus took 50 s and 50 s on main and 46 s and 49 s with this
+change, with the same 1,235 findings.
 
 The declared scope widens from `package` to `closure`, because findings
 now depend on what imported packages declare. Fixtures cover a member,
@@ -404,7 +406,9 @@ from an external test, and an enum that the switch's package reaches
 only through another package. The near misses are a trailing or
 detached comment, a block comment, an ignore on one type of a grouped
 declaration, which leaves its neighbor checked, and a directive in a
-file the build excludes.
+file the build excludes. An ignore in a file that imports "C" holds,
+because the cgo-processed file the go command lists keeps the doc
+comment.
 
 An enum whose package the switch's package reaches only through another
 package's export data has only the constants that export data carries,
