@@ -388,6 +388,27 @@ variant facts across targets before the runs was built first; it gave
 the same findings on eleven golib modules at about half again the cold
 cost and twice the warm cost, so per-target facts replace it.
 
+On 2026-12-13 the parameter and receiver summaries look through two
+forms. A composite literal that holds only the address of one of the
+value's fields, as in `policy{timeout: &c.timeout}`, no longer hands the
+value off when the field is pointer-free: built only from basic values,
+arrays and structs of them, with no Close method on any part, because
+nothing reachable through it can be another resource. Any other field,
+such as an interface, pointer, slice, map, channel, function, type
+parameter, `uintptr` or `unsafe.Pointer`, still hands the value off. A
+copy made with `copy := *value`, `var copy = *value` or `copy = *value`,
+alone or in a tuple, shares what the value holds, so it is summarized
+like a receiver: the value is borrowed when the copy is a borrow, and
+handed off otherwise, including when the copy is closed on any path,
+returned through its address, captured or stored, or when the copy goes
+straight into a field or a package variable. Every copy in a tuple must
+borrow, and a tuple that also uses the value in another position, as in
+`peer, err := *c, c.Close()`, hands it off. Before, the copy was
+invisible, so a method that closed or returned the copy was read as a
+borrow. A borrow can add `resource-not-closed` reports to callers that
+never close the value. The active schema becomes 39 and the cache
+component `native-effects-v39`.
+
 ## Alternatives
 
 - Load the complete dependency syntax closure with `packages.NeedDeps`:

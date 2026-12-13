@@ -53,7 +53,13 @@ jobs:
           go list ./... > "$package_list"
           mapfile -t packages < "$package_list"
           test "${#packages[@]}" -gt 0
-          go test "${packages[@]}" -count=1
+          # -timeout applies to each package's test binary. The budget is
+          # set by internal/release, whose reproducibility test cold-builds
+          # the product five times: it took 364-456 s of the default 600 s
+          # on passing runs before DEVELOP-7467 and timed out twice. 15m
+          # keeps about twice the slowest observed run. Under -race that
+          # test is skipped, so the race pass keeps the default.
+          go test -timeout=15m "${packages[@]}" -count=1
           go test -race -p=1 "${packages[@]}" -count=1
           # Print the NilAway parity scoreboard, which the run above
           # verified without showing it.

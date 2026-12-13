@@ -20,7 +20,7 @@ import (
 	"golang.org/x/tools/go/packages"
 )
 
-const nativeEffectFactSchemaVersion = 38
+const nativeEffectFactSchemaVersion = 39
 
 type returnStateKey struct {
 	value int
@@ -1585,6 +1585,10 @@ func loadNativeEffectFacts(
 	return facts, nil
 }
 
+// newLayerFieldOwners creates the field owner index of one layer solve.
+// Tests replace it to count the scope walks.
+var newLayerFieldOwners = contracts.NewFieldOwners
+
 // solveNativeEffectLayers binds each layer's contracts and models, records
 // which layers the facts came from, and solves the layers' facts in height
 // order, as a cold load does; a package session's rebuild after a
@@ -1664,6 +1668,10 @@ func solveNativeEffectLayers(
 		}
 		facts.layerNilability = make(map[string]bool)
 	}
+	// Every height group reads declared fields through one index, so a
+	// declaring package read at several heights is walked once
+	// (DEVELOP-7389). The facts outlive this solve; the index does not.
+	fieldOwners := newLayerFieldOwners()
 	if options.LoadNilabilityFacts {
 		var loaded []*packages.Package
 		for _, layer := range layers {
@@ -1695,6 +1703,7 @@ func solveNativeEffectLayers(
 			facts,
 			options.LoadPurityFacts,
 			nilabilityGroup,
+			fieldOwners,
 		);
 			err != nil {
 			return err
@@ -1705,6 +1714,7 @@ func solveNativeEffectLayers(
 			ctx,
 			deferredNilability,
 			facts,
+			fieldOwners,
 			recordedNoReturn(facts),
 		);
 			err != nil {
@@ -1810,6 +1820,7 @@ func addEffectLayer(
 	facts *nativeEffectFacts,
 	purity bool,
 	nilabilityPackages []*packages.Package,
+	fieldOwners *contracts.FieldOwners,
 ) error {
 	analysis := newNoReturnAnalysis(ctx, layer, facts)
 	analysis.buildAll()
@@ -1856,6 +1867,7 @@ func addEffectLayer(
 			ctx,
 			nilabilityPackages,
 			facts,
+			fieldOwners,
 			recordedNoReturn(facts),
 		);
 			err != nil {
