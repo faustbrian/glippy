@@ -335,3 +335,68 @@ func TestPackageSessionRebuildSolvesNilabilityInOneProgram(t *testing.T) {
 		t.Fatalf("the rebuild built %d nilability programs, want 1", builds)
 	}
 }
+
+// TestPackageSessionRechecksFieldDeclarationsOnARootEdit edits a root so a
+// type becomes a copy of another whose field a contract declares
+// differently. A cold run rejects the contract; the session reusing its
+// facts must too.
+func TestPackageSessionRechecksFieldDeclarationsOnARootEdit(t *testing.T) {
+	t.Parallel()
+
+	root := t.TempDir()
+	if err := os.MkdirAll(filepath.Join(root, "config"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	writePackageSessionFixture(
+		t,
+		filepath.Join(root, "go.mod"),
+		"module example.com/project\n\ngo 1.26.0\n",
+	)
+	configPath := filepath.Join(root, "config", "config.go")
+	configText := "package config\n\n// Config is a link.\ntype Config struct{ Next *Config }\n\n" +
+		"// Alias is another link.\ntype Alias struct{ Next *Config }\n"
+	writePackageSessionFixture(t, configPath, configText)
+	set, err := contracts.ParseFiles(
+		[]contracts.File{
+			{
+				Path: "contracts.toml",
+				Bytes: []byte(
+					"version = 1\n[[fields]]\nsymbol = \"example.com/project/config.Config.Next\"\nstate = \"nilable\"\n" +
+						"[[fields]]\nsymbol = \"example.com/project/config.Alias.Next\"\nstate = \"non-nil\"\n",
+				),
+			},
+		},
+	)
+	if err != nil {
+		t.Fatal(err)
+	}
+	options := PackageLoadOptions{
+		Dir: root,
+		Patterns: []string{"file=" + configPath},
+		Requirement: rules.RequireControlFlow,
+		Tests: true,
+		LoadEffectFacts: true,
+		LoadNilabilityFacts: true,
+		ModuleMode: ModuleReadonly,
+		Contracts: set,
+		Overlay: map[string][]byte{configPath: []byte(configText)},
+	}
+	session := NewPackageSession()
+	if _, err := session.load(context.Background(), "1.26", options); err != nil {
+		t.Fatal(err)
+	}
+	options.Overlay = map[string][]byte{
+		configPath: []byte(
+			"package config\n\n// Config is a link.\ntype Config struct{ Next *Config }\n\n" +
+				"// Alias renames Config.\ntype Alias Config\n",
+		),
+	}
+	_, sessionErr := session.load(context.Background(), "1.26", options)
+	_, coldErr := LoadPackages(context.Background(), options)
+	if coldErr == nil {
+		t.Fatal("a cold load accepted conflicting field declarations")
+	}
+	if sessionErr == nil || sessionErr.Error() != coldErr.Error() {
+		t.Fatalf("session load error %v, a cold load's %v", sessionErr, coldErr)
+	}
+}

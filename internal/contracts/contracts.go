@@ -315,6 +315,11 @@ func (s Set) CanonicalBytes() []byte {
 	return slices.Clone(s.canonical)
 }
 
+// HasFields reports whether the set declares any struct field.
+func (s Set) HasFields() bool {
+	return len(s.fields) > 0
+}
+
 // Empty reports whether the snapshot contains no declarations.
 func (s Set) Empty() bool {
 	return len(s.functions) == 0
