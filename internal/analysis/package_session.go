@@ -170,6 +170,11 @@ func (s *PackageSession) load(
 		if reloadErr != nil {
 			return PackageLoadResult{}, reloadErr
 		}
+		// An import resolved without tests can leave out a package a test
+		// recompiles; a full load lists it.
+		if reusable && missesRecompiledDependency(loaded.Packages) {
+			reusable = false
+		}
 		if reusable {
 			s.mu.Lock()
 			if s.generation != generation {
