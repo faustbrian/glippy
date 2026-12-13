@@ -583,9 +583,10 @@ func assertSessionRejectsLikeAColdLoad(
 	return session.Statistics()
 }
 
-// writeRecheckProject writes package p with an internal test file and an
-// external test importing helper, which imports p without reading its
-// fields, so the session retains helper recompiled for p's test.
+// writeRecheckProject writes package p with an internal test file and,
+// with helper, an external test importing helper, which imports p without
+// reading its fields, so the load recompiles helper for p's test and the
+// session is not kept (DEVELOP-7454).
 func writeRecheckProject(t *testing.T, root, config string, helper bool) {
 	t.Helper()
 	for _, directory := range []string{"p", "helper"} {
