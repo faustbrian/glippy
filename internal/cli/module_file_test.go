@@ -10,6 +10,7 @@ import (
 	"testing"
 
 	"github.com/faustbrian/glippy/internal/analysis"
+	"github.com/faustbrian/glippy/internal/gittest"
 	"github.com/faustbrian/glippy/internal/lsp"
 	"github.com/faustbrian/glippy/internal/policy"
 	"github.com/faustbrian/glippy/internal/policy/modulefile"
@@ -344,8 +345,8 @@ func TestNewFromReportsAMissingRequirementWhenGoModChanged(t *testing.T) {
 			"[[lint.policy.required-modules]]\nmodule = \"example.com/money\"\n" +
 			"reason = \"shared amounts\"\n",
 	)
-	runChangedCLIGit(t, root, "add", ".")
-	runChangedCLIGit(t, root, "commit", "-m", "chore: add go.mod baseline")
+	gittest.Run(t, root, "add", ".")
+	gittest.Run(t, root, "commit", "-m", "chore: add go.mod baseline")
 	run := func() string {
 		t.Helper()
 		var stdout bytes.Buffer
