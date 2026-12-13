@@ -509,6 +509,45 @@ func silentParamPassthrough(i int) int {
 	}
 	return 0
 }
+func h() (*int, bool) { return nilOrParam(nil, 1) }
+func reportedH() int {
+	if v, ok := h(); ok {
+		return *v
+	}
+	return 0
+}
+func innerGuarded() (*int, bool) {
+	if dummy {
+		return nil, false
+	}
+	return new(int), true
+}
+func refinedPassthrough() (*int, bool) {
+	v, ok := innerGuarded()
+	if v == nil {
+		return v, ok
+	}
+	return v, ok
+}
+func silentRefined() int {
+	if v, ok := refinedPassthrough(); ok {
+		return *v
+	}
+	return 0
+}
+func id2(a, b *int) (*int, bool) {
+	if dummy {
+		return a, true
+	}
+	return b, true
+}
+func w(p *int) (*int, bool) { return id2(p, nil) }
+func reportedW(i int) int {
+	if v, ok := w(&i); ok {
+		return *v
+	}
+	return 0
+}
 func reportedFieldMutual() int {
 	if s, ok := fieldMutualB(1); ok {
 		return *s.F
@@ -567,8 +606,27 @@ func reportedFieldMutual() int {
 			result.Params != 1 << 1 {
 		t.Errorf("nilOrParam result 0 = %+v, want nil-with-error on g2 from y", result)
 	}
-	if sinks := Analyze(pkg.Func("silentParamPassthrough"), solved).Sinks(); len(sinks) != 0 {
-		t.Errorf("silentParamPassthrough: %v, want none", sinkLabels(sinks))
+	// A check of the passed-through value refines it at the return without
+	// changing what the callee returns, so the guard stays.
+	if result := summaryOf(t, solved, pkg, "refinedPassthrough").Results[0];
+		result.State != ResultNilWithError ||
+			result.Guards != 1 << 1 ||
+			result.Inverted != 0 {
+		t.Errorf("refinedPassthrough result 0 = %+v, want nil-with-error on g2", result)
+	}
+	for _, name := range []string{"silentParamPassthrough", "silentRefined"} {
+		if sinks := Analyze(pkg.Func(name), solved).Sinks(); len(sinks) != 0 {
+			t.Errorf("%s: %v, want none", name, sinkLabels(sinks))
+		}
+	}
+	// A nil argument is a nil source of its own beside a parameter, and
+	// one passed for a guarded result's parameter makes it nil beside
+	// true, so both passthroughs are may-nil.
+	for _, name := range []string{"w", "h"} {
+		if result := summaryOf(t, solved, pkg, name).Results[0];
+			result.State != ResultMayNil {
+			t.Errorf("%s result 0 = %+v, want may-nil", name, result)
+		}
 	}
 	for _, name := range
 		[]string{
@@ -576,6 +634,8 @@ func reportedFieldMutual() int {
 			"reportedThroughPassthrough",
 			"reportedThroughPassthroughChecked",
 			"reportedFieldMutual",
+			"reportedH",
+			"reportedW",
 		} {
 		if sinks := Analyze(pkg.Func(name), solved).Sinks(); len(sinks) != 1 {
 			t.Errorf("%s: %v, want one finding", name, sinkLabels(sinks))

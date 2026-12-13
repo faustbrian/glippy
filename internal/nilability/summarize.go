@@ -174,12 +174,25 @@ func (f *flow) returnContribution(ret *ssa.Return, index int, current *facts) Re
 	if !nilCapable(value.Type()) {
 		return Result{State: ResultNonNil}
 	}
-	return f.stateContribution(ret, index, f.lookupAt(value, ret, current), current)
+	return f.stateContribution(
+		ret,
+		index,
+		FieldPath{},
+		f.lookupAt(value, ret, current),
+		current,
+	)
 }
 
 // stateContribution returns what a nil-capable state at a Return
-// contributes to result index, or to a path of its shape.
-func (f *flow) stateContribution(ret *ssa.Return, index int, state Value, current *facts) Result {
+// contributes to result index, or to path of its shape, empty for the
+// result itself.
+func (f *flow) stateContribution(
+	ret *ssa.Return,
+	index int,
+	path FieldPath,
+	state Value,
+	current *facts,
+) Result {
 	switch state.State {
 	case Bottom:
 		return Result{}
@@ -229,20 +242,17 @@ func (f *flow) stateContribution(ret *ssa.Return, index int, state Value, curren
 			continue
 		}
 		// A callee's result, or one of its shape entries, returned beside
-		// the callee's own ok keeps what its state says: one that may be
-		// nil even where ok is true stays MayNil, as `return inner()` of a
-		// function that returns nil, nil, true does (DEVELOP-7440).
+		// the callee's own ok stays MayNil where it may be nil even where
+		// ok is true, as `return inner()` of a function that returns nil,
+		// nil, true does (DEVELOP-7440). Its definition decides, not its
+		// state here: a check before the return refines the value without
+		// changing what the callee returns.
 		// Only a bool guard: a nil beside an error the function cannot
 		// see keeps the convention that the error is non-nil, as a callee
 		// returning nil, errors.Join(cause, ...) for a non-nil cause has.
-		// Only without a parameter origin: a guarded result that is
-		// may-nil here only through an argument, as a recursive
-		// passthrough of its own parameter is, keeps its guard and that
-		// parameter below.
-		if state.State == MayNil &&
-			state.kinds & (1 << Parameter) == 0 &&
-			isBoolean(ret.Results[guard].Type()) &&
+		if isBoolean(ret.Results[guard].Type()) &&
 			sameCallResults(ret.Results[index], ret.Results[guard]) &&
+			f.passthroughMayNil(ret, index, path) &&
 			!f.guardKnownFailing(ret.Results[guard], current) {
 			continue
 		}
@@ -459,6 +469,53 @@ func sameCallResults(value, guard ssa.Value) bool {
 func (f *flow) guardKnownFailing(guard ssa.Value, current *facts) bool {
 	truth, known := current.boolValue(guard)
 	return known && !truth
+}
+
+// passthroughMayNil reports whether a callee's result that ret returns
+// directly as result index, or its shape entry at path, may be nil by its
+// definition through something other than this function's parameters:
+// the callee's summary instantiated with no facts, without the arguments
+// that are only this function's parameters. A result nil only where such
+// a parameter is keeps its guard and that parameter instead, as a
+// recursive passthrough of a guarded result does.
+func (f *flow) passthroughMayNil(ret *ssa.Return, index int, path FieldPath) bool {
+	root := stripConversions(ret.Results[index])
+	call, result, isCall := callRoot(root)
+	if !isCall {
+		return false
+	}
+	callee, known := f.resolver.Resolve(&call.Call)
+	if !known {
+		return false
+	}
+	var entry Result
+	switch {
+	case path.Len == 0 && result < len(callee.Summary.Results):
+		entry = callee.Summary.Results[result]
+	case path.Len > 0 && result < len(callee.Summary.Shapes):
+		found := false
+		entry, found = callee.Summary.Shapes[result].entry(path)
+		// A field written after the call holds what was written.
+		if !found || path != elementPath && f.resultPathWritten(call, root, path, ret) {
+			return false
+		}
+	default:
+		return false
+	}
+	definition := &facts{}
+	for _, param := range paramIndexes(entry.Params) {
+		argument := f.argumentState(call, param, definition)
+		if _, _, only := onlyParameterOrigins(argument); !only {
+			continue
+		}
+		// Nil only where every argument is, so only where this one is.
+		if entry.AllParams {
+			return false
+		}
+		bit, _ := paramBit(param)
+		entry.Params &^= bit
+	}
+	return f.instantiate(call, entry, Origin{Kind: CalleeResult}, definition).State == MayNil
 }
 
 // invertedOn reports whether a nil-with-error state is nil where the
