@@ -1,6 +1,8 @@
 package cli
 
 import (
+	"time"
+	"sync"
 	"bytes"
 	"context"
 	"encoding/json"
@@ -751,4 +753,107 @@ func TestLSPSnapshotFilesReportsUnreadableFile(t *testing.T) {
 	if err := lspSnapshotFiles(files, []string{directory}); err == nil {
 		t.Fatalf("lspSnapshotFiles() = %v, want an error", files)
 	}
+}
+
+// TestLSPGoModListingDoesNotHoldTheWorkspaceLock blocks the listing that
+// decides whether check reaches an open go.mod. While it is blocked, an
+// analysis of a Go document, which takes the workspace lock, still
+// completes; a canceled analysis waiting on the listing returns.
+func TestLSPGoModListingDoesNotHoldTheWorkspaceLock(t *testing.T) {
+	t.Parallel()
+
+	root := t.TempDir()
+	goModPath := filepath.Join(root, "go.mod")
+	goMod := "module example.com/blocked\n\ngo 1.26.0\n"
+	writeChangedCLIFile(t, goModPath, goMod)
+	goPath := filepath.Join(root, "blocked.go")
+	goSource := "package blocked\n"
+	writeChangedCLIFile(t, goPath, goSource)
+	writeChangedCLIFile(
+		t,
+		filepath.Join(root, ".glippy.toml"),
+		lspModuleFileSelectionConfiguration,
+	)
+	registry, err := rulecatalog.NewRegistry()
+	if err != nil {
+		t.Fatal(err)
+	}
+	listing := make(chan struct{})
+	release := make(chan struct{})
+	var once sync.Once
+	backend := &lspBackend{
+		registry: registry,
+		runMainModuleDiscovery: func(
+			ctx context.Context,
+			options analysis.PackageLoadOptions,
+		) ([]string, error) {
+			once.Do(
+				func() {
+					close(listing)
+				},
+			)
+			select {
+			case <-release:
+			case <-ctx.Done():
+				return nil, ctx.Err()
+			}
+			return analysis.DiscoverMainModuleFiles(ctx, options)
+		},
+	}
+	goModDocument := lsp.Document{
+		URI: "file://" + filepath.ToSlash(goModPath),
+		Path: goModPath,
+		Version: 1,
+		Text: []byte(goMod),
+	}
+	goDocument := lsp.Document{
+		URI: "file://" + filepath.ToSlash(goPath),
+		Path: goPath,
+		Version: 1,
+		Text: []byte(goSource),
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	done := make(chan error, 1)
+	go func() {
+		results, err := backend.AnalyzeWorkspace(
+			ctx,
+			[]lsp.Document{goModDocument, goDocument},
+		)
+		if err == nil {
+			err = results[0].Err
+		}
+		done <- err
+	}()
+	<-listing
+	goDone := make(chan error, 1)
+	go func() {
+		results, err := backend.AnalyzeWorkspace(
+			context.Background(),
+			[]lsp.Document{goDocument},
+		)
+		if err == nil {
+			err = results[0].Err
+		}
+		goDone <- err
+	}()
+	select {
+	case err := <-goDone:
+		if err != nil {
+			t.Fatalf("Go document analysis during a blocked listing: %v", err)
+		}
+	case <-time.After(30 * time.Second):
+		cancel()
+		t.Fatal("Go document analysis waited for the go.mod listing")
+	}
+	cancel()
+	select {
+	case err := <-done:
+		if err == nil {
+			t.Fatal("canceled workspace analysis reported no error")
+		}
+	case <-time.After(30 * time.Second):
+		t.Fatal("canceled workspace analysis did not return")
+	}
+	close(release)
 }

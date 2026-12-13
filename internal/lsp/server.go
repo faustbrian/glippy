@@ -637,7 +637,18 @@ func (s *server) handle(message rpcMessage) (bool, error) {
 		if backend, supported := s.backend.(WorkspaceFoldersBackend); supported {
 			backend.SetWorkspaceFolders(slices.Clone(s.workspaceFolders))
 		}
-		return false, nil
+		// Which open go.mod files glippy check reaches follows the folders,
+		// so they are analyzed again as if they had changed.
+		var moduleFiles []string
+		for _, open := range s.documents {
+			if filepath.Base(open.Path) == "go.mod" {
+				moduleFiles = append(moduleFiles, open.Path)
+			}
+		}
+		sort.Strings(moduleFiles)
+		return false, s.applyWorkspaceChanges(
+			WorkspaceFileChanges{Paths: slices.Compact(moduleFiles)},
+		)
 	case "workspace/didChangeWatchedFiles":
 		var params didChangeWatchedFilesParams
 		if err := decodeParams(message.Params, &params); err != nil {
@@ -647,32 +658,7 @@ func (s *server) handle(message rpcMessage) (bool, error) {
 		if err != nil {
 			return false, err
 		}
-		backend, supported := s.backend.(WorkspaceFileBackend)
-		if !supported || (!changes.InvalidateAll && len(changes.Paths) == 0) {
-			return false, nil
-		}
-		if err := s.rejectPendingAnalysisRequests(); err != nil {
-			return false, err
-		}
-		active := s.analysisCancel != nil
-		s.analysisGeneration++
-		s.analysisPending = nil
-		if active {
-			s.analysisCancel()
-		}
-		clear(s.analyses)
-		if active {
-			s.queueWorkspaceChanges(changes)
-			return false, nil
-		}
-		if err := backend.WorkspaceFilesChanged(s.ctx, changes); err != nil {
-			return false, err
-		}
-		next, found := s.firstOpenDocument()
-		if !found {
-			return false, nil
-		}
-		return false, s.scheduleAnalysis(next, true)
+		return false, s.applyWorkspaceChanges(changes)
 	case "textDocument/codeAction":
 		if len(message.ID) == 0 {
 			return false, errors.New("code action requires a request ID")
@@ -773,6 +759,38 @@ func watchedFileChanges(changes []watchedFileChange) (WorkspaceFileChanges, erro
 	}
 	sort.Strings(paths)
 	return WorkspaceFileChanges{Paths: slices.Compact(paths)}, nil
+}
+
+// applyWorkspaceChanges tells the backend about changed workspace files and
+// analyzes the open documents again; while an analysis runs, it cancels it
+// and queues the changes for when it completes.
+func (s *server) applyWorkspaceChanges(changes WorkspaceFileChanges) error {
+	backend, supported := s.backend.(WorkspaceFileBackend)
+	if !supported || (!changes.InvalidateAll && len(changes.Paths) == 0) {
+		return nil
+	}
+	if err := s.rejectPendingAnalysisRequests(); err != nil {
+		return err
+	}
+	active := s.analysisCancel != nil
+	s.analysisGeneration++
+	s.analysisPending = nil
+	if active {
+		s.analysisCancel()
+	}
+	clear(s.analyses)
+	if active {
+		s.queueWorkspaceChanges(changes)
+		return nil
+	}
+	if err := backend.WorkspaceFilesChanged(s.ctx, changes); err != nil {
+		return err
+	}
+	next, found := s.firstOpenDocument()
+	if !found {
+		return nil
+	}
+	return s.scheduleAnalysis(next, true)
 }
 
 func (s *server) queueWorkspaceChanges(changes WorkspaceFileChanges) {

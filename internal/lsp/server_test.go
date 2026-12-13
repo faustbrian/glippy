@@ -2436,3 +2436,115 @@ func TestServeHandsWorkspaceFoldersToBackend(t *testing.T) {
 		)
 	}
 }
+
+type foldersWatchedWorkspaceBackend struct {
+	watchedWorkspaceBackend
+}
+
+func (*foldersWatchedWorkspaceBackend) SetWorkspaceFolders([]string) {}
+
+func (b *foldersWatchedWorkspaceBackend) AnalyzeWorkspace(
+	_ context.Context,
+	documents []lsp.Document,
+) ([]lsp.WorkspaceAnalysis, error) {
+	b.count++
+	results := make([]lsp.WorkspaceAnalysis, len(documents))
+	for index, document := range documents {
+		file, err := source.LoadModuleFile(document.Path, document.Text, nil)
+		if err != nil {
+			return nil, err
+		}
+		results[index] = lsp.WorkspaceAnalysis{
+			Document: document,
+			Analysis: lsp.Analysis{File: file},
+		}
+	}
+	b.analyses <- b.count
+	return results, nil
+}
+
+// TestServeReanalyzesOpenGoModAfterWorkspaceFoldersChange covers a folder
+// change: whether check reaches an open go.mod follows the folders, so the
+// server reports the open go.mod files as changed and analyzes again.
+func TestServeReanalyzesOpenGoModAfterWorkspaceFoldersChange(t *testing.T) {
+	t.Parallel()
+
+	backend := &foldersWatchedWorkspaceBackend{
+		watchedWorkspaceBackend{
+			analyses: make(chan int, 2),
+			changes: make(chan lsp.WorkspaceFileChanges, 1),
+		},
+	}
+	reader, writer := io.Pipe()
+	defer reader.Close()
+	defer writer.Close()
+	output := newWaitBuffer()
+	serveDone := make(chan error, 1)
+	ctx, cancel := context.WithTimeout(context.Background(), 5 * time.Second)
+	defer cancel()
+	go func() {
+		serveDone <- lsp.Serve(ctx, reader, output, backend)
+	}()
+	writeLSPMessages(
+		t,
+		writer,
+		map[string]any{"jsonrpc": "2.0", "id": 1, "method": "initialize"},
+		map[string]any{
+			"jsonrpc": "2.0",
+			"method": "textDocument/didOpen",
+			"params": map[string]any{
+				"textDocument": map[string]any{
+					"uri": "file:///project/go.mod",
+					"version": 1,
+					"text": "module example.com/project\n",
+				},
+			},
+		},
+	)
+	if count := receiveVersion(t, backend.analyses); count != 1 {
+		t.Fatalf("initial workspace analysis = %d, want 1", count)
+	}
+	writeLSPMessages(
+		t,
+		writer,
+		map[string]any{
+			"jsonrpc": "2.0",
+			"method": "workspace/didChangeWorkspaceFolders",
+			"params": map[string]any{
+				"event": map[string]any{
+					"added": []any{
+						map[string]any{
+							"uri": "file:///project",
+							"name": "project",
+						},
+					},
+					"removed": []any{},
+				},
+			},
+		},
+	)
+	select {
+	case changes := <-backend.changes:
+		if changes.InvalidateAll ||
+			!slices.Equal(changes.Paths, []string{"/project/go.mod"}) {
+			t.Fatalf("folder change reported %#v", changes)
+		}
+	case <-ctx.Done():
+		t.Fatal("timed out waiting for the go.mod change")
+	}
+	if count := receiveVersion(t, backend.analyses); count != 2 {
+		t.Fatalf("workspace analysis after the folder change = %d, want 2", count)
+	}
+	writeLSPMessages(
+		t,
+		writer,
+		map[string]any{"jsonrpc": "2.0", "id": 2, "method": "shutdown"},
+		map[string]any{"jsonrpc": "2.0", "method": "exit"},
+	)
+	if err := writer.Close(); err != nil {
+		t.Fatal(err)
+	}
+	if err := <-serveDone; err != nil {
+		t.Fatal(err)
+	}
+}

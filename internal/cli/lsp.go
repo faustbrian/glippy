@@ -204,7 +204,48 @@ func (b *lspBackend) Analyze(ctx context.Context, document lsp.Document) (lsp.An
 	return b.analyzeWorkspaceDocument(ctx, document, []lsp.Document{document})
 }
 
+// AnalyzeWorkspace analyzes the open documents. The go.mod documents never
+// reach a package load, and the listing that decides whether check reaches
+// one can take a while on a cold cache, so they are analyzed beside the Go
+// documents, outside the workspace lock, and never delay them.
 func (b *lspBackend) AnalyzeWorkspace(
+	ctx context.Context,
+	documents []lsp.Document,
+) ([]lsp.WorkspaceAnalysis, error) {
+	moduleResults := make(map[int]lsp.WorkspaceAnalysis)
+	var moduleMu sync.Mutex
+	var modules sync.WaitGroup
+	for index, document := range documents {
+		if !lspModuleFileDocument(document.Path) {
+			continue
+		}
+		modules.Go(
+			func() {
+				analysis, err := b.analyzeModuleFileDocument(ctx, document)
+				moduleMu.Lock()
+				defer moduleMu.Unlock()
+				moduleResults[index] = lsp.WorkspaceAnalysis{
+					Document: document,
+					Analysis: analysis,
+					Err: err,
+				}
+			},
+		)
+	}
+	results, err := b.analyzeWorkspaceGoDocuments(ctx, documents)
+	modules.Wait()
+	if err != nil {
+		return nil, err
+	}
+	for index, result := range moduleResults {
+		results[index] = result
+	}
+	return results, nil
+}
+
+// analyzeWorkspaceGoDocuments analyzes the open Go documents under the
+// workspace lock and leaves the go.mod documents to AnalyzeWorkspace.
+func (b *lspBackend) analyzeWorkspaceGoDocuments(
 	ctx context.Context,
 	documents []lsp.Document,
 ) ([]lsp.WorkspaceAnalysis, error) {
@@ -224,11 +265,6 @@ func (b *lspBackend) AnalyzeWorkspace(
 	for index, document := range documents {
 		results[index].Document = document
 		if lspModuleFileDocument(document.Path) {
-			results[index].Analysis, results[index].Err = b.analyzeWorkspaceDocument(
-				ctx,
-				document,
-				documents,
-			)
 			continue
 		}
 		file, err := source.Load(document.Path, document.Text)
