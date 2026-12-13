@@ -402,3 +402,19 @@ Counterfactuals, each failing the fixture: dropping the guard; applying
 it to every key, which loses the xml finding; dropping the exported
 check; not removing the pointer; treating a qualified type as
 unexported; and applying it to fields with names.
+
+Review follow-up. The map-key branch did not call the guard, so an
+embedded alias of a map, `keys` for `map[level]string`, or `*keys`, was
+still reported for its keys. A generic alias instance, such as
+`lvl[int]` for `type lvl[T any] = level` or `*vec[level]` for
+`type vec[T any] = []T`, is an index expression rather than an
+identifier, so the guard missed it. Go 1.27.5 accepts each of these
+embeddings; both JSON APIs write `{}` for them, while `encoding/xml`
+writes `lvl[int]` and `*vec[level]` as numbers. The guard now also
+covers map keys under the json key and strips the type arguments after
+the pointer. New fixtures leave out `keys`, `*keys`, `lvl[int]`,
+`*vec[level]` and `pair[level, string]`, and report the exported
+`*Vec[level]` and, for its keys, `Pair[level, string]`.
+
+Counterfactuals, each failing the fixture: dropping the map-key guard,
+and not stripping an index or an index-list expression.

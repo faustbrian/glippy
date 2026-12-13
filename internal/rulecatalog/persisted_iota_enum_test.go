@@ -788,6 +788,46 @@ type Imported struct {
 type Named struct {
 	Level level "json:\"level\""
 }
+
+type keys = map[level]string
+
+type HiddenKeys struct {
+	keys "json:\"keys\""
+}
+
+type HiddenKeysPointer struct {
+	*keys "json:\"keys\""
+}
+
+type lvl[T any] = level
+
+type HiddenGeneric struct {
+	lvl[int] "json:\"level\""
+}
+
+type vec[T any] = []T
+
+type HiddenGenericPointer struct {
+	*vec[level] "json:\"levels\""
+}
+
+type pair[K comparable, V any] = map[K]V
+
+type HiddenGenericKeys struct {
+	pair[level, string] "json:\"pairs\""
+}
+
+type Vec[T any] = []T
+
+type ShownGeneric struct {
+	*Vec[level] "json:\"levels\""
+}
+
+type Pair[K comparable, V any] = map[K]V
+
+type ShownGenericKeys struct {
+	Pair[level, string] "json:\"pairs\""
+}
 `
 
 func TestPersistedIotaEnumSkipsUnexportedEmbeddedFieldsForJSON(t *testing.T) {
@@ -828,6 +868,8 @@ func TestPersistedIotaEnumSkipsUnexportedEmbeddedFieldsForJSON(t *testing.T) {
 		{"embedded field", "*Kind", "json", "Kind", "Small"},
 		{"embedded field", "model.Status", "json", "Status", "Pending"},
 		{"field Level", "Level", "json", "level", "lowLevel"},
+		{"embedded field", "*Vec[level]", "json", "level", "lowLevel"},
+		{"embedded field", "Pair[level, string]", "json", "level", "lowLevel"},
 	}
 	diagnostics := make([]rules.Diagnostic, 0)
 	for _, file := range result.Files {
@@ -838,10 +880,14 @@ func TestPersistedIotaEnumSkipsUnexportedEmbeddedFieldsForJSON(t *testing.T) {
 	}
 	for index, diagnostic := range diagnostics {
 		reported := persistedIotaEnumEmbedded[diagnostic.Range.Start:diagnostic.Range.End]
+		encoded := " tag as a number, but "
+		if strings.HasPrefix(want[index].covered, "Pair[") {
+			encoded = " tag with level map keys written as numbers, but "
+		}
 		message := want[index].label +
 			" is encoded under its " +
 			want[index].key +
-			" tag as a number, but " +
+			encoded +
 			want[index].type_ +
 			" numbers its constants with iota from " +
 			want[index].first +
