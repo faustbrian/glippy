@@ -91,6 +91,14 @@ type nativeEffectFacts struct {
 	// layerNilability holds the IDs of the packages whose nilability the
 	// effect layers solved; the rule tier solves and exports the others.
 	layerNilability map[string]bool
+	// nilabilityPrograms counts the SSA programs built to solve these facts'
+	// nilability. It describes how they were solved, not what they say, so
+	// neither the digest nor a clone carries it.
+	nilabilityPrograms int
+	// variants, when a target matrix collects them, records what this
+	// target derives for the functions of build-variant files. Neither
+	// the digest nor a clone carries it.
+	variants *VariantFacts
 }
 
 func newNativeEffectFacts() *nativeEffectFacts {
@@ -430,6 +438,9 @@ func (f *nativeEffectFacts) HTTPBodyEffect(function *types.Func, index int) rule
 // addHTTPBodies exports known body effects, keeping one only when every
 // package variant of its function agrees.
 func (f *nativeEffectFacts) addHTTPBodies(analysis *httpBodyAnalysis) {
+	if f.variants != nil {
+		f.variants.observeHTTPBodies(analysis)
+	}
 	aggregated := make(map[string]map[int]rules.HTTPBodyEffect)
 	for function, definition := range analysis.definitions {
 		identity := stableFunctionIdentity(function)
@@ -616,6 +627,17 @@ func (f *nativeEffectFacts) addNoReturns(analysis *noReturnAnalysis) {
 		return
 	}
 	analysis.resolve()
+	if f.variants != nil {
+		analysis.resolveWithheld()
+		for function, definition := range analysis.definitions {
+			if definition.variant {
+				f.variants.observeNoReturn(function, definition)
+			}
+		}
+		for function, definition := range analysis.withheld {
+			f.variants.observeNoReturn(function, definition)
+		}
+	}
 	testingSkips := make(map[string]bool)
 	testingFailures := make(map[string]bool)
 	for function, definition := range analysis.definitions {
@@ -660,6 +682,9 @@ func (f *nativeEffectFacts) addNoReturns(analysis *noReturnAnalysis) {
 func (f *nativeEffectFacts) addParameterEffects(analysis *parameterEffectAnalysis) {
 	if f == nil || analysis == nil {
 		return
+	}
+	if f.variants != nil {
+		f.variants.observeParameterEffects(analysis)
 	}
 	for function, definition := range analysis.definitions {
 		identity := stableFunctionIdentity(function)
@@ -911,6 +936,9 @@ func (f *nativeEffectFacts) addCleanupManagedResults(analysis *managedResultAnal
 // addHTTPResponseResults exports owned response results, keeping a result
 // only when every package variant of its function proves it.
 func (f *nativeEffectFacts) addHTTPResponseResults(analysis *httpResponseResultAnalysis) {
+	if f.variants != nil {
+		f.variants.observeHTTPResponseResults(analysis)
+	}
 	aggregated := make(map[string]map[int]struct{})
 	for _, definition := range analysis.definitions {
 		identity := stableFunctionIdentity(definition.function)
@@ -1420,6 +1448,9 @@ func loadNativeEffectFacts(
 	rootSources PackageSourceSet,
 ) (*nativeEffectFacts, error) {
 	facts := newNativeEffectFacts()
+	if options.CollectVariantFacts {
+		facts.variants = newVariantFacts()
+	}
 	resolved, err := contracts.Resolve(options.Contracts, effectTypePackages(roots))
 	if err != nil {
 		return nil, fmt.Errorf("resolve project semantic contracts: %w", err)
@@ -1550,6 +1581,7 @@ func loadNativeEffectFacts(
 		prefixes,
 		layers,
 		facts,
+		false,
 	);
 		err != nil {
 		return nil, err
@@ -1570,14 +1602,27 @@ func solveNativeEffectLayers(
 	prefixes []string,
 	layers [][]*packages.Package,
 	facts *nativeEffectFacts,
+	rootsCoverLayers bool,
 ) error {
+	// On the session rebuild's incremental path every package is
+	// type-checked from source, so the roots' and the layers' type graphs
+	// agree, which the skip below relies on.
 	// The roots' types reach only what their imports' export data names, so
 	// a package that only an effect layer's source uses, such as a
 	// third-party logger behind a local wrapper that is not inlined, is
 	// bound to its contracts and models through the layer's own load.
 	// Otherwise what an effect layer's functions are known to do would
 	// depend on which packages are roots.
+	var reached map[string]bool
+	if rootsCoverLayers {
+		reached = reachedPackagePaths(roots)
+	}
 	for _, layer := range layers {
+		// A layer whose imports the roots already reach binds nothing the
+		// roots' resolution did not, which a session rebuild skips.
+		if rootsCoverLayers && pathsCovered(reachedPackagePaths(layer), reached) {
+			continue
+		}
 		layerContracts, err := contracts.Resolve(
 			options.Contracts,
 			effectTypePackages(layer),
@@ -1630,6 +1675,7 @@ func solveNativeEffectLayers(
 		}
 		facts.noteNilabilityWriters(roots, loaded, prefixes)
 	}
+	var deferredNilability []*packages.Package
 	for _, group := range groups {
 		var nilabilityGroup []*packages.Package
 		for _, pkg := range group {
@@ -1637,6 +1683,15 @@ func solveNativeEffectLayers(
 				nilabilityGroup = append(nilabilityGroup, pkg)
 				facts.layerNilability[pkg.ID] = true
 			}
+		}
+		// A session rebuild solves the nilability of its few fresh
+		// packages in one wave after the height groups, which builds one
+		// SSA program instead of one per height; the wave orders its
+		// packages by import itself. The other analyses keep the height
+		// groups, where a lower group's facts, contracts first, are known.
+		if rootsCoverLayers {
+			deferredNilability = append(deferredNilability, nilabilityGroup...)
+			nilabilityGroup = nil
 		}
 		if err := addEffectLayer(
 			ctx,
@@ -1649,7 +1704,42 @@ func solveNativeEffectLayers(
 			return err
 		}
 	}
+	if len(deferredNilability) > 0 {
+		if err := addNilabilityFacts(
+			ctx,
+			deferredNilability,
+			facts,
+			recordedNoReturn(facts),
+		);
+			err != nil {
+			return err
+		}
+	}
 	return nil
+}
+
+// reachedPackagePaths returns the paths of every package reachable from
+// packages_, themselves included.
+func reachedPackagePaths(packages_ []*packages.Package) map[string]bool {
+	result := make(map[string]bool)
+	packages.Visit(
+		packages_,
+		nil,
+		func(pkg *packages.Package) {
+			result[pkg.PkgPath] = true
+		},
+	)
+	return result
+}
+
+// pathsCovered reports whether every path in paths is in covering.
+func pathsCovered(paths, covering map[string]bool) bool {
+	for path := range paths {
+		if !covering[path] {
+			return false
+		}
+	}
+	return true
 }
 
 // nilabilityLayerPackages selects the packages whose nilability the effect
@@ -1725,6 +1815,9 @@ func addEffectLayer(
 	purity bool,
 	nilabilityPackages []*packages.Package,
 ) error {
+	if facts.variants != nil {
+		facts.variants.noteLayer(layer)
+	}
 	analysis := newNoReturnAnalysis(ctx, layer, facts)
 	analysis.buildAll()
 	if err := ctx.Err(); err != nil {

@@ -1,6 +1,9 @@
 package cli
 
 import (
+	"bufio"
+	"maps"
+	"time"
 	"encoding/hex"
 	"bytes"
 	"cmp"
@@ -1288,13 +1291,10 @@ func (b *lspBackend) checkedModuleFile(
 		}
 	}
 	if failed && len(folders) > 0 {
-		// A go.mod in a fixture below a failing folder is checked from the
-		// nearest project root above it, as check from there would, and
-		// only then from its own directory.
+		// go list ./... from a directory above never reaches a nested
+		// go.mod, so a go.mod in a fixture below a failing folder is
+		// checked from its own directory.
 		fallbacks := []string{filepath.Dir(path)}
-		if above := lspNearestProjectRoot(filepath.Dir(path), folders); above != "" {
-			fallbacks = append([]string{above}, fallbacks...)
-		}
 		for _, directory := range fallbacks {
 			moduleFiles, task, _ := b.checkedModuleFiles(ctx, directory)
 			if slices.Contains(moduleFiles, path) {
@@ -1308,123 +1308,233 @@ func (b *lspBackend) checkedModuleFile(
 
 // lspModuleDirectories digests every directory under root that ./...
 // walks: not one whose name starts with "." or "_", testdata or vendor, and
-// not below a nested module outside a go.work, whose own directory is still
-// digested so a new or changed go.mod there shows.
-func lspModuleDirectories(
-	ctx context.Context,
-	root string,
-	workspace bool,
-) (map[string]cache.Digest, error) {
+// not inside a nested module, a go.work member included, whose go.mod alone
+// is digested so a new or changed one shows. Each directory is read once.
+func lspModuleDirectories(ctx context.Context, root string) (map[string]cache.Digest, error) {
 	resolved, err := filepath.EvalSymlinks(root)
 	if err != nil {
 		return nil, err
 	}
 	result := make(map[string]cache.Digest)
-	err = filepath.WalkDir(
-		resolved,
-		func(path string, entry os.DirEntry, err error) error {
-			if err != nil {
-				return err
-			}
-			if err := ctx.Err(); err != nil {
-				return err
-			}
-			if !entry.IsDir() {
-				return nil
-			}
-			name := entry.Name()
-			if path != resolved &&
-				(strings.HasPrefix(name, ".") ||
-					strings.HasPrefix(name, "_") ||
-					name == "testdata" ||
-					name == "vendor") {
-				return filepath.SkipDir
-			}
-			digest, nested, err := lspModuleDirectoryDigest(path)
-			if err != nil {
-				return err
-			}
-			result[path] = digest
-			// With a go.work in effect a nested module may be a member,
-			// whose packages ./... lists, so the walk goes on into it.
-			if nested && path != resolved && !workspace {
-				return filepath.SkipDir
-			}
-			return nil
-		},
-	)
-	return result, err
-}
-
-// lspModuleDirectoriesCurrent reports whether every digested directory is
-// unchanged. A new subdirectory changes its parent's digest.
-func lspModuleDirectoriesCurrent(ctx context.Context, directories map[string]cache.Digest) bool {
-	if len(directories) == 0 {
-		return false
-	}
-	for directory, expected := range directories {
-		if ctx.Err() != nil {
-			return false
+	seen := make(map[string]bool)
+	read := make(map[string]bool)
+	var walk func(string) error
+	walk = func(directory string) error {
+		if err := ctx.Err(); err != nil {
+			return err
 		}
-		current, _, err := lspModuleDirectoryDigest(directory)
-		if err != nil || current != expected {
-			return false
+		entries, err := os.ReadDir(directory)
+		if err != nil {
+			return err
 		}
-	}
-	return true
-}
-
-// lspModuleDirectoryDigest digests a directory's Go file and subdirectory
-// names and its go.mod's contents, and reports whether it has a go.mod.
-func lspModuleDirectoryDigest(directory string) (cache.Digest, bool, error) {
-	entries, err := os.ReadDir(directory)
-	if err != nil {
-		return cache.Digest{}, false, err
-	}
-	names := make([]string, 0)
-	module := false
-	for _, entry := range entries {
-		switch {
-		case entry.IsDir():
-			names = append(names, entry.Name() + "/")
-		case filepath.Ext(entry.Name()) == ".go":
-			names = append(names, entry.Name())
-		case entry.Name() == "go.mod":
-			contents, err := os.ReadFile(filepath.Join(directory, entry.Name()))
-			if err != nil {
-				return cache.Digest{}, false, err
-			}
-			module = true
-			digest := cache.DigestOf(contents)
-			names = append(names, "go.mod:" + hex.EncodeToString(digest[:]))
-		}
-	}
-	slices.Sort(names)
-	return cache.DigestOf([]byte(strings.Join(names, "\x00"))), module, nil
-}
-
-// lspNearestProjectRoot returns the nearest directory strictly between a
-// go.mod's directory and the workspace folder that contains it that holds a
-// go.work, go.mod or .git marker, or "" when none does: a fixture's project
-// root never lies outside the folder.
-func lspNearestProjectRoot(moduleDirectory string, folders []string) string {
-	for _, folder := range folders {
-		folder = filepath.Clean(folder)
-		if !pathWithinLSPWorkspace(folder, moduleDirectory) || folder == moduleDirectory {
-			continue
-		}
-		for directory := filepath.Dir(moduleDirectory);
-			directory != folder && pathWithinLSPWorkspace(folder, directory);
-			directory = filepath.Dir(directory) {
-			for _, marker := range []string{"go.work", "go.mod", ".git"} {
-				if _, err := os.Lstat(filepath.Join(directory, marker));
-					err == nil {
-					return directory
+		if directory != resolved {
+			for _, entry := range entries {
+				if entry.Name() == "go.mod" && !entry.IsDir() {
+					contents, err := os.ReadFile(
+						filepath.Join(directory, "go.mod"),
+					)
+					if err != nil {
+						return err
+					}
+					result[directory] = cache.DigestOf(
+						append([]byte("module\x00"), contents...),
+					)
+					return nil
 				}
 			}
 		}
+		read[directory] = true
+		names := make([]string, 0, len(entries))
+		var subdirectories []string
+		for _, entry := range entries {
+			name := entry.Name()
+			switch {
+			case entry.IsDir():
+				names = append(names, name + "/")
+				if !strings.HasPrefix(name, ".") &&
+					!strings.HasPrefix(name, "_") &&
+					name != "testdata" &&
+					name != "vendor" {
+					subdirectories = append(
+						subdirectories,
+						filepath.Join(directory, name),
+					)
+				}
+			case filepath.Ext(name) == ".go":
+				// A file's build constraint and cgo import decide whether
+				// the build selects it, so they change the listing without
+				// a new name.
+				path := filepath.Join(directory, name)
+				seen[path] = true
+				selection, err := lspGoFileSelection(path)
+				if err != nil {
+					return err
+				}
+				names = append(names, name + ":" + selection)
+			case name == "go.mod":
+				contents, err := os.ReadFile(filepath.Join(directory, name))
+				if err != nil {
+					return err
+				}
+				digest := cache.DigestOf(contents)
+				names = append(names, "go.mod:" + hex.EncodeToString(digest[:]))
+			}
+		}
+		slices.Sort(names)
+		result[directory] = cache.DigestOf([]byte(strings.Join(names, "\x00")))
+		for _, subdirectory := range subdirectories {
+			if err := walk(subdirectory); err != nil {
+				return err
+			}
+		}
+		return nil
 	}
-	return ""
+	if err := walk(resolved); err != nil {
+		return nil, err
+	}
+	lspGoFileSelections.prune(read, seen)
+	return result, nil
+}
+
+// lspModuleDirectoriesCurrent reports whether a walk of root gives the
+// same digests.
+func lspModuleDirectoriesCurrent(
+	ctx context.Context,
+	root string,
+	directories map[string]cache.Digest,
+) bool {
+	if len(directories) == 0 {
+		return false
+	}
+	current, err := lspModuleDirectories(ctx, root)
+	return err == nil && maps.Equal(current, directories)
+}
+
+// lspGoFileSelections memoizes each Go file's selection inputs by size and
+// modification time, so a cycle reads only changed files. A file modified
+// within the last two seconds is not kept, since a rewrite inside one
+// timestamp tick would keep its size and time.
+var lspGoFileSelections = &lspGoFileSelectionMemo{entries: make(map[string]lspGoFileSelectionEntry)}
+
+type lspGoFileSelectionMemo struct {
+	sync.Mutex
+	entries map[string]lspGoFileSelectionEntry
+}
+
+type lspGoFileSelectionEntry struct {
+	size int64
+	modified time.Time
+	selection string
+}
+
+// prune drops the entries of files in directories a walk read that it no
+// longer saw, and keeps those of directories other walks read, such as a
+// nested module another folder lists.
+func (m *lspGoFileSelectionMemo) prune(read, seen map[string]bool) {
+	m.Lock()
+	defer m.Unlock()
+	for path := range m.entries {
+		if read[filepath.Dir(path)] && !seen[path] {
+			delete(m.entries, path)
+		}
+	}
+}
+
+// lspGoFileSelection returns what decides whether the build selects a Go
+// file beyond its name: its //go:build and // +build lines, and whether it
+// imports "C".
+func lspGoFileSelection(path string) (string, error) {
+	information, err := os.Stat(path)
+	if err != nil {
+		return "", err
+	}
+	lspGoFileSelections.Lock()
+	cached, found := lspGoFileSelections.entries[path]
+	lspGoFileSelections.Unlock()
+	if found &&
+		cached.size == information.Size() &&
+		cached.modified.Equal(information.ModTime()) {
+		return cached.selection, nil
+	}
+	file, err := os.Open(path)
+	if err != nil {
+		return "", err
+	}
+	defer file.Close()
+	scanner := bufio.NewScanner(file)
+	scanner.Buffer(make([]byte, 0, 64 << 10), 4 << 20)
+	selection, err := lspGoHeaderSelection(scanner)
+	if err != nil {
+		return "", fmt.Errorf("read Go file header %q: %w", path, err)
+	}
+	if time.Since(information.ModTime()) > 2 * time.Second {
+		lspGoFileSelections.Lock()
+		lspGoFileSelections.entries[path] = lspGoFileSelectionEntry{
+			size: information.Size(),
+			modified: information.ModTime(),
+			selection: selection,
+		}
+		lspGoFileSelections.Unlock()
+	}
+	return selection, nil
+}
+
+// lspGoHeaderSelection reads a Go file's constraint lines before its package
+// clause, and whether its imports, up to the first declaration, name "C".
+func lspGoHeaderSelection(scanner *bufio.Scanner) (string, error) {
+	var constraints []string
+	cgo := false
+	pastPackage := false
+	first := true
+	// A cgo preamble is a block comment, whose lines are not declarations.
+	inBlock := false
+	for scanner.Scan() {
+		line := scanner.Text()
+		if first {
+			line = strings.TrimPrefix(line, "\uFEFF")
+			first = false
+		}
+		trimmed := strings.TrimSpace(line)
+		if !pastPackage {
+			if strings.HasPrefix(trimmed, "package ") {
+				pastPackage = true
+				continue
+			}
+			if strings.HasPrefix(trimmed, "//go:build") ||
+				strings.HasPrefix(trimmed, "// +build") {
+				constraints = append(constraints, trimmed)
+			}
+			continue
+		}
+		if inBlock {
+			inBlock = !strings.Contains(trimmed, "*/")
+			continue
+		}
+		if strings.HasPrefix(trimmed, "/*") {
+			inBlock = !strings.Contains(trimmed[2:], "*/")
+			continue
+		}
+		if strings.HasPrefix(trimmed, "//") {
+			continue
+		}
+		if strings.HasPrefix(trimmed, "func ") ||
+			strings.HasPrefix(trimmed, "type ") ||
+			strings.HasPrefix(trimmed, "var ") ||
+			strings.HasPrefix(trimmed, "const ") {
+			break
+		}
+		if trimmed == `import "C"` || trimmed == `"C"` {
+			cgo = true
+		}
+	}
+	if err := scanner.Err(); err != nil {
+		return "", err
+	}
+	result := strings.Join(constraints, "|")
+	if cgo {
+		result += "|cgo"
+	}
+	return result, nil
 }
 
 // selectedRules resolves the rules that a task's options select.
@@ -1479,7 +1589,7 @@ func (b *lspBackend) checkedModuleFiles(
 		lspWorkspaceFilesystemCurrent(
 			lspWorkspacePackageEntry{filesystemFiles: cached.controlFiles},
 		) &&
-		lspModuleDirectoriesCurrent(ctx, cached.directories) {
+		lspModuleDirectoriesCurrent(ctx, directory, cached.directories) {
 		return cached.moduleFiles, task, nil
 	}
 	discover := analysis.DiscoverMainModuleFiles
@@ -1488,16 +1598,7 @@ func (b *lspBackend) checkedModuleFiles(
 	}
 	// The tree is digested before the listing and checked after it, so a
 	// file created while go list runs is not kept as listed.
-	workspace := false
-	for _, path := range lspWorkspaceControlFiles(task) {
-		if filepath.Base(path) == "go.work" {
-			if information, err := os.Stat(path);
-				err == nil && information.Mode().IsRegular() {
-				workspace = true
-			}
-		}
-	}
-	before, beforeErr := lspModuleDirectories(ctx, directory, workspace)
+	before, beforeErr := lspModuleDirectories(ctx, directory)
 	moduleFiles, err := discover(ctx, options)
 	// A failed listing is not kept: what fixes it, such as a package
 	// clause, may change no name or go.mod the cache follows.
@@ -1507,7 +1608,7 @@ func (b *lspBackend) checkedModuleFiles(
 	controlFiles := make(map[string]lspWorkspaceFileSnapshot)
 	paths := append(lspWorkspaceControlFiles(task), filepath.Join(task.root, "go.mod"))
 	if beforeErr == nil &&
-		lspModuleDirectoriesCurrent(ctx, before) &&
+		lspModuleDirectoriesCurrent(ctx, directory, before) &&
 		lspSnapshotFiles(controlFiles, append(paths, moduleFiles...)) == nil {
 		b.moduleFileSetsMu.Lock()
 		if b.moduleFileSets == nil {

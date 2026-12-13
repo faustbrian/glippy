@@ -55,10 +55,16 @@ func (d Declared) apply(base Summary) Summary {
 	summary.FieldEffects = base.FieldEffects
 	summary.CompleteEffects = base.CompleteEffects
 	summary.ResultAliases = base.ResultAliases
+	// A result no return reached stays so, which keeps a cycle through
+	// the function a fixed point, unless the declaration names it.
+	summary.unreached = base.unreached
 	for index, result := range d.Results {
 		if index >= 0 && index < len(summary.Results) {
 			result.Reason = DeclaredByModel
 			summary.Results[index] = result
+			if bit, fits := guardBit(index); fits {
+				summary.unreached &^= bit
+			}
 			// A declared result's fields are the declaration's business.
 			if summary.Shapes != nil {
 				summary.Shapes[index] = nil

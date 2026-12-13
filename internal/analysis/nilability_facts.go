@@ -43,6 +43,9 @@ func addNilabilityFacts(
 		if err := ctx.Err(); err != nil {
 			return err
 		}
+		if len(wave) > 0 {
+			facts.nilabilityPrograms++
+		}
 		for _, ssaPackage := range buildNilabilityWave(wave, noReturn) {
 			if err := ctx.Err(); err != nil {
 				return err
