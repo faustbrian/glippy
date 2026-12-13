@@ -461,3 +461,129 @@ func TestPackageSessionRechecksAMissingFieldOnARootEdit(t *testing.T) {
 		t.Fatalf("session load error %v, a cold load's %v", sessionErr, coldErr)
 	}
 }
+
+// assertSessionRejectsLikeAColdLoad loads a session over p's config.go,
+// then edits it to edited, and requires the session's error to equal a
+// cold load's.
+func assertSessionRejectsLikeAColdLoad(
+	t *testing.T,
+	root string,
+	contract string,
+	original string,
+	edited string,
+) PackageSessionStatistics {
+	t.Helper()
+	set, err := contracts.ParseFiles(
+		[]contracts.File{{Path: "contracts.toml", Bytes: []byte(contract)}},
+	)
+	if err != nil {
+		t.Fatal(err)
+	}
+	configPath := filepath.Join(root, "p", "config.go")
+	options := PackageLoadOptions{
+		Dir: root,
+		Patterns: []string{"file=" + configPath},
+		Requirement: rules.RequireControlFlow,
+		Tests: true,
+		LoadEffectFacts: true,
+		LoadNilabilityFacts: true,
+		ModuleMode: ModuleReadonly,
+		Contracts: set,
+		Overlay: map[string][]byte{configPath: []byte(original)},
+	}
+	session := NewPackageSession()
+	if _, err := session.load(context.Background(), "1.26", options); err != nil {
+		t.Fatal(err)
+	}
+	options.Overlay = map[string][]byte{configPath: []byte(edited)}
+	_, sessionErr := session.load(context.Background(), "1.26", options)
+	_, coldErr := LoadPackages(context.Background(), options)
+	if coldErr == nil {
+		t.Fatal("a cold load accepted the edited contract target")
+	}
+	if sessionErr == nil || sessionErr.Error() != coldErr.Error() {
+		t.Fatalf("session load error %v, a cold load's %v", sessionErr, coldErr)
+	}
+	return session.Statistics()
+}
+
+// writeRecheckProject writes package p with an internal test file and an
+// external test importing helper, which imports p without reading its
+// fields, so the session retains helper recompiled for p's test.
+func writeRecheckProject(t *testing.T, root, config string, helper bool) {
+	t.Helper()
+	for _, directory := range []string{"p", "helper"} {
+		if err := os.MkdirAll(filepath.Join(root, directory), 0o755); err != nil {
+			t.Fatal(err)
+		}
+	}
+	writePackageSessionFixture(
+		t,
+		filepath.Join(root, "go.mod"),
+		"module example.com/project\n\ngo 1.26.0\n",
+	)
+	writePackageSessionFixture(t, filepath.Join(root, "p", "config.go"), config)
+	writePackageSessionFixture(
+		t,
+		filepath.Join(root, "p", "p_internal_test.go"),
+		"package p\n\nvar _ Config\n",
+	)
+	if !helper {
+		return
+	}
+	writePackageSessionFixture(
+		t,
+		filepath.Join(root, "p", "p_test.go"),
+		"package p_test\n\nimport _ \"example.com/project/helper\"\n",
+	)
+	writePackageSessionFixture(
+		t,
+		filepath.Join(root, "helper", "helper.go"),
+		"package helper\n\nimport \"example.com/project/p\"\n\nvar _ p.Config\n",
+	)
+}
+
+// TestPackageSessionRechecksFieldsPastARetainedRootCopy removes a declared
+// field from a root whose test recompiles a helper, which would still hold
+// the old copy of the root. Such a session loads in full today, so the
+// re-check's filter of old root copies only guards a future incremental
+// path; the error must match a cold load's either way.
+func TestPackageSessionRechecksFieldsPastARetainedRootCopy(t *testing.T) {
+	t.Parallel()
+
+	root := t.TempDir()
+	original := "package p\n\n// Config is a link.\ntype Config struct{ Next *Config }\n\nfunc F() {}\n"
+	writeRecheckProject(t, root, original, true)
+	assertSessionRejectsLikeAColdLoad(
+		t,
+		root,
+		"version = 1\n[[fields]]\nsymbol = \"example.com/project/p.Config.Next\"\nstate = \"nilable\"\n",
+		original,
+		"package p\n\n// Config is a link.\ntype Config struct{ Prev *Config }\n\nfunc F() {}\n",
+	)
+}
+
+// TestPackageSessionRechecksFunctionContractsOnARootEdit removes a function
+// a contract declares, with no field declared; the session reusing its
+// facts must reject the contract as a cold load does.
+func TestPackageSessionRechecksFunctionContractsOnARootEdit(t *testing.T) {
+	t.Parallel()
+
+	root := t.TempDir()
+	original := "package p\n\n// Config is a link.\ntype Config struct{ Next *Config }\n\nfunc F() {}\n"
+	writeRecheckProject(t, root, original, false)
+	statistics := assertSessionRejectsLikeAColdLoad(
+		t,
+		root,
+		"version = 1\n[[functions]]\nsymbol = \"example.com/project/p.F\"\nnoreturn = true\n",
+		original,
+		"package p\n\n// Config is a link.\ntype Config struct{ Next *Config }\n",
+	)
+	// The edit took the reuse path's re-check, which loaded in full.
+	if statistics.FullLoads != 2 || statistics.IncrementalLoads != 0 {
+		t.Fatalf(
+			"session statistics = %#v, want a full reload after the re-check",
+			statistics,
+		)
+	}
+}
