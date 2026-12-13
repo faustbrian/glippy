@@ -1532,6 +1532,17 @@ func (entry packageSessionEntry) reload(
 		freshByID[root.ID] = root
 		packages_ = append(packages_, root)
 	}
+	// Declarations are checked against the loaded packages, which an edit
+	// to a root changes: a field gains an owning type, such as an alias,
+	// or a contracted function goes away. The reused facts never saw it,
+	// so they are checked again and a failure loads in full, where it
+	// fails as a cold run does (DEVELOP-7442).
+	if options.LoadEffectFacts && options.Contracts.HasResolvedDeclarations() {
+		if _, err := contracts.Resolve(options.Contracts, effectTypePackages(packages_));
+			err != nil {
+			return PackageLoadResult{}, false, nil
+		}
+	}
 	effectFacts := cloneNativeEffectFacts(entry.effectFacts)
 	// A newly imported package may be named by contracts and library
 	// models that the session's facts, resolved against its first import

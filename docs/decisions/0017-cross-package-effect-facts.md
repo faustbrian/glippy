@@ -304,29 +304,55 @@ map, channel, integer or function, is ambiguous.
 parameter by its element type, because its strict body summary does not
 follow elements and a general borrow is weaker than its allowlist.
 
-On 2026-12-13 the build-variant guard covers the no-return, testing-
-skip, testing-failure, parameter, receiver, owned HTTP response and HTTP
-body facts; the active schema becomes 36 and the cache component
-`native-effects-v36`. A function defined in a build-constrained,
-GOOS/GOARCH-suffixed or cgo file exports none of them. Its no-return,
-testing-skip and testing-failure facts still apply in its own package
-when it is unexported and every static reference to it there is in a
-file with the same //go:build lines, file-name suffix and cgo status; an
-exported name, which an importer can always reference, or any other
-reference withholds them from every caller, because SSA's no-return
-predicate sees only the callee. The answer depends on the defining
-package alone, as its cache key does. So a shared caller of a
-`foo_windows.go` helper that calls `os.Exit` no longer becomes a no-
-return function, while a caller in `foo_windows.go` of an unexported one
-still does. A cgo file is placed by the //line directive of its compiled
-form; cgo's own `_cgo_gotypes.go` has none. No-op Close, writer-borrow
-and cleanup-managed facts only hide reports and stay. Nilability
-summaries are not yet guarded. Withholding mostly removes reports, but
-past a withheld helper that never returns, `nilness`, the nilability
-rules and path rules such as `resource-not-closed` can report a path the
-helper ended, and `http-response-body-not-closed` may report a value
-passed to a helper in a build-variant file that closes it. Declared
-contracts and library models still apply.
+On 2026-12-13 the build-variant guard covers the no-return,
+testing-skip, testing-failure, parameter, receiver, owned HTTP response,
+HTTP body and nilability facts; the active schema becomes 36 and the
+cache component `native-effects-v36`. A function defined in a
+build-constrained, GOOS/GOARCH-suffixed or cgo file exports none of
+them. Its no-return, testing-skip, testing-failure, parameter, receiver
+and nilability facts still apply in its own package when it is
+unexported and every static reference to it there is in a file with the
+same //go:build lines, file-name suffix and cgo status; an exported
+name, which an importer can always reference, or any other reference
+withholds them from every caller, because SSA's no-return predicate sees
+only the callee. The answer depends on the defining package alone, as
+its cache key does. So a shared caller of a `foo_windows.go` helper that
+calls `os.Exit` no longer becomes a no-return function, while a caller
+in `foo_windows.go` of an unexported one still does. A cgo file is
+placed by the //line directive of its compiled form; cgo's own
+`_cgo_gotypes.go` has none. Callers of a withheld function read only the
+error convention its signature gives, which a sibling shares, and
+nilability does not devirtualize an interface call to a variant method,
+generic or not, which no reference names. No-op Close, writer-borrow and
+cleanup-managed facts only hide reports and stay. Withholding mostly
+removes reports, but it can add three kinds. Past a withheld helper that
+never returns, `nilness`, the nilability rules and path rules such as
+`resource-not-closed` can report a path the helper ended.
+`http-response-body-not-closed` may report a value passed to a helper in
+a build-variant file that closes it. And the error convention can report
+a result that the withheld summary proved non-nil, as when a caller
+discards the error of a withheld `Open() (*T, error)` and dereferences
+the pointer. Declared contracts and library models still apply.
+Package variable states can still carry one variant's contract, which
+predates this guard and is tracked in DEVELOP-7462.
+Merging nilability facts per target, as DEVELOP-7438 does for the other
+families, is DEVELOP-7453.
+
+On 2026-12-13 a function parameter that the function reassigns,
+increments, ranges into or takes the address of anywhere, including in
+its function literals, is summarized as handed off on every path,
+because the value it ends may not be the one the caller passed. An
+unknown summary would not do: `http-response-body-not-closed` reads one
+on a parameter that is not a closer as a borrow. A short declaration
+that redeclares the parameter counts as an assignment, and so does a
+compound assignment such as `+=`; only a plain assignment of the
+variable's own value does not. A method selection counts only when it
+takes the address implicitly: a pointer-receiver method selected on a
+variable that is not itself a pointer. The ranged-parameter guard uses
+the same rule. A cleanup callback now manages a value when it hands the
+value off as well as when it closes it, since a managed result only
+hides `resource-not-closed` reports. The active schema becomes 37 and
+the cache component `native-effects-v37`.
 
 ## Alternatives
 

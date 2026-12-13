@@ -446,8 +446,15 @@ func TestCollectTargetFactsRecordsEffectLayerSources(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	// The record keeps the load's own path form, which a temporary
+	// directory behind a symbolic link, as on macOS, does not resolve.
 	layer, _ := filepath.EvalSymlinks(filepath.Join(root, "sub", "exit_linux.go"))
-	if _, found := facts.effects.variants.sources[layer]; !found {
+	found := false
+	for path := range facts.effects.variants.sources {
+		resolved, _ := filepath.EvalSymlinks(path)
+		found = found || resolved == layer
+	}
+	if !found {
 		t.Errorf(
 			"effect layer source %s not recorded: %v",
 			layer,
