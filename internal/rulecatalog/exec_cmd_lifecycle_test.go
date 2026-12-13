@@ -515,69 +515,6 @@ func usesReset() error { n := reset(); return n.Start() }
 	)
 }
 
-func TestExecHelpersInOtherPackagesAreNotFollowed(t *testing.T) {
-	t.Parallel()
-
-	root := t.TempDir()
-	writeFixture(
-		t,
-		filepath.Join(root, "go.mod"),
-		"module example.com/exechelpers\n\ngo 1.25.0\n",
-	)
-	writeFixture(
-		t,
-		filepath.Join(root, "helper", "helper.go"),
-		"package helper\n\nimport \"os/exec\"\n\nfunc Build() *exec.Cmd { return exec.Command(\"worker\") }\n",
-	)
-	writeFixture(
-		t,
-		filepath.Join(root, "sample.go"),
-		`package sample
-
-import (
-	"os"
-
-	"example.com/exechelpers/helper"
-)
-
-func started() error { command := helper.Build(); return command.Start() }
-
-func redirected() ([]byte, error) {
-	command := helper.Build()
-	command.Stdout = os.Stdout
-	return command.Output()
-}
-`,
-	)
-	registry, err := rulecatalog.NewRegistry()
-	if err != nil {
-		t.Fatal(err)
-	}
-	result, err := runFixturePackages(
-		context.Background(),
-		registry,
-		analysis.RunOptions{
-			Presets: []rules.Preset{},
-			Overrides: map[string]rules.Severity{
-				"exec-start-not-waited": rules.SeverityWarn,
-				"exec-output-after-redirect": rules.SeverityWarn,
-			},
-			SourceGoVersion: "go1.25",
-		},
-		analysis.PackageLoadOptions{
-			Dir: root,
-			Patterns: []string{"./..."},
-			ModuleMode: analysis.ModuleReadonly,
-		},
-	)
-	if err != nil ||
-		len(result.LoadDiagnostics) != 0 ||
-		len(result.Files) != 2 ||
-		len(result.Files[0].Diagnostics) + len(result.Files[1].Diagnostics) != 0 {
-		t.Fatalf("cross-package helper result = %v, %#v", err, result)
-	}
-}
-
 func TestExecCmdReusedReportsSecondStarts(t *testing.T) {
 	t.Parallel()
 

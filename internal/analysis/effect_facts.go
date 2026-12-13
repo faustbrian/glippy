@@ -20,7 +20,7 @@ import (
 	"golang.org/x/tools/go/packages"
 )
 
-const nativeEffectFactSchemaVersion = 37
+const nativeEffectFactSchemaVersion = 38
 
 type returnStateKey struct {
 	value int
@@ -50,6 +50,12 @@ type nativeEffectFacts struct {
 	cleanupManaged map[string]map[int]struct{}
 	httpResponses map[string]map[int]struct{}
 	httpBodies map[string]map[int]rules.HTTPBodyEffect
+	// execCommands holds the functions that always return a new
+	// *exec.Cmd.
+	execCommands map[string]struct{}
+	// staleExecCommands holds the functions a layer showed not to return
+	// a new command. Neither the digest nor execCommands carries them.
+	staleExecCommands map[string]struct{}
 	pure map[string]struct{}
 	typedness map[string]rules.TypednessSummary
 	// nilability holds nilability facts by package path and objectpath,
@@ -118,6 +124,8 @@ func newNativeEffectFacts() *nativeEffectFacts {
 		cleanupManaged: make(map[string]map[int]struct{}),
 		httpResponses: make(map[string]map[int]struct{}),
 		httpBodies: make(map[string]map[int]rules.HTTPBodyEffect),
+		execCommands: make(map[string]struct{}),
+		staleExecCommands: make(map[string]struct{}),
 		pure: make(map[string]struct{}),
 		typedness: make(map[string]rules.TypednessSummary),
 		nilability: make(map[string]nilability.FunctionNilability),
@@ -215,6 +223,8 @@ func cloneNativeEffectFacts(facts *nativeEffectFacts) *nativeEffectFacts {
 	for identity, indexes := range facts.httpBodies {
 		result.httpBodies[identity] = maps.Clone(indexes)
 	}
+	maps.Copy(result.execCommands, facts.execCommands)
+	maps.Copy(result.staleExecCommands, facts.staleExecCommands)
 	for identity := range facts.pure {
 		result.pure[identity] = struct{}{}
 	}
@@ -1375,6 +1385,10 @@ func (f *nativeEffectFacts) digest() cache.Digest {
 			_, _ = digest.Write(version[:])
 		}
 	}
+	for _, identity := range slices.Sorted(maps.Keys(f.execCommands)) {
+		_, _ = digest.Write([]byte{24})
+		writeEffectIdentity(digest, version[:], identity)
+	}
 	pure := make([]string, 0)
 	if f != nil {
 		for identity := range f.pure {
@@ -1852,6 +1866,7 @@ func addEffectLayer(
 	httpResponses := newHTTPResponseResultAnalysis(ctx, layer, facts, analysis)
 	httpResponses.buildAll()
 	facts.addHTTPResponseResults(httpResponses)
+	facts.addExecCommandResults(layer)
 	returnStates := newReturnStateAnalysis(ctx, layer, facts, analysis)
 	returnStates.buildAll()
 	facts.addReturnStates(returnStates)
