@@ -12625,7 +12625,7 @@ prove that they return such a response with its body still open, through the sha
 graph from the acquisition onwards. A branch on which the request error is non-nil or the response
 is nil carries no obligation, wherever the check appears, because net/http returns a nil response,
 or one whose body is already closed, with any error. Versioned selected local-source module effects
-decide what helpers do with a body passed to them.
+decide what helpers do with a response or a body passed to them.
 
 - Default severity: `warn`
 - Presets: `suspicious`
@@ -12670,12 +12670,24 @@ None.
   not. A condition proves failure through err != nil, response == nil or response.Body == nil,
   combined with &&, || and !, only while err still holds the acquisition's error on every path to
   it.
-- Returning, passing, sending, storing, or capturing the response transfers ownership. A body
-  argument transfers ownership only when the destination parameter itself has Close() error; passing
-  Body as an io.Reader does not discharge the obligation.
+- Returning, sending, storing, or capturing the response transfers ownership. A body argument
+  transfers ownership only when the destination parameter itself has Close() error; passing Body as
+  an io.Reader does not discharge the obligation, so a body handed at the call site to the request
+  of net/http Post, Client.Post, NewRequest or NewRequestWithContext, which net/http closes, and a
+  copy made with *response are still reported. A body passed into a variadic parameter is judged by
+  its element type alone, because a summary does not follow the slice's elements.
+- Passing the response to a statically resolved selected-module function completes the obligation
+  when the strict body summary of its *http.Response parameter ends the body on every normally
+  returning path, and leaves it open when the helper only reads Body, through Read or the exact io
+  reads, fields, Cookies, Location or ProtoAtLeast on every path. A close inside an if condition
+  counts on every path through it, even behind && or ||, because the control-flow graph treats the
+  condition as one step. Any other destination, including a helper that closes on some paths only, a
+  parameter of another type, a function value or a dynamic call, takes over the response.
 - A statically resolved helper in a selected local-source module that provably borrows Body leaves
   the obligation open; guaranteed closure or transfer must cover every normally returning helper
-  path.
+  path. For a *http.Response or io.ReadCloser parameter the rule uses its own strict body summary,
+  in which any use outside its allowlist, such as a method value or the address of the parameter, is
+  unknown, so the call hands the value on.
 - Responses from RoundTrip, middleware and other dynamic calls are not tracked.
 - Passing the response or its Body to a fmt function, or as an any-typed argument of a log or
   log/slog function or method, only formats it and leaves the obligation open.
