@@ -10085,7 +10085,10 @@ CombinedOutput all call Start; a second Output or CombinedOutput fails earlier, 
 already set", because the first one set Stdout. A retry loop or a second Run on the same Cmd
 therefore never runs the command again. This rule reports a Run, Start, Output or CombinedOutput
 call on a local Cmd variable that a path reaches after an earlier one of these calls on the same
-variable, with no assignment to the variable in between.
+variable, with no assignment to the variable in between. A *exec.Cmd that is a parameter, or a local
+that may share its command with another name, may be overwritten through that name or by any code
+the function runs, so its earlier run counts only across statements made entirely of forms that
+cannot overwrite a command.
 
 - Default severity: `warn`
 - Presets: `correctness`
@@ -10115,9 +10118,16 @@ None.
   replaced where the path does not show it.
 - Each iteration of a range loop over Cmd values gets a new Cmd, so the range key and value
   variables reset the path, as does a var declaration of the variable.
-- A *exec.Cmd parameter is assumed not to share its command with another name; overwriting the whole
-  struct through such a name, as in *other = *exec.Command(...), lets the second run succeed, and
-  the rule still reports it (DEVELOP-7404).
+- A *exec.Cmd parameter, or a local that is assigned anything but a new command or is used other
+  than through its methods and fields, may share its command with another name, so its earlier run
+  survives only statements made entirely of harmless forms: expressions that run no code,
+  assignments to new variables or to targets that cannot hold an exec.Cmd in place, ranges over
+  integers, strings, slices, arrays, pointers to arrays and maps, control flow, conversions,
+  builtins other than append, copy, clear and close, the os/exec functions Command, CommandContext,
+  LookPath, StdinPipe, StdoutPipe, StderrPipe, String and Environ, time.Sleep, and the starting
+  calls on the variable itself. A command declared in an enclosing function counts as shared inside
+  a function literal. Any other call, a send, receive or select, a go or defer statement, or a range
+  over a function or channel forgets it, so a second run after such a statement is not reported.
 - Before Go 1.26, Start allowed a retry after a call that created no process, so the rule applies
   only to Go 1.26 and later.
 - Generated files and packages with type errors are excluded.
