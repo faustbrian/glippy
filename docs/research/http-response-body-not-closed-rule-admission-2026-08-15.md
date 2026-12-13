@@ -151,73 +151,41 @@ returned, stored or passed response.
 
 ## 2026-12-13 Helper And Transport Ownership
 
-This change closes the helper and transport shapes that the
-standard-library audit deferred. The parameter-effect fact now says what
-a helper does to the body of a `*http.Response` parameter. A helper ends
-the body when it calls `Body.Close`, defers it, or passes the body or
-the response to a helper that closes or takes it over on every path. It
-borrows the body when it only reads `Body`, other fields, or the
-`Cookies`, `Location` and `ProtoAtLeast` methods. Any other use makes
-the fact unknown: replacing or aliasing `Body`, copying the response or
-taking its address, calling another method such as `Write`, or passing
-the response where a parameter of another type expects it.
+The parameter-effect fact now says what a helper does to the body of a
+`*http.Response` parameter. `Body.Close`, a helper that closes or takes
+over the body on every path, and the request body of `http.Post`,
+`Client.Post`, `NewRequest` or `NewRequestWithContext` end it. Reads of
+`Body` through the exact `io` reads, fields, and `Cookies`, `Location`
+and `ProtoAtLeast` borrow it. Any other use of `Body` or the response is
+unknown.
 
-At the caller, passing the response to a helper whose fact closes or
-hands on the body on every normally returning path completes the
-obligation. Passing it to a helper that borrows it on every path leaves
-the obligation open. Every other call still takes over the response,
-including a helper that closes the body on some paths only, so a status
-check that closes the body before returning an error does not report the
-caller. The owned-response fact uses the same borrow proof, so a wrapper
-that logs the response through a borrowing helper before returning it
-now passes its obligation to the caller.
+Any parameter's summary is known only when every use outside function
+literals and `go` statements is a call of it or its methods, a field
+read, a nil comparison, a call argument, a return, a send, a composite
+literal element, the right side of an assignment or a self-assignment.
+Method values such as `defer closeQuietly(body.Close)`, `&body`, type
+assertions, range loops and `var` declarations leave it unknown, because
+they can close the value under another name.
 
-The RoundTrip method declared on `*http.Transport` is an acquisition
-like `Client.Do`, and a middleware RoundTrip that returns its base
-transport's result gets the owned-response fact. RoundTrip through an
-`http.RoundTripper` interface is not tracked, because a test double or a
-transport that builds a fresh response may stand behind it.
+At the caller, a helper that closes or hands on the body on every
+normally returning path completes the obligation, and one that borrows
+it on every path leaves it open. Every other call, including a helper
+that closes on some paths only, takes over the response. A close inside
+an `if` condition counts on every path through it, even behind `&&` or
+`||`, because the control-flow graph treats the condition as one step;
+that can only hide a finding. A copy made with `*response` in an
+assignment, declaration, composite literal, return, send or
+non-formatting call argument hands the body on. A body passed into a
+variadic parameter is judged by its element type, which fixes a false
+positive for helpers that close variadic bodies in a range loop.
 
-A body passed into a variadic parameter is judged by its element type
-alone. The parameter-effect fact does not follow slice elements, so a
-helper that closes its variadic bodies in a range loop was recorded as a
-borrow and its caller was reported. The fixture `closedByVariadic`
-reproduced that false positive; the earlier `passBodyVariadic` fixture,
-a no-op variadic helper, is now a hand-off and no longer reported.
+The RoundTrip method of `*http.Transport` is an acquisition, and a
+middleware that returns its result gets the owned-response fact.
+RoundTrip through an `http.RoundTripper` interface is not tracked,
+because a test double or a fresh response may stand behind it.
 
-Review of the first version found four more ways a helper or caller can
-end a body that the summaries read as a borrow. The body may become the
-request body of the net/http Post function, the Client Post method,
-`NewRequest` or `NewRequestWithContext`, and net/http closes it when the
-request is sent; such an argument now transfers the body, at the caller
-as well as in a helper. A helper that passes the body to any other
-callee without a summary, such as `json.NewDecoder`, is now unknown
-instead of a borrow, and only the exact `io` reads `ReadAll`,
-`ReadAtLeast`, `ReadFull`, `Copy`, `CopyN` and `CopyBuffer` still borrow
-it. The general parameter summary now treats a type assertion on the
-parameter and a `var` declaration whose value uses it as unknown,
-because `closer, ok := body.(io.Closer)` and
-`var closer io.Closer = body` close it under another name. A caller that
-copies the response with `*response` into an assignment, a `var`
-declaration, a composite literal or a return hands the open body to the
-copy.
-
-A close counts on every path through an `if` condition even behind `&&`
-or `||`, because the control-flow graph treats the whole condition as
-one step. That can only hide a finding, not add one.
-
-The fixtures in `TestHTTPResponseBodyNotClosedFollowsResponseHelpers`
-cover closing helpers, a deferred close, helper chains, a body helper, a
-local helper, near misses that close on one path or only when the
-response is not nil, helpers that read or log without closing, every
-unknown use listed above, request-body forwarding in a helper and at the
-caller, `json.NewDecoder`, type assertion and `var` closes through a
-`Finish` helper, closes in a goroutine or function literal, a channel
-send, a field store, recursion and mutual recursion, method helpers,
-generic functions and methods of generic types, dereferenced copies,
-`*http.Transport` and interface RoundTrip, a middleware over an
-interface, a transport that returns a fresh response, and wrappers. The
-meaning of the parameter-effect and owned-response facts changed, so the
-fact schema is now 34 and the cache component `native-effects-v34`. A
-read-only run over 248 Golib modules and nine private application
-modules reports no finding before or after.
+`TestHTTPResponseBodyNotClosedFollowsResponseHelpers` covers each form
+above with a reported or silent caller. The fact schema is 34 and the
+cache component `native-effects-v34`. A read-only run over 248 Golib
+modules and nine private application modules reports no finding before
+or after.

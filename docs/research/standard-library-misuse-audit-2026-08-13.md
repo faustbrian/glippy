@@ -54,19 +54,11 @@ transfer semantics.
 ## 2026-12-13 Interprocedural Response-Body Ownership
 
 The deferred row is now partly admitted to
-`http-response-body-not-closed`; the rule's admission record has the
-details and evidence. A response returned to the caller was already
-followed by the owned-response fact since 2026-12-07, and a body helper
-that closes it on every path by the parameter-effect fact.
-
-The parameter-effect fact of a `*http.Response` parameter now records
-whether a helper closes, hands on or only reads its body, and the caller
-trusts it only when that holds on every normally returning path. The
-RoundTrip method of `*http.Transport` is an acquisition, and a
-middleware is followed through the owned-response fact when it returns
-such a result.
+`http-response-body-not-closed`; its admission record has the details.
+Returned responses, helpers that close, hand on or only read a response
+or its body on every path, and the RoundTrip method of `*http.Transport`
+are followed through effect facts.
 
 RoundTrip through an `http.RoundTripper` interface, function values and
 other dynamic calls stay boundaries, because a test double or a fresh
-response may stand behind them. So does a body replaced in place,
-because nothing proves that the replacement closes the original body.
+response may stand behind them, and so does a body replaced in place.

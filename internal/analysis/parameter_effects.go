@@ -5,6 +5,7 @@ import (
 	"go/ast"
 	"go/token"
 	"go/types"
+	"slices"
 
 	"github.com/faustbrian/glippy/internal/rules"
 	"golang.org/x/tools/go/cfg"
@@ -232,14 +233,70 @@ func (a *parameterEffectAnalysis) build(
 	definition.started[index] = true
 	defer delete(definition.started, index)
 
-	summary := a.summarizeParameter(
-		a.graphFor(definition),
-		definition.info,
-		definition.signature.Params().At(index),
-		false,
-	)
+	parameter := definition.signature.Params().At(index)
+	summary := rules.ParameterEffectSummary{}
+	if parameterUsesFollowed(definition.info, definition.body, parameter) {
+		summary = a.summarizeParameter(
+			a.graphFor(definition),
+			definition.info,
+			parameter,
+			false,
+		)
+	}
 	definition.summaries[index] = summary
 	return summary
+}
+
+// parameterUsesFollowed reports whether every use of a parameter outside
+// function literals and go statements, which hand it on, is one the summary
+// follows. Any other use, such as a method value, its address or a type
+// assertion, may end the value under another name.
+func parameterUsesFollowed(info *types.Info, body *ast.BlockStmt, parameter types.Object) bool {
+	followed := true
+	ast.PreorderStack(
+		body,
+		nil,
+		func(node ast.Node, stack []ast.Node) bool {
+			switch node := node.(type) {
+			case *ast.FuncLit, *ast.GoStmt:
+				return false
+			case *ast.Ident:
+				if info.Uses[node] == parameter {
+					followed = followed &&
+						parameterUseFollowed(info, node, stack)
+				}
+			}
+			return followed
+		},
+	)
+	return followed
+}
+
+func parameterUseFollowed(info *types.Info, identifier *ast.Ident, stack []ast.Node) bool {
+	switch parent := stack[len(stack) - 1].(type) {
+	case *ast.SelectorExpr:
+		if info.Selections[parent].Kind() != types.MethodVal {
+			return true
+		}
+		call, _ := httpResponseAncestor(stack, 2).(*ast.CallExpr)
+		return call != nil && call.Fun == parent
+	case *ast.BinaryExpr:
+		other := parent.X
+		if other == identifier {
+			other = parent.Y
+		}
+		return (parent.Op == token.EQL || parent.Op == token.NEQ) &&
+			info.Types[other].IsNil()
+	case *ast.AssignStmt:
+		// A target may only take the parameter's own value back.
+		target := slices.Index(parent.Lhs, ast.Expr(identifier))
+		return target < 0 ||
+			len(parent.Lhs) == len(parent.Rhs) &&
+				info.Uses[identifier] == ownedEffectObject(info, parent.Rhs[target])
+	case *ast.CallExpr, *ast.ReturnStmt, *ast.SendStmt, *ast.CompositeLit, *ast.KeyValueExpr:
+		return true
+	}
+	return false
 }
 
 func (a *parameterEffectAnalysis) graphFor(definition *parameterEffectDefinition) *cfg.CFG {
@@ -430,7 +487,8 @@ func (a *parameterEffectAnalysis) parameterNodeEffect(
 					}
 				}
 				for index, argument := range current.Args {
-					if ownedEffectObject(info, argument) != parameter {
+					if ownedEffectObject(info, argument) != parameter ||
+						rules.IOReaderArgument(info, current) == index {
 						continue
 					}
 					if receiverObject == parameter &&
@@ -529,20 +587,6 @@ func (a *parameterEffectAnalysis) parameterNodeEffect(
 					effect = rules.ParameterEffectTransfer
 					guaranteed = effect
 					return false
-				}
-			case *ast.TypeAssertExpr:
-				// The asserted value, such as an io.Closer, is the
-				// parameter under another name.
-				if directEffectObject(info, current.X) == parameter {
-					ambiguous = true
-					return false
-				}
-			case *ast.ValueSpec:
-				for _, value := range current.Values {
-					if expressionUsesObjectForEffects(info, value, parameter) {
-						ambiguous = true
-						return false
-					}
 				}
 			case *ast.IndexExpr:
 				if directEffectObject(info, current.X) == parameter {

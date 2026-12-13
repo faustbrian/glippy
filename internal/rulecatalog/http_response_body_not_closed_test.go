@@ -1069,8 +1069,6 @@ func Keeper(body io.ReadCloser) { go body.Close() }
 func KeepBody(response *http.Response) { Keeper(response.Body) }
 func Limit(response *http.Response) { http.MaxBytesReader(nil, response.Body, 1) }
 func Switch(response *http.Response) {
-	switch response {
-	}
 	switch response.Body {
 	}
 }
@@ -1130,6 +1128,17 @@ func finish(body io.Reader) { if closer, ok := body.(io.Closer); ok { closer.Clo
 func Finish(response *http.Response) { finish(response.Body) }
 func finishVar(body io.ReadCloser) { var closer io.Closer = body; closer.Close() }
 func FinishVar(response *http.Response) { finishVar(response.Body) }
+func closeQuietly(close func() error) { close() }
+func closeValue(body io.ReadCloser) { defer closeQuietly(body.Close) }
+func FinishValue(response *http.Response) { closeValue(response.Body) }
+func closeCalled(body io.ReadCloser) { closer := body.Close; closer() }
+func FinishCalled(response *http.Response) { closeCalled(response.Body) }
+func closePointer(body *io.ReadCloser) { (*body).Close() }
+func closeAddress(body io.ReadCloser) { closePointer(&body) }
+func FinishAddress(response *http.Response) { closeAddress(response.Body) }
+func StoreValue(value http.Response) { _ = value }
+func readBody(body io.ReadCloser) { io.ReadAll(body) }
+func ReadBody(response *http.Response) { readBody(response.Body) }
 func CloseAsync(response *http.Response) { go response.Body.Close() }
 func CloseLater(response *http.Response) { func() { response.Body.Close() }() }
 func Send(response *http.Response, sent chan<- *http.Response) { sent <- response }
@@ -1150,6 +1159,7 @@ func (Box[T]) Peek(response *http.Response) { _ = response.StatusCode }
 	input := `package sample
 
 import (
+	"fmt"
 	"io"
 	"net/http"
 
@@ -1238,6 +1248,13 @@ func dereferenced() (http.Response, error) {
 			{"", "clone := *response; _ = &clone", false},
 			{"", "var clone = *response; _ = clone", false},
 			{"", "_ = []http.Response{*response}", false},
+			{"", "remote.FinishValue(response)", false},
+			{"", "remote.FinishCalled(response)", false},
+			{"", "remote.FinishAddress(response)", false},
+			{"", "remote.StoreValue(*response)", false},
+			{"", "make(chan http.Response, 1) <- *response", false},
+			{"", "fmt.Println(*response)", true},
+			{"", "remote.ReadBody(response)", true},
 			{"", "(&remote.Holder{}).Peek(response)", true},
 			{"", "remote.PeekGeneric(response, 0)", true},
 			{"", "remote.Box[int]{}.Peek(response)", true},
