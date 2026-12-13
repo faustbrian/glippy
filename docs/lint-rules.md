@@ -17847,10 +17847,10 @@ None.
   followed out of it, a bare return of named results is not followed, and a log call in a helper is
   not recognized.
 - A log in a branch is reported only when no path from it to the later return contains a return,
-  break, continue, goto, or fallthrough statement, a call to panic or a selector call named Exit,
-  Fatal*, Panic*, FailNow, Skip*, or Goexit, a loop without a condition, an empty select, or a write
-  to the variable outside function literals; any of these suppresses the report even when it cannot
-  change the outcome.
+  continue, goto, or fallthrough statement, a labeled break, a break that leaves a loop or the block
+  holding the return, a call to panic or a selector call named Exit, Fatal*, Panic*, FailNow, Skip*,
+  or Goexit, a loop without a condition, an empty select, or a write to the variable outside
+  function literals; any of these suppresses the report even when it cannot change the outcome.
 - A log in a branch is never followed for a variable that may change out of sight: a package-level
   variable, a variable whose address is taken anywhere in the file, or a variable that a function
   literal in the file assigns.
