@@ -17860,7 +17860,10 @@ None.
   it after the return, or when a call other than a conversion, a channel receive or send, a select
   with cases, or a range over a channel or a function runs between the log and the return, including
   a call in the return results that does not take the variable; any of these suppresses the report,
-  even when it cannot change the variable.
+  even when it cannot change the variable. A log in the same block or a branch is also not reported
+  when the return writes the error into a result variable of the enclosing function that may change
+  out of sight, such as a named result that a deferred func() { err = nil }() or ignoreClosed(&err)
+  may clear, whatever variable is logged.
 - Logs in the init statement or condition of an if or switch, and logs in defer or go statements,
   are not followed out of a branch.
 - Logging calls are the log and log/slog functions, the log.Logger and slog.Logger methods, and
