@@ -2790,7 +2790,10 @@ func commaOkGuard(extract *ssa.Extract) ssa.Value {
 func (f *flow) phiGuard(phi *ssa.Phi) guardSet {
 	guards := f.markedPhiGuard(phi)
 	// A sentinel mark holds only for the declaring call's own result: a
-	// nil that reaches the merge another way is nil beside any error.
+	// value that reaches the merge another way and may be nil is nil
+	// beside any error. Whether a value is non-nil by its definition only
+	// turns false as callee summaries rise, so marks only drop as solving
+	// goes on.
 	seen := make(map[*ssa.BasicBlock]int)
 	for index, edge := range phi.Edges {
 		pred := phi.Block().Preds[index]
@@ -2798,7 +2801,7 @@ func (f *flow) phiGuard(phi *ssa.Phi) guardSet {
 		seen[pred]++
 		if f.nthEdgeFacts(pred, phi.Block(), occurrence) != nil &&
 			f.guards[edge] == nil &&
-			isNilConst(stripConversions(edge)) {
+			!f.knownNonNil(edge) {
 			return guards.withoutBesides()
 		}
 	}

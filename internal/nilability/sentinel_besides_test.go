@@ -22,6 +22,8 @@ var ready bool
 
 func mutate() (*T, error)
 func other() (*T, error)
+func fallback() *T
+func maybe() *T
 
 func silentPhiShared() int {
 	next, err := mutate()
@@ -86,6 +88,36 @@ func silentFallbackOnError() int {
 	next, err := mutate()
 	if err != nil {
 		next = &T{}
+	}
+	if err != nil && !errors.Is(err, ErrRejected) {
+		return 0
+	}
+	return next.f
+}
+
+func silentNestedFallback() int {
+	next, err := mutate()
+	if err != nil {
+		if ready {
+			next = fallback()
+		} else {
+			next = &T{}
+		}
+	}
+	if err != nil && !errors.Is(err, ErrRejected) {
+		return 0
+	}
+	return next.f
+}
+
+func reportedNestedNil() int {
+	next, err := mutate()
+	if err != nil {
+		if ready {
+			next = fallback()
+		} else {
+			next = maybe()
+		}
 	}
 	if err != nil && !errors.Is(err, ErrRejected) {
 		return 0
@@ -166,6 +198,8 @@ func reportedUnchecked() int {
 				{Result: 0, Error: 1, Sentinel: "example.com/p.ErrRejected"},
 			},
 		},
+		"fallback": {Results: []Result{{State: ResultNonNil}}},
+		"maybe": {Results: []Result{{State: ResultMayNil}}},
 		"other": {
 			Results: []Result{
 				{State: ResultNilWithError, Guards: 1 << 1},
@@ -193,8 +227,8 @@ func reportedUnchecked() int {
 			}
 		}
 	}
-	if checked != 12 {
-		t.Errorf("checked %d probes, want 12", checked)
+	if checked != 14 {
+		t.Errorf("checked %d probes, want 14", checked)
 	}
 }
 
