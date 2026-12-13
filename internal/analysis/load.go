@@ -66,6 +66,10 @@ type PackageLoadOptions struct {
 	// withhold, for a target matrix to intersect. It requires
 	// LoadEffectFacts.
 	CollectVariantFacts bool
+	// ConfiguredTarget marks a load for one target of a configured
+	// [[analysis.targets]] matrix, whose findings are tagged with the
+	// target, so its effect facts keep build-variant functions' facts.
+	ConfiguredTarget bool
 	BuildTags []string
 	ModuleMode ModuleMode
 	Env []string

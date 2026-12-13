@@ -61,7 +61,7 @@ func newHTTPResponseResultAnalysis(
 		}
 		for _, file := range pkg.Syntax {
 			definitions := &analysis.definitions
-			if !sourceIsBuildInvariant(pkg, file) {
+			if !effects.buildInvariant(pkg, file) {
 				definitions = &analysis.variants
 			}
 			for _, declaration := range file.Decls {

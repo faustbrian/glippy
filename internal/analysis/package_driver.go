@@ -110,6 +110,19 @@ func RunPackages(
 	if err != nil {
 		return result, err
 	}
+	// A session keeps facts across edits without the target marker its
+	// cache keys and facts would need.
+	if loadOptions.ConfiguredTarget && options.PackageSession != nil {
+		return result, fmt.Errorf("a configured target cannot run in a package session")
+	}
+	// Target facts and their record belong to the intersection that
+	// configured targets no longer use.
+	if loadOptions.ConfiguredTarget &&
+		(options.TargetFacts != nil || loadOptions.CollectVariantFacts) {
+		return result, fmt.Errorf(
+			"a configured target reads its own facts, not target facts",
+		)
+	}
 	if loadOptions, err = options.TargetFacts.use(options.VariantFacts, loadOptions);
 		err != nil {
 		return result, err

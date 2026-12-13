@@ -452,3 +452,36 @@ func TestVariantFunctionKeyUnaliasesReceivers(t *testing.T) {
 		}
 	}
 }
+
+func TestConfiguredTargetFactsKeepBuildVariants(t *testing.T) {
+	t.Parallel()
+
+	package_ := variantTargetPackage(
+		t,
+		map[string]string{
+			"shared.go": variantSharedFixture,
+			"exit_linux.go": variantFixtureSource,
+		},
+	)
+	withheld := newNativeEffectFacts()
+	target := newNativeEffectFacts()
+	target.perTarget = true
+	if len(withheld.variantUses([]*packages.Package{package_})) == 0 ||
+		len(target.variantUses([]*packages.Package{package_})) != 0 {
+		t.Error("a configured target classified build variants as other runs do")
+	}
+	for _, file := range package_.Syntax {
+		if !target.buildInvariant(package_, file) {
+			t.Errorf(
+				"a configured target withholds %s",
+				package_.Fset.File(file.Pos()).Name(),
+			)
+		}
+	}
+	if withheld.digest() == target.digest() {
+		t.Error("a configured target's facts digest like withheld ones")
+	}
+	if !cloneNativeEffectFacts(target).perTarget {
+		t.Error("a clone lost the configured target")
+	}
+}

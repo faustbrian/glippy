@@ -237,6 +237,11 @@ filesystems and a product-wide warm-performance claim remain open. The
 exercises root pinning, symlink containment, store lifecycle, and the CLI cache
 boundary on the recorded Linux pair.
 
+A run for one target of a configured matrix keeps build-variant effect
+facts that other runs withhold (ADR 0017), so its whole-run and root
+keys MUST carry a configured-target marker, and its effect-fact digest
+MUST differ from a guarded run's over the same facts.
+
 An explicit `analysis.targets` matrix MUST reuse the invocation-owned store but
 MUST execute one package load per canonical target. GOOS, GOARCH, sorted build
 tags, and cgo selection remain independent key inputs for each load. A warm
