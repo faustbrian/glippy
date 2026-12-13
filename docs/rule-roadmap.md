@@ -82,8 +82,12 @@ proves that every normally returning path after a direct
 `encoding/csv.Writer.Flush` observes the matching `Writer.Error`. Interface-
 returning streaming encoders from `encoding/ascii85`, `encoding/base32`, and
 `encoding/base64` are also covered when an exact constructor result remains in
-a stable direct binding through `Close`. Indirect acquisition and reassigned
-interface bindings remain evidence-gated follow-up work.
+a stable direct binding through `Close`. Since 2026-12-13 an interface-
+dispatched finalizer also reports when every declaration and assignment of its
+local receiver is such a constructor, a concrete checked writer without an
+in-memory exclusion, or a same-package helper whose every return yields one.
+Zero-value, nil, tuple, range, address-escaped, parameter, field,
+package-variable, and method bindings remain unproven boundaries.
 
 `writer-not-finalized` covers the distinct missing-finalizer state for direct
 tar, gzip, multipart, ascii85, base32, and base64 writer acquisitions. Exact
@@ -973,6 +977,7 @@ migration guidance in its release notes, under the
 | DEVELOP-6723 | `persisted-iota-enum` also reports iota enums used as JSON map keys whose type has no method that writes them as text | Configurations that select `persisted-iota-enum` may gain findings; give the key type `MarshalText`, or keep the map keyed by a string type, see the record's 2026-12-13 section |
 | DEVELOP-6723 | `map-order-hash` also reports a digest after a map loop that resets its buffer for each entry | Configurations that enable `suspicious` may gain findings; sort the keys before the loop, see the record's 2026-12-13 section |
 | DEVELOP-6723 | `dropped-context-cancellation` follows aliases of the operation context, such as `c := ctx` and `ctx := r.Context()`, and drops reports on parameters reassigned to a `WithTimeout` or `WithDeadline` budget | Opt-in `restriction` users may see new reports on aliased contexts and lose reports on budget timeouts; fix or suppress the new ones, see the record's aliases and budget timeouts section |
+| DEVELOP-6723 | `unchecked-writer-error` also reports an interface `Close` or `Flush` whose local receiver is bound only to checked writers, including through same-package helpers and reassignment, and stops reporting package variables bound to a streaming encoder | Configurations that enable `correctness` may gain findings; check the finalizer error, see the interface encoder record's 2026-12-13 section |
 
 ## Sound Linter Port Queue
 

@@ -212,6 +212,269 @@ func lookalike(output io.Writer) { NewEncoder(output).Close() }
 	}
 }
 
+func TestUncheckedWriterErrorTracksIndirectAndReboundEncoderBindings(t *testing.T) {
+	t.Parallel()
+
+	input := `package sample
+
+import (
+	"bytes"
+	"compress/gzip"
+	"compress/zlib"
+	"encoding/base32"
+	"encoding/base64"
+	"io"
+)
+
+var shared io.WriteCloser = base64.NewEncoder(base64.StdEncoding, io.Discard)
+
+func newEncoder(output io.Writer) io.WriteCloser {
+	return base64.NewEncoder(base64.StdEncoding, output)
+}
+
+func newWrapped(output io.Writer, raw bool) io.WriteCloser {
+	if raw {
+		return newEncoder(output)
+	}
+	return zlib.NewWriter(output)
+}
+
+func sharedEncoder() io.WriteCloser { return shared }
+
+func maybeEncoder(output io.Writer, plain bool) io.WriteCloser {
+	if plain {
+		return nil
+	}
+	return newEncoder(output)
+}
+
+func namedEncoder(output io.Writer) (writer io.WriteCloser) {
+	writer = newEncoder(output)
+	return
+}
+
+func newGzip(output io.Writer) io.WriteCloser { return gzip.NewWriter(output) }
+
+func genericEncoder[T any](output io.Writer) io.WriteCloser {
+	return base64.NewEncoder(base64.StdEncoding, output)
+}
+
+type nopCloser struct{ io.Writer }
+
+func (nopCloser) Close() error { return nil }
+
+func deferredRebind(output io.Writer) (writer io.WriteCloser) {
+	defer func() { writer = nopCloser{writer} }()
+	return base64.NewEncoder(base64.StdEncoding, output)
+}
+
+func recursive(output io.Writer) io.WriteCloser { return recursive(output) }
+
+type factory struct{}
+
+func (factory) encoder(output io.Writer) io.WriteCloser { return newEncoder(output) }
+
+func viaClosure(output io.Writer) io.WriteCloser {
+	fallback := func() io.WriteCloser { return nil }
+	_ = fallback
+	return newEncoder(output)
+}
+
+func helperAcquired(output io.Writer) {
+	writer := newEncoder(output)
+	defer writer.Close()
+	newWrapped(output, true).Close()
+	viaClosure(output).Close()
+}
+
+func reboundChecked(output io.Writer, hex bool) {
+	writer := base64.NewEncoder(base64.StdEncoding, output)
+	if hex {
+		writer = base32.NewEncoder(base32.HexEncoding, output)
+	}
+	_ = writer.Close()
+}
+
+func reboundConcrete(output io.Writer, compress bool) {
+	var writer io.WriteCloser = newEncoder(output)
+	if compress {
+		writer = zlib.NewWriter(output)
+	}
+	go writer.Close()
+}
+
+func passed(output io.Writer) {
+	writer := newEncoder(output)
+	consume(writer)
+	writer.Close()
+}
+
+func genericHelper(output io.Writer) { genericEncoder[int](output).Close() }
+
+func closureChecked(output io.Writer) {
+	writer := newEncoder(output)
+	func() { writer = base32.NewEncoder(base32.StdEncoding, output) }()
+	writer.Close()
+}
+
+func shadowed(output io.Writer, plain io.WriteCloser) {
+	writer := newEncoder(output)
+	{
+		writer := plain
+		_ = writer
+	}
+	writer.Close()
+}
+
+func shadowedInner(output io.Writer, plain io.WriteCloser) {
+	writer := plain
+	{
+		writer := newEncoder(output)
+		_ = writer
+	}
+	writer.Close()
+}
+
+func deferredHelper(output io.Writer) { deferredRebind(output).Close() }
+
+func sharedHelper() { sharedEncoder().Close() }
+
+func sharedVariable() { shared.Close() }
+
+func nilHelper(output io.Writer) { maybeEncoder(output, false).Close() }
+
+func namedHelper(output io.Writer) { namedEncoder(output).Close() }
+
+func inMemoryGzip() {
+	var buffer bytes.Buffer
+	newGzip(&buffer).Close()
+}
+
+func recursiveHelper(output io.Writer) { recursive(output).Close() }
+
+func methodHelper(output io.Writer) { factory{}.encoder(output).Close() }
+
+func oneBranch(output io.Writer, plain io.WriteCloser, raw bool) {
+	writer := base64.NewEncoder(base64.StdEncoding, output)
+	if raw {
+		writer = plain
+	}
+	writer.Close()
+}
+
+func laterRebind(output io.Writer, plain io.WriteCloser) {
+	writer := newEncoder(output)
+	for range 2 {
+		writer.Close()
+		writer = plain
+	}
+}
+
+func addressed(output io.Writer) {
+	writer := newEncoder(output)
+	rebind(&writer)
+	writer.Close()
+}
+
+func tuple(output io.Writer) {
+	writer := newEncoder(output)
+	writer, _ = pair()
+	writer.Close()
+}
+
+func zeroValue(output io.Writer, raw bool) {
+	var writer io.WriteCloser
+	if raw {
+		writer = newEncoder(output)
+	}
+	writer.Close()
+}
+
+func closure(output io.Writer, plain io.WriteCloser) {
+	writer := newEncoder(output)
+	reset := func() { writer = plain }
+	reset()
+	writer.Close()
+}
+
+func ranged(output io.Writer, closers []io.WriteCloser) {
+	writer := newEncoder(output)
+	for _, writer = range closers {
+	}
+	writer.Close()
+}
+
+func parameter(writer io.WriteCloser) { writer.Close() }
+
+func asmOpen() io.WriteCloser
+
+func bodyless() {
+	writer := asmOpen()
+	writer.Close()
+	asmOpen().Close()
+}
+
+func dynamic(output io.Writer, open func(io.Writer) io.WriteCloser) {
+	open(output).Close()
+}
+
+func consume(io.Writer) {}
+
+func rebind(*io.WriteCloser) {}
+
+func pair() (io.WriteCloser, error) { return nil, nil }
+`
+	root := t.TempDir()
+	writeFixture(
+		t,
+		filepath.Join(root, "go.mod"),
+		"module example.com/uncheckedindirectencoder\n\ngo 1.26.0\n",
+	)
+	writeFixture(t, filepath.Join(root, "sample.go"), input)
+	writeFixture(t, filepath.Join(root, "stub.s"), "")
+	result := runUncheckedWriterError(t, root, "go1.26", false)
+	assertUncheckedWriterDiagnostics(
+		t,
+		input,
+		result,
+		[]string{
+			"writer.Close()",
+			"newWrapped(output, true).Close()",
+			"viaClosure(output).Close()",
+			"writer.Close()",
+			"writer.Close()",
+			"writer.Close()",
+			"genericEncoder[int](output).Close()",
+			"writer.Close()",
+			"writer.Close()",
+		},
+	)
+	wantMessages := []string{
+		"encoding/base64.NewEncoder result Close",
+		"encoding/base64.NewEncoder result Close or compress/zlib.Writer.Close",
+		"encoding/base64.NewEncoder result Close",
+		"encoding/base64.NewEncoder result Close or encoding/base32.NewEncoder result Close",
+		"encoding/base64.NewEncoder result Close or compress/zlib.Writer.Close",
+		"encoding/base64.NewEncoder result Close",
+		"encoding/base64.NewEncoder result Close",
+		"encoding/base64.NewEncoder result Close or encoding/base32.NewEncoder result Close",
+		"encoding/base64.NewEncoder result Close",
+	}
+	for index, diagnostic := range result.Files[0].Diagnostics {
+		want := "error returned by " +
+			wantMessages[index] +
+			" is discarded; buffered output may be incomplete"
+		if diagnostic.Message != want {
+			t.Fatalf(
+				"diagnostic[%d] message = %q, want %q",
+				index,
+				diagnostic.Message,
+				want,
+			)
+		}
+	}
+}
+
 func TestUncheckedWriterErrorOwnsOverlappingErrorDiscardDiagnostics(t *testing.T) {
 	t.Parallel()
 
