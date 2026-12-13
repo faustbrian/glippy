@@ -493,11 +493,11 @@ func (f *flow) guardKnownFailing(guard ssa.Value, current *facts) bool {
 
 // passthroughDefinition returns the state by its definition of a
 // callee's result that ret returns directly as result index, or of its
-// shape entry at path: the callee's summary instantiated with no facts,
-// without the arguments that are only this function's parameters. A
-// result nil only where such a parameter is keeps its guard and that
-// parameter instead, as a recursive passthrough of a guarded result
-// does. It reports whether the elements, for the element path, may have
+// shape entry at path: the callee's summary instantiated with the facts
+// at the call, without the arguments that are only this function's
+// parameters. A result nil only where such a parameter is keeps its guard
+// and that parameter instead, as a recursive passthrough of a guarded
+// result does. It reports whether the elements, for the element path, may have
 // been written since the call, and false where the definition does not
 // decide, as for a field written after the call.
 func (f *flow) passthroughDefinition(
@@ -529,9 +529,25 @@ func (f *flow) passthroughDefinition(
 	default:
 		return Value{}, false, false
 	}
-	empty := &facts{}
+	// The facts just before the call, not at the return: a check after
+	// the call refines its result without changing what the callee returns.
+	// No entry facts means no execution reaches the call, as for any
+	// block the facts walk skips, so nothing passes through to return.
+	// The call defines a value the return uses, so its block dominates
+	// the return's, which the summary reaches only when it is reachable.
+	entryFacts := f.entry[call.Block().Index]
+	if entryFacts == nil {
+		return Value{}, false, false
+	}
+	atCall := entryFacts.clone()
+	for _, instruction := range f.instructions(call.Block()) {
+		if instruction == call {
+			break
+		}
+		f.step(instruction, atCall)
+	}
 	for _, param := range paramIndexes(entry.Params) {
-		argument := f.argumentState(call, param, empty)
+		argument := f.argumentState(call, param, atCall)
 		if _, _, only := onlyParameterOrigins(argument); !only {
 			continue
 		}
@@ -542,7 +558,7 @@ func (f *flow) passthroughDefinition(
 		bit, _ := paramBit(param)
 		entry.Params &^= bit
 	}
-	return f.instantiate(call, entry, Origin{Kind: CalleeResult}, empty), elementsWritten, true
+	return f.instantiate(call, entry, Origin{Kind: CalleeResult}, atCall), elementsWritten, true
 }
 
 // resultElementsWritten reports whether something between a call and at

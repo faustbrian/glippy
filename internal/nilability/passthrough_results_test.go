@@ -548,6 +548,29 @@ func reportedW(i int) int {
 	}
 	return 0
 }
+func inner2(a, b *int, i int) (*int, bool) {
+	switch i {
+	case 1:
+		return nil, false
+	case 2:
+		return a, true
+	}
+	return b, true
+}
+var m map[string]*int
+func wrap(p *int, k string) (*int, bool) {
+	x := m[k]
+	if x == nil {
+		return nil, false
+	}
+	return inner2(x, p, 0)
+}
+func silentWrap(i int, k string) int {
+	if v, ok := wrap(&i, k); ok {
+		return *v
+	}
+	return 0
+}
 func reportedFieldMutual() int {
 	if s, ok := fieldMutualB(1); ok {
 		return *s.F
@@ -614,7 +637,16 @@ func reportedFieldMutual() int {
 			result.Inverted != 0 {
 		t.Errorf("refinedPassthrough result 0 = %+v, want nil-with-error on g2", result)
 	}
-	for _, name := range []string{"silentParamPassthrough", "silentRefined"} {
+	// An argument checked non-nil before the call is no nil source, so the
+	// passthrough keeps its guard and the parameter beside it.
+	if result := summaryOf(t, solved, pkg, "wrap").Results[0];
+		result.State != ResultNilWithError ||
+			result.Guards != 1 << 1 ||
+			result.Inverted != 0 ||
+			result.Params != 1 << 1 {
+		t.Errorf("wrap result 0 = %+v, want nil-with-error on g2 from p", result)
+	}
+	for _, name := range []string{"silentParamPassthrough", "silentRefined", "silentWrap"} {
 		if sinks := Analyze(pkg.Func(name), solved).Sinks(); len(sinks) != 0 {
 			t.Errorf("%s: %v, want none", name, sinkLabels(sinks))
 		}
