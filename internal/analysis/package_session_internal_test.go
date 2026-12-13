@@ -850,7 +850,8 @@ func TestPackageSessionReloadCarriesTheOverlayToImportSources(t *testing.T) {
 // project contracts and library models naming it, as a cold load does
 // (DEVELOP-7380): a contract marks strings.TrimSpace as never returning,
 // and after an edit adds the strings import the session's effect facts
-// know it.
+// know it. Such a reload loads the effect facts again as a cold run does,
+// so nothing the session knew about other packages is lost.
 func TestPackageSessionRefreshesContractsForAddedImports(t *testing.T) {
 	t.Parallel()
 
