@@ -360,6 +360,11 @@ type server struct {
 	analysisResults chan analysisCompletion
 	analysisGeneration uint64
 	analysisCancel context.CancelFunc
+	// analysisParts counts the completions the running analysis still
+	// sends: two when its go.mod documents run beside its Go documents.
+	// analysisPartErr keeps an error from a part that completed first.
+	analysisParts int
+	analysisPartErr error
 	analysisPending *analysisRequest
 	pendingWorkspaceChanges WorkspaceFileChanges
 	pendingAnalysisRequests []rpcMessage
@@ -373,7 +378,10 @@ type server struct {
 type analysisCompletion struct {
 	generation uint64
 	trigger Document
+	// documents is the snapshot the analysis started from, and analyzed
+	// the part of it this completion holds results for.
 	documents []Document
+	analyzed []Document
 	analysis Analysis
 	workspace []WorkspaceAnalysis
 	workspaceSupported bool
@@ -864,15 +872,37 @@ func (s *server) startAnalysis(request *analysisRequest) {
 	}
 	analysisCtx, cancel := context.WithCancel(s.ctx)
 	s.analysisCancel = cancel
-	go s.runAnalysis(
-		analysisCtx,
-		request.generation,
-		request.trigger,
-		request.documents,
-		request.workspaceBackend,
-		request.workspaceSupported,
-		request.debounce,
-	)
+	s.analysisPartErr = nil
+	// go.mod documents never reach a package load, but whether check
+	// reaches one can take a module listing; they run as their own part, so
+	// the Go documents' diagnostics publish without waiting for it.
+	parts := [][]Document{request.documents}
+	if request.workspaceSupported {
+		var modules, others []Document
+		for _, document := range request.documents {
+			if filepath.Base(document.Path) == "go.mod" {
+				modules = append(modules, document)
+			} else {
+				others = append(others, document)
+			}
+		}
+		if len(modules) > 0 && len(others) > 0 {
+			parts = [][]Document{others, modules}
+		}
+	}
+	s.analysisParts = len(parts)
+	for _, analyzed := range parts {
+		go s.runAnalysis(
+			analysisCtx,
+			request.generation,
+			request.trigger,
+			request.documents,
+			analyzed,
+			request.workspaceBackend,
+			request.workspaceSupported,
+			request.debounce,
+		)
+	}
 }
 
 func (s *server) cancelDocumentAnalysis() {
@@ -888,6 +918,7 @@ func (s *server) runAnalysis(
 	generation uint64,
 	trigger Document,
 	documents []Document,
+	analyzed []Document,
 	workspaceBackend WorkspaceBackend,
 	workspaceSupported bool,
 	debounce bool,
@@ -896,6 +927,7 @@ func (s *server) runAnalysis(
 		generation: generation,
 		trigger: trigger,
 		documents: documents,
+		analyzed: analyzed,
 		workspaceSupported: workspaceSupported,
 	}
 	if debounce {
@@ -915,12 +947,12 @@ func (s *server) runAnalysis(
 	if workspaceSupported {
 		completion.workspace, completion.err = workspaceBackend.AnalyzeWorkspace(
 			ctx,
-			documents,
+			analyzed,
 		)
 	} else {
 		completion.workspaceSupported = true
-		completion.workspace = make([]WorkspaceAnalysis, 0, len(documents))
-		for _, document := range documents {
+		completion.workspace = make([]WorkspaceAnalysis, 0, len(analyzed))
+		for _, document := range analyzed {
 			analysis, err := s.backend.Analyze(ctx, document)
 			if errors.Is(err, context.Canceled) ||
 				errors.Is(err, context.DeadlineExceeded) {
@@ -940,6 +972,26 @@ func (s *server) runAnalysis(
 }
 
 func (s *server) completeAnalysis(completion analysisCompletion) error {
+	s.analysisParts--
+	if s.analysisParts > 0 {
+		// The first of two parts publishes its results while they are
+		// current; the cycle ends with the other part.
+		if completion.err != nil {
+			if !errors.Is(completion.err, context.Canceled) {
+				s.analysisPartErr = completion.err
+			}
+			return nil
+		}
+		if completion.generation != s.analysisGeneration ||
+			!s.analysisSnapshotCurrent(completion.documents) {
+			return nil
+		}
+		return s.publishWorkspaceAnalysis(completion)
+	}
+	if completion.err == nil && s.analysisPartErr != nil {
+		completion.err = s.analysisPartErr
+	}
+	s.analysisPartErr = nil
 	if s.analysisCancel != nil {
 		s.analysisCancel()
 		s.analysisCancel = nil
@@ -999,6 +1051,15 @@ func (s *server) completeAnalysis(completion analysisCompletion) error {
 		}
 		return s.finishAnalysisCycle()
 	}
+	if err := s.publishWorkspaceAnalysis(completion); err != nil {
+		return err
+	}
+	return s.finishAnalysisCycle()
+}
+
+// publishWorkspaceAnalysis publishes a workspace backend's results for the
+// documents a completion analyzed.
+func (s *server) publishWorkspaceAnalysis(completion analysisCompletion) error {
 	byURI := make(map[string]WorkspaceAnalysis, len(completion.workspace))
 	for _, result := range completion.workspace {
 		if _, found := byURI[result.Document.URI]; found {
@@ -1009,7 +1070,7 @@ func (s *server) completeAnalysis(completion analysisCompletion) error {
 		}
 		byURI[result.Document.URI] = result
 	}
-	for _, open := range completion.documents {
+	for _, open := range completion.analyzed {
 		result, found := byURI[open.URI]
 		if !found ||
 			result.Document.Path != open.Path ||
@@ -1024,10 +1085,10 @@ func (s *server) completeAnalysis(completion analysisCompletion) error {
 			return err
 		}
 	}
-	if len(byURI) != len(completion.documents) {
+	if len(byURI) != len(completion.analyzed) {
 		return errors.New("LSP workspace backend returned unknown documents")
 	}
-	return s.finishAnalysisCycle()
+	return nil
 }
 
 func (s *server) rejectPendingAnalysisRequests() error {

@@ -1,6 +1,7 @@
 package lsp_test
 
 import (
+	"path/filepath"
 	"bufio"
 	"bytes"
 	"context"
@@ -2530,6 +2531,117 @@ func TestServeReanalyzesOpenGoModAfterWorkspaceFoldersChange(t *testing.T) {
 	// file is reported as changed and the typed caches stay.
 	if len(backend.changes) != 0 {
 		t.Fatalf("folder change reported file changes %#v", <-backend.changes)
+	}
+	writeLSPMessages(
+		t,
+		writer,
+		map[string]any{"jsonrpc": "2.0", "id": 2, "method": "shutdown"},
+		map[string]any{"jsonrpc": "2.0", "method": "exit"},
+	)
+	if err := writer.Close(); err != nil {
+		t.Fatal(err)
+	}
+	if err := <-serveDone; err != nil {
+		t.Fatal(err)
+	}
+}
+
+// slowModuleBackend blocks the analysis of go.mod documents until released.
+type slowModuleBackend struct {
+	testBackend
+	moduleStarted chan struct{}
+	started sync.Once
+	release chan struct{}
+}
+
+func (b *slowModuleBackend) AnalyzeWorkspace(
+	ctx context.Context,
+	documents []lsp.Document,
+) ([]lsp.WorkspaceAnalysis, error) {
+	results := make([]lsp.WorkspaceAnalysis, len(documents))
+	for index, document := range documents {
+		load := source.Load
+		if filepath.Base(document.Path) == "go.mod" {
+			b.started.Do(func() { close(b.moduleStarted) })
+			select {
+			case <-b.release:
+			case <-ctx.Done():
+				return nil, ctx.Err()
+			}
+			load = func(path string, input []byte) (*source.File, error) {
+				return source.LoadModuleFile(path, input, nil)
+			}
+		}
+		file, err := load(document.Path, document.Text)
+		if err != nil {
+			return nil, err
+		}
+		results[index] = lsp.WorkspaceAnalysis{
+			Document: document,
+			Analysis: lsp.Analysis{File: file},
+		}
+	}
+	return results, nil
+}
+
+// TestServePublishesGoDiagnosticsBeforeASlowGoModAnalysis opens a go.mod and
+// a Go document. The go.mod analysis blocks, as a cold module listing does;
+// the Go document's diagnostics still publish, and the go.mod's follow once
+// its analysis finishes.
+func TestServePublishesGoDiagnosticsBeforeASlowGoModAnalysis(t *testing.T) {
+	t.Parallel()
+
+	backend := &slowModuleBackend{
+		moduleStarted: make(chan struct{}),
+		release: make(chan struct{}),
+	}
+	reader, writer := io.Pipe()
+	defer reader.Close()
+	defer writer.Close()
+	output := newWaitBuffer()
+	serveDone := make(chan error, 1)
+	ctx, cancel := context.WithTimeout(context.Background(), 5 * time.Second)
+	defer cancel()
+	go func() {
+		serveDone <- lsp.Serve(ctx, reader, output, backend)
+	}()
+	open := func(uri, text string) map[string]any {
+		return map[string]any{
+			"jsonrpc": "2.0",
+			"method": "textDocument/didOpen",
+			"params": map[string]any{
+				"textDocument": map[string]any{
+					"uri": uri,
+					"version": 1,
+					"text": text,
+				},
+			},
+		}
+	}
+	writeLSPMessages(
+		t,
+		writer,
+		map[string]any{"jsonrpc": "2.0", "id": 1, "method": "initialize"},
+		open("file:///project/go.mod", "module example.com/project\n"),
+		open("file:///project/source.go", "package sample\n"),
+	)
+	select {
+	case <-backend.moduleStarted:
+	case <-ctx.Done():
+		t.Fatal("the go.mod analysis did not start")
+	}
+	if !output.waitContains(ctx, []byte(`"uri":"file:///project/source.go"`)) {
+		t.Fatalf("Go diagnostics waited for the go.mod analysis: %s", output.bytes())
+	}
+	if bytes.Contains(output.bytes(), []byte(`"uri":"file:///project/go.mod"`)) {
+		t.Fatalf(
+			"go.mod diagnostics published before its analysis finished: %s",
+			output.bytes(),
+		)
+	}
+	close(backend.release)
+	if !output.waitContains(ctx, []byte(`"uri":"file:///project/go.mod"`)) {
+		t.Fatalf("go.mod diagnostics did not publish: %s", output.bytes())
 	}
 	writeLSPMessages(
 		t,
