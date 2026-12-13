@@ -4,6 +4,7 @@ import (
 	"go/token"
 	"go/types"
 	"slices"
+	"strings"
 
 	"golang.org/x/tools/go/ssa"
 )
@@ -22,6 +23,7 @@ func summarize(result *analyzed) Summary {
 	written := result.flow.writtenParamPaths()
 	aliases := make(map[aliasKey][]ResultAlias)
 	returns := 0
+	besides := newBesideInference(function)
 	var valueShapes []valueShape
 	for _, block := range result.flow.order {
 		instructions := result.flow.instructions(block)
@@ -53,6 +55,7 @@ func summarize(result *analyzed) Summary {
 		}
 		for index := range summary.Results {
 			contribution := result.flow.returnContribution(ret, index, current)
+			besides.observe(ret, index, contribution)
 			summary.Results[index] = JoinResult(summary.Results[index], contribution)
 			shape := result.flow.returnShape(ret, index, current)
 			// A struct value's field set only on some successful returns,
@@ -104,6 +107,7 @@ func summarize(result *analyzed) Summary {
 		}
 	}
 	summary.FieldDemands = fieldDemandsOf(result.fieldDemands)
+	summary.Besides = besides.besides()
 	summary.ResultAliases = summarizeAliases(aliases, returns)
 	summary.CompleteEffects = result.flow.completeEffects(
 		written,
@@ -595,6 +599,120 @@ func convention(function *types.Func) (Summary, bool) {
 }
 
 // joinSummaries joins two summaries of one function entry by entry.
+// besideInference finds results not nil beside a sentinel error from a
+// function's returns (DEVELOP-7123): every return of the sentinel, as a
+// direct load of the package variable, returns a result that is not nil,
+// and every return of a result that may be nil returns nil or another
+// such sentinel as its error, so none of those can be the sentinel.
+type besideInference struct {
+	errors []int
+	// returned holds, by result and error index, the sentinels returned
+	// beside a non-nil result; spoiled those returned beside one that may
+	// be nil; unknown the pairs where a result that may be nil is returned
+	// beside an error that may be anything.
+	returned map[[2]int]map[string]bool
+	spoiled map[[2]int]map[string]bool
+	unknown map[[2]int]bool
+}
+
+func newBesideInference(function *ssa.Function) *besideInference {
+	inference := &besideInference{
+		returned: make(map[[2]int]map[string]bool),
+		spoiled: make(map[[2]int]map[string]bool),
+		unknown: make(map[[2]int]bool),
+	}
+	results := function.Signature.Results()
+	errorType := types.Universe.Lookup("error").Type()
+	for index := range results.Len() {
+		if types.Identical(results.At(index).Type(), errorType) {
+			inference.errors = append(inference.errors, index)
+		}
+	}
+	return inference
+}
+
+// observe records one return's contribution to result index.
+func (b *besideInference) observe(ret *ssa.Return, index int, contribution Result) {
+	for _, errorIndex := range b.errors {
+		if errorIndex == index {
+			continue
+		}
+		key := [2]int{index, errorIndex}
+		sentinel := sentinelOf(ret.Results[errorIndex])
+		mayNil := contribution.State != ResultNonNil
+		switch {
+		case sentinel != "" && !mayNil:
+			if b.returned[key] == nil {
+				b.returned[key] = make(map[string]bool)
+			}
+			b.returned[key][sentinel] = true
+		case sentinel != "":
+			if b.spoiled[key] == nil {
+				b.spoiled[key] = make(map[string]bool)
+			}
+			b.spoiled[key][sentinel] = true
+		case mayNil && !isNilConst(stripConversions(ret.Results[errorIndex])):
+			b.unknown[key] = true
+		}
+	}
+}
+
+// besides returns the relations the returns support, sorted.
+func (b *besideInference) besides() []Beside {
+	var found []Beside
+	for key, sentinels := range b.returned {
+		if b.unknown[key] {
+			continue
+		}
+		for sentinel := range sentinels {
+			if !b.spoiled[key][sentinel] {
+				found = append(
+					found,
+					Beside{Result: key[0], Error: key[1], Sentinel: sentinel},
+				)
+			}
+		}
+	}
+	slices.SortFunc(found, compareBesides)
+	return found
+}
+
+// sentinelOf returns the package variable a returned error loads directly,
+// as package/path.Name, or the empty string.
+func sentinelOf(value ssa.Value) string {
+	load, isLoad := stripConversions(value).(*ssa.UnOp)
+	if !isLoad || load.Op != token.MUL {
+		return ""
+	}
+	global, isGlobal := load.X.(*ssa.Global)
+	if !isGlobal || global.Pkg == nil {
+		return ""
+	}
+	return global.Pkg.Pkg.Path() + "." + global.Name()
+}
+
+// compareBesides orders relations by result, error and sentinel.
+func compareBesides(left, right Beside) int {
+	if left.Result != right.Result {
+		return left.Result - right.Result
+	}
+	if left.Error != right.Error {
+		return left.Error - right.Error
+	}
+	return strings.Compare(left.Sentinel, right.Sentinel)
+}
+
+// intersectBesides keeps the relations both lists hold.
+func intersectBesides(left, right []Beside) []Beside {
+	var shared []Beside
+	for _, beside := range left {
+		if slices.Contains(right, beside) {
+			shared = append(shared, beside)
+		}
+	}
+	return shared
+}
+
 func joinSummaries(left, right Summary) Summary {
 	joined := Summary{
 		Results: make([]Result, len(left.Results)),
@@ -632,6 +750,13 @@ func joinSummaries(left, right Summary) Summary {
 		)
 	} else {
 		joined.ResultAliases = right.ResultAliases
+	}
+	// A sentinel relation, like a condition, holds only where every
+	// analysis agrees.
+	if left.analyzed {
+		joined.Besides = intersectBesides(left.Besides, right.Besides)
+	} else {
+		joined.Besides = right.Besides
 	}
 	joined.analyzed = left.analyzed || right.analyzed
 	if left.analyzed {

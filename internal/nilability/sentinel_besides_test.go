@@ -1,6 +1,7 @@
 package nilability
 
 import (
+	"slices"
 	"strings"
 	"testing"
 )
@@ -100,5 +101,94 @@ func reportedUnchecked() int {
 	}
 	if checked != 5 {
 		t.Errorf("checked %d probes, want 5", checked)
+	}
+}
+
+// TestInferredSentinelBesides checks the inferred case (DEVELOP-7123): a
+// function every one of whose returns of a sentinel, loaded directly,
+// returns a result that is not nil, and whose returns of a result that may
+// be nil return nil or another such sentinel, is not nil beside it, and a
+// caller that continues past that sentinel reads the result without a
+// finding. The relation survives a fact's round trip.
+func TestInferredSentinelBesides(t *testing.T) {
+	body := `
+type rejected struct{}
+func (rejected) Error() string { return "" }
+var ErrRejected error = rejected{}
+var ErrCorrupt error = rejected{}
+var ready bool
+func unknownErr() error
+
+func mutate(current *T) (*T, error) {
+	if current == nil {
+		return nil, ErrCorrupt
+	}
+	if ready {
+		return current, ErrRejected
+	}
+	return current, nil
+}
+
+func spoiled(current *T) (*T, error) {
+	if current == nil {
+		return nil, ErrRejected
+	}
+	return current, ErrRejected
+}
+
+func unknown(current *T) (*T, error) {
+	if current == nil {
+		return nil, unknownErr()
+	}
+	return current, ErrRejected
+}
+
+func silentCaller(current *T) int {
+	next, err := mutate(current)
+	if err != nil && !errors.Is(err, ErrRejected) {
+		return 0
+	}
+	return next.f
+}
+`
+	pkg := buildTestPackage(
+		t,
+		strings.Replace(testPrelude, "package p\n", "package p\n\nimport \"errors\"\n", 1) +
+			body,
+	)
+	solved := NewPackage(pkg, Config{})
+	want := []Beside{{Result: 0, Error: 1, Sentinel: "example.com/p.ErrRejected"}}
+	if got := summaryOf(t, solved, pkg, "mutate").Besides; !slices.Equal(got, want) {
+		t.Errorf("mutate besides = %v, want %v", got, want)
+	}
+	for _, name := range []string{"spoiled", "unknown"} {
+		if got := summaryOf(t, solved, pkg, name).Besides; len(got) != 0 {
+			t.Errorf("%s besides = %v, want none", name, got)
+		}
+	}
+	if sinks := Analyze(pkg.Func("silentCaller"), solved).Sinks(); len(sinks) != 0 {
+		t.Errorf("silentCaller: %v", sinkLabels(sinks))
+	}
+	fact, err := NewFact(summaryOf(t, solved, pkg, "mutate"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	encoded, err := fact.MarshalBinary()
+	if err != nil {
+		t.Fatal(err)
+	}
+	var decoded FunctionNilability
+	if err := decoded.UnmarshalBinary(encoded); err != nil {
+		t.Fatal(err)
+	}
+	if got := decoded.Summary().Besides; !slices.Equal(got, want) {
+		t.Errorf("decoded besides = %v, want %v", got, want)
+	}
+	invalid := fact
+	invalid.Besides = []BesideSummary{
+		{Result: 1, Error: 1, Sentinel: "example.com/p.ErrRejected"},
+	}
+	if _, err := invalid.MarshalBinary(); err == nil {
+		t.Error("a relation naming one index twice was accepted")
 	}
 }

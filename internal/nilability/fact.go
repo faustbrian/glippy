@@ -11,9 +11,14 @@ import (
 // FactSchema is the version of the fact encoding. Changing the encoding or
 // the meaning of any field changes it. Schema 19 adds complete effects,
 // schema 20 lets shapes and field demands name paths from struct values
-// as well as pointers to structs, schema 21 adds result aliases, and
-// schema 22 adds inferred conditions on bool parameters.
-const FactSchema = 22
+// as well as pointers to structs, schema 21 adds result aliases, schema 22
+// adds inferred conditions on bool parameters, and schema 24 adds results
+// not nil beside a sentinel error.
+const FactSchema = 24
+
+// maxFactBesides bounds a fact's sentinel relations, as the contract form
+// bounds its list.
+const maxFactBesides = 64
 
 // ResultSummary is the fact form of one Result.
 type ResultSummary struct {
@@ -114,6 +119,16 @@ type FunctionNilability struct {
 	// an argument or a field chain of it, sorted by result and result
 	// path, no result path a prefix of another of the same result.
 	ResultAliases []ResultAliasSummary
+	// Besides are the results not nil beside a sentinel error, sorted by
+	// result, error and sentinel.
+	Besides []BesideSummary
+}
+
+// BesideSummary is the fact form of one Beside.
+type BesideSummary struct {
+	Result uint8
+	Error uint8
+	Sentinel string
 }
 
 // ResultAliasSummary is the fact form of one ResultAlias.
@@ -179,6 +194,24 @@ func NewFact(summary Summary) (FunctionNilability, error) {
 	}
 	for index, param := range summary.Params {
 		fact.Params[index] = paramFact(param)
+	}
+	for _, beside := range summary.Besides {
+		if beside.Result > 0xff ||
+			beside.Error > 0xff ||
+			len(fact.Besides) == maxFactBesides {
+			return FunctionNilability{}, fmt.Errorf(
+				"nilability sentinel relation of result %d cannot be a fact",
+				beside.Result,
+			)
+		}
+		fact.Besides = append(
+			fact.Besides,
+			BesideSummary{
+				Result: uint8(beside.Result),
+				Error: uint8(beside.Error),
+				Sentinel: beside.Sentinel,
+			},
+		)
 	}
 	for _, alias := range summary.ResultAliases {
 		if alias.Param < -1 || alias.Param > maxFactParam || alias.Result > 0xff {
@@ -337,6 +370,16 @@ func (f FunctionNilability) Summary() Summary {
 	}
 	for _, alias := range f.ResultAliases {
 		summary.ResultAliases = append(summary.ResultAliases, alias.alias())
+	}
+	for _, beside := range f.Besides {
+		summary.Besides = append(
+			summary.Besides,
+			Beside{
+				Result: int(beside.Result),
+				Error: int(beside.Error),
+				Sentinel: beside.Sentinel,
+			},
+		)
 	}
 	for _, effect := range f.FieldEffects {
 		summary.FieldEffects = append(
@@ -610,6 +653,37 @@ func (f FunctionNilability) validateRest() error {
 	if len(f.FieldEffects) > maxFieldEffects {
 		return fmt.Errorf("nilability fact has %d field effects", len(f.FieldEffects))
 	}
+	if len(f.Besides) > maxFactBesides {
+		return fmt.Errorf("nilability fact has %d sentinel relations", len(f.Besides))
+	}
+	for index, beside := range f.Besides {
+		if int(beside.Result) >= len(f.Results) ||
+			int(beside.Error) >= len(f.Results) ||
+			beside.Result == beside.Error ||
+			beside.Sentinel == "" {
+			return fmt.Errorf("nilability sentinel relation %d is invalid", index)
+		}
+		if index > 0 {
+			previous := f.Besides[index - 1]
+			if compareBesides(
+				Beside{
+					Result: int(previous.Result),
+					Error: int(previous.Error),
+					Sentinel: previous.Sentinel,
+				},
+				Beside{
+					Result: int(beside.Result),
+					Error: int(beside.Error),
+					Sentinel: beside.Sentinel,
+				},
+			) >=
+				0 {
+				return fmt.Errorf(
+					"nilability sentinel relations are not sorted and unique",
+				)
+			}
+		}
+	}
 	if len(f.Params) < 63 && f.CompleteEffects >> (len(f.Params) + 1) != 0 {
 		return errors.New("nilability complete effects name a parameter the function lacks")
 	}
@@ -745,6 +819,12 @@ func (f *FunctionNilability) MarshalBinary() ([]byte, error) {
 		encoded = append(encoded, byte(alias.Param))
 		encoded = appendPath(encoded, alias.Path)
 	}
+	encoded = binary.AppendUvarint(encoded, uint64(len(f.Besides)))
+	for _, beside := range f.Besides {
+		encoded = append(encoded, beside.Result, beside.Error)
+		encoded = binary.AppendUvarint(encoded, uint64(len(beside.Sentinel)))
+		encoded = append(encoded, beside.Sentinel...)
+	}
 	return encoded, nil
 }
 
@@ -868,6 +948,16 @@ func (f *FunctionNilability) UnmarshalBinary(data []byte) error {
 			return err
 		}
 		decoded.ResultAliases = append(decoded.ResultAliases, entry)
+	}
+	besides := reader.count()
+	for range besides {
+		entry := BesideSummary{Result: reader.byte(), Error: reader.byte()}
+		length := reader.count()
+		if reader.err == nil {
+			entry.Sentinel = string(reader.data[reader.offset:reader.offset + length])
+			reader.offset += length
+		}
+		decoded.Besides = append(decoded.Besides, entry)
 	}
 	if reader.err != nil {
 		return reader.err
