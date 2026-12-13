@@ -1030,6 +1030,18 @@ func TestRegistryValidatesTargetMatrixMerge(t *testing.T) {
 			},
 			want: `matrix-rule: duplicate target matrix package message key "unmatched-root"`,
 		},
+		{
+			merge: rules.TargetMatrixMerge{UnionMessageKeys: []string{"nilderef"}},
+			want: "matrix-rule: target matrix union message keys require a union-safe reason",
+		},
+		{
+			merge: rules.TargetMatrixMerge{Intersect: true, UnionSafe: "reason"},
+			want: "matrix-rule: a union-safe target matrix merge cannot intersect",
+		},
+		{
+			merge: rules.TargetMatrixMerge{UnionSafe: "reason"},
+			want: "matrix-rule: only a control-flow or SSA rule can be union-safe",
+		},
 	}
 	for _, test := range cases {
 		metadata := validMetadata("matrix-rule")
@@ -1037,6 +1049,48 @@ func TestRegistryValidatesTargetMatrixMerge(t *testing.T) {
 		_, err := rules.NewRegistry(metadataRule{metadata: metadata})
 		if err == nil || !strings.Contains(err.Error(), test.want) {
 			t.Errorf("NewRegistry(%+v) error = %v, want %q", test.merge, err, test.want)
+		}
+	}
+	facts := validMetadata("matrix-rule")
+	facts.RequiresEffectFacts = true
+	_, err := rules.NewRegistry(metadataRule{metadata: facts})
+	if want := "effect facts require control-flow or SSA analysis";
+		err == nil || !strings.Contains(err.Error(), want) {
+		t.Errorf("NewRegistry(types-tier fact reader) error = %v, want %q", err, want)
+	}
+}
+
+func TestEffectiveTargetMatrixIntersectsFactReadersByDefault(t *testing.T) {
+	t.Parallel()
+
+	types := rules.Metadata{Requirement: rules.RequireTypes}
+	controlFlow := rules.Metadata{Requirement: rules.RequireControlFlow}
+	unionSafe := rules.Metadata{
+		Requirement: rules.RequireSSA,
+		TargetMatrix: rules.TargetMatrixMerge{UnionSafe: "reason"},
+	}
+	perKey := rules.Metadata{
+		Requirement: rules.RequireSSA,
+		TargetMatrix: rules.TargetMatrixMerge{
+			UnionSafe: "reason",
+			UnionMessageKeys: []string{"nilderef"},
+		},
+	}
+	for name, test := range
+		map[string]struct {
+			metadata rules.Metadata
+			key string
+			union bool
+		}{
+			"types rule": {types, "", true},
+			"control-flow rule": {controlFlow, "", false},
+			"union-safe rule": {unionSafe, "", true},
+			"union-safe key": {perKey, "nilderef", true},
+			"other key": {perKey, "cond", false},
+		} {
+		if got := test.metadata.EffectiveTargetMatrix().UnionMerged(test.key);
+			got != test.union {
+			t.Errorf("%s union = %t, want %t", name, got, test.union)
 		}
 	}
 }

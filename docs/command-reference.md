@@ -69,6 +69,18 @@ target-specific output. Syntax-only lint and the LSP continue using their
 single file or base-analysis policy. Fix and fix-preview modes reject a target
 matrix.
 
+A matrix target's run reads every build-variant and cgo function's
+effect facts, such as whether a `foo_windows.go` helper never returns,
+because its findings are labeled with the target. A run without a
+matrix, and the LSP, still ignore those facts, since a build they did not
+load may behave differently. Findings of control-flow and SSA rules are
+kept only when every target that compiles the file reports them, unless
+the rule's `glippy explain` output says its target matrix merges by
+union. When upgrading, a finding that the base analysis reports because
+a build-variant helper was ignored can disappear under a matrix, which
+then reports its suppression or baseline entry as unused while the LSP
+still needs it.
+
 ### Workspace Members
 
 The project root of an input is the nearest directory above it that holds

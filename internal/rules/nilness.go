@@ -29,6 +29,10 @@ func (nilnessRule) Metadata() Metadata {
 		Requirement: RequireSSA,
 		RequiresEffectFacts: true,
 		Categories: []Category{CategoryCorrectness, CategorySafety},
+		TargetMatrix: TargetMatrixMerge{
+			UnionSafe: "a nil dereference asks for a nil check, which stays correct on a target where the value is never nil",
+			UnionMessageKeys: []string{"nilderef"},
+		},
 		KnownLimitations: []string{
 			"Control-flow joins may lose nilness facts, so the rule intentionally misses some defects rather than guessing.",
 			"The shared SSA program propagates no-return behavior and explicit nil/error return relationships through selected local-source modules. Third-party helpers outside those modules remain conservative unless they match an exact standard-library terminal API.",

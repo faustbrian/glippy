@@ -134,19 +134,23 @@ func (x *packageRootIndex) key(
 	options PackageLoadOptions,
 	ruleIdentity cache.Digest,
 ) error {
-	request, err := digestPackageCacheJSON(
-		[]any{
-			options.Tests,
-			loadsEveryTestVariant(options),
-			options.LoadDependencySyntax,
-			options.LoadEffectFacts,
-			options.LoadPurityFacts,
-			options.MaxPackages,
-			options.MaxSourceFiles,
-			options.MaxSourceBytes,
-			cache.DigestOf(options.Contracts.CanonicalBytes()),
-		},
-	)
+	fields := []any{
+		options.Tests,
+		loadsEveryTestVariant(options),
+		options.LoadDependencySyntax,
+		options.LoadEffectFacts,
+		options.LoadPurityFacts,
+		options.MaxPackages,
+		options.MaxSourceFiles,
+		options.MaxSourceBytes,
+		cache.DigestOf(options.Contracts.CanonicalBytes()),
+	}
+	// A configured target keeps build-variant facts that other runs
+	// withhold; other runs' keys stay as they were.
+	if options.ConfiguredTarget {
+		fields = append(fields, "configured-target")
+	}
+	request, err := digestPackageCacheJSON(fields)
 	if err != nil {
 		return err
 	}

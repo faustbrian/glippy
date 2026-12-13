@@ -171,7 +171,10 @@ type Example struct {
 }
 
 // TargetMatrixMerge says how an analysis target matrix combines one rule's
-// findings from its targets. The zero value reports the union.
+// findings from its targets. The zero value reports the union, except for
+// control-flow and SSA rules, which see effect facts that hold on their
+// target alone and so intersect unless UnionSafe says why they need not
+// (see Metadata.EffectiveTargetMatrix).
 type TargetMatrixMerge struct {
 	// Intersect keeps a finding only when every target that compiled its file
 	// reported it. Dead-code and reachability rules need this, because code
@@ -182,6 +185,36 @@ type TargetMatrixMerge struct {
 	// finding is kept only when every target that compiled its package
 	// reported it. It requires Intersect.
 	PackageMessageKeys []string
+	// UnionSafe gives the reason a control-flow or SSA rule's findings, or
+	// those under UnionMessageKeys, stay correct advice on every target
+	// when one target's facts alone produce them, so they merge by union.
+	UnionSafe string
+	// UnionMessageKeys limit UnionSafe to findings under these keys; the
+	// rule's other findings intersect. It requires UnionSafe.
+	UnionMessageKeys []string
+}
+
+// EffectiveTargetMatrix returns how a target matrix merges the rule's
+// findings. A control-flow or SSA rule reads facts that hold on its target
+// alone, such as a build-variant helper that never returns, so its
+// findings intersect unless TargetMatrix.UnionSafe says otherwise: a rule
+// left unclassified loses a finding rather than advising a change another
+// target needs.
+func (m Metadata) EffectiveTargetMatrix() TargetMatrixMerge {
+	merge := m.TargetMatrix
+	if m.Requirement >= RequireControlFlow &&
+		(merge.UnionSafe == "" || len(merge.UnionMessageKeys) != 0) {
+		merge.Intersect = true
+	}
+	return merge
+}
+
+// UnionMerged reports whether a finding under messageKey merges by union.
+func (m TargetMatrixMerge) UnionMerged(messageKey string) bool {
+	if len(m.UnionMessageKeys) != 0 {
+		return slices.Contains(m.UnionMessageKeys, messageKey)
+	}
+	return !m.Intersect
 }
 
 // Metadata is the canonical rule documentation and scheduling contract.
@@ -1263,6 +1296,12 @@ func (n *NilabilityPackages) Package(pkg *ssa.Package) *nilability.Package {
 		});
 			known {
 			config.DependencyGlobal = globals.DependencyGlobalState
+		}
+		if writers, known := n.effects.(interface {
+			WrittenElsewhere(*types.Var) bool
+		});
+			known {
+			config.WrittenElsewhere = writers.WrittenElsewhere
 		}
 		if fields, known := n.effects.(interface {
 			NilabilityField(*types.Var) (nilability.State, bool)

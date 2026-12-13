@@ -3388,7 +3388,7 @@ reaching state proves the channel closed.
 - Effect facts: not required
 - Generated files: excluded
 - Type-error packages: excluded
-- Target matrix: union
+- Target matrix: intersection
 - Categories: `correctness`, `safety`
 
 ### Fixes
@@ -3456,7 +3456,7 @@ ON CONFLICT, or serialize the check and the insert.
 - Effect facts: not required
 - Generated files: excluded
 - Type-error packages: excluded
-- Target matrix: union
+- Target matrix: intersection
 - Categories: `correctness`
 
 ### Fixes
@@ -4294,7 +4294,7 @@ modules.
 - Effect facts: required
 - Generated files: excluded
 - Type-error packages: excluded
-- Target matrix: union
+- Target matrix: intersection
 - Categories: `correctness`, `safety`
 
 ### Fixes
@@ -5265,7 +5265,7 @@ caused by confusing os.TempDir with os.MkdirTemp or by forgetting to append a pr
 - Effect facts: not required
 - Generated files: excluded
 - Type-error packages: excluded
-- Target matrix: union
+- Target matrix: intersection
 - Categories: `safety`, `suspicious`
 
 ### Fixes
@@ -5560,7 +5560,7 @@ correct and report too, which is why the rule is opt-in.
 - Effect facts: required
 - Generated files: excluded
 - Type-error packages: excluded
-- Target matrix: union
+- Target matrix: intersection
 - Categories: `performance`
 
 ### Fixes
@@ -5639,7 +5639,7 @@ keep it, or a literal passed to sync.Once.Do, OnceFunc, OnceValue or OnceValues,
 - Effect facts: required
 - Generated files: excluded
 - Type-error packages: excluded
-- Target matrix: union
+- Target matrix: intersection
 - Categories: `performance`, `suspicious`
 
 ### Fixes
@@ -6307,7 +6307,7 @@ graph cannot reach a return, built-in panic, or runtime.Goexit after that defer.
 - Effect facts: required
 - Generated files: excluded
 - Type-error packages: excluded
-- Target matrix: union
+- Target matrix: intersection
 - Categories: `correctness`, `suspicious`
 
 ### Fixes
@@ -6899,7 +6899,7 @@ SA4017.
 - Effect facts: required
 - Generated files: excluded
 - Type-error packages: excluded
-- Target matrix: union
+- Target matrix: intersection
 - Categories: `correctness`, `suspicious`
 
 ### Fixes
@@ -10300,7 +10300,7 @@ type that may hold nil, does not.
 - Effect facts: required
 - Generated files: excluded
 - Type-error packages: excluded
-- Target matrix: union
+- Target matrix: intersection
 - Categories: `correctness`
 
 ### Fixes
@@ -10448,7 +10448,7 @@ its new owner and is not followed.
 - Effect facts: required
 - Generated files: excluded
 - Type-error packages: excluded
-- Target matrix: union
+- Target matrix: intersection
 - Categories: `correctness`
 
 ### Fixes
@@ -10525,7 +10525,7 @@ defer.
 - Effect facts: not required
 - Generated files: excluded
 - Type-error packages: excluded
-- Target matrix: union
+- Target matrix: intersection
 - Categories: `suspicious`, `correctness`
 
 ### Fixes
@@ -10813,7 +10813,7 @@ an empty value in error handling and fallback paths.
 - Effect facts: not required
 - Generated files: excluded
 - Type-error packages: excluded
-- Target matrix: union
+- Target matrix: intersection
 - Categories: `correctness`, `safety`
 
 ### Fixes
@@ -10930,7 +10930,7 @@ its finalizer parameter instead of capturing the outer variable.
 - Effect facts: not required
 - Generated files: excluded
 - Type-error packages: excluded
-- Target matrix: union
+- Target matrix: intersection
 - Categories: `correctness`, `safety`
 
 ### Fixes
@@ -11845,7 +11845,7 @@ statement that starts such a call directly, and goroutines started with sync.Wai
 - Effect facts: not required
 - Generated files: excluded
 - Type-error packages: excluded
-- Target matrix: union
+- Target matrix: intersection
 - Categories: `correctness`, `suspicious`
 
 ### Fixes
@@ -12755,7 +12755,7 @@ body has not been read, drained or passed to another function.
 - Effect facts: not required
 - Generated files: excluded
 - Type-error packages: excluded
-- Target matrix: union
+- Target matrix: intersection
 - Categories: `performance`
 
 ### Fixes
@@ -12832,7 +12832,7 @@ when every reaching state is closed.
 - Effect facts: required
 - Generated files: excluded
 - Type-error packages: excluded
-- Target matrix: union
+- Target matrix: intersection
 - Categories: `correctness`, `safety`, `suspicious`
 
 ### Fixes
@@ -12906,7 +12906,7 @@ reads StatusCode or Status and never lets the response escape, before or after t
 - Effect facts: not required
 - Generated files: excluded
 - Type-error packages: excluded
-- Target matrix: union
+- Target matrix: intersection
 - Categories: `suspicious`, `correctness`
 
 ### Fixes
@@ -13981,7 +13981,7 @@ nil.
 - Effect facts: required
 - Generated files: excluded
 - Type-error packages: excluded
-- Target matrix: union
+- Target matrix: intersection
 - Categories: `correctness`
 
 ### Fixes
@@ -14581,7 +14581,7 @@ use.
 - Effect facts: not required
 - Generated files: excluded
 - Type-error packages: excluded
-- Target matrix: union
+- Target matrix: intersection
 - Categories: `correctness`, `suspicious`
 
 ### Fixes
@@ -15153,7 +15153,7 @@ SA5007.
 - Effect facts: not required
 - Generated files: excluded
 - Type-error packages: excluded
-- Target matrix: union
+- Target matrix: intersection
 - Categories: `correctness`
 
 ### Fixes
@@ -17619,7 +17619,7 @@ standard-library set and configured blocking-function contracts.
 - Effect facts: required
 - Generated files: excluded
 - Type-error packages: excluded
-- Target matrix: union
+- Target matrix: intersection
 - Categories: `safety`, `suspicious`, `performance`
 
 ### Fixes
@@ -17681,7 +17681,7 @@ locally held without an observed escape.
 - Effect facts: not required
 - Generated files: excluded
 - Type-error packages: excluded
-- Target matrix: union
+- Target matrix: intersection
 - Categories: `correctness`, `safety`, `suspicious`
 
 ### Fixes
@@ -17976,7 +17976,7 @@ a copied loop header that was not updated. Staticcheck reports the same mistake 
 - Effect facts: not required
 - Generated files: excluded
 - Type-error packages: excluded
-- Target matrix: union
+- Target matrix: intersection
 - Categories: `correctness`, `suspicious`
 
 ### Fixes
@@ -18912,7 +18912,7 @@ the string itself, so the conversion is not reported. This is Staticcheck's SA60
 - Effect facts: not required
 - Generated files: excluded
 - Type-error packages: excluded
-- Target matrix: union
+- Target matrix: intersection
 - Categories: `performance`
 
 ### Fixes
@@ -20754,7 +20754,7 @@ result is discarded by a call statement, go or defer statement, or blank assignm
 - Effect facts: required
 - Generated files: excluded
 - Type-error packages: excluded
-- Target matrix: union
+- Target matrix: intersection
 - Categories: `correctness`, `safety`
 
 ### Fixes
@@ -20977,7 +20977,7 @@ testing whether a value is NaN. Staticcheck reports the same defect as SA4012.
 - Effect facts: not required
 - Generated files: excluded
 - Type-error packages: excluded
-- Target matrix: union
+- Target matrix: intersection
 - Categories: `correctness`
 
 ### Fixes
@@ -21036,7 +21036,7 @@ targets. This is the gosec G115 check.
 - Effect facts: not required
 - Generated files: excluded
 - Type-error packages: excluded
-- Target matrix: union
+- Target matrix: intersection
 - Categories: `correctness`, `suspicious`
 
 ### Fixes
@@ -21434,7 +21434,7 @@ path where that transaction may still be open.
 - Effect facts: required
 - Generated files: excluded
 - Type-error packages: excluded
-- Target matrix: union
+- Target matrix: intersection
 - Categories: `performance`, `correctness`
 
 ### Fixes
@@ -21746,7 +21746,7 @@ control flow, an exact helper result state, or an exact selected-helper sibling 
 - Effect facts: required
 - Generated files: excluded
 - Type-error packages: excluded
-- Target matrix: union
+- Target matrix: intersection
 - Categories: `correctness`
 
 ### Fixes
@@ -21822,7 +21822,7 @@ summaries cannot infer. A dereference of a value proven nil is left to the nilne
 - Effect facts: required
 - Generated files: excluded
 - Type-error packages: excluded
-- Target matrix: union
+- Target matrix: intersection
 - Categories: `correctness`, `safety`
 
 ### Fixes
@@ -21997,7 +21997,7 @@ as SA5000.
 - Effect facts: not required
 - Generated files: excluded
 - Type-error packages: excluded
-- Target matrix: union
+- Target matrix: intersection
 - Categories: `correctness`
 
 ### Fixes
@@ -22119,7 +22119,7 @@ conservative nil/error return relationships from selected local-source modules.
 - Effect facts: required
 - Generated files: excluded
 - Type-error packages: excluded
-- Target matrix: union
+- Target matrix: intersection (union: nilderef)
 - Categories: `correctness`, `safety`
 
 ### Fixes
@@ -23251,7 +23251,7 @@ before the encoder reads them and silently corrupt the result.
 - Effect facts: not required
 - Generated files: excluded
 - Type-error packages: excluded
-- Target matrix: union
+- Target matrix: intersection
 - Categories: `correctness`, `safety`
 
 ### Fixes
@@ -23363,7 +23363,7 @@ extraction, then reports only result components assignable to Go's built-in erro
 - Effect facts: not required
 - Generated files: excluded
 - Type-error packages: excluded
-- Target matrix: union
+- Target matrix: intersection
 - Categories: `correctness`, `suspicious`
 
 ### Fixes
@@ -23426,7 +23426,7 @@ counterpart of Staticcheck's SA4009.
 - Effect facts: not required
 - Generated files: excluded
 - Type-error packages: excluded
-- Target matrix: union
+- Target matrix: intersection
 - Categories: `correctness`, `suspicious`
 
 ### Fixes
@@ -24662,7 +24662,7 @@ earlier in the function, and the value was not built from a literal there.
 - Effect facts: not required
 - Generated files: excluded
 - Type-error packages: excluded
-- Target matrix: union
+- Target matrix: intersection
 - Categories: `correctness`
 
 ### Fixes
@@ -24728,7 +24728,7 @@ returning path reaches neither Close nor an ownership hand-off. A deferred Close
 - Effect facts: required
 - Generated files: excluded
 - Type-error packages: excluded
-- Target matrix: union
+- Target matrix: intersection
 - Categories: `correctness`, `safety`
 
 ### Fixes
@@ -24799,7 +24799,7 @@ the results has its error used, since a checked Close returns the remaining stat
 - Effect facts: not required
 - Generated files: excluded
 - Type-error packages: excluded
-- Target matrix: union
+- Target matrix: intersection
 - Categories: `correctness`
 
 ### Fixes
@@ -24873,7 +24873,7 @@ caller.
 - Effect facts: required
 - Generated files: excluded
 - Type-error packages: excluded
-- Target matrix: union
+- Target matrix: intersection
 - Categories: `correctness`, `safety`
 
 ### Fixes
@@ -25018,7 +25018,7 @@ pgx.ForEachRow or another helper outside the selected modules transfers ownershi
 - Effect facts: required
 - Generated files: excluded
 - Type-error packages: excluded
-- Target matrix: union
+- Target matrix: intersection
 - Categories: `correctness`, `safety`
 
 ### Fixes
@@ -28203,7 +28203,7 @@ cleanup.
 - Effect facts: required
 - Generated files: excluded
 - Type-error packages: excluded
-- Target matrix: union
+- Target matrix: intersection
 - Categories: `correctness`, `safety`, `suspicious`
 
 ### Fixes
@@ -28320,7 +28320,7 @@ reports only when every reaching state is closed.
 - Effect facts: required
 - Generated files: excluded
 - Type-error packages: excluded
-- Target matrix: union
+- Target matrix: intersection
 - Categories: `correctness`, `safety`, `suspicious`
 
 ### Fixes
@@ -30610,7 +30610,7 @@ followed too.
 - Effect facts: required
 - Generated files: excluded
 - Type-error packages: excluded
-- Target matrix: union
+- Target matrix: intersection
 - Categories: `correctness`, `maintainability`
 
 ### Fixes
@@ -31214,7 +31214,7 @@ does a helper that the effect summaries prove completes it.
 - Effect facts: required
 - Generated files: excluded
 - Type-error packages: excluded
-- Target matrix: union
+- Target matrix: intersection
 - Categories: `correctness`, `safety`
 
 ### Fixes
@@ -31351,7 +31351,7 @@ effects and returned-alias contracts. A deferred Rollback covers every path.
 - Effect facts: required
 - Generated files: excluded
 - Type-error packages: excluded
-- Target matrix: union
+- Target matrix: intersection
 - Categories: `correctness`, `safety`
 
 ### Fixes
@@ -31462,7 +31462,7 @@ transaction-completion effects, and reports only when every reaching state is co
 - Effect facts: required
 - Generated files: excluded
 - Type-error packages: excluded
-- Target matrix: union
+- Target matrix: intersection
 - Categories: `correctness`, `safety`
 
 ### Fixes
@@ -31739,7 +31739,7 @@ before the append the slice, is assigned.
 - Effect facts: not required
 - Generated files: excluded
 - Type-error packages: excluded
-- Target matrix: union
+- Target matrix: intersection
 - Categories: `correctness`, `suspicious`
 
 ### Fixes
@@ -31920,7 +31920,7 @@ end it early.
 - Effect facts: required
 - Generated files: excluded
 - Type-error packages: excluded
-- Target matrix: union
+- Target matrix: intersection
 - Categories: `correctness`, `suspicious`
 
 ### Fixes
@@ -32936,7 +32936,7 @@ variables are tracked.
 - Effect facts: not required
 - Generated files: excluded
 - Type-error packages: excluded
-- Target matrix: union
+- Target matrix: intersection
 - Categories: `correctness`
 
 ### Fixes
@@ -33218,7 +33218,7 @@ SSA proves are the same value.
 - Effect facts: not required
 - Generated files: excluded
 - Type-error packages: excluded
-- Target matrix: union
+- Target matrix: intersection
 - Categories: `suspicious`
 
 ### Fixes
@@ -34543,7 +34543,7 @@ delivers a stale value after Reset, so call Reset and ignore its result.
 - Effect facts: not required
 - Generated files: excluded
 - Type-error packages: excluded
-- Target matrix: union
+- Target matrix: intersection
 - Categories: `correctness`, `suspicious`
 
 ### Fixes
@@ -35172,7 +35172,7 @@ definitely nil and whose concrete type is converted to an error interface result
 - Effect facts: not required
 - Generated files: excluded
 - Type-error packages: excluded
-- Target matrix: union
+- Target matrix: intersection
 - Categories: `correctness`
 
 ### Fixes
@@ -35249,7 +35249,7 @@ results of named types are the new states.
 - Effect facts: required
 - Generated files: excluded
 - Type-error packages: excluded
-- Target matrix: union
+- Target matrix: intersection
 - Categories: `correctness`, `safety`
 
 ### Fixes
@@ -35692,7 +35692,7 @@ normally returning path can leave the Flush error unobserved.
 - Effect facts: required
 - Generated files: excluded
 - Type-error packages: excluded
-- Target matrix: union
+- Target matrix: intersection
 - Categories: `correctness`, `safety`
 
 ### Fixes
@@ -35992,7 +35992,7 @@ the matching Rows.Err result.
 - Effect facts: required
 - Generated files: excluded
 - Type-error packages: excluded
-- Target matrix: union
+- Target matrix: intersection
 - Categories: `correctness`, `suspicious`
 
 ### Fixes
@@ -36072,7 +36072,7 @@ result.
 - Effect facts: required
 - Generated files: excluded
 - Type-error packages: excluded
-- Target matrix: union
+- Target matrix: intersection
 - Categories: `correctness`, `suspicious`
 
 ### Fixes
@@ -36269,7 +36269,7 @@ rather than successful error discards.
 - Effect facts: required
 - Generated files: excluded
 - Type-error packages: excluded
-- Target matrix: union
+- Target matrix: intersection
 - Categories: `correctness`, `safety`
 
 ### Fixes
@@ -36827,7 +36827,7 @@ return state.
 - Effect facts: not required
 - Generated files: excluded
 - Type-error packages: excluded
-- Target matrix: union
+- Target matrix: intersection
 - Categories: `correctness`, `safety`
 
 ### Fixes
@@ -38659,7 +38659,7 @@ set.
 - Effect facts: not required
 - Generated files: excluded
 - Type-error packages: excluded
-- Target matrix: union
+- Target matrix: intersection
 - Categories: `maintainability`
 
 ### Fixes
@@ -38801,7 +38801,7 @@ reuse, stops tracking.
 - Effect facts: required
 - Generated files: excluded
 - Type-error packages: excluded
-- Target matrix: union
+- Target matrix: intersection
 - Categories: `correctness`, `safety`
 
 ### Fixes
@@ -39144,7 +39144,7 @@ counter state underflows.
 - Effect facts: not required
 - Generated files: excluded
 - Type-error packages: excluded
-- Target matrix: union
+- Target matrix: intersection
 - Categories: `correctness`, `safety`
 
 ### Fixes
@@ -40155,7 +40155,7 @@ write into its spare capacity, breaks that contract. Staticcheck reports the sam
 - Effect facts: not required
 - Generated files: excluded
 - Type-error packages: excluded
-- Target matrix: union
+- Target matrix: intersection
 - Categories: `correctness`, `suspicious`
 
 ### Fixes
@@ -40216,7 +40216,7 @@ path neither finalizes nor transfers it.
 - Effect facts: required
 - Generated files: excluded
 - Type-error packages: excluded
-- Target matrix: union
+- Target matrix: intersection
 - Categories: `correctness`, `safety`
 
 ### Fixes

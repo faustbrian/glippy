@@ -30,7 +30,7 @@ func (f *nativeEffectFacts) addExecCommandResults(packages_ []*packages.Package)
 			continue
 		}
 		for _, file := range pkg.Syntax {
-			invariant := sourceIsBuildInvariant(pkg, file)
+			invariant := f.buildInvariant(pkg, file)
 			for _, declaration := range file.Decls {
 				function, _ := declaration.(*ast.FuncDecl)
 				if function == nil {

@@ -350,6 +350,7 @@ func preparePackageRunCache(
 			MaxSourceFiles int
 			MaxSourceBytes int64
 			Contracts cache.Digest
+			ConfiguredTarget bool `json:",omitempty"`
 		}{
 			Patterns: sortedStrings(options.Patterns),
 			Tests: options.Tests,
@@ -361,6 +362,7 @@ func preparePackageRunCache(
 			MaxSourceFiles: options.MaxSourceFiles,
 			MaxSourceBytes: options.MaxSourceBytes,
 			Contracts: cache.DigestOf(options.Contracts.CanonicalBytes()),
+			ConfiguredTarget: options.ConfiguredTarget,
 		},
 	)
 	if err != nil {
