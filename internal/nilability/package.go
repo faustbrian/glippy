@@ -101,6 +101,13 @@ type Config struct {
 	// NonNil or MayNil, and whether one is known. Nil means no dependency
 	// variable is known.
 	DependencyGlobal func(*types.Var) (State, bool)
+	// WrittenElsewhere reports whether another loaded package stores into
+	// a variable of this package or takes its address, as main setting a
+	// library's default. What this package stores then says nothing about
+	// what its readers see, so the variable reads as Unknown here too, as
+	// it does in the packages that read it (DEVELOP-7439). Nil means no
+	// other package is known to write one.
+	WrittenElsewhere func(*types.Var) bool
 	// MaxInstructions and MaxPasses default to the design note's limits.
 	MaxInstructions int
 	MaxPasses int

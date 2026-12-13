@@ -149,6 +149,16 @@ func (p *Package) writtenForeignGlobals() map[*ssa.Global]bool {
 	return written
 }
 
+// writtenElsewhere reports whether another loaded package writes one of
+// this package's variables, by Config.WrittenElsewhere.
+func (p *Package) writtenElsewhere(global *ssa.Global) bool {
+	if p.config.WrittenElsewhere == nil {
+		return false
+	}
+	variable, isVar := global.Object().(*types.Var)
+	return isVar && p.config.WrittenElsewhere(variable)
+}
+
 // solveGlobals computes the state of each package variable of a
 // nil-capable type: the join of every value the package stores into it,
 // taken at the store under the solved summaries, and nil when nothing the
@@ -240,7 +250,8 @@ func (p *Package) solveGlobals() {
 				isFunction ||
 					global.Pkg != p.pkg ||
 					uses.escaped ||
-					!nilCapable(element) {
+					!nilCapable(element) ||
+					p.writtenElsewhere(global) {
 				// A function variable is left Unknown, as NilAway leaves
 				// function values: a hook such as `var now func() time.Time`
 				// is often set by a test or another package.

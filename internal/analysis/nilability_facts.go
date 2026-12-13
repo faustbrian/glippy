@@ -52,6 +52,7 @@ func addNilabilityFacts(
 					Dependency: facts.Nilability,
 					Declared: facts.NilabilityDeclared,
 					DependencyGlobal: facts.DependencyGlobalState,
+					WrittenElsewhere: facts.WrittenElsewhere,
 				},
 			)
 			if err := facts.addPackageNilability(solved); err != nil {
@@ -325,6 +326,21 @@ func (f *nativeEffectFacts) DependencyGlobalState(variable *types.Var) (nilabili
 		return state, true
 	}
 	return nilability.Unknown, false
+}
+
+// WrittenElsewhere reports whether a loaded package stores into a package
+// variable, or takes its address, from outside the package that declares
+// it, as noteForeignGlobalWrites records. The declaring package's own
+// summaries then read it as Unknown, as its readers in other packages do
+// (DEVELOP-7439).
+func (f *nativeEffectFacts) WrittenElsewhere(variable *types.Var) bool {
+	if f == nil || variable == nil || variable.Pkg() == nil {
+		return false
+	}
+	f.nilabilityMutex.Lock()
+	defer f.nilabilityMutex.Unlock()
+	identity, named := f.variantIdentity(variable, new(objectpath.Encoder))
+	return named && f.foreignWrittenGlobals[identity]
 }
 
 // buildNilabilityWave builds the SSA packages of one wave in dependency
