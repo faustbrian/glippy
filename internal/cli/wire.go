@@ -100,7 +100,12 @@ func runWire(ctx context.Context, arguments []string, stdout, stderr io.Writer) 
 	}
 	selection, err := config.Discover(directory, invocation.configPath)
 	if err != nil {
-		return report(stderr, ExitFilesystemError, "glippy wire: %v\n", err)
+		return report(
+			stderr,
+			exitCodeForError(ExitFilesystemError, err),
+			"glippy wire: %v\n",
+			err,
+		)
 	}
 	loaded, err := config.Load(selection, configParseOptions(registry))
 	if err != nil {

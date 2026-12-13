@@ -261,3 +261,129 @@ captured or package-level variable assigned once in the body, a budget
 or nil-defaulted parameter checked live with `ctx.Err() == nil`, a
 request overwritten through `*r` or a `Request` field, and a request
 reached through an embedded field do not report either.
+
+## Error Values From Budgets, 2026-12-13
+
+DEVELOP-7407 found that `errors.Is(err, context.DeadlineExceeded)`,
+`errors.Is(err, context.Canceled)` and `err == context.DeadlineExceeded`
+marked a branch as cancelled whatever context produced `err`, and so
+did every check nested inside such a branch. This section replaces the
+comparison and `errors.Is` items of the contract above and withdraws
+the over-report the false-positive boundary above accepted for them.
+
+### Why The Path Existed
+
+The first record lists the error-value check in the contract and the
+rule's documentation as a cancelled path, on the reasoning that the
+operation failed because its caller gave up. It gives no other reason
+and no fixture beyond a function with no context at all. The same
+record already names the budget over-report as a limitation, and none
+of the 23 reports in its hit run was confirmed as a defect, so no
+recorded true positive depends on this path.
+
+### The Ambiguity
+
+After `budget, stop := context.WithTimeout(ctx, d)`, an error that
+matches `context.DeadlineExceeded` usually means the function's own
+budget ran out. Returning a package error such as `ErrUpstreamTimeout`
+there is the function's own decision. DEVELOP-6723 excluded such
+budgets from the operation's context because `budget.Err()` cannot
+tell the parent's cancellation from the budget's own deadline. An
+error value carries the same ambiguity and less information: it may
+have come from any context the call used.
+
+### Decision
+
+A comparison with `context.Canceled` or `context.DeadlineExceeded`,
+`errors.Is` with one of them as the target, and `v != nil` now count
+only when the tested value is the operation context's `Err()` or
+`context.Cause`, a variable the `if` statement's init assigns from one
+of them, or a variable the function declares and assigns only once,
+from one of them. `context.Cause(ctx)` is nil until `ctx` is done, just
+like `ctx.Err()`, so it is as unambiguous. So
+`errors.Is(ctx.Err(), context.Canceled)` keeps counting, and so do
+`if err := ctx.Err(); err == context.DeadlineExceeded`,
+`context.Cause(ctx) != nil` and `err := ctx.Err()` on its own line
+followed by `if errors.Is(err, context.Canceled)`. Any other
+error counts only together with a check that the operation's context
+is done, such as `ctx.Err() != nil` as another operand of the `&&`
+chain, or when the check is nested inside a branch that is cancelled
+for that reason.
+
+We considered keeping the error-value path where the function has no
+budget and the error came from a call that was given the operation's
+context. That is not sound either. The callee may run its own
+`WithTimeout`, such as a per-query or per-request timeout, and return
+`DeadlineExceeded` while the caller's context is live. It may also
+cancel a context it derived itself, for example to stop the losers of
+a race, and return `Canceled`. Neither is visible from the caller, so
+that class is dropped as well.
+
+A once-assigned variable is followed only when the function declares
+it, its one assignment is that declaration, the function does not
+take its address and no closure assigns it. The declaration runs
+before every read in its scope, and `goto` cannot jump over a
+declaration, so the existing `mayRunBefore` reasoning is not needed:
+a non-nil value shows that the operation's context was done when it
+was assigned, and a done context stays done. A captured variable is
+excluded, as for context aliases.
+
+### What The Change Loses
+
+The removed reports are not all ambiguous. A callee given the
+operation's context often returns `ctx.Err()` itself, and then
+`errors.Is(err, context.Canceled)` does reflect the caller's
+cancellation. The rule cannot tell that error from one a budget inside
+the callee produced, so it gives those reports up rather than keep
+the false positives. A condition that adds `ctx.Err() != nil` keeps
+such a report.
+
+A read-only run over 248 golib modules and nine private application
+modules found 16 reports on main and 15 with this change. The one
+dropped report is an error classifier in a private module. It has no
+context of its own and maps `errors.Is(cause, context.Canceled)` to a
+package-owned error. The cause comes from its caller, so whether the
+operation's context is done is unknown there. That is the ambiguous
+case this change stops reporting, so dropping it is intended.
+
+Otherwise the change only removes reports. Comparisons with a context
+sentinel already counted for any error that was not a foreign
+context's `Err()`. The one new kind of report is `v != nil` where `v`
+is `context.Cause` of the operation's context, or a variable declared
+once from it or from `Err()`. Each is nil until the operation's
+context is done, so none of them can add a false positive.
+
+### Limitations
+
+These replace the error-value items in the limitations above:
+
+- an error compared with a context sentinel counts only when it is the
+  operation context's `Err()` or `context.Cause`, or assigned from one
+  of them in the `if` statement's init or once in its declaration;
+- a variable assigned from `ctx.Err()` more than once, captured by a
+  closure or whose address is taken is not followed, so a check of it
+  is missed;
+- a callee's error that does reflect the caller's cancellation is
+  missed unless the condition also checks `ctx.Err() != nil`.
+
+### Evidence
+
+New fixtures do not report a budget timeout mapped to
+`ErrUpstreamTimeout` through `errors.Is`, `==` or a sentinel on the
+left, the same check with a return nested inside it, a check of
+`budget.Err()` assigned in the init, or a `Canceled` check on the
+error of a call given the operation's context. They report the
+budget check combined with `ctx.Err() != nil`, the budget check
+nested inside `if ctx.Err() != nil`, and `ctx.Err()` assigned in the
+init and compared with `errors.Is` or `==`,
+`context.DeadlineExceeded == ctx.Err()`, `context.Cause(ctx) != nil`,
+`errors.Is(context.Cause(ctx), context.Canceled)`, and variables
+declared once from `ctx.Err()` or `context.Cause(ctx)`. They do not
+report `context.Cause(budget) != nil`, a variable declared from
+`budget.Err()`, one declared from `ctx.Err()` and then reassigned, one
+whose address is taken, one a closure assigns, a range variable, or
+one a closure captures.
+The earlier fixture of a function without a context that checked a
+call's error no longer reports, and the fixtures for parenthesised
+`&&` chains and for `== nil` operands that do not mark a branch live
+now test `errors.Is(ctx.Err(), context.Canceled)` inside the chain.
