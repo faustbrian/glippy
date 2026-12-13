@@ -295,3 +295,9 @@ Index paths stay out of the other documented limits: a mutex held
 through an alias, as in `s := &p.shards[i]; s.mu.Lock()`, is still
 matched only through `s`, and goroutines that reassign the slice
 concurrently are not modeled, as for every lock this rule follows.
+
+A read-only run of mutex-as-queue, reentrant-lock,
+lock-held-across-blocking-call, lock-not-released and
+lock-order-inversion over the Golib modules and nine private
+application modules found 2 findings, the same as main, with no
+differences.
