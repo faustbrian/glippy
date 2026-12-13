@@ -30,7 +30,7 @@ func (droppedContextCancellationRule) Metadata() Metadata {
 		Categories: []Category{CategoryCorrectness, CategorySuspicious},
 		KnownLimitations: []string{
 			"Only the operation's context counts: a context.Context parameter of the function, the Context of an *http.Request parameter the function neither reassigns nor overwrites through *X of type http.Request or a Request field, or a variable declared in the function and assigned once from one of those, from an alias of one, or from context.WithCancel, WithCancelCause or WithValue applied to one, so c := ctx, ctx := r.Context() and chains of such aliases count. A parameter the function reassigns counts only when every reassignment that may run before the read derives it with one of those functions from itself or another operation context, as in ctx = context.WithValue(ctx, k, v); one reassigned to anything else, such as context.Background() when it is nil or a WithTimeout budget, does not. A reassignment may run before a read when it comes earlier in the function, when a for or range loop encloses both, or when the function uses goto, so a check before ctx, span := startSpan(ctx) still counts. A callee that overwrites *r is out of reach, so such a request still counts. A captured or package-level variable does not count, because it may be read before the function assigns it. A variable assigned more than once or whose address is taken does not count, even when every value it holds is the operation's, and neither does an alias whose chain passes through such a variable. A context with its own deadline from WithTimeout, WithDeadline, WithTimeoutCause or WithDeadlineCause does not count, nor does an alias of one: when it is done, either its own budget ran out or the caller gave up, its Err() cannot tell which, and a function may rightly report the expiry of its own budget as its own timeout; a condition that also checks the operation's context, as in budget.Err() != nil && ctx.Err() != nil, tells them apart and counts. Neither does a then branch whose condition has X.Err() == nil for any context.Context X as an operand of its && chain, as in ctx.Err() != nil && budget.Err() == nil. A context from WithCancel counts even when the function cancels it itself, so a function that stops its own work that way and returns a package error is reported. A component's own lifetime context, such as a struct field or the result of a method other than (*http.Request).Context, does not, because when it is done the component is closed and returning a package error such as ErrClosed is right.",
-			"A path counts as cancelled only inside the body of a select case that receives from the Done method of context.Context, or inside the then branch of an if whose condition, or one operand of && in it, is X.Err() != nil for a context.Context X, v != nil where the if's init statement assigns v from X.Err(), or a comparison with context.Canceled or context.DeadlineExceeded, or errors.Is with one of them as the target, whose tested error is the operation context's Err() or a variable the if's init statement assigns from it. Any other error, such as one a call returned, may come from the function's own WithTimeout budget or from a budget inside the callee, so errors.Is(err, context.DeadlineExceeded) or err == context.Canceled alone does not count, whatever the function passed to the call; a condition that also checks ctx.Err() != nil counts, and so does such a check nested inside a cancelled branch. An error variable assigned from ctx.Err() outside the if's init statement is not followed, so such a check is missed. Code after such a statement, and branches of || conditions, are not treated as cancelled.",
+			"A path counts as cancelled only inside the body of a select case that receives from the Done method of context.Context, or inside the then branch of an if whose condition, or one operand of && in it, is v != nil, a comparison of v with context.Canceled or context.DeadlineExceeded, or errors.Is with v as the error and one of them as the target, where v is the operation context's Err() or context.Cause, a variable the if's init statement assigns from one of them, or a variable the function declares and assigns only once, from one of them. Any other error, such as one a call returned, may come from the function's own WithTimeout budget or from a budget inside the callee, so errors.Is(err, context.DeadlineExceeded) or err == context.Canceled alone does not count, whatever the function passed to the call, even when the callee's error does reflect the caller's cancellation; a condition that also checks ctx.Err() != nil counts, and so does such a check nested inside a cancelled branch. A variable assigned from ctx.Err() more than once, captured by a closure or whose address is taken is not followed, so a check of it is missed. Code after such a statement, and branches of || conditions, are not treated as cancelled.",
 			"Only the last result of a return in a function whose last result is error is checked, and only when it is a new error: a call to errors.New, a call to fmt.Errorf that wraps nothing with %w, or a package-level error variable other than context.Canceled and context.DeadlineExceeded. nil, local variables, other calls and composite literals are not reported, because they may carry the cause.",
 			"Test files are not checked, because fakes there return made-up errors on purpose.",
 			"Public boundaries that map every failure to a package-owned error, such as an HTTP handler returning ErrUnavailable, drop the cause on purpose; that is why the rule is opt-in, and such a boundary is worth a suppression that says so.",
@@ -279,8 +279,7 @@ func (w *cancellationWalker) cancelledCondition(init ast.Stmt, condition ast.Exp
 				if !isNilIdentifier(w.info, pair[1]) {
 					continue
 				}
-				if w.isContextMethodCall(pair[0], "Err") ||
-					w.assignedFromContextErr(init, pair[0]) {
+				if w.operationErr(init, pair[0]) {
 					return true
 				}
 			}
@@ -294,15 +293,50 @@ func (w *cancellationWalker) cancelledCondition(init ast.Stmt, condition ast.Exp
 	return false
 }
 
-// operationErr reports whether an error compared with context.Canceled or
-// context.DeadlineExceeded is the operation context's own Err(): X.Err()
-// for the operation's context X, or a variable the if's init statement
-// assigns from it. Any other error may come from a timeout budget of the
-// function or of a callee, so matching a context sentinel does not show
-// that the operation's context is done.
+// operationErr reports whether an error is non-nil only once the
+// operation's context is done: X.Err() or context.Cause(X) for the
+// operation's context X, a variable the if's init statement assigns from
+// one of them, or a variable the function declares and assigns only once,
+// from one of them. Any other error, such as one a call returned, may come
+// from a timeout budget of the function or of a callee, so matching a
+// context sentinel does not show that the operation's context is done.
 func (w *cancellationWalker) operationErr(init ast.Stmt, expression ast.Expr) bool {
+	return w.doneValue(expression) ||
+		w.assignedFromContextErr(init, expression) ||
+		w.assignedOnceFromDoneValue(expression)
+}
+
+// doneValue reports whether an expression is X.Err() or context.Cause(X)
+// for the operation's context X; both are nil until X is done.
+func (w *cancellationWalker) doneValue(expression ast.Expr) bool {
+	call, ok := ast.Unparen(expression).(*ast.CallExpr)
 	return w.isContextMethodCall(expression, "Err") ||
-		w.assignedFromContextErr(init, expression)
+		ok &&
+			isStandardFunction(w.info, call.Fun, "context", "Cause") &&
+			len(call.Args) == 1 &&
+			w.isOperationContext(call.Args[0], 0)
+}
+
+// assignedOnceFromDoneValue reports whether an identifier names a
+// variable the function declares and assigns only once, from X.Err() or
+// context.Cause(X) of the operation's context. Its one assignment is its
+// declaration, which runs before every read in its scope, and goto cannot
+// jump over it, so a non-nil value shows that the context was done when
+// it was assigned. A captured variable, one assigned again or one whose
+// address is taken does not count.
+func (w *cancellationWalker) assignedOnceFromDoneValue(expression ast.Expr) bool {
+	identifier, ok := ast.Unparen(expression).(*ast.Ident)
+	if !ok {
+		return false
+	}
+	variable, _ := w.info.Uses[identifier].(*types.Var)
+	assignments, unaliased := assignedValues(w.info, w.body, variable)
+	return unaliased &&
+		variable != nil &&
+		w.body.Pos() <= variable.Pos() &&
+		variable.Pos() < w.body.End() &&
+		len(assignments) == 1 &&
+		w.doneValue(assignments[0].value)
 }
 
 // isContextErr reports whether an expression is X.Err() for any
@@ -347,7 +381,7 @@ func (w *cancellationWalker) assignedFromContextErr(init ast.Stmt, expression as
 	for index, name := range assign.Lhs {
 		target, ok := name.(*ast.Ident)
 		if ok && object != nil && w.info.ObjectOf(target) == object {
-			return w.isContextMethodCall(assign.Rhs[index], "Err")
+			return w.doneValue(assign.Rhs[index])
 		}
 	}
 	return false

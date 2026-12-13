@@ -7493,16 +7493,17 @@ None.
   it is done the component is closed and returning a package error such as ErrClosed is right.
 - A path counts as cancelled only inside the body of a select case that receives from the Done
   method of context.Context, or inside the then branch of an if whose condition, or one operand of
-  && in it, is X.Err() != nil for a context.Context X, v != nil where the if's init statement
-  assigns v from X.Err(), or a comparison with context.Canceled or context.DeadlineExceeded, or
-  errors.Is with one of them as the target, whose tested error is the operation context's Err() or a
-  variable the if's init statement assigns from it. Any other error, such as one a call returned,
-  may come from the function's own WithTimeout budget or from a budget inside the callee, so
-  errors.Is(err, context.DeadlineExceeded) or err == context.Canceled alone does not count, whatever
-  the function passed to the call; a condition that also checks ctx.Err() != nil counts, and so does
-  such a check nested inside a cancelled branch. An error variable assigned from ctx.Err() outside
-  the if's init statement is not followed, so such a check is missed. Code after such a statement,
-  and branches of || conditions, are not treated as cancelled.
+  && in it, is v != nil, a comparison of v with context.Canceled or context.DeadlineExceeded, or
+  errors.Is with v as the error and one of them as the target, where v is the operation context's
+  Err() or context.Cause, a variable the if's init statement assigns from one of them, or a variable
+  the function declares and assigns only once, from one of them. Any other error, such as one a call
+  returned, may come from the function's own WithTimeout budget or from a budget inside the callee,
+  so errors.Is(err, context.DeadlineExceeded) or err == context.Canceled alone does not count,
+  whatever the function passed to the call, even when the callee's error does reflect the caller's
+  cancellation; a condition that also checks ctx.Err() != nil counts, and so does such a check
+  nested inside a cancelled branch. A variable assigned from ctx.Err() more than once, captured by a
+  closure or whose address is taken is not followed, so a check of it is missed. Code after such a
+  statement, and branches of || conditions, are not treated as cancelled.
 - Only the last result of a return in a function whose last result is error is checked, and only
   when it is a new error: a call to errors.New, a call to fmt.Errorf that wraps nothing with %w, or
   a package-level error variable other than context.Canceled and context.DeadlineExceeded. nil,

@@ -164,7 +164,7 @@ func chained(ctx context.Context, call func() error, retry bool) error {
 	if ctx.Err() == nil && retry && errors.Is(err, context.DeadlineExceeded) {
 		return ErrStopped
 	}
-	if (retry && err != nil) && errors.Is(err, context.Canceled) && ctx.Err() != nil {
+	if (retry && err != nil) && errors.Is(ctx.Err(), context.Canceled) {
 		return errors.New("chained")
 	}
 	return nil
@@ -727,8 +727,7 @@ func (s *service) requestReassigned(response http.ResponseWriter, request *http.
 }
 
 func otherOperands(ctx context.Context, call func() error, value error) error {
-	err := call()
-	if errors.Is(err, context.Canceled) && value == nil && call() == nil && ctx.Err() != nil {
+	if errors.Is(ctx.Err(), context.Canceled) && value == nil && call() == nil {
 		return errors.New("other operands")
 	}
 	return nil
@@ -883,7 +882,70 @@ func operationErr(ctx context.Context) error {
 	if context.DeadlineExceeded == ctx.Err() {
 		return errors.New("sentinel first")
 	}
+	if context.Cause(ctx) != nil {
+		return errors.New("cause set")
+	}
+	if errors.Is(context.Cause(ctx), context.Canceled) {
+		return errors.New("cause canceled")
+	}
 	return nil
+}
+
+func localDoneValues(ctx context.Context, call func(context.Context) error) error {
+	err := ctx.Err()
+	if errors.Is(err, context.Canceled) {
+		return errors.New("local canceled")
+	}
+	var cause = context.Cause(ctx)
+	if cause != nil {
+		return errors.New("local cause")
+	}
+	budget, stop := context.WithTimeout(ctx, time.Second)
+	defer stop()
+	if context.Cause(budget) != nil {
+		return ErrUpstreamTimeout
+	}
+	spent := budget.Err()
+	if errors.Is(spent, context.DeadlineExceeded) {
+		return ErrUpstreamTimeout
+	}
+	reused := ctx.Err()
+	reused = call(budget)
+	if errors.Is(reused, context.DeadlineExceeded) {
+		return ErrUpstreamTimeout
+	}
+	pointed := ctx.Err()
+	_ = &pointed
+	if pointed != nil {
+		return ErrUpstreamTimeout
+	}
+	for _, each := range []error{nil} {
+		if each != nil {
+			return ErrUpstreamTimeout
+		}
+	}
+	return nil
+}
+
+func capturedDoneValue(ctx context.Context) func() error {
+	err := ctx.Err()
+	return func() error {
+		if err != nil {
+			return ErrUpstreamTimeout
+		}
+		return nil
+	}
+}
+
+func capturedAssignedInside() func(context.Context) error {
+	var err error
+	return func(ctx context.Context) error {
+		if err != nil {
+			return ErrUpstreamTimeout
+		}
+		err = ctx.Err()
+		return nil
+	}
 }
 `
 
@@ -901,6 +963,10 @@ func TestDroppedContextCancellationNeedsTheOperationContextForErrorValues(t *tes
 		`errors.New("init canceled")`,
 		`errors.New("init deadline")`,
 		`errors.New("sentinel first")`,
+		`errors.New("cause set")`,
+		`errors.New("cause canceled")`,
+		`errors.New("local canceled")`,
+		`errors.New("local cause")`,
 	}
 	diagnostics := result.Files[0].Diagnostics
 	reported := make([]string, len(diagnostics))
