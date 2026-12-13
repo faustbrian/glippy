@@ -188,11 +188,11 @@ independent, and the fix-all action always includes safe fixes only. Canceled
 requests return the protocol request-canceled error without publishing their
 result.
 
-Each document resolves the configuration and baseline that `glippy check`
-uses for its path, including the go.work directory baseline of a
-[workspace member](command-reference.md#workspace-members). For Go documents,
-the server does not use the client's workspace folders for this; go.mod
-buffers follow the workspace-folder check above.
+Each document resolves the configuration, baseline, and `[[lint.overrides]]`
+paths that `glippy check` uses for its path, including the go.work directory
+root of a [workspace member](command-reference.md#workspace-members). For Go
+documents, the server does not use the client's workspace folders for this;
+go.mod buffers follow the workspace-folder check above.
 
 The server rediscovers configuration for each analysis or formatting request,
 so later requests observe a changed configuration without weakening an
