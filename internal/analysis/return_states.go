@@ -192,7 +192,11 @@ func buildVariantFiles(packages_ []*packages.Package) map[*token.File]bool {
 			continue
 		}
 		for _, file := range pkg.Syntax {
-			files[pkg.Fset.File(file.FileStart)] = !sourceIsBuildInvariant(pkg, file)
+			tokenFile := pkg.Fset.File(file.FileStart)
+			if tokenFile == nil {
+				continue
+			}
+			files[tokenFile] = !sourceIsBuildInvariant(pkg, file)
 		}
 	}
 	return files

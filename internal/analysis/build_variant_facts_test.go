@@ -592,3 +592,21 @@ func TestSourceVariantFollowsCgoLineDirectives(t *testing.T) {
 		t.Fatalf("translated files = %d, want 1", translated)
 	}
 }
+
+// TestBuildVariantFilesSkipFilesWithoutAPosition leaves out a syntax file
+// its file set does not hold, instead of keying a nil file.
+func TestBuildVariantFilesSkipFilesWithoutAPosition(t *testing.T) {
+	t.Parallel()
+
+	files := buildVariantFiles(
+		[]*packages.Package{
+			{
+				Fset: token.NewFileSet(),
+				Syntax: []*ast.File{{Name: ast.NewIdent("fixture")}},
+			},
+		},
+	)
+	if len(files) != 0 {
+		t.Fatalf("files = %v, want none", files)
+	}
+}
