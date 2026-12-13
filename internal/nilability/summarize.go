@@ -4,7 +4,6 @@ import (
 	"go/token"
 	"go/types"
 	"slices"
-	"strings"
 
 	"golang.org/x/tools/go/ssa"
 )
@@ -689,17 +688,6 @@ func sentinelOf(value ssa.Value) string {
 		return ""
 	}
 	return global.Pkg.Pkg.Path() + "." + global.Name()
-}
-
-// compareBesides orders relations by result, error and sentinel.
-func compareBesides(left, right Beside) int {
-	if left.Result != right.Result {
-		return left.Result - right.Result
-	}
-	if left.Error != right.Error {
-		return left.Error - right.Error
-	}
-	return strings.Compare(left.Sentinel, right.Sentinel)
 }
 
 // intersectBesides keeps the relations both lists hold.

@@ -1038,8 +1038,8 @@ func (f *flow) step(instruction ssa.Instruction, current *facts) {
 	if deferred, isDefer := instruction.(*ssa.Defer); isDefer && !deferred.Call.IsInvoke() {
 		return
 	}
-	// A value-receiver method called through an interface holding a
-	// pointer dereferenced it, so it was not nil. A deferred call or a go
+	// A value-receiver or promoted method called through an interface
+	// holding a pointer dereferenced it, so it was not nil. A deferred call or a go
 	// statement dereferences it only when the call runs.
 	if _, isCall := instruction.(*ssa.Call); isCall {
 		if pointer := f.dynamicValueReceiver(instruction); pointer != nil {
@@ -2026,22 +2026,23 @@ func (f *flow) callResult(call *ssa.Call, index int, current *facts) Value {
 		Reason: result.Reason,
 		Pos: call.Pos(),
 	}
-	return withBesides(
-		call,
-		index,
-		callee.Summary.Besides,
-		f.instantiate(call, result, origin, current),
-	)
+	state := f.instantiate(call, result, origin, current)
+	if state.State == NilWithError {
+		state.Guards = withBesides(call, index, callee.Summary.Besides, state.Guards)
+	}
+	return state
 }
 
 // withBesides marks each guard of a call's nil-with-error result with the
 // sentinel errors it is not nil beside, so the guard passes for it where
-// the error is known to be one of them (DEVELOP-7123).
-func withBesides(call *ssa.Call, index int, besides []Beside, state Value) Value {
-	if state.State != NilWithError || len(besides) == 0 {
-		return state
+// the error is known to be one of them (DEVELOP-7123). The value's state
+// and its guard set, as callGuard gives it, carry the same marks, so a
+// merge compares them alike.
+func withBesides(call *ssa.Call, index int, besides []Beside, guards guardSet) guardSet {
+	if len(besides) == 0 {
+		return guards
 	}
-	guards := slices.Clone(state.Guards)
+	guards = slices.Clone(guards)
 	for _, beside := range besides {
 		if beside.Result != index {
 			continue
@@ -2056,8 +2057,7 @@ func withBesides(call *ssa.Call, index int, besides []Beside, state Value) Value
 			}
 		}
 	}
-	state.Guards = guards
-	return state
+	return guards
 }
 
 // sentinelCompared returns the error a condition finds to be a package
@@ -2334,7 +2334,7 @@ func (f *flow) callGuard(call *ssa.Call, index int) guardSet {
 		if !kept {
 			return nil
 		}
-		return guards
+		return withBesides(call, index, callee.Summary.Besides, guards)
 	case ResultFromParams:
 		var shared guardSet
 		for _, param := range paramIndexes(result.Params) {
@@ -3194,7 +3194,8 @@ func namesSymbol(value ssa.Value, symbol string) bool {
 // holds a value converted from a pointer, the pointer when the method has a
 // value receiver declared on the pointee: the call dereferences the pointer to get
 // the receiver, so a nil one panics, as `var p *T; var e error = p;
-// e.Error()` does for `func (T) Error() string`.
+// e.Error()` does for `func (T) Error() string`, or when the method is
+// promoted from an embedded field, which the call reads through it.
 func (f *flow) dynamicValueReceiver(instruction ssa.Instruction) ssa.Value {
 	call, isCall := instruction.(ssa.CallInstruction)
 	if !isCall || !call.Common().IsInvoke() {
@@ -3239,8 +3240,14 @@ func (f *flow) findValueReceiver(call ssa.CallInstruction) ssa.Value {
 		return nil
 	}
 	receiver := object.Type().(*types.Signature).Recv()
-	if receiver == nil || len(selection.Index()) != 1 {
+	if receiver == nil {
 		return nil
+	}
+	// A promoted method's wrapper reads the embedded field through the
+	// pointer, which panics when it is nil, whatever the method's
+	// receiver kind (DEVELOP-7298).
+	if len(selection.Index()) > 1 {
+		return made.X
 	}
 	if _, pointerReceiver := receiver.Type().Underlying().(*types.Pointer); pointerReceiver {
 		return nil

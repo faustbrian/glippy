@@ -110,7 +110,8 @@ func analyze(function *ssa.Function, resolver Resolver) *analyzed {
 				}
 			}
 			// A method called through an interface holding a pointer, whose
-			// method has a value receiver, dereferences that pointer.
+			// method has a value receiver or is promoted from an embedded
+			// field, dereferences that pointer.
 			if pointer := result.flow.dynamicValueReceiver(instruction);
 				pointer != nil {
 				result.check(instruction, SinkLoad, pointer, nil, 0, current)

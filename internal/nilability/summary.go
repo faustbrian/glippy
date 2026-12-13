@@ -1,7 +1,10 @@
 package nilability
 
 import (
+	"cmp"
 	"math/bits"
+	"slices"
+	"strings"
 )
 
 // ResultState is a function result's place in the summary order: Bottom <
@@ -207,6 +210,25 @@ type Beside struct {
 	Result int
 	Error int
 	Sentinel string
+}
+
+// mergeBesides returns two relation lists' union, sorted and without
+// repeats, as a fact requires.
+func mergeBesides(left, right []Beside) []Beside {
+	merged := append(slices.Clone(left), right...)
+	slices.SortFunc(merged, compareBesides)
+	return slices.Compact(merged)
+}
+
+// compareBesides orders relations by result, error and sentinel.
+func compareBesides(left, right Beside) int {
+	if left.Result != right.Result {
+		return cmp.Compare(left.Result, right.Result)
+	}
+	if left.Error != right.Error {
+		return cmp.Compare(left.Error, right.Error)
+	}
+	return strings.Compare(left.Sentinel, right.Sentinel)
 }
 
 // JoinResult returns the least upper bound of two result summaries.
