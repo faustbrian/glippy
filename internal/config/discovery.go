@@ -110,23 +110,16 @@ func discover(inputPath, explicitPath string, requireInput bool) (Selection, err
 // baseline root; tests replace it to inject inspection failures.
 var inspectWorkspacePath = os.Lstat
 
-// workspaceBaselineRoot returns the go.work directory for a module root that
-// the selected go.work uses, and root otherwise. The go.work directory is used
-// only when GOWORK is not off, and when no Glippy configuration or .git lies
-// in the module or a directory between it and the go.work directory.
+// workspaceBaselineRoot returns the directory of the nearest go.work on disk
+// above a module root when it uses the module, and root otherwise. It ignores
+// GOWORK so CI and editors agree, and keeps root when a Glippy configuration
+// or .git lies in the module or a directory between it and the go.work.
 func workspaceBaselineRoot(root string) (string, error) {
 	for _, marker := range []string{"go.work", "go.mod"} {
 		_, err := os.Lstat(filepath.Join(root, marker))
 		if (err == nil) != (marker == "go.mod") {
 			return root, nil
 		}
-	}
-	selected := os.Getenv("GOWORK")
-	if selected == "off" {
-		return root, nil
-	}
-	if selected != "" && !filepath.IsAbs(selected) {
-		return "", fmt.Errorf("GOWORK %q is not an absolute path", selected)
 	}
 	for directory := root; ; {
 		for _, marker := range []string{Filename, LegacyFilename, ".git"} {
@@ -148,17 +141,11 @@ func workspaceBaselineRoot(root string) (string, error) {
 		}
 		directory = parent
 		workspacePath := filepath.Join(directory, "go.work")
-		if selected != "" {
-			if directory != filepath.Dir(selected) {
-				continue
-			}
-			workspacePath = selected
-		}
 		contents, err := os.ReadFile(workspacePath)
 		switch {
 		case err == nil:
 			return usedWorkspaceRoot(root, directory, workspacePath, contents)
-		case selected != "" || !os.IsNotExist(err):
+		case !os.IsNotExist(err):
 			return "", fmt.Errorf("read workspace %q: %w", workspacePath, err)
 		}
 	}

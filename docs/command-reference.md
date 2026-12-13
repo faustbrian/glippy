@@ -79,8 +79,9 @@ hold, so `glippy check` run from the workspace, from inside the member, and
 the language server key the member's entries alike, as `a/x.go`:
 
 - the project root holds `go.mod` and no `go.work`;
-- the nearest `go.work` above the module, or the file `GOWORK` names, lists
-  the module in a `use` directive, and `GOWORK` is not `off`;
+- the nearest `go.work` on disk above the module lists the module in a `use`
+  directive; the `GOWORK` environment variable is ignored, so CI and editors
+  agree whatever it is set to;
 - no `.glippy.toml`, legacy `.gox.toml`, or `.git` exists in the module or in
   a directory between it and the go.work directory;
 - `--config` was not given.

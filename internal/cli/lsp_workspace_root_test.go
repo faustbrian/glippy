@@ -245,8 +245,8 @@ func newLSPWorkspaceRegistry(t *testing.T) *rules.Registry {
 }
 
 // TestLintWorkspaceMemberBaselineBoundaries covers the workspace cases that
-// keep or reject a shared baseline root: GOWORK=off keeps typed lint and its
-// baseline at the member, a malformed workspace file is a source error, and
+// keep or reject a shared baseline root: GOWORK=off neither breaks typed lint
+// nor moves the baseline, a malformed go.work is a source error, and
 // baseline generation rejects files that resolve to another baseline root.
 func TestLintWorkspaceMemberBaselineBoundaries(t *testing.T) {
 	configuration := lspWorkspaceRules + "\"self-assignment\" = \"warn\"\n"
@@ -273,31 +273,40 @@ func TestLintWorkspaceMemberBaselineBoundaries(t *testing.T) {
 				exitCode != ExitSuccess {
 				t.Fatalf("generate baseline = %d, %q", exitCode, output)
 			}
-			if _, err := os.Stat(filepath.Join(member, ".glippy-baseline.json"));
+			if _, err := os.Stat(filepath.Join(workspace, ".glippy-baseline.json"));
 				err != nil {
-				t.Fatalf("member baseline: %v", err)
+				t.Fatalf("workspace baseline: %v", err)
 			}
 		},
 	)
 	t.Run(
-		"GOWORK names a malformed file",
+		"malformed nested go.work",
 		func(t *testing.T) {
-			workspace, member := writeLSPWorkspace(t, false)
+			workspace, _ := writeLSPWorkspace(t, false)
 			writeChangedCLIFile(
 				t,
 				filepath.Join(workspace, ".glippy.toml"),
 				lspWorkspaceRules + "\"comment-missing-space\" = \"warn\"\n",
 			)
-			malformed := filepath.Join(workspace, "bad.work")
-			writeChangedCLIFile(t, malformed, "use (\n")
-			t.Setenv("GOWORK", malformed)
+			// Module W/n/m sits below a malformed W/n/go.work.
+			member := filepath.Join(workspace, "n", "m")
+			if err := os.MkdirAll(member, 0o755); err != nil {
+				t.Fatal(err)
+			}
+			writeChangedCLIFile(t, filepath.Join(workspace, "n", "go.work"), "use (\n")
+			writeChangedCLIFile(
+				t,
+				filepath.Join(member, "go.mod"),
+				"module example.com/m\n\ngo 1.26.0\n",
+			)
+			writeChangedCLIFile(t, filepath.Join(member, "x.go"), "package m\n")
 			_, err := config.DiscoverFileContext(filepath.Join(member, "x.go"), "")
 			if exitCode := configurationErrorExitCode(err);
 				exitCode != ExitSourceError {
 				t.Fatalf("configurationErrorExitCode(%v) = %d", err, exitCode)
 			}
-			// Inputs at W resolve without the member, so only the member's
-			// files read the malformed workspace file.
+			// Inputs at W resolve from the valid W/go.work, so only the
+			// member's files read the malformed one.
 			for _, arguments := range
 				[][]string{
 					{"fmt", "--check", workspace},

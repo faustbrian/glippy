@@ -365,9 +365,9 @@ func writeWorkspaceTree(t *testing.T, workspace, tree string) {
 // while Root stays at the module.
 func TestDiscoverSelectsWorkspaceBaselineRootForMemberModule(t *testing.T) {
 	const legacy = " a/" + config.LegacyFilename
-	// tree also takes "module:dir" (default "a"), "GOWORK:value", and
-	// "explicit:path" settings. want is the baseline root and configuration
-	// relative to the workspace, or "error:text".
+	// tree also takes "module:dir" (default "a"), "GOWORK:value" (default
+	// unset), and "explicit:path" settings. want is the baseline root and
+	// configuration relative to the workspace, or "error:text".
 	tests := []struct {
 		name, tree, want string
 	}{
@@ -399,19 +399,11 @@ func TestDiscoverSelectsWorkspaceBaselineRootForMemberModule(t *testing.T) {
 		},
 		{"unused module", "go.work=./b", "a"},
 		{"module is a workspace", "go.work=./a a/go.work=.", "a"},
-		{"GOWORK off", "go.work=./a GOWORK:off", "a"},
-		{"GOWORK file", "go.work=./b dev.work=./a GOWORK:WORKSPACE/dev.work", "."},
-		{
-			"GOWORK elsewhere",
-			"go.work=./a o/dev.work=../a GOWORK:WORKSPACE/o/dev.work",
-			"a",
-		},
-		{
-			"GOWORK missing",
-			"go.work=./a GOWORK:WORKSPACE/missing.work",
-			"error:read workspace",
-		},
-		{"GOWORK relative", "go.work=./a GOWORK:dev.work", "error:not an absolute path"},
+		// GOWORK is ignored: each case matches the same tree without it.
+		{"GOWORK auto", "go.work=./a GOWORK:auto", "."},
+		{"GOWORK off", "go.work=./a GOWORK:off", "."},
+		{"GOWORK auto single module", "GOWORK:auto", "a"},
+		{"GOWORK off single module", "GOWORK:off", "a"},
 		{
 			"explicit configuration",
 			"go.work=./a .glippy.toml explicit:.glippy.toml" + legacy,
