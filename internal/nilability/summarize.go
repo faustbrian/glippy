@@ -236,34 +236,47 @@ func (f *flow) stateContribution(
 			reasons: reasonSet(0).with(ReturnsParameter),
 		}
 	}
+	// The value whose guards extendedGuards maps: a passthrough's
+	// definition where it is inverted on its returned bool.
+	guarded := state
 	for _, guard := range guardResults(ret.Parent().Signature, index) {
 		bit, fits := guardBit(guard)
 		if !fits {
 			continue
 		}
 		// A callee's result, or one of its shape entries, returned beside
-		// the callee's own ok stays MayNil where it may be nil even where
-		// ok is true, as `return inner()` of a function that returns nil,
-		// nil, true does (DEVELOP-7440). Its definition decides, not its
-		// state here: a check before the return refines the value without
-		// changing what the callee returns.
+		// the callee's own ok keeps what the callee returns: its
+		// definition decides, not its state here, since a check before
+		// the return refines the value without changing what the callee
+		// returns (DEVELOP-7440, DEVELOP-7444).
 		// Only a bool guard: a nil beside an error the function cannot
 		// see keeps the convention that the error is non-nil, as a callee
 		// returning nil, errors.Join(cause, ...) for a non-nil cause has.
+		definition, passthrough := Value{}, false
 		if isBoolean(ret.Results[guard].Type()) &&
-			sameCallResults(ret.Results[index], ret.Results[guard]) &&
-			f.passthroughMayNil(ret, index, path) &&
+			sameCallResults(ret.Results[index], ret.Results[guard]) {
+			definition, passthrough = f.passthroughDefinition(ret, index, path)
+		}
+		// One that may be nil even where ok is true stays MayNil, as
+		// `return inner()` of a function that returns nil, nil, true does.
+		if passthrough &&
+			definition.State == MayNil &&
 			!f.guardKnownFailing(ret.Results[guard], current) {
 			continue
 		}
+		// One nil only where ok is true keeps that polarity: the guard's
+		// failing alone would make the inverted guard plain, so
+		// extendedGuards maps the definition's guards instead
+		// (DEVELOP-7318, DEVELOP-7416).
+		if passthrough && f.invertedOn(definition, ret.Results[guard]) {
+			guarded = definition
+			continue
+		}
 		// A value nil only where the returned bool is true keeps that
-		// polarity, as a callee's result or one of its shape entries
-		// returned beside the callee's own ok is: the guard's failing
-		// alone would make the inverted guard plain, so extendedGuards
-		// maps it instead (DEVELOP-7318, DEVELOP-7416). That holds where the
-		// bool is known false too, as a merge whose edge that knew it true
-		// is dead leaves it: the value is nil only where the bool is true,
-		// so the inverted guard stays sound.
+		// polarity too, also where the bool is known false, as a merge
+		// whose edge that knew it true is dead leaves it: the value is
+		// nil only where the bool is true, so the inverted guard stays
+		// sound.
 		if !f.invertedOn(state, ret.Results[guard]) &&
 			f.guardFails(ret.Results[guard], current) ||
 			(state.State == NilWithError &&
@@ -289,7 +302,7 @@ func (f *flow) stateContribution(
 	// Only where the rules above give nothing: a bool result whose value
 	// marks the nil, or guards that each map to a returned result. These
 	// only turn what would be MayNil into NilWithError.
-	if guards, inverted, found := f.extendedGuards(ret, index, state, current); found {
+	if guards, inverted, found := f.extendedGuards(ret, index, guarded, current); found {
 		// The value's own reasons stay, so a result that a conflicting
 		// return makes MayNil again explains itself as it did before.
 		return Result{
@@ -471,22 +484,23 @@ func (f *flow) guardKnownFailing(guard ssa.Value, current *facts) bool {
 	return known && !truth
 }
 
-// passthroughMayNil reports whether a callee's result that ret returns
-// directly as result index, or its shape entry at path, may be nil by its
-// definition through something other than this function's parameters:
-// the callee's summary instantiated with no facts, without the arguments
-// that are only this function's parameters. A result nil only where such
-// a parameter is keeps its guard and that parameter instead, as a
-// recursive passthrough of a guarded result does.
-func (f *flow) passthroughMayNil(ret *ssa.Return, index int, path FieldPath) bool {
+// passthroughDefinition returns the state by its definition of a
+// callee's result that ret returns directly as result index, or of its
+// shape entry at path: the callee's summary instantiated with no facts,
+// without the arguments that are only this function's parameters. A
+// result nil only where such a parameter is keeps its guard and that
+// parameter instead, as a recursive passthrough of a guarded result
+// does. It reports false where the definition does not decide, as for a
+// field written after the call.
+func (f *flow) passthroughDefinition(ret *ssa.Return, index int, path FieldPath) (Value, bool) {
 	root := stripConversions(ret.Results[index])
 	call, result, isCall := callRoot(root)
 	if !isCall {
-		return false
+		return Value{}, false
 	}
 	callee, known := f.resolver.Resolve(&call.Call)
 	if !known {
-		return false
+		return Value{}, false
 	}
 	var entry Result
 	switch {
@@ -497,10 +511,10 @@ func (f *flow) passthroughMayNil(ret *ssa.Return, index int, path FieldPath) boo
 		entry, found = callee.Summary.Shapes[result].entry(path)
 		// A field written after the call holds what was written.
 		if !found || path != elementPath && f.resultPathWritten(call, root, path, ret) {
-			return false
+			return Value{}, false
 		}
 	default:
-		return false
+		return Value{}, false
 	}
 	definition := &facts{}
 	for _, param := range paramIndexes(entry.Params) {
@@ -510,12 +524,12 @@ func (f *flow) passthroughMayNil(ret *ssa.Return, index int, path FieldPath) boo
 		}
 		// Nil only where every argument is, so only where this one is.
 		if entry.AllParams {
-			return false
+			return Value{}, false
 		}
 		bit, _ := paramBit(param)
 		entry.Params &^= bit
 	}
-	return f.instantiate(call, entry, Origin{Kind: CalleeResult}, definition).State == MayNil
+	return f.instantiate(call, entry, Origin{Kind: CalleeResult}, definition), true
 }
 
 // invertedOn reports whether a nil-with-error state is nil where the

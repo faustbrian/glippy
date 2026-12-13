@@ -642,3 +642,99 @@ func reportedFieldMutual() int {
 		}
 	}
 }
+
+// TestPassthroughKeepsRefinedInvertedGuard covers a check of a passed-through
+// value before the return: the callee's inverted guard stays, read from
+// the value's definition rather than its refined state (DEVELOP-7444).
+func TestPassthroughKeepsRefinedInvertedGuard(t *testing.T) {
+	solved, pkg := solveTest(
+		t,
+		`
+var dummy bool
+type S struct{ F *int }
+func inner() (*int, bool) {
+	if dummy {
+		return nil, true
+	}
+	return new(int), false
+}
+func p() (*int, bool) {
+	v, ok := inner()
+	if v == nil {
+		return v, ok
+	}
+	return v, ok
+}
+func silentP() int {
+	if v, ok := p(); !ok {
+		return *v
+	}
+	return 0
+}
+func reportedP() int {
+	if v, ok := p(); ok {
+		return *v
+	}
+	return 0
+}
+func fieldNilOnTrue() (*S, bool) {
+	if dummy {
+		return &S{}, true
+	}
+	return &S{F: new(int)}, false
+}
+func q() (*S, bool) {
+	s, ok := fieldNilOnTrue()
+	if s.F == nil {
+		return s, ok
+	}
+	return s, ok
+}
+func silentQ() int {
+	if s, ok := q(); !ok {
+		return *s.F
+	}
+	return 0
+}
+func reportedQ() int {
+	if s, ok := q(); ok {
+		return *s.F
+	}
+	return 0
+}
+`,
+		Config{},
+	)
+	if result := summaryOf(t, solved, pkg, "p").Results[0];
+		result.State != ResultNilWithError ||
+			result.Guards != 1 << 1 ||
+			result.Inverted != 1 << 1 {
+		t.Errorf("p result 0 = %+v, want nil-with-error on g2 inverted", result)
+	}
+	summary := summaryOf(t, solved, pkg, "q")
+	var entry Result
+	found := len(summary.Shapes) != 0
+	if found {
+		entry, found = summary.Shapes[0].entry(FieldPath{Len: 1})
+	}
+	if !found ||
+		entry.State != ResultNilWithError ||
+		entry.Guards != 1 << 1 ||
+		entry.Inverted != 1 << 1 {
+		t.Errorf(
+			"q field F = %+v (found %v), want nil-with-error on g2 inverted",
+			entry,
+			found,
+		)
+	}
+	for _, name := range []string{"silentP", "silentQ"} {
+		if sinks := Analyze(pkg.Func(name), solved).Sinks(); len(sinks) != 0 {
+			t.Errorf("%s: %v, want none", name, sinkLabels(sinks))
+		}
+	}
+	for _, name := range []string{"reportedP", "reportedQ"} {
+		if sinks := Analyze(pkg.Func(name), solved).Sinks(); len(sinks) != 1 {
+			t.Errorf("%s: %v, want one finding", name, sinkLabels(sinks))
+		}
+	}
+}
