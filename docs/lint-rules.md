@@ -18979,20 +18979,25 @@ None.
 - A buffer built in map order is a *strings.Builder or *bytes.Buffer written in the loop, or a
   []byte variable that the loop assigns from its own contents, as in x = append(x, ...), x =
   strconv.AppendInt(x, ...) or x, err = encode(x), declared outside the loop and not reset in it: a
-  Reset of the buffer, or an assignment of x[:0] or of a value that does not mention the []byte,
-  such as nil, a fresh literal or make, builds each entry on its own. Such a buffer digested after
-  the loop holds only the last entry, and is reported only when the last reset is a statement of the
-  loop body itself rather than inside a condition, a write that mentions the range's key or value,
-  or a variable the loop defines from them, follows that reset, and the body has no goto, no labeled
-  break or continue, no break that ends the range itself and no continue to it before the reset: a
-  reset under a condition or after a continue guard picks a chosen entry, such as the highest key,
-  and breaking at a chosen entry would be deterministic too. Sinks are identified by their full
-  path, such as s.log, not only their root variable. It is reported when a call after the loop in
-  the same function, before any Reset of the buffer or assignment to it of a value not built from
-  it, passes an expression that mentions it to a Sum function of crypto/md5, crypto/sha1,
-  crypto/sha256, crypto/sha512 or crypto/sha3, to Write on a hash, or to ed25519.Sign,
-  rsa.SignPKCS1v15, rsa.SignPSS, ecdsa.Sign or ecdsa.SignASN1. Flows through other functions,
-  fields, channels or later copies are not followed.
+  Reset of the buffer, or an assignment of x[:0], of append(x[:0], ...) whose appended values do not
+  mention x, or of a value that does not mention the []byte, such as nil, a fresh literal or make,
+  builds each entry on its own. Such a buffer digested after the loop holds only the last entry, and
+  is reported only when the last reset is a statement of the loop body itself rather than inside a
+  condition, a write that mentions the range's key or value, or a variable the loop defines from
+  them, follows that reset, and the body has no goto, no labeled break or continue, no break that
+  ends the range itself and no continue to it before the reset: a reset under a condition or after a
+  continue guard picks a chosen entry, such as the highest key, and breaking at a chosen entry would
+  be deterministic too. Sinks are identified by their full path, such as s.log, not only their root
+  variable. It is reported when a call that can run after the loop completes, in the same function
+  and before any Reset of the buffer or assignment to it of a value not built from it, passes an
+  expression that mentions it to a Sum function of crypto/md5, crypto/sha1, crypto/sha256,
+  crypto/sha512 or crypto/sha3, to Write on a hash, or to ed25519.Sign, rsa.SignPKCS1v15,
+  rsa.SignPSS, ecdsa.Sign or ecdsa.SignASN1. Such a call is one in a statement that follows the
+  loop, or a statement that encloses it, in its block or clause, up to the first return or branch
+  statement. Calls in a defer or go statement, in the else branch of an if whose then branch holds
+  the loop, in another clause of the switch or select that holds it, and in earlier statements of an
+  enclosing loop that run again on its next iteration are not followed. Flows through other
+  functions, fields, channels or later copies are not followed.
 - A map range is a range over a value whose type is a map, or over maps.All, maps.Keys or
   maps.Values of one. A range over a type parameter whose type set holds only maps is not
   recognized.

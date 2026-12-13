@@ -595,6 +595,80 @@ groups:
 	}
 	_ = sha256.Sum256(separated.Bytes())
 }
+
+func reached(m map[string]string, values []string, done chan struct{}, key ed25519.PrivateKey) []byte {
+	var chosen []byte
+	pick := ""
+	for version, data := range m {
+		if version > pick {
+			pick = version
+			chosen = append(chosen[:0], data...)
+		}
+	}
+	_ = sha256.Sum256(chosen)
+	var reused []byte
+	for k := range m {
+		reused = append(reused[:0], k...)
+	}
+	_ = sha256.Sum256(reused)
+	var shifted []byte
+	for k := range m {
+		shifted = append(shifted[:0], shifted[1:]...)
+		shifted = append(shifted, k...)
+	}
+	_ = sha256.Sum256(shifted)
+	var scratch bytes.Buffer
+	for k := range m {
+		scratch.WriteString(k)
+	}
+	defer func() { _ = ed25519.Sign(key, scratch.Bytes()) }()
+	go func() { _ = sha256.Sum256(scratch.Bytes()) }()
+	scratch.Reset()
+	for _, k := range slices.Sorted(maps.Keys(m)) {
+		scratch.WriteString(k)
+	}
+	var branch bytes.Buffer
+	if len(values) > 0 {
+		for k := range m {
+			branch.WriteString(k)
+		}
+	} else {
+		_ = sha256.Sum256(branch.Bytes())
+	}
+	var cased bytes.Buffer
+	switch len(values) {
+	case 0:
+		for k := range m {
+			cased.WriteString(k)
+		}
+	case 1:
+		_ = sha256.Sum256(cased.Bytes())
+	}
+	var selected bytes.Buffer
+	select {
+	case <-done:
+		for k := range m {
+			selected.WriteString(k)
+		}
+	default:
+		_ = sha256.Sum256(selected.Bytes())
+	}
+	var returned bytes.Buffer
+	if len(values) > 1 {
+		for k := range m {
+			returned.WriteString(k)
+		}
+		return nil
+	}
+	_ = sha256.Sum256(returned.Bytes())
+	var escaped bytes.Buffer
+	if len(values) > 2 {
+		for k := range m {
+			escaped.WriteString(k)
+		}
+	}
+	return ed25519.Sign(key, escaped.Bytes())
+}
 `
 
 func TestMapOrderHashReportsEntriesThatReachDigestsInMapOrder(t *testing.T) {
@@ -643,6 +717,9 @@ func TestMapOrderHashReportsEntriesThatReachDigestsInMapOrder(t *testing.T) {
 		{"m", last("fresh", "sha256.Sum256")},
 		{"m", last("skipped", "sha256.Sum256")},
 		{"m", last("runes", "sha256.Sum256")},
+		{"m", last("reused", "sha256.Sum256")},
+		{"m", built("shifted", "sha256.Sum256")},
+		{"m", built("escaped", "ed25519.Sign")},
 	}
 	diagnostics := result.Files[0].Diagnostics
 	if len(diagnostics) != len(want) {

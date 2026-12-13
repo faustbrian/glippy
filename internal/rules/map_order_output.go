@@ -6,6 +6,8 @@ import (
 	"go/token"
 	"go/types"
 	"slices"
+
+	"golang.org/x/tools/go/ast/astutil"
 )
 
 // mapOrderOutputRule reports map ranges that write each entry, in iteration
@@ -84,7 +86,7 @@ func mapOrderHashMetadata() Metadata {
 			[]string{
 				"A hash is a value with Sum, Reset and BlockSize methods, such as a hash.Hash. A write is its Write or WriteString method, or fmt.Fprint, Fprintf, Fprintln, io.WriteString or binary.Write to it. The hash must be a variable declared outside the range statement, or a field of one; an element of a slice or map of hashes, such as hashes[key], is a hash per entry and is not reported.",
 				"A loop that calls Reset on the same hash anywhere in its body hashes each entry on its own and is not reported, even when the per-entry digests are then combined in a way that depends on order. Sum, Sum32 and Sum64 without Reset read a digest of every entry written so far, so a loop that only reads them is reported.",
-				"A buffer built in map order is a *strings.Builder or *bytes.Buffer written in the loop, or a []byte variable that the loop assigns from its own contents, as in x = append(x, ...), x = strconv.AppendInt(x, ...) or x, err = encode(x), declared outside the loop and not reset in it: a Reset of the buffer, or an assignment of x[:0] or of a value that does not mention the []byte, such as nil, a fresh literal or make, builds each entry on its own. Such a buffer digested after the loop holds only the last entry, and is reported only when the last reset is a statement of the loop body itself rather than inside a condition, a write that mentions the range's key or value, or a variable the loop defines from them, follows that reset, and the body has no goto, no labeled break or continue, no break that ends the range itself and no continue to it before the reset: a reset under a condition or after a continue guard picks a chosen entry, such as the highest key, and breaking at a chosen entry would be deterministic too. Sinks are identified by their full path, such as s.log, not only their root variable. It is reported when a call after the loop in the same function, before any Reset of the buffer or assignment to it of a value not built from it, passes an expression that mentions it to a Sum function of crypto/md5, crypto/sha1, crypto/sha256, crypto/sha512 or crypto/sha3, to Write on a hash, or to ed25519.Sign, rsa.SignPKCS1v15, rsa.SignPSS, ecdsa.Sign or ecdsa.SignASN1. Flows through other functions, fields, channels or later copies are not followed.",
+				"A buffer built in map order is a *strings.Builder or *bytes.Buffer written in the loop, or a []byte variable that the loop assigns from its own contents, as in x = append(x, ...), x = strconv.AppendInt(x, ...) or x, err = encode(x), declared outside the loop and not reset in it: a Reset of the buffer, or an assignment of x[:0], of append(x[:0], ...) whose appended values do not mention x, or of a value that does not mention the []byte, such as nil, a fresh literal or make, builds each entry on its own. Such a buffer digested after the loop holds only the last entry, and is reported only when the last reset is a statement of the loop body itself rather than inside a condition, a write that mentions the range's key or value, or a variable the loop defines from them, follows that reset, and the body has no goto, no labeled break or continue, no break that ends the range itself and no continue to it before the reset: a reset under a condition or after a continue guard picks a chosen entry, such as the highest key, and breaking at a chosen entry would be deterministic too. Sinks are identified by their full path, such as s.log, not only their root variable. It is reported when a call that can run after the loop completes, in the same function and before any Reset of the buffer or assignment to it of a value not built from it, passes an expression that mentions it to a Sum function of crypto/md5, crypto/sha1, crypto/sha256, crypto/sha512 or crypto/sha3, to Write on a hash, or to ed25519.Sign, rsa.SignPKCS1v15, rsa.SignPSS, ecdsa.Sign or ecdsa.SignASN1. Such a call is one in a statement that follows the loop, or a statement that encloses it, in its block or clause, up to the first return or branch statement. Calls in a defer or go statement, in the else branch of an if whose then branch holds the loop, in another clause of the switch or select that holds it, and in earlier statements of an enclosing loop that run again on its next iteration are not followed. Flows through other functions, fields, channels or later copies are not followed.",
 			},
 			mapOrderCommonLimitations...,
 		),
@@ -513,7 +515,8 @@ func appendedByteSlice(
 			continue
 		}
 		sink, ok := sinkPathOf(info, target)
-		if !ok || !rebuildsFrom(info, assign, index, sink) {
+		_, restarts := truncatedAppend(info, wireAssignedValue(assign, index))
+		if !ok || !restarts && !rebuildsFrom(info, assign, index, sink) {
 			continue
 		}
 		return outsideWrite(info, statement, assign, target, byteSliceSink)
@@ -532,15 +535,47 @@ func wireAssignedValue(assign *ast.AssignStmt, index int) ast.Expr {
 
 // rebuildsFrom reports whether the assignment's value for the target at the
 // index is built from the sink's own contents: it mentions the sink and is
-// not a truncation such as x[:0].
+// not a truncation such as x[:0], or append(x[:0], ...) of values that do
+// not mention it.
 func rebuildsFrom(info *types.Info, assign *ast.AssignStmt, index int, sink sinkPath) bool {
 	value := ast.Unparen(wireAssignedValue(assign, index))
-	if slice, ok := value.(*ast.SliceExpr); ok && slice.Low == nil {
-		if high, isLiteral := slice.High.(*ast.BasicLit); isLiteral && high.Value == "0" {
-			return false
-		}
+	if isTruncation(value) {
+		return false
+	}
+	if appended, ok := truncatedAppend(info, value); ok {
+		return slices.ContainsFunc(
+			appended,
+			func(argument ast.Expr) bool {
+				return mentions(info, argument, sink)
+			},
+		)
 	}
 	return mentions(info, value, sink)
+}
+
+// isTruncation reports whether an expression is a slice to length zero,
+// such as x[:0].
+func isTruncation(expression ast.Expr) bool {
+	slice, ok := ast.Unparen(expression).(*ast.SliceExpr)
+	if !ok || slice.Low != nil {
+		return false
+	}
+	high, isLiteral := slice.High.(*ast.BasicLit)
+	return isLiteral && high.Value == "0"
+}
+
+// truncatedAppend returns the values that append(x[:0], ...) appends,
+// which start x over as x[:0] does.
+func truncatedAppend(info *types.Info, value ast.Expr) ([]ast.Expr, bool) {
+	call, ok := ast.Unparen(value).(*ast.CallExpr)
+	if !ok {
+		return nil, false
+	}
+	builtin, isBuiltin := info.Uses[identOf(call.Fun)].(*types.Builtin)
+	if !isBuiltin || builtin.Name() != "append" || !isTruncation(call.Args[0]) {
+		return nil, false
+	}
+	return call.Args[1:], true
 }
 
 // sinkPathOf returns the path of a sink expression: its root variable, or
@@ -663,53 +698,102 @@ var digestFunctions = map[string]map[string]bool{
 	"crypto/ecdsa": {"Sign": true, "SignASN1": true},
 }
 
-// laterDigest names the first call after the range statement, in the
-// function that contains it, that digests or signs an expression mentioning
-// the sink, or returns "". A Reset of the sink, or an assignment to it,
-// before that call starts the sink over and ends the search.
+// laterDigest names the first call that can run after the range statement
+// completes, in the function that contains it, that digests or signs an
+// expression mentioning the sink, or returns "". A Reset of the sink, or an
+// assignment to it, before that call starts the sink over and ends the
+// search. Deferred calls and goroutines are not followed.
 func laterDigest(ctx *TypesContext, statement *ast.RangeStmt, sink sinkPath) string {
 	info := ctx.Info()
-	body := enclosingFunctionBody(ctx.Syntax(), statement)
+	enclosing, _ := astutil.PathEnclosingInterval(
+		ctx.Syntax(),
+		statement.Pos(),
+		statement.End(),
+	)
 	digest := ""
 	stopped := false
-	ast.Inspect(
-		body,
-		func(child ast.Node) bool {
-			if digest != "" || stopped {
+	visit := func(child ast.Node) bool {
+		if digest != "" || stopped {
+			return false
+		}
+		switch child := child.(type) {
+		case *ast.DeferStmt, *ast.GoStmt:
+			// A deferred call or a goroutine runs later, possibly after
+			// the sink has changed.
+			return false
+		case *ast.AssignStmt:
+			// x = append(x, trailer) keeps the order already written;
+			// any other assignment starts the sink over.
+			for index, target := range child.Lhs {
+				path, ok := sinkPathOf(info, target)
+				if ok &&
+					path.same(sink) &&
+					!rebuildsFrom(info, child, index, sink) {
+					stopped = true
+				}
+			}
+		case *ast.CallExpr:
+			if resetsSink(info, child, sink) {
+				stopped = true
 				return false
 			}
-			if child == nil || child.End() <= statement.End() {
-				return child != nil && child.Pos() < statement.End()
-			}
-			switch child := child.(type) {
-			case *ast.AssignStmt:
-				// x = append(x, trailer) keeps the order already written;
-				// any other assignment starts the sink over.
-				for index, target := range child.Lhs {
-					path, ok := sinkPathOf(info, target)
-					if ok &&
-						path.same(sink) &&
-						!rebuildsFrom(info, child, index, sink) {
-						stopped = true
-					}
-				}
-			case *ast.CallExpr:
-				if resetsSink(info, child, sink) {
-					stopped = true
+			name := digestCallName(info, child)
+			for _, argument := range child.Args {
+				if name != "" && mentions(info, argument, sink) {
+					digest = name
 					return false
 				}
-				name := digestCallName(info, child)
-				for _, argument := range child.Args {
-					if name != "" && mentions(info, argument, sink) {
-						digest = name
-						return false
-					}
-				}
 			}
-			return !stopped
-		},
-	)
+		}
+		return !stopped
+	}
+	for _, next := range statementsAfter(enclosing) {
+		ast.Inspect(next, visit)
+	}
 	return digest
+}
+
+// statementsAfter returns, in order, the statements that can run after the
+// innermost node of the path completes, within the function that contains
+// it: the statements that follow it in each enclosing block or clause,
+// innermost first. An else branch of an if whose then branch holds the
+// node, and the other clauses of a switch or select, cannot follow it and
+// are left out. A return or a branch statement ends the list, because
+// control does not continue to the statements after it.
+func statementsAfter(path []ast.Node) []ast.Stmt {
+	after := make([]ast.Stmt, 0)
+	// A range statement is always inside a function, so the walk ends there.
+	for index := 1; ; index++ {
+		var list []ast.Stmt
+		switch parent := path[index].(type) {
+		case *ast.FuncDecl, *ast.FuncLit:
+			return after
+		case *ast.BlockStmt:
+			switch path[index - 1].(type) {
+			case *ast.CaseClause, *ast.CommClause:
+			// A switch or select runs one clause.
+			default:
+				list = parent.List
+			}
+		case *ast.CaseClause:
+			list = parent.Body
+		case *ast.CommClause:
+			list = parent.Body
+		}
+		position := slices.IndexFunc(
+			list,
+			func(statement ast.Stmt) bool {
+				return statement == path[index - 1]
+			},
+		)
+		for _, next := range list[position + 1:] {
+			after = append(after, next)
+			switch next.(type) {
+			case *ast.ReturnStmt, *ast.BranchStmt:
+				return after
+			}
+		}
+	}
 }
 
 // digestCallName names a call that digests or signs its arguments, or

@@ -36,7 +36,8 @@ another package's variable. A sink is identified by its full path, its root
 variable and the fields selected from it, so `s.log` and `s.payload` are
 different sinks, and a sink that the loop resets for each entry is skipped:
 a `Reset` of a builder, buffer or hash, or an assignment to a `[]byte` of
-`x[:0]` or of a value that does not mention it, such as `nil`, a fresh
+`x[:0]`, of `append(x[:0], ...)` whose appended values do not mention
+it, or of a value that does not mention it, such as `nil`, a fresh
 literal or `make`.
 
 `map-order-output` reports a write, not reset per entry, to a
@@ -57,13 +58,14 @@ encoder; or `Write` on an `encoding/csv` writer.
 - a buffer built in map order that the function then digests or signs: a
   builder or buffer written in the loop, or a `[]byte` variable that the
   loop assigns from its own contents, as in `x = append(x, ...)`,
-  `x = strconv.AppendInt(x, ...)` or `x, err = encode(x)`, when a call after
-  the loop in the same function, before any `Reset` of the sink or
-  assignment to it of a value not built from it, passes an expression that
-  mentions the sink by its full path to a `Sum` function of `crypto/md5`,
-  `crypto/sha1`, `crypto/sha256`, `crypto/sha512` or `crypto/sha3`, to
-  `Write` on a hash, or to `ed25519.Sign`, `rsa.SignPKCS1v15`,
-  `rsa.SignPSS`, `ecdsa.Sign` or `ecdsa.SignASN1`.
+  `x = strconv.AppendInt(x, ...)` or `x, err = encode(x)`, when a call
+  that can run after the loop in the same function, as the 2026-12-13
+  section on reachable digests describes, before any `Reset` of the
+  sink or assignment to it of a value not built from it, passes an
+  expression that mentions the sink by its full path to a `Sum` function
+  of `crypto/md5`, `crypto/sha1`, `crypto/sha256`, `crypto/sha512` or
+  `crypto/sha3`, to `Write` on a hash, or to `ed25519.Sign`,
+  `rsa.SignPKCS1v15`, `rsa.SignPSS`, `ecdsa.Sign` or `ecdsa.SignASN1`.
 
 One finding is reported per loop, and the buffer finding names the sink as
 written, such as `s.log`. Each rule uses its own ID as its message key.
@@ -103,6 +105,9 @@ digests of reset hashes combined afterwards in an order-dependent way, such
 as by appending them to a slice, are a missed case. A digest after the loop
 of a buffer reset per entry is reported since 2026-12-13, as the section of
 that date describes. The buffer flow is followed only within one function.
+Since 2026-12-13 a digest is followed only where control can reach it
+after the loop, and digests in `defer` and `go` statements are not
+followed, as the section on reachable digests describes.
 
 ## Frequency And Classification
 
@@ -251,3 +256,79 @@ For the map-order rules there is nothing to add, for these reasons:
   as in `fmt.Fprintf(&b, "%q:%q,", k, v)`, are writes to that builder or
   buffer and are already reported by `map-order-output`, and by
   `map-order-hash` when the result is digested.
+
+## 2026-12-13: Truncating Appends And Reachable Digests
+
+DEVELOP-7402 reported two false-positive shapes in `map-order-hash`.
+
+### `append(x[:0], ...)` starts the buffer over
+
+A loop that keeps the best entry often rebuilds a `[]byte` only for the
+entry it chooses:
+
+```go
+var chosen []byte
+pick := ""
+for version, data := range m {
+	if version > pick {
+		pick = version
+		chosen = append(chosen[:0], data...)
+	}
+}
+sum := sha256.Sum256(chosen)
+```
+
+The rule read `append(chosen[:0], data...)` as built from `chosen`, so
+it reported a buffer built in map order. An assignment of
+`append(x[:0], ...)` now counts as a reset wherever `x[:0]` does: in
+the loop, as a reset for each entry, and after the loop, as the end of
+the search for a digest. It is a reset only when the appended values do
+not mention `x`; `x = append(x[:0], x[1:]...)` keeps what `x` held and
+still counts as built from it. The assignment is also the entry's write,
+so an unconditional `x = append(x[:0], k...)` followed by a digest is
+reported as holding only the last entry, as `x = x[:0]` followed by an
+append is. The pick-the-best loop above resets under a condition, so it
+is not reported.
+
+### Digests are found by control flow
+
+The search for a digest after the loop used source position, so it
+reported calls that cannot see the buffer as the loop left it. It now
+follows the statements that can run once the loop completes: those after
+it in its block or clause, then those after each enclosing statement in
+its block or clause, up to the end of the function. A `return` or a
+branch statement such as `break`, `continue`, `goto` or `fallthrough`
+ends the search there, after the statement's own calls are checked, so
+`return ed25519.Sign(key, buf.Bytes())` is still a digest. The search
+is conservative and leaves out:
+
+- calls in a `defer` or `go` statement, including their function
+  literals, because they run later and may see the buffer after a
+  `Reset`;
+- the `else` branch of an `if` whose `then` branch holds the loop;
+- the other clauses of the `switch`, type switch or `select` that holds
+  the loop, including the clause a `fallthrough` would reach;
+- statements of an enclosing loop that come before the map range and run
+  again on the next iteration.
+
+These are missed cases where control can in fact reach the digest with
+the buffer unchanged: a deferred digest with no `Reset` before the
+function returns, a `fallthrough` into a digesting clause, and a digest
+earlier in an enclosing loop's body. A `break` or `continue` nested in
+an `if` after the loop does not end the search, so a digest after that
+`if` is still followed.
+
+Fixtures. Near misses: the pick-the-best `[]byte` loop with
+`append(chosen[:0], data...)`; a digest in a deferred closure and in a
+goroutine before the buffer is reset and rebuilt in sorted order; a
+digest in the `else` branch of the `if` that holds the loop, in another
+`case` of its `switch` and in the `default` clause of its `select`; and
+a digest after an `if` whose branch holds the loop and then returns.
+Positives: an unconditional `x = append(x[:0], k...)` digested after the
+loop, an `x = append(x[:0], x[1:]...)` that keeps its contents, and a
+loop inside an `if` signed by the `return` after it. Each change was
+reverted or narrowed in turn, and the fixtures failed every time:
+treating `append(x[:0], ...)` as a build, following `defer` or `go`,
+scanning later `switch` cases or `select` clauses, continuing past a
+`return`, treating `append(x[:0], x[1:]...)` as a reset, and dropping
+the `x[:0]` reset.
