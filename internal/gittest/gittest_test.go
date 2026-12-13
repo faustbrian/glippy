@@ -95,6 +95,10 @@ func TestRunIgnoresMachineGitConfiguration(t *testing.T) {
 		err != nil || strings.TrimSpace(output) != "fixture.txt" {
 		t.Fatalf("control check-ignore = %q, %v", output, err)
 	}
+	if output, err := plainGitResult(control, "check-attr", "-a", "fixture.txt");
+		err != nil || !strings.Contains(output, "machine: set") {
+		t.Fatalf("control check-attr = %q, %v", output, err)
+	}
 	if attributes := Run(t, root, "check-attr", "-a", "fixture.txt"); attributes != "" {
 		t.Fatalf("fixture attributes = %q", attributes)
 	}
