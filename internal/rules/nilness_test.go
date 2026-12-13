@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"reflect"
 	"strings"
@@ -460,6 +461,93 @@ func Setup() (*Config, *Pool, *Resource, error) {
 		result.Files[0].Path != path ||
 		len(result.Files[0].Diagnostics) != 0 {
 		t.Fatalf("build-variant return-state diagnostics = %#v", result.Files)
+	}
+}
+
+func TestNilnessDoesNotExportCgoVariantReturnStates(t *testing.T) {
+	t.Parallel()
+
+	compiler, err := exec.Command("go", "env", "CC").Output()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := exec.LookPath(strings.TrimSpace(string(compiler))); err != nil {
+		t.Skip("cgo needs the go command's C compiler")
+	}
+	const source = `package sample
+
+import "example.com/nilness/native"
+
+func inspect() error {
+	pool, err := native.Setup()
+	if err != nil {
+		return err
+	}
+	if pool != nil {
+		println(pool)
+	}
+	other, err := native.Other()
+	if err != nil {
+		return err
+	}
+	if other != nil {
+		println(other)
+	}
+	return nil
+}
+`
+	root, path := writeNilnessModule(t, source)
+	nativeRoot := filepath.Join(root, "native")
+	if err := os.MkdirAll(nativeRoot, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	for name, contents := range
+		map[string]string{
+			"common.go": "package native\n\ntype Pool struct{}\n\n" +
+				"func Other() (*Pool, error) { return nil, nil }\n",
+			"native.go": "package native\n\nimport \"C\"\n\n" +
+				"func Setup() (*Pool, error) { return nil, nil }\n",
+			"native_stub.go": "//go:build !cgo\n\npackage native\n\n" +
+				"func Setup() (*Pool, error) { return &Pool{}, nil }\n",
+		} {
+		if err := os.WriteFile(filepath.Join(nativeRoot, name), []byte(contents), 0o600);
+			err != nil {
+			t.Fatal(err)
+		}
+	}
+	registry, err := rules.NewDefaultRegistry()
+	if err != nil {
+		t.Fatal(err)
+	}
+	result, err := analysis.RunPackages(
+		context.Background(),
+		registry,
+		analysis.RunOptions{
+			Presets: []rules.Preset{},
+			Overrides: map[string]rules.Severity{"nilness": rules.SeverityWarn},
+		},
+		analysis.PackageLoadOptions{
+			Dir: root,
+			Patterns: []string{"."},
+			Env: append(os.Environ(), "CGO_ENABLED=1", "GOENV=off"),
+		},
+	)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(result.Files) != 1 || result.Files[0].Path != path {
+		t.Fatalf("cgo-variant return-state files = %#v", result.Files)
+	}
+	diagnostics := result.Files[0].Diagnostics
+	want := strings.Index(source, "other != nil") + len("other ")
+	if len(diagnostics) != 1 ||
+		diagnostics[0].Message != "impossible condition: nil != nil" ||
+		diagnostics[0].Range.Start != want {
+		t.Fatalf(
+			"cgo-variant return-state diagnostics = %#v, want one at %d",
+			diagnostics,
+			want,
+		)
 	}
 }
 

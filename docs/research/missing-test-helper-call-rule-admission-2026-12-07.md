@@ -75,3 +75,34 @@ does.
 
 The rule is a new opt-in rule. It changes no profile, so this is a minor
 change.
+
+## Any Helper Name, 2026-12-12
+
+DEVELOP-7391 widens the rule toward thelper's scope and supersedes the
+name-prefix contract above as the default. The rule now checks every
+function or method with a testing parameter that reports a failure
+through it, unless it is a test entry point that go test runs, a
+top-level Test, Benchmark or Fuzz function, or an Example function
+without parameters, in a _test.go file, or a named subtest body: a
+function passed by name to t.Run, b.Run, f.Fuzz or synctest.Test and
+never called directly, which thelper also skips. The new
+`prefixed-names-only` option restores the six name prefixes.
+
+Differences from thelper: a failure through the parameter is still
+required and a Helper call anywhere counts; methods, functions outside
+test files and names such as `Testing` are checked, following go test
+rather than thelper's name match; Helper-first and the parameter's name
+and position are DEVELOP-7392.
+
+New fixtures cover `runCase` and `assertion`, a method `TestLike`,
+`Testing`, an `Example_helper` with a parameter and a `TestServer`
+helper in a non-test file, all reported, named t.Run, b.Run and f.Fuzz
+bodies, not reported, and a named body also called directly, reported,
+plus `prefixed-names-only`.
+
+The same read-only run reports 18 functions, 5 in the private monorepo,
+up from 1, mostly delegated test bodies such as `testTimeParsing`, which
+a table test runs as a subtest body through a table field, a hand-off
+the rule does not follow, and where Helper moves a failure's line to the
+caller; the rule stays in `restriction`, and codebases that keep
+delegated bodies can set `prefixed-names-only`.

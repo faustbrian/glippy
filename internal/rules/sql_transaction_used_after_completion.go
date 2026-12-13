@@ -74,6 +74,7 @@ func (sqlTransactionUsedAfterCompletionRule) Metadata() Metadata {
 		RequiresEffectFacts: true,
 		Categories: []Category{CategoryCorrectness, CategorySafety},
 		KnownLimitations: []string{
+			"Taking the value's address, as in reopen(&value), makes its state unknown afterwards, since the callee may replace it through the pointer.",
 			"The contract recognizes direct database/sql DB.Begin, DB.BeginTx, and Conn.BeginTx assignments and sqlx Beginx and BeginTxx assignments followed immediately by a returning acquisition-error guard, and sqlx DB.MustBegin and DB.MustBeginTx assignments.",
 			"On an sqlx transaction, the embedded *sql.Tx, tx.Tx, and the copy tx.Unsafe() returns are the same transaction. Every *sqlx.Tx method except BindNamed, DriverName, Rebind and Unsafe runs a statement, and so does a package-level sqlx function such as sqlx.Get that receives the transaction as its query interface.",
 			"A finding requires every reaching path to have completed the transaction; conditional completion, aliases, ownership transfer, reassignment, asynchronous use, and unknown helpers become conservative unknown state.",

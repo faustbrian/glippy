@@ -330,3 +330,95 @@ func TestPolicyValidatorConstructsGoModRules(t *testing.T) {
 		t.Fatalf("invalid policy error = %v", err)
 	}
 }
+
+// TestRunModuleFileChecksOnlyGoModRules covers a selection that also holds a
+// Go rule: the go.mod buffer gets only the go.mod rule's findings, with its
+// suppressions.
+func TestRunModuleFileChecksOnlyGoModRules(t *testing.T) {
+	t.Parallel()
+
+	path := filepath.Join(t.TempDir(), "go.mod")
+	result, file, err := runModuleFile(
+		t,
+		map[string]rules.Severity{
+			"architecture/require-line": rules.SeverityWarn,
+			"lifecycle/no-init": rules.SeverityWarn,
+		},
+		path,
+		moduleFileFixture,
+	)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(result.Files) != 1 ||
+		!result.Files[0].ModuleFile ||
+		result.Files[0].Path != path ||
+		len(result.Files[0].Diagnostics) != 1 ||
+		result.Files[0].Diagnostics[0].RuleID != "architecture/require-line" ||
+		!strings.Contains(result.Files[0].Diagnostics[0].Message, "example.com/legacy") ||
+		len(result.Files[0].Suppressed) != 1 {
+		t.Fatalf("RunModuleFile() = %#v", result.Files)
+	}
+	if retained, found := result.Sources.Lookup(path);
+		!found || retained != file || file.Path() != path {
+		t.Fatalf("RunModuleFile() sources = %#v", result.Sources.Paths())
+	}
+}
+
+// runModuleFile runs RunModuleFile on text at path with the rules of
+// overrides selected.
+func runModuleFile(
+	t *testing.T,
+	overrides map[string]rules.Severity,
+	path string,
+	text string,
+) (analysis.PackageResult, *source.File, error) {
+	t.Helper()
+	registry := moduleFileRegistry(t)
+	options := analysis.RunOptions{Presets: []rules.Preset{}, Overrides: overrides}
+	resolution, err := options.RuleResolution()
+	if err != nil {
+		t.Fatal(err)
+	}
+	selection, err := registry.ResolveOptions(resolution)
+	if err != nil || len(selection) != len(overrides) {
+		t.Fatalf("selection = %#v, %v", selection, err)
+	}
+	return analysis.RunModuleFile(
+		context.Background(),
+		registry,
+		options,
+		selection,
+		path,
+		[]byte(text),
+	)
+}
+
+func TestRunModuleFileWithoutGoModRulesOrWithBrokenText(t *testing.T) {
+	t.Parallel()
+
+	path := filepath.Join(t.TempDir(), "go.mod")
+	result, file, err := runModuleFile(
+		t,
+		map[string]rules.Severity{"lifecycle/no-init": rules.SeverityWarn},
+		path,
+		moduleFileFixture,
+	)
+	if err != nil || file != nil || len(result.Files) != 0 {
+		t.Fatalf(
+			"RunModuleFile() without go.mod rules = %#v, %v, %v",
+			result.Files,
+			file,
+			err,
+		)
+	}
+	_, file, err = runModuleFile(
+		t,
+		map[string]rules.Severity{"architecture/require-line": rules.SeverityWarn},
+		path,
+		"module (\n",
+	)
+	if err == nil || file != nil || !strings.Contains(err.Error(), "parse go.mod") {
+		t.Fatalf("RunModuleFile() with broken text = %v, %v", file, err)
+	}
+}

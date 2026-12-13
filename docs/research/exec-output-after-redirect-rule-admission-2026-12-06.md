@@ -64,7 +64,8 @@ than the walked statements could change:
 A `*exec.Cmd` parameter is assumed not to alias any other command the
 function can reach, such as another parameter, a receiver field or a
 package variable; a caller that passes such a command is outside the
-contract. A redirect is
+contract. (Superseded on 2026-12-13: that assumption let the rule
+report working code; see the section of that date.) A redirect is
 forgotten when the field is assigned again or its address is taken, and
 a reassigned variable starts over. `go` and
 `defer` calls are not checked, since they run later.
@@ -101,9 +102,12 @@ before the redirect. `exec.CommandContext` and a `var` declared before its
 
 Every report is a call that returns the "already set" error without
 running the command, because the redirect is non-nil on every path that
-reaches it. The imprecision runs the other way: interface-typed values,
-conditional redirects, commands in fields and commands passed to helpers
-are not followed, so those defects are missed.
+reaches it. Until 2026-12-13 that held only for local commands: a
+`*exec.Cmd` parameter could share its command with another name that
+reset the field, and the rule then reported a call that runs. The
+section of that date closes this. The remaining imprecision is missed
+reports: interface-typed values, conditional redirects, commands in
+fields and commands passed to helpers are not followed.
 
 ## Hit Run
 
@@ -115,8 +119,9 @@ unset.
 
 ## Preset
 
-`correctness`: each report is a call that fails deterministically, and the
-rule cannot report code that works.
+`correctness`: each report is a call that fails deterministically. Until
+2026-12-13 a parameter that shared its command with another name could
+make a report wrong; since then the rule cannot report code that works.
 
 ## Compatibility
 
@@ -133,3 +138,41 @@ control-flow graph or SSA.
 
 Revisit if `os/exec` stops rejecting a set `Stdout` or `Stderr`, or if a
 report turns out to be reachable without the redirect.
+
+## Aliasing Parameters, 2026-12-13
+
+The parameter assumption was unsound. With `func f(a, b *exec.Cmd)`,
+`a.Stdout = os.Stdout` followed by `b.Stdout = nil` and `a.Output()`
+was reported, but the caller may pass the same command twice and the
+call then runs. A receiver field, a package variable, a struct or array
+that holds the command by value, a local copied from a field, any call,
+a function iterator, and a send, receive or select that hands control
+to another goroutine can do the same. A `*exec.Cmd` parameter's
+redirect now survives only statements made entirely of allowed forms:
+expressions that run no code; assignments and increments of the
+function's own variables, the parameter's fields or a new local
+command's fields; ranges over integers, strings, slices, arrays,
+pointers to arrays and maps; control flow; conversions; builtins other
+than `append`, `copy`, `clear` and `close`, since the first three may
+write a command held by value in a shared array and `close` releases
+another goroutine; and the `os/exec` functions `Command`,
+`CommandContext`, `LookPath`, `StdinPipe`, `StdoutPipe`, `StderrPipe`,
+`String` and `Environ`. `Run`, `Start`, `Wait`, `Output` and
+`CombinedOutput` on another command are not allowed, since they may call
+a writer of the caller. The check also covers an `if` condition, a
+switch tag, a type switch guard, and a case body's own and earlier case
+expressions, or every case expression for a default body, before their
+bodies run. It covers the statement that holds the call under check,
+where only that call itself is exempt, and it runs again after a
+statement's redirect is recorded, so `use(cmd.StdoutPipe())` or
+`cmd.Stdout, other.Stdout = os.Stdout, nil` keeps nothing.
+
+The other direction stays a deliberate boundary. A redirect set
+through `b` is never carried to `a`, because the two need not point to
+the same command and the report would then flag working code.
+Proving that two pointers must alias needs whole-program points-to
+analysis, which the rule tier does not have.
+
+`internal/rulecatalog/exec_output_after_redirect_test.go` now reports
+a parameter followed only by allowed forms. Near misses cover each
+name, call, iterator, channel operation and position listed above.

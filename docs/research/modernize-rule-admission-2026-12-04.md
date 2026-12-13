@@ -113,3 +113,46 @@ This is a new opt-in rule in the migration group and does not change the
 default preset or any existing rule, so it is a minor change. Upgrading
 `golang.org/x/tools` can add analyzers to the suite; that change goes through
 the ordinary dependency review.
+
+## Fix Alternatives And Package State, 2026-12-13
+
+DEVELOP-6723 re-checked the two recorded fix gaps.
+
+Every upstream fix is now offered. The Fixes section above dropped
+`omitzero`'s second fix because two authorized fixes on one diagnostic
+aborted the run. Since then the fix engine reports such a diagnostic as
+ambiguous instead: `fix.Select` applies neither fix and returns an
+`ambiguous` rejection for each, and the LSP offers one code action per
+fix that the enabled fix classes allow. Glippy therefore supports
+alternatives. Each upstream fix keeps a stable message built from its
+analyzer and upstream index, so a fix dropped for reaching another file
+does not rename the next one. In the pinned suite only `omitzero`
+offers a second fix. It is offered as `modernize-omitzero-replace` with
+unsafe safety, because upstream marks it as a behavior change:
+encoding/json then omits zero values it used to encode.
+`--fix-suggestions` alone applies `modernize-omitzero`, which removes
+`omitempty`, and `--fix-unsafe` alone applies
+`modernize-omitzero-replace`. With both flags the two fixes are
+ambiguous, so a batch run applies neither and reports both.
+
+An alternative a future suite adds must be declared in
+`modernizeAlternativeFixes`, or the adapter fails the run with an
+undeclared suggested fix. A test runs every suite analyzer over the
+pinned x/tools module's own modernize testdata and fails when any
+diagnostic offers more fixes than that table declares, so an upgrade
+that adds one fails the tests first. Fixtures apply both `omitzero`
+fixes and type-check the result.
+
+The `atomictypes` fix for a package-level variable or struct field stays
+dropped, and the diagnostic is kept. This is a sound boundary for two
+reasons. First, a native fix cannot edit another file: `rules.Edit` has
+only a range and new text, a fix belongs to one diagnostic in one file,
+and the adapter converts every edit against that file, so a conversion
+whose uses sit in other files cannot be represented. Second, a fix whose
+edits stay in one file still depends on files the pass does not see.
+Glippy's typed pass sets no `IgnoredFiles`, so files excluded by build
+constraints are invisible, and in-package test files are outside the
+non-test variant and are not loaded at all unless tests are requested.
+A test that assigns `hits = 0` stops compiling once `hits` becomes an
+`atomic.Int64`. A fixture pins that case, and removing the guard makes
+it and the build-constraint fixture fail.

@@ -242,6 +242,7 @@ the documented compatibility policy.
 - [invalid-directive](#invalid-directive)
 - [invalid-flag-name](#invalid-flag-name)
 - [invalid-listen-address](#invalid-listen-address)
+- [invalid-logr-arguments](#invalid-logr-arguments)
 - [invalid-random-bound](#invalid-random-bound)
 - [invalid-regexp](#invalid-regexp)
 - [invalid-slog-arguments](#invalid-slog-arguments)
@@ -499,6 +500,7 @@ the documented compatibility policy.
 - [temporary-variable-swap](#temporary-variable-swap)
 - [test-context-not-t-context](#test-context-not-t-context)
 - [test-failure-omits-value](#test-failure-omits-value)
+- [test-helper-shape](#test-helper-shape)
 - [test-never-reaches-package](#test-never-reaches-package)
 - [test-os-call-not-t-method](#test-os-call-not-t-method)
 - [test-pairing](#test-pairing)
@@ -1671,7 +1673,8 @@ None.
 - A replace or exclude directive does not change whether a module is required.
 - Only the go.mod file of a main module that owns an analyzed package is checked; go.work files are
   not.
-- Editors do not show go.mod findings; glippy check and glippy lint report them.
+- glippy lsp checks every open go.mod file as its module's go.mod, including one that glippy check
+  would not reach.
 - Diagnostics offer no fixes.
 
 ### Example: Require the shared telemetry module
@@ -1741,7 +1744,8 @@ None.
 - A replace directive does not change which module a requirement names.
 - Only the go.mod file of a main module that owns an analyzed package is checked; go.work files are
   not.
-- Editors do not show go.mod findings; glippy check and glippy lint report them.
+- glippy lsp checks every open go.mod file as its module's go.mod, including one that glippy check
+  would not reach.
 - Diagnostics offer no fixes.
 
 ### Example: Drop the requirement of a denied module
@@ -3017,7 +3021,7 @@ tests such a result against a constant string containing an ASCII letter of the 
 match, so the branch is dead and the intended input is silently unhandled.
 
 - Default severity: `warn`
-- Presets: `suspicious`
+- Presets: `correctness`, `suspicious`
 - Minimum Go: `1.25`
 - Analysis tier: types
 - Node interests: `switch-stmt`, `binary-expr`
@@ -3086,7 +3090,7 @@ reports a stale contract.
 - Node interests: none
 - Dependency syntax: not required
 - Effect facts: not required
-- Generated files: excluded
+- Generated files: included
 - Type-error packages: excluded
 - Target matrix: union
 - Categories: `correctness`
@@ -3111,21 +3115,23 @@ None.
   toml, db, bson and msgpack the struct's own exported fields with a tag for the key are recorded,
   and a field tagged ",inline" contributes its struct's fields by path instead of a key of its own.
   Custom marshalers, and xml's attribute and nesting rules, are not modeled.
-- A recorded type that becomes generic is reported as no longer a non-generic struct, even when its
-  instantiations keep the encoded shape.
+- A recorded type that becomes generic is compared by encoded name, which every instantiation
+  shares; in a generic type only, the type and options of a field whose type holds a type parameter
+  anywhere, and fields under a key where a type parameter is inlined, are not compared, and
+  wire-contract-out-of-date reports that the type is now generic and the contract records only
+  non-generic types.
 - A type with another declaration in a file the build selection excludes is defined per target, so
-  its fields are not compared; the persistent result cache keys those excluded files by path, so
-  editing one alone does not invalidate a cached result.
+  its fields are not compared.
 - A field's type is compared by name with package paths, after resolving an alias at the top level
-  and writing interface{} as any; a named type nested inside it, such as the element of []pkg.Item,
-  is compared by name only, so a change inside that type, or moving it to another package, is not
-  seen or is reported as a type change.
+  and writing interface{} as any. A named type nested inside it, such as the element of []pkg.Item,
+  has its own shape compared only when the contract records it too, so mark such types
+  //glippy:wire; moving one to another package is reported as a type change.
 - A contract type is compared only when its package is loaded and type-checks; a type the contract
   lists in a package outside the load is not checked, and a type declared only in a file the build
   selection excludes is not reported as removed. glippy wire records the union of every analysis
-  target. Types in generated files are compared, but findings are reported only in the files the
-  lint run targets; a field declared outside the type's own declaration, as in type Order api.Order,
-  is reported at the type's name.
+  target. Types in generated files are compared and reported there, and findings go only to the
+  files the lint run targets; a field declared outside the type's own declaration, as in type Order
+  api.Order, is reported at the type's name.
 - Generic types and types declared inside functions are not recorded.
 - No fix is offered: whether to restore the old shape or accept the change by regenerating the
   contract with glippy wire is a decision.
@@ -3176,7 +3182,7 @@ contract.
 - Node interests: none
 - Dependency syntax: not required
 - Effect facts: not required
-- Generated files: excluded
+- Generated files: included
 - Type-error packages: excluded
 - Target matrix: union
 - Categories: `correctness`, `suspicious`
@@ -3201,21 +3207,23 @@ None.
   toml, db, bson and msgpack the struct's own exported fields with a tag for the key are recorded,
   and a field tagged ",inline" contributes its struct's fields by path instead of a key of its own.
   Custom marshalers, and xml's attribute and nesting rules, are not modeled.
-- A recorded type that becomes generic is reported as no longer a non-generic struct, even when its
-  instantiations keep the encoded shape.
+- A recorded type that becomes generic is compared by encoded name, which every instantiation
+  shares; in a generic type only, the type and options of a field whose type holds a type parameter
+  anywhere, and fields under a key where a type parameter is inlined, are not compared, and
+  wire-contract-out-of-date reports that the type is now generic and the contract records only
+  non-generic types.
 - A type with another declaration in a file the build selection excludes is defined per target, so
-  its fields are not compared; the persistent result cache keys those excluded files by path, so
-  editing one alone does not invalidate a cached result.
+  its fields are not compared.
 - A field's type is compared by name with package paths, after resolving an alias at the top level
-  and writing interface{} as any; a named type nested inside it, such as the element of []pkg.Item,
-  is compared by name only, so a change inside that type, or moving it to another package, is not
-  seen or is reported as a type change.
+  and writing interface{} as any. A named type nested inside it, such as the element of []pkg.Item,
+  has its own shape compared only when the contract records it too, so mark such types
+  //glippy:wire; moving one to another package is reported as a type change.
 - A contract type is compared only when its package is loaded and type-checks; a type the contract
   lists in a package outside the load is not checked, and a type declared only in a file the build
   selection excludes is not reported as removed. glippy wire records the union of every analysis
-  target. Types in generated files are compared, but findings are reported only in the files the
-  lint run targets; a field declared outside the type's own declaration, as in type Order api.Order,
-  is reported at the type's name.
+  target. Types in generated files are compared and reported there, and findings go only to the
+  files the lint run targets; a field declared outside the type's own declaration, as in type Order
+  api.Order, is reported at the type's name.
 - Generic types and types declared inside functions are not recorded.
 - No fix is offered: whether to restore the old shape or accept the change by regenerating the
   contract with glippy wire is a decision.
@@ -4303,6 +4311,8 @@ None.
 
 ### Known limitations
 
+- Taking the value's address, as in cleanup(&value) or p := &value, hands it off, without checking
+  what the holder of the pointer does, except as a formatting argument.
 - A statically resolved helper in a selected local-source module that provably borrows the
   cancellation function does not discharge the obligation; guaranteed invocation or ownership
   transfer must cover every normally returning helper path.
@@ -7457,17 +7467,31 @@ None.
 ### Known limitations
 
 - Only the operation's context counts: a context.Context parameter of the function, the Context of
-  an *http.Request parameter, or a local variable assigned once from context.WithCancel,
-  WithCancelCause or WithValue applied to one of those. A context with its own deadline from
-  WithTimeout or WithDeadline does not count, because a function may rightly report the expiry of
-  its own budget as its own timeout, and neither does a then branch whose condition has X.Err() ==
-  nil for the operation's context as any operand of its && chain. Aliases that are not derived with
-  a context.With function, such as ctx := r.Context() or ctx := parent, are not recognised, and a
-  context parameter that the function reassigns still counts as the operation's context. A context
-  from WithCancel counts even when the function cancels it itself, so a function that stops its own
-  work that way and returns a package error is reported. A component's own lifetime context, such as
-  a struct field, does not, because when it is done the component is closed and returning a package
-  error such as ErrClosed is right.
+  an *http.Request parameter the function neither reassigns nor overwrites through *X of type
+  http.Request or a Request field, or a variable declared in the function and assigned once from one
+  of those, from an alias of one, or from context.WithCancel, WithCancelCause or WithValue applied
+  to one, so c := ctx, ctx := r.Context() and chains of such aliases count. A parameter the function
+  reassigns counts only when every reassignment that may run before the read derives it with one of
+  those functions from itself or another operation context, as in ctx = context.WithValue(ctx, k,
+  v); one reassigned to anything else, such as context.Background() when it is nil or a WithTimeout
+  budget, does not. A reassignment may run before a read when it comes earlier in the function, when
+  a for or range loop encloses both, or when the function uses goto, so a check before ctx, span :=
+  startSpan(ctx) still counts. A callee that overwrites *r is out of reach, so such a request still
+  counts. A captured or package-level variable does not count, because it may be read before the
+  function assigns it. A variable assigned more than once or whose address is taken does not count,
+  even when every value it holds is the operation's, and neither does an alias whose chain passes
+  through such a variable. A context with its own deadline from WithTimeout, WithDeadline,
+  WithTimeoutCause or WithDeadlineCause does not count, nor does an alias of one: when it is done,
+  either its own budget ran out or the caller gave up, its Err() cannot tell which, and a function
+  may rightly report the expiry of its own budget as its own timeout; a condition that also checks
+  the operation's context, as in budget.Err() != nil && ctx.Err() != nil, tells them apart and
+  counts. Neither does a then branch whose condition has X.Err() == nil for any context.Context X as
+  an operand of its && chain, as in errors.Is(err, context.DeadlineExceeded) && budget.Err() == nil.
+  A context from WithCancel counts even when the function cancels it itself, so a function that
+  stops its own work that way and returns a package error is reported. A component's own lifetime
+  context, such as a struct field or the result of a method other than (*http.Request).Context, does
+  not, because when it is done the component is closed and returning a package error such as
+  ErrClosed is right.
 - A path counts as cancelled only inside the body of a select case that receives from the Done
   method of context.Context, or inside the then branch of an if whose condition, or one operand of
   && in it, is X.Err() != nil for a context.Context X, a comparison with context.Canceled or
@@ -7489,7 +7513,7 @@ None.
   boundary is worth a suppression that says so.
 - Function literals are checked as functions of their own; a return inside one is not on the
   enclosing function's cancelled path, and the context a closure captures from the enclosing
-  function is not its operation's context.
+  function, or an alias of it taken inside the closure, is not its operation's context.
 - No fix is offered: whether to return ctx.Err(), context.Cause(ctx) or a wrapped error is a design
   decision.
 
@@ -8878,15 +8902,18 @@ update()
 
 ## empty-deprecation-notice
 
-detects deprecation paragraphs with no explanation
+detects deprecation notices with no text on the Deprecated: line
 
-Why it matters: an empty notice tells readers and tools nothing about why or what to use instead.
+Why it matters: an empty notice, or one whose text starts on the next line, gives Staticcheck and
+gopls nothing to warn callers with.
 
 A doc comment paragraph that begins with Deprecated: is Go's deprecation notice. pkgsite shows its
 text to readers, and Staticcheck SA1019 and gopls report uses of the identifier with that text. A
 paragraph that holds only Deprecated: says nothing about what to use instead or why; Staticcheck and
 gopls do not recognize it as a notice at all, so callers are never warned, and pkgsite marks the
-identifier deprecated with no explanation.
+identifier deprecated with no explanation. A notice whose text starts on the line after Deprecated:
+is reported too: Staticcheck and gopls look for a paragraph that starts with Deprecated: and a
+space, so they miss it.
 
 - Default severity: `warn`
 - Presets: `pedantic`
@@ -8913,8 +8940,6 @@ None.
 - Only doc comments of the package clause, package-level declarations, type and value
   specifications, and struct fields and interface methods are inspected; local declarations inside
   function bodies are not.
-- A notice whose text starts on the line after Deprecated: is not reported, although deprecation
-  tooling expects the text on the same line.
 - No fix is offered because the replacement or reason is a maintainer decision.
 
 ### Example: Name the replacement
@@ -10094,6 +10119,9 @@ None.
   replaced where the path does not show it.
 - Each iteration of a range loop over Cmd values gets a new Cmd, so the range key and value
   variables reset the path, as does a var declaration of the variable.
+- A *exec.Cmd parameter is assumed not to share its command with another name; overwriting the whole
+  struct through such a name, as in *other = *exec.Command(...), lets the second run succeed, and
+  the rule still reports it (DEVELOP-7404).
 - Before Go 1.26, Start allowed a retry after a call that created no process, so the rule applies
   only to Go 1.26 and later.
 - Generated files and packages with type errors are excluded.
@@ -10248,8 +10276,10 @@ starting the command when Cmd.Stdout is not nil. Cmd.CombinedOutput does the sam
 also returns "exec: Stderr already set" when Cmd.Stderr is not nil. StdoutPipe and StderrPipe set
 those fields too. This rule reports Output after Stdout or StdoutPipe, and CombinedOutput after
 Stdout, Stderr or either pipe, on the same local Cmd variable when the redirect runs on every path
-to the call. Only values that are never nil count as a redirect: a nil assignment, or a value of
-interface type that may hold nil, does not.
+to the call. A *exec.Cmd parameter may point to the same command as another parameter, a field or a
+package variable, so its redirect holds only across statements made entirely of forms that cannot
+reach a command through another name. Only values that are never nil count as a redirect: a nil
+assignment, or a value of interface type that may hold nil, does not.
 
 - Default severity: `warn`
 - Presets: `correctness`
@@ -10289,9 +10319,16 @@ None.
   field is taken; or when a *exec.Cmd variable is assigned anything but exec.Command,
   exec.CommandContext or the address of an exec.Cmd literal, since it may then alias a command held
   in a field.
-- A *exec.Cmd parameter is assumed not to alias any other command the function can reach, such as
-  another parameter, a receiver field or a package variable; a caller that passes such a command can
-  make a redirect changed through the other name invisible to the rule.
+- A *exec.Cmd parameter may point to the same command as another parameter, a receiver field, a
+  container or a package variable, so its redirect survives only statements made entirely of
+  harmless forms: expressions that run no code, assignments to variables of the function or to
+  fields of the parameter or of a new local command, ranges over integers, strings, slices, arrays,
+  pointers to arrays and maps, control flow, conversions, builtins other than append, copy, clear
+  and close, and the os/exec functions Command, CommandContext, LookPath, StdinPipe, StdoutPipe,
+  StderrPipe, String and Environ. Any other call, a send, receive or select, a go or defer
+  statement, a range over a function or channel, or a write through any other name forgets it. A
+  redirect set through another name is never carried to the parameter, because the two need not
+  point to the same command.
 - Assigning to or taking the address of the Stdout or Stderr field inside a branch or loop forgets
   that redirect after the statement.
 - A value of interface type assigned to Stdout or Stderr may be nil and is not treated as a
@@ -10564,8 +10601,8 @@ None.
 
 ### Known limitations
 
-- Package-clause documentation is not checked because the syntax-tier scheduler analyzes files
-  independently and cannot prove that another file does not document the package.
+- Package-clause documentation is not checked here; package-comment reports a package with no
+  package comment or one that does not start with Package and the package name.
 - Grouped declaration comments are accepted as documentation for the complete group and are not
   required to begin with every declared name.
 - Exported embedded fields are excluded because one embedded declaration can expose a promoted API
@@ -12600,6 +12637,8 @@ None.
 
 ### Known limitations
 
+- Taking the value's address, as in cleanup(&value) or p := &value, hands it off, without checking
+  what the holder of the pointer does, except as a formatting argument.
 - Responses are recognized from net/http Get, Head, Post, and PostForm functions, Client.Do, Get,
   Head, Post, and PostForm methods, and statically resolved functions and methods whose
   owned-response fact holds, bound by an assignment or by any specification of a local var
@@ -12765,6 +12804,8 @@ None.
 
 ### Known limitations
 
+- Taking the value's address, as in reopen(&value), makes its state unknown afterwards, since the
+  callee may replace it through the pointer.
 - Responses are tracked only from direct net/http package or Client helpers followed immediately by
   a returning err != nil guard, a narrower set than http-response-body-not-closed follows.
 - The rule recognizes direct Body.Read and Body.Close calls plus exact io.ReadAll, ReadAtLeast,
@@ -14747,7 +14788,7 @@ inside deferred functions, and the specification makes the return value nil when
 called directly by a deferred function.
 
 - Default severity: `warn`
-- Presets: `suspicious`
+- Presets: `correctness`, `suspicious`
 - Minimum Go: `1.25`
 - Analysis tier: types
 - Node interests: `file`
@@ -15672,6 +15713,66 @@ http.ListenAndServe("localhost", handler)
 
 ```go
 http.ListenAndServe("localhost:8080", handler)
+```
+
+## invalid-logr-arguments
+
+detects malformed key and value lists passed to logr
+
+Why it matters: misaligned keys and values produce malformed logr records.
+
+logr's Info, Error and WithValues take alternating string keys and values after the message. An odd
+number of them leaves the last key without a value, and a key that is not a string, such as an error
+or a number in key position, shifts every pair after it, so the log record is malformed. The rule is
+adapted from golangci-lint's loggercheck for logr, and reports a call on a github.com/go-logr/logr
+Logger whose key and value list has an odd length, and each key whose static type can never hold a
+plain string: anything but string, an interface a string satisfies or a type parameter, so an error
+or a named string type in key position is reported, since logr's sinks render such keys as
+non-string keys.
+
+- Default severity: `warn`
+- Presets: `restriction`
+- Minimum Go: `1.25`
+- Analysis tier: types
+- Node interests: `call-expr`
+- Dependency syntax: not required
+- Effect facts: not required
+- Generated files: excluded
+- Type-error packages: excluded
+- Target matrix: union
+- Categories: `correctness`
+
+### Fixes
+
+None.
+
+### Configuration
+
+None.
+
+### Known limitations
+
+- A list passed with ..., or a call whose result spreads into several arguments, is not checked,
+  since the pairs are unknown; a key of type parameter type or of an interface a string satisfies,
+  such as any, is not checked either.
+- Only the Info, Error and WithValues methods of logr.Logger are checked, as in loggercheck; LogSink
+  implementations and other wrappers are not.
+- loggercheck's options to require inlined ASCII constant keys and to reject printf-style messages,
+  and its check for nil pointers whose element type is a fmt.Stringer, are not ported;
+  invalid-slog-arguments covers log/slog.
+
+### Example: Pair each key with a value
+
+**Incorrect**
+
+```go
+logger.Info("request", "method")
+```
+
+**Correct**
+
+```go
+logger.Info("request", "method", method)
 ```
 
 ## invalid-random-bound
@@ -17669,7 +17770,7 @@ func (s *store) audit() {
 
 ## log-and-return-error
 
-detects errors that are logged and then returned from the same block
+detects errors that are logged and then returned
 
 Why it matters: logging and returning the same error logs one failure several times at different
 layers.
@@ -17677,8 +17778,11 @@ layers.
 An error should be handled once. Logging an error and then returning it, wrapped or not, hands the
 same failure to a caller that will usually log it again, so one fault produces several log entries
 at different layers and the logs no longer say where it was handled. Either handle the error where
-it is logged, or return it with context and let the caller decide. The Uber and Google style guides,
-Dave Cheney, Ardan Labs, and 100 Go Mistakes #52 all give this guidance.
+it is logged, or return it with context and let the caller decide. The rule reports a logging call
+followed by a return of the error in the same block, and a logging call inside an if, switch,
+select, or nested block when every path from it leaves that statement and reaches a later return of
+the error in the enclosing block. The Uber and Google style guides, Dave Cheney, Ardan Labs, and 100
+Go Mistakes #52 all give this guidance.
 
 - Default severity: `warn`
 - Presets: `suspicious`
@@ -17702,8 +17806,20 @@ None.
 
 ### Known limitations
 
-- Only a logging call statement followed by a return statement in the same block is reported; a
-  return after the block, a bare return of named results, or a log call in a helper is not followed.
+- A logging call is followed to a return in the same block, or out of if, switch, select, and nested
+  blocks to a return in an enclosing block; a log inside a loop or a labeled statement is not
+  followed out of it, a bare return of named results is not followed, and a log call in a helper is
+  not recognized.
+- A log in a branch is reported only when no path from it to the later return contains a return,
+  break, continue, goto, or fallthrough statement, a call to panic or a selector call named Exit,
+  Fatal*, Panic*, FailNow, Skip*, or Goexit, a loop without a condition, an empty select, or a write
+  to the variable outside function literals; any of these suppresses the report even when it cannot
+  change the outcome.
+- A log in a branch is never followed for a variable that may change out of sight: a package-level
+  variable, a variable whose address is taken anywhere in the file, or a variable that a function
+  literal in the file assigns.
+- Logs in the init statement or condition of an if or switch, and logs in defer or go statements,
+  are not followed out of a branch.
 - Logging calls are the log and log/slog functions, the log.Logger and slog.Logger methods, and
   leveled methods such as Error, Errorf, Errorln, Errorw, Warn, Info, Debug, and Trace on types or
   interfaces named Logger, SugaredLogger, or Entry, including an error passed earlier in the chain
@@ -18795,8 +18911,10 @@ ed25519.Sign, produces a different digest or signature on every run for the same
 signature never matches, a content address changes, and a cache keyed by it misses. Collect and sort
 the keys first, for example with slices.Sorted(maps.Keys(m)), and range over them. Hashing each
 entry on its own, with a Reset of the hash in the loop or a hash per entry, does not depend on the
-order and is not reported; reading Sum without Reset digests everything written so far, so it is.
-map-order-output reports builders, buffers and encoders written in map order.
+order and is not reported; reading Sum without Reset digests everything written so far, so it is. A
+buffer reset for each entry and digested after the loop holds only the last entry, which depends on
+the order, so it is reported too. map-order-output reports builders, buffers and encoders written in
+map order.
 
 - Default severity: `warn`
 - Presets: `suspicious`
@@ -18832,14 +18950,19 @@ None.
   []byte variable that the loop assigns from its own contents, as in x = append(x, ...), x =
   strconv.AppendInt(x, ...) or x, err = encode(x), declared outside the loop and not reset in it: a
   Reset of the buffer, or an assignment of x[:0] or of a value that does not mention the []byte,
-  such as nil, a fresh literal or make, builds each entry on its own. A digest after the loop of a
-  buffer reset per entry sees only the last entry, which depends on the order, and is a missed case.
-  Sinks are identified by their full path, such as s.log, not only their root variable. It is
-  reported when a call after the loop in the same function, before any Reset of the buffer or
-  assignment to it of a value not built from it, passes an expression that mentions it to a Sum
-  function of crypto/md5, crypto/sha1, crypto/sha256, crypto/sha512 or crypto/sha3, to Write on a
-  hash, or to ed25519.Sign, rsa.SignPKCS1v15, rsa.SignPSS, ecdsa.Sign or ecdsa.SignASN1. Flows
-  through other functions, fields, channels or later copies are not followed.
+  such as nil, a fresh literal or make, builds each entry on its own. Such a buffer digested after
+  the loop holds only the last entry, and is reported only when the last reset is a statement of the
+  loop body itself rather than inside a condition, a write that mentions the range's key or value,
+  or a variable the loop defines from them, follows that reset, and the body has no goto, no labeled
+  break or continue, no break that ends the range itself and no continue to it before the reset: a
+  reset under a condition or after a continue guard picks a chosen entry, such as the highest key,
+  and breaking at a chosen entry would be deterministic too. Sinks are identified by their full
+  path, such as s.log, not only their root variable. It is reported when a call after the loop in
+  the same function, before any Reset of the buffer or assignment to it of a value not built from
+  it, passes an expression that mentions it to a Sum function of crypto/md5, crypto/sha1,
+  crypto/sha256, crypto/sha512 or crypto/sha3, to Write on a hash, or to ed25519.Sign,
+  rsa.SignPKCS1v15, rsa.SignPSS, ecdsa.Sign or ecdsa.SignASN1. Flows through other functions,
+  fields, channels or later copies are not followed.
 - A map range is a range over a value whose type is a map, or over maps.All, maps.Keys or
   maps.Values of one. A range over a type parameter whose type set holds only maps is not
   recognized.
@@ -19828,7 +19951,7 @@ case Square:
 
 ## missing-test-helper-call
 
-detects assertion helpers that report test failures without calling t.Helper
+detects test helpers that report test failures without calling t.Helper
 
 Why it matters: without t.Helper a failure names the helper's line, not the test case that failed.
 
@@ -19836,10 +19959,12 @@ A test failure is reported at the line that called Error, Fatal or Fail. Inside 
 is the same for every caller, so the failure message points at the helper instead of the test case
 that failed. Calling t.Helper() marks the function as a helper, and the testing package then reports
 the caller's line. go-skills' testing reference asks helpers to call it, as the thelper linter does.
-This restriction rule uses the narrow form the expert guidance survey measured: a function or method
-whose name starts with assert, require, must, check, expect or verify, followed by an upper-case
-letter or nothing, that takes a *testing.T, *testing.B, *testing.F or testing.TB parameter, reports
-a failure through it, and never calls Helper on it.
+This restriction rule, adapted from thelper, reports a function or method that takes a *testing.T,
+*testing.B, *testing.F or testing.TB parameter, is not a test entry point that go test runs or a
+named subtest body, reports a failure through the parameter, and never calls Helper on it. With
+prefixed-names-only it uses the narrow form the expert guidance survey measured: only names that
+start with assert, require, must, check, expect or verify, followed by an upper-case letter or
+nothing.
 
 - Default severity: `warn`
 - Presets: `restriction`
@@ -19860,13 +19985,24 @@ a failure through it, and never calls Helper on it.
 
 ### Configuration
 
-None.
+- `prefixed-names-only` (`boolean`; optional, default `false`): check only functions whose names
+  start with assert, require, must, check, expect or verify
 
 ### Known limitations
 
-- Only the six name prefixes are checked. Other helpers, such as delegated test bodies, are left
-  alone, because Helper would hide the line that failed inside them.
-- Test, Benchmark, Fuzz and Example functions are never helpers. Function literals are not checked.
+- By default every function with a testing parameter is checked, as in thelper, including delegated
+  test bodies such as a runCase function a table test calls, where Helper hides the line that failed
+  inside them; prefixed-names-only leaves those alone.
+- Top-level Test, Benchmark and Fuzz functions, and Example functions without parameters, in
+  _test.go files are never helpers, as go test runs them; a method or a function in another file
+  with such a name, or a name such as Testing where a lower-case letter follows, is checked, unlike
+  thelper, which skips every Test name. A function passed by name to t.Run, b.Run, f.Fuzz or
+  synctest.Test and never called directly is a subtest body and is not checked, as in thelper; a
+  body passed through a variable or a struct field, such as a table field, is still reported.
+  Function literals are not checked.
+- Unlike thelper, a helper is reported only when it reports a failure through its testing parameter,
+  and a Helper call anywhere in the body counts; thelper's checks that Helper comes first and of the
+  parameter's name and position are ported as test-helper-shape.
 - A failure counts when Error, Errorf, Fail, FailNow, Fatal or Fatalf is called on the parameter
   anywhere in the body, including nested function literals that use it; a failure reported through
   another helper the function calls is not seen.
@@ -20224,6 +20360,8 @@ whose selection leaves no analyzer to run is rejected.
 - `modernize-minmax` (`suggestion`): apply the upstream minmax modernization
 - `modernize-newexpr` (`suggestion`): apply the upstream newexpr modernization
 - `modernize-omitzero` (`suggestion`): apply the upstream omitzero modernization
+- `modernize-omitzero-replace` (`unsafe`): replace omitempty with omitzero, which changes JSON
+  encoding by omitting zero values
 - `modernize-plusbuild` (`suggestion`): apply the upstream plusbuild modernization
 - `modernize-rangeint` (`suggestion`): apply the upstream rangeint modernization
 - `modernize-reflecttypeassert` (`suggestion`): apply the upstream reflecttypeassert modernization
@@ -20253,14 +20391,17 @@ whose selection leaves no analyzer to run is rejected.
 - The rule runs the upstream modernize suite pinned by Glippy's golang.org/x/tools version, which
   leaves out bloop, fmtappendf, appendclipped, and slicesdelete because they can change behavior or
   results.
-- Each fix is the upstream suggested edit, offered as a suggestion. Only the first upstream fix of a
-  diagnostic is offered, so omitzero offers removing omitempty and not its alternative of switching
-  to omitzero, which changes JSON encoding.
+- Each fix is the upstream suggested edit, and every upstream alternative fix is offered too.
+  omitzero offers modernize-omitzero, a suggestion that removes omitempty, and
+  modernize-omitzero-replace, an unsafe fix that switches the tag to omitzero and changes JSON
+  encoding. --fix-suggestions alone applies the first and --fix-unsafe alone the second; with both
+  flags the two fixes are ambiguous and a batch run applies neither. An editor offers each fix that
+  its enabled fix classes allow.
 - A fix whose edits reach another file, such as an atomictypes change whose uses sit in other files,
   is dropped and the diagnostic is kept.
 - An atomictypes fix for a package-level variable or struct field is dropped, because files excluded
-  by build constraints or a test variant may use the variable in ways the conversion breaks; the
-  diagnostic is kept.
+  by build constraints or the package's in-package test files are outside the pass and may use the
+  variable in ways the conversion breaks; the diagnostic is kept.
 - Upstream fixes add imports with their own text edits, so two fixes in one file that each add an
   import insert at the same offset and conflict, so neither applies until one is applied by hand.
 - Dependency packages run the suite only when their source may declare a new-like function, the one
@@ -20567,13 +20708,20 @@ None.
 ### Known limitations
 
 - Only struct fields locked through a sync.Mutex or sync.RWMutex field, named or embedded, of the
-  same struct value path are tracked, not mutexes held as a sync.Locker. A field is filled by field
-  = append(field, ...) on a slice or field[key] = value on a map, and drained by assigning it nil,
-  an empty literal, make, or a slice of itself, or, for a map, by clear, in a function that also
-  reads it, as in batch := field or field[0]. The lock is followed in source order within one
-  function: Lock or RLock marks the mutex held and a call to Unlock or RUnlock that is not deferred
-  releases it, so branches and early unlocks are approximated. When several mutexes of the same path
-  are held, the first one locked is the queue's mutex.
+  same struct value path are tracked, not mutexes held as a sync.Locker or reached through an index
+  expression or a call. A field is filled by field = append(field, ...) on a slice or field[key] =
+  value on a map, and drained by assigning it nil, an empty literal, make, or a slice of itself, or,
+  for a map, by clear, in a function that also reads it, as in batch := field or field[0]. The lock
+  is followed through the branches of one function: a mutex counts as held only when every path to
+  the operation holds it, so an unlock in a branch that returns or continues keeps it held after the
+  branch, while a lock taken in only one branch, or released by a loop before it loops back, does
+  not. Every path must hold the mutex through the same variable, so a branch that locks the same
+  field of another value does not count. A function that uses goto or fallthrough is skipped. When
+  two values of one type are locked at once, only the one locked first counts as held, and when
+  several mutexes of the same path are held, the first one locked is the queue's mutex. A variable
+  reassigned while it holds the mutex, as in q = q.next under q.mu, still counts as holding it
+  through that variable, so a drain after the reassignment can be reported for a value whose mutex
+  is not held.
 - The filling and draining functions must differ, and at least one must be started by a go statement
   in the package, as a function literal or a function or method declared in the package, or be
   called directly from such a function. The drain must repeat: it sits inside a for or range loop,
@@ -21861,8 +22009,9 @@ None.
 - The shared SSA program propagates no-return behavior and explicit nil/error return relationships
   through selected local-source modules. Third-party helpers outside those modules remain
   conservative unless they match an exact standard-library terminal API.
-- Functions defined in build-constrained or GOOS/GOARCH-suffixed files do not export return-state
-  relationships because an unloaded platform or tag variant may have a different contract.
+- Functions defined in build-constrained, GOOS/GOARCH-suffixed or cgo files do not export
+  return-state relationships because an unloaded platform, tag or !cgo variant may have a different
+  contract.
 - Return relationships require explicit results with exact nil, definitely non-nil allocation forms,
   errors.New, or fmt.Errorf. Exact static same-arity delegation may reuse a selected local-source
   relationship through a bounded recursion-rejecting summary. Bare returns, dynamic or recursive
@@ -24294,10 +24443,13 @@ None.
 
 - Only struct tags count as evidence that a value is stored or sent: values passed to database/sql,
   encoders or caches directly, and untagged fields of encoded structs, are not seen.
-- The field's type counts after removing pointers, slices, arrays and map values. Map keys are not
-  followed, although encoding/json writes an integer map key as its number unless the key type has
-  MarshalText, so a map keyed by an iota enum is a missed case; types nested inside other named
-  types are not followed either.
+- The field's type counts after removing pointers, slices, arrays and map values. Map keys count
+  only under a json tag, where encoding/json writes an integer key as its number; a key type with
+  MarshalText, AppendText, MarshalJSON or MarshalJSONTo on the type or its pointer is not reported,
+  because encoding/json/v2 writes it as text. The v1 API ignores MarshalJSON, MarshalJSONTo and a
+  pointer MarshalText on keys and still writes those as numbers, which is a missed case. Keys under
+  the other tags, whose encoders treat them differently, and types nested inside other named types
+  are not followed.
 - The enum type must be declared in the field's own module, and its declaring package must be in the
   load with its syntax; enums from other modules are not checked.
 - A type is an iota enum when at least two of its constants are declared in its own package and at
@@ -24445,12 +24597,19 @@ None.
 
 ### Known limitations
 
+- Taking the value's address, as in cleanup(&value) or p := &value, hands it off, without checking
+  what the holder of the pointer does, except as a formatting argument.
 - Candidates are identifier-backed local assignments or one-spec initialized local var declarations
   of a call whose result has the exact type pgx.BatchResults; results stored in fields or containers
   transfer ownership and are not followed.
 - A statically resolved helper in a selected local-source module that provably borrows the results
   leaves the obligation open; helpers outside those modules, dynamic calls, and function literals
   that capture the results transfer ownership conservatively.
+- A deferred function literal declared before the acquisition, in a block or case body that encloses
+  it and is not inside a loop that the variable is declared outside of, counts as closing the
+  results on every return when it calls Close on them anywhere in its body, even conditionally,
+  though overwriting the results still reports; results acquired in case bodies and if init
+  statements are followed too.
 - Generated files and packages with type errors are excluded.
 
 ### Example: Close batch results
@@ -24599,6 +24758,12 @@ None.
   method such as log.Printf, slog.Info or slog.Any, only lends it for formatting and leaves the
   obligation open; a writer or handler passed to log.New, slog.New or a handler constructor is kept
   and transfers ownership.
+- Taking the connection's address, as in defer cleanup(&conn) or p := &conn, hands it off; a
+  deferred function literal declared before Acquire, in a block or case body that encloses it and is
+  not inside a loop that the variable is declared outside of, counts as releasing it on every return
+  when it calls Release or Hijack on it anywhere in its body, even conditionally, though overwriting
+  the connection still reports; connections acquired in case bodies and if init statements are
+  followed too.
 - Generated files and packages with type errors are excluded.
 
 ### Example: Release an acquired connection
@@ -24749,6 +24914,11 @@ None.
   method such as log.Printf, slog.Info or slog.Any, only lends it for formatting and leaves the
   obligation open; a writer or handler passed to log.New, slog.New or a handler constructor is kept
   and transfers ownership.
+- Taking the rows' address, as in defer cleanup(&rows) or p := &rows, hands them off; a deferred
+  function literal declared before the acquisition, in a block or case body that encloses it and is
+  not inside a loop that the variable is declared outside of, counts as closing the rows on every
+  return when it calls Close on them anywhere in its body, even conditionally, though overwriting
+  the rows still reports; rows acquired in case bodies and if init statements are followed too.
 - Generated files and packages with type errors are excluded.
 
 ### Example: Close rows before an early return
@@ -25041,7 +25211,7 @@ the Put, for example with bytes.Clone or buf.String(), or return the value to th
 its last use.
 
 - Default severity: `warn`
-- Presets: `suspicious`
+- Presets: `correctness`, `suspicious`
 - Minimum Go: `1.25`
 - Analysis tier: types
 - Node interests: `func-decl`, `func-lit`
@@ -27902,6 +28072,8 @@ None.
 
 ### Known limitations
 
+- Taking the value's address, as in cleanup(&value) or p := &value, hands it off, without checking
+  what the holder of the pointer does, except as a formatting argument.
 - Only direct resource == nil and resource != nil conditions discharge the nil branch; compound
   nilness, aliases, and indirect comparisons remain conservative.
 - Acquisitions recognize one call returning into an assignment or a one-spec initialized local var
@@ -28015,6 +28187,8 @@ None.
 
 ### Known limitations
 
+- Taking the value's address, as in reopen(&value), makes its state unknown afterwards, since the
+  callee may replace it through the pointer.
 - The initial contract tracks direct local call results whose static type has Close() error and a
   curated set of I/O, file, deadline, synchronization, and accept operations.
 - An exact selected-module Close() error method whose complete body only returns a field reached
@@ -29479,7 +29653,7 @@ similar methods return context.Canceled at once instead of draining in-flight wo
 shutdown context from context.Background or context.WithoutCancel with its own timeout.
 
 - Default severity: `warn`
-- Presets: `suspicious`
+- Presets: `correctness`, `suspicious`
 - Minimum Go: `1.25`
 - Analysis tier: types
 - Node interests: `file`
@@ -30276,9 +30450,10 @@ trace.Span that a Start method returns, such as tracer.Start(ctx, name) on a tra
 the shared control-flow graph, and reports when a normally returning path reaches neither End nor an
 ownership hand-off. It also reports a span that Start returns into the blank identifier or a Start
 call whose results are discarded, since nothing can end that span. A deferred End covers every path.
-Returning the span, storing it, sending it, capturing it in a function literal, taking its End
-method value, or passing it to a call other than a formatting or logging call hands it off, since
-the receiver may end it.
+Returning the span, storing it, sending it, taking its address, capturing it in a function literal,
+taking its End method value, or passing it to a call other than a formatting or logging call hands
+it off, since the receiver may end it; spans started in case bodies and if init statements are
+followed too.
 
 - Default severity: `warn`
 - Presets: `suspicious`
@@ -30312,10 +30487,13 @@ None.
 - Passing the span to a fmt function, or as an any-typed argument of a log or log/slog function or
   method such as log.Printf, slog.Info or slog.Any, only lends it for formatting and leaves the
   obligation open.
-- A span whose address is passed to a call, such as defer finish(&span, &err), and a span ended by a
-  deferred function declared before Start assigns it are reported.
-- Spans started in a switch or select case body or in an if statement's init statement are not
-  tracked.
+- Taking the span's address, as in defer finish(&span, &err), p := &span or return &span, hands it
+  off without checking that the holder of the pointer ends it, except as a formatting argument.
+- A deferred function literal declared before Start assigns the span counts as ending it on every
+  return when it calls End on the span anywhere in its body, even conditionally, and its block or
+  case body encloses the Start call and is not inside a loop that the span is declared outside of,
+  though overwriting the span still reports; a deferred span.End() written before Start does not,
+  since it captures the span's value at that point.
 - spancheck's other checks, RecordError and SetStatus on error paths, are not ported.
 - Generated files and packages with type errors are excluded.
 
@@ -30903,6 +31081,8 @@ None.
 
 ### Known limitations
 
+- Taking the value's address, as in cleanup(&value) or p := &value, hands it off, without checking
+  what the holder of the pointer does, except as a formatting argument.
 - Transactions are the ones sql-transaction-not-completed recognizes: a call to a function or method
   whose name starts with begin and that returns (pgx.Tx, error), database/sql DB.Begin, DB.BeginTx
   and Conn.BeginTx, and sqlx Beginx and BeginTxx, each followed directly by a returning err != nil
@@ -31038,6 +31218,8 @@ None.
 
 ### Known limitations
 
+- Taking the value's address, as in cleanup(&value) or p := &value, hands it off, without checking
+  what the holder of the pointer does, except as a formatting argument.
 - The contract recognizes calls to a function or method whose name starts with begin, in any letter
   case, and that returns (pgx.Tx, error), database/sql DB.Begin, DB.BeginTx, and Conn.BeginTx calls,
   in assignments or one-spec initialized local var declarations followed immediately by an err !=
@@ -31147,6 +31329,8 @@ None.
 
 ### Known limitations
 
+- Taking the value's address, as in reopen(&value), makes its state unknown afterwards, since the
+  callee may replace it through the pointer.
 - The contract recognizes direct database/sql DB.Begin, DB.BeginTx, and Conn.BeginTx assignments and
   sqlx Beginx and BeginTxx assignments followed immediately by a returning acquisition-error guard,
   and sqlx DB.MustBegin and DB.MustBeginTx assignments.
@@ -31603,6 +31787,8 @@ None.
 
 ### Known limitations
 
+- Taking the transaction's address, as in run(&tx), ends the window in which statements outside it
+  are reported, since the callee may complete it.
 - On an *sqlx.DB, the statement methods are the promoted database/sql ones and sqlx Get, Select,
   Queryx, QueryRowx, NamedExec, NamedQuery and MustExec with their Context variants; package-level
   sqlx functions that receive the pool, such as sqlx.Get(db, &value, query), are not reported.
@@ -33129,6 +33315,82 @@ if len(items) != 0 { t.Fatal("unexpected items") }
 if len(items) != 0 { t.Fatalf("unexpected items: %v", items) }
 ```
 
+## test-helper-shape
+
+detects test helpers whose Helper call is not first or whose testing parameter is out of place or misnamed
+
+Why it matters: a late Helper call or a misplaced testing parameter makes failures name the wrong
+line and helpers inconsistent.
+
+golangci-lint's thelper asks a test helper to call Helper as its first statement, so a failure in
+any statement names the caller's line, to take its testing parameter first or right after a
+context.Context, and to name it t, b, f or tb for *testing.T, *testing.B, *testing.F and testing.TB.
+This restriction rule ports those three checks for the helpers missing-test-helper-call considers:
+functions and methods with a testing parameter that are not test entry points or named subtest
+bodies. It reports a helper that calls Helper on the parameter but not as its first statement, whose
+testing parameter is not first or second after a context.Context, or whose named testing parameter
+has another name.
+
+- Default severity: `warn`
+- Presets: `restriction`
+- Minimum Go: `1.25`
+- Analysis tier: types
+- Node interests: `func-decl`
+- Dependency syntax: not required
+- Effect facts: not required
+- Generated files: excluded
+- Type-error packages: excluded
+- Target matrix: union
+- Categories: `style`
+
+### Fixes
+
+None.
+
+### Configuration
+
+None.
+
+### Known limitations
+
+- Unlike thelper, which reports any helper that does not start with Helper, a helper that never
+  calls Helper outside its function literals is left to missing-test-helper-call, which reports it
+  when it fails the test.
+- Unlike thelper, which checks the first parameter of each testing type, only the first testing
+  parameter of any type is checked, and Helper must be called on that parameter, not on another
+  testing value.
+- Unlike thelper, which counts fields, parameters are counted one by one, so in func(a, b
+  context.Context, t *testing.T) the testing parameter is third and reported.
+- Unlike thelper, which skips functions, methods and literals named with a Test, Benchmark or Fuzz
+  prefix, only test entry points that go test runs and named subtest bodies are skipped, as
+  missing-test-helper-call skips them; function literals are not checked.
+- As in thelper, an unnamed or blank testing parameter is checked only for its position, and a
+  variadic testing parameter is not checked.
+
+### Example: Call Helper first
+
+**Incorrect**
+
+```go
+func assertEqual(got, want int, t *testing.T) {
+	if got != want {
+		t.Helper()
+		t.Fatalf("got %d, want %d", got, want)
+	}
+}
+```
+
+**Correct**
+
+```go
+func assertEqual(t *testing.T, got, want int) {
+	t.Helper()
+	if got != want {
+		t.Fatalf("got %d, want %d", got, want)
+	}
+}
+```
+
 ## test-never-reaches-package
 
 detects tests that use nothing of the package under test
@@ -33218,18 +33480,20 @@ func TestNormalize(t *testing.T) {
 
 ## test-os-call-not-t-method
 
-detects os.Setenv, os.Chdir and os.MkdirTemp in tests that can use t.Setenv, t.Chdir and t.TempDir
+detects os.Setenv, os.Chdir, os.MkdirTemp, os.CreateTemp and os.TempDir in tests that can use t.Setenv, t.Chdir and t.TempDir
 
 Why it matters: the os call leaks environment, directory or temp files into later tests unless the
 test undoes it on every path.
 
-os.Setenv and os.Chdir change the whole process, and os.MkdirTemp creates a directory that stays
-until something removes it. A test that calls them has to restore the state or remove the directory
-itself, in every path out of the test, or the change leaks into later tests and the directory into
-the disk. testing.T, B, F and TB provide Setenv, Chdir (Go 1.24) and TempDir, which undo the change
-when the test and its subtests end. go-skills' testing and Cobra references and the usetesting
-linter ask tests to use them. This restriction rule reports the os call, and ioutil.TempDir, in a
-_test.go file inside a function or function literal that can see a named testing parameter.
+os.Setenv and os.Chdir change the whole process, os.MkdirTemp and os.CreateTemp create a directory
+or file that stays until something removes it, and os.TempDir returns the directory every test
+shares. A test that calls them has to restore the state or remove what it created itself, in every
+path out of the test, or the change leaks into later tests and the directory or file stays on disk;
+files written to os.TempDir stay in the shared directory. testing.T, B, F and TB provide Setenv,
+Chdir (Go 1.24) and TempDir, which undo the change when the test and its subtests end. go-skills'
+testing and Cobra references and the usetesting linter ask tests to use them. This restriction rule
+reports the os call, and ioutil.TempDir and ioutil.TempFile, in a _test.go file inside a function or
+function literal that can see a named testing parameter.
 
 - Default severity: `warn`
 - Presets: `restriction`
@@ -33259,8 +33523,11 @@ None.
 - os.Setenv and os.Chdir are not reported in a function, or a subtest of a function, that calls
   Parallel on its testing parameter, because t.Setenv and t.Chdir panic there; the suspicious rule
   parallel-test-mutates-process-state reports those calls.
-- os.MkdirTemp and ioutil.TempDir are reported only when the parent directory argument is the
-  constant empty string, because t.TempDir always uses the default location.
+- os.MkdirTemp, os.CreateTemp, ioutil.TempDir and ioutil.TempFile are reported only when the parent
+  directory argument is the constant empty string, because t.TempDir always uses the default
+  location; os.TempDir is always reported where a testing parameter is in scope.
+- A test that needs the shared temporary directory itself, such as one computing where the code
+  under test writes with os.TempDir, is reported too and needs a reasoned suppression.
 - The name pattern of os.MkdirTemp is not considered: t.TempDir chooses its own names, so code that
   finds directories by their pattern needs a reasoned suppression.
 - os.Unsetenv has no testing counterpart and is not reported.
@@ -39335,7 +39602,7 @@ changed-wire-tag and changed-wire-type report breaking differences.
 - Node interests: none
 - Dependency syntax: not required
 - Effect facts: not required
-- Generated files: excluded
+- Generated files: included
 - Type-error packages: excluded
 - Target matrix: union
 - Categories: `maintainability`
@@ -39363,21 +39630,23 @@ None.
   toml, db, bson and msgpack the struct's own exported fields with a tag for the key are recorded,
   and a field tagged ",inline" contributes its struct's fields by path instead of a key of its own.
   Custom marshalers, and xml's attribute and nesting rules, are not modeled.
-- A recorded type that becomes generic is reported as no longer a non-generic struct, even when its
-  instantiations keep the encoded shape.
+- A recorded type that becomes generic is compared by encoded name, which every instantiation
+  shares; in a generic type only, the type and options of a field whose type holds a type parameter
+  anywhere, and fields under a key where a type parameter is inlined, are not compared, and
+  wire-contract-out-of-date reports that the type is now generic and the contract records only
+  non-generic types.
 - A type with another declaration in a file the build selection excludes is defined per target, so
-  its fields are not compared; the persistent result cache keys those excluded files by path, so
-  editing one alone does not invalidate a cached result.
+  its fields are not compared.
 - A field's type is compared by name with package paths, after resolving an alias at the top level
-  and writing interface{} as any; a named type nested inside it, such as the element of []pkg.Item,
-  is compared by name only, so a change inside that type, or moving it to another package, is not
-  seen or is reported as a type change.
+  and writing interface{} as any. A named type nested inside it, such as the element of []pkg.Item,
+  has its own shape compared only when the contract records it too, so mark such types
+  //glippy:wire; moving one to another package is reported as a type change.
 - A contract type is compared only when its package is loaded and type-checks; a type the contract
   lists in a package outside the load is not checked, and a type declared only in a file the build
   selection excludes is not reported as removed. glippy wire records the union of every analysis
-  target. Types in generated files are compared, but findings are reported only in the files the
-  lint run targets; a field declared outside the type's own declaration, as in type Order api.Order,
-  is reported at the type's name.
+  target. Types in generated files are compared and reported there, and findings go only to the
+  files the lint run targets; a field declared outside the type's own declaration, as in type Order
+  api.Order, is reported at the type's name.
 - Generic types and types declared inside functions are not recorded.
 - No fix is offered: whether to restore the old shape or accept the change by regenerating the
   contract with glippy wire is a decision.

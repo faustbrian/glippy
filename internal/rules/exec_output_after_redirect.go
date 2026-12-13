@@ -22,7 +22,7 @@ func (execOutputAfterRedirectRule) Metadata() Metadata {
 	return Metadata{
 		ID: "exec-output-after-redirect",
 		Summary: "detects Cmd.Output or CombinedOutput after Stdout or Stderr was set",
-		Documentation: "Cmd.Output captures standard output itself and returns the error \"exec: Stdout already set\" without starting the command when Cmd.Stdout is not nil. Cmd.CombinedOutput does the same for Cmd.Stdout and also returns \"exec: Stderr already set\" when Cmd.Stderr is not nil. StdoutPipe and StderrPipe set those fields too. This rule reports Output after Stdout or StdoutPipe, and CombinedOutput after Stdout, Stderr or either pipe, on the same local Cmd variable when the redirect runs on every path to the call. Only values that are never nil count as a redirect: a nil assignment, or a value of interface type that may hold nil, does not.",
+		Documentation: "Cmd.Output captures standard output itself and returns the error \"exec: Stdout already set\" without starting the command when Cmd.Stdout is not nil. Cmd.CombinedOutput does the same for Cmd.Stdout and also returns \"exec: Stderr already set\" when Cmd.Stderr is not nil. StdoutPipe and StderrPipe set those fields too. This rule reports Output after Stdout or StdoutPipe, and CombinedOutput after Stdout, Stderr or either pipe, on the same local Cmd variable when the redirect runs on every path to the call. A *exec.Cmd parameter may point to the same command as another parameter, a field or a package variable, so its redirect holds only across statements made entirely of forms that cannot reach a command through another name. Only values that are never nil count as a redirect: a nil assignment, or a value of interface type that may hold nil, does not.",
 		DefaultSeverity: SeverityWarn,
 		Presets: []Preset{PresetCorrectness},
 		MinimumGoVersion: "1.25",
@@ -34,7 +34,7 @@ func (execOutputAfterRedirectRule) Metadata() Metadata {
 			"A redirect counts only when it runs on every path to the call: one set inside an if, switch, select or loop is forgotten after that statement, and one set in a loop body does not carry into the next iteration.",
 			"A loop's condition and body are checked only for commands the loop never changes, since a later iteration may run after a reset; a call that fails on the first iteration of such a loop is not reported. A label that a goto names forgets every command, since a goto may reach it from before or after.",
 			"A command is not tracked at all when the function names it other than as the receiver of a method call or field selection or as an assignment or declaration target, such as passing it to a call, copying it to an alias or using it as a range variable; when it is named inside a nested function literal or, for a function literal, declared outside it; when the address of its Stdout or Stderr field is taken; or when a *exec.Cmd variable is assigned anything but exec.Command, exec.CommandContext or the address of an exec.Cmd literal, since it may then alias a command held in a field.",
-			"A *exec.Cmd parameter is assumed not to alias any other command the function can reach, such as another parameter, a receiver field or a package variable; a caller that passes such a command can make a redirect changed through the other name invisible to the rule.",
+			"A *exec.Cmd parameter may point to the same command as another parameter, a receiver field, a container or a package variable, so its redirect survives only statements made entirely of harmless forms: expressions that run no code, assignments to variables of the function or to fields of the parameter or of a new local command, ranges over integers, strings, slices, arrays, pointers to arrays and maps, control flow, conversions, builtins other than append, copy, clear and close, and the os/exec functions Command, CommandContext, LookPath, StdinPipe, StdoutPipe, StderrPipe, String and Environ. Any other call, a send, receive or select, a go or defer statement, a range over a function or channel, or a write through any other name forgets it. A redirect set through another name is never carried to the parameter, because the two need not point to the same command.",
 			"Assigning to or taking the address of the Stdout or Stderr field inside a branch or loop forgets that redirect after the statement.",
 			"A value of interface type assigned to Stdout or Stderr may be nil and is not treated as a redirect.",
 			"Generated files and packages with type errors are excluded.",
@@ -70,6 +70,10 @@ func (state execRedirectState) clone() execRedirectState {
 type execRedirectWalker struct {
 	ctx *TypesContext
 	escaped map[types.Object]bool
+	// parameters holds the *exec.Cmd parameters of the walked function,
+	// which may point to the same command as another name.
+	parameters map[types.Object]bool
+	function ast.Node
 	gotoTargets map[string]bool
 	findings []Finding
 	failure error
@@ -96,6 +100,8 @@ func (execOutputAfterRedirectRule) RunTypes(ctx *TypesContext, node ast.Node) ([
 	walker := &execRedirectWalker{
 		ctx: ctx,
 		escaped: execEscapedCommands(ctx.Info(), node, body),
+		parameters: execPointerParameters(ctx.Info(), node),
+		function: node,
 		gotoTargets: execGotoTargets(body),
 		findings: make([]Finding, 0),
 	}
@@ -132,6 +138,7 @@ func (w *execRedirectWalker) statement(statement ast.Stmt, state execRedirectSta
 	case *ast.IfStmt:
 		w.statement(statement.Init, state)
 		w.check(statement.Cond, state)
+		w.forgetParameters(statement.Cond, state, false)
 		w.statements(statement.Body.List, state.clone())
 		w.statement(statement.Else, state.clone())
 	case *ast.ForStmt:
@@ -150,10 +157,12 @@ func (w *execRedirectWalker) statement(statement ast.Stmt, state execRedirectSta
 	case *ast.SwitchStmt:
 		w.statement(statement.Init, state)
 		w.check(statement.Tag, state)
+		w.forgetParameters(statement.Tag, state, false)
 		w.clauses(statement.Body, state)
 	case *ast.TypeSwitchStmt:
 		w.statement(statement.Init, state)
 		w.check(statement.Assign, state)
+		w.forgetParameters(statement.Assign, state, false)
 		w.clauses(statement.Body, state)
 	case *ast.SelectStmt:
 		w.clauses(statement.Body, state)
@@ -165,13 +174,36 @@ func (w *execRedirectWalker) statement(statement ast.Stmt, state execRedirectSta
 	}
 	w.forget(statement, state)
 	w.record(statement, state)
+	// A harmful form later in the statement, such as the call in
+	// use(cmd.StdoutPipe()), runs after the redirect that record saw.
+	w.forgetParameters(statement, state, false)
 }
 
 func (w *execRedirectWalker) clauses(body *ast.BlockStmt, state execRedirectState) {
-	for _, clause := range body.List {
+	fellThrough := false
+	for index, clause := range body.List {
 		switch clause := clause.(type) {
 		case *ast.CaseClause:
-			w.statements(clause.Body, state.clone())
+			// A case body runs after its own and every earlier case
+			// expression, and a default body after all of them. A
+			// body reached by fallthrough also runs after the previous
+			// body, which the walker does not follow, so nothing is
+			// known there.
+			branch := state.clone()
+			if fellThrough {
+				branch = execRedirectState{}
+			}
+			fellThrough = execFallsThrough(clause.Body)
+			evaluated := body.List[:index + 1]
+			if clause.List == nil {
+				evaluated = body.List
+			}
+			for _, earlier := range evaluated {
+				for _, expression := range earlier.(*ast.CaseClause).List {
+					w.forgetParameters(expression, branch, false)
+				}
+			}
+			w.statements(clause.Body, branch)
 		case *ast.CommClause:
 			branch := state.clone()
 			w.statement(clause.Comm, branch)
@@ -180,11 +212,27 @@ func (w *execRedirectWalker) clauses(body *ast.BlockStmt, state execRedirectStat
 	}
 }
 
+// execFallsThrough reports whether a case body ends in a fallthrough
+// statement.
+func execFallsThrough(body []ast.Stmt) bool {
+	if len(body) == 0 {
+		return false
+	}
+	branch, _ := body[len(body) - 1].(*ast.BranchStmt)
+	return branch != nil && branch.Tok == token.FALLTHROUGH
+}
+
 // check reports Output and CombinedOutput calls in node, outside function
 // literals, on commands whose output state already rejects them.
 func (w *execRedirectWalker) check(node ast.Node, state execRedirectState) {
 	if node == nil || len(state) == 0 {
 		return
+	}
+	// A parameter that node may change through another name, before or
+	// after the call, is not checked here.
+	if len(w.parameters) != 0 {
+		state = state.clone()
+		w.forgetParameters(node, state, true)
 	}
 	info := w.ctx.Info()
 	ast.Inspect(
@@ -242,6 +290,7 @@ func (w *execRedirectWalker) check(node ast.Node, state execRedirectState) {
 // forget drops the state of every tracked command that statement may change
 // in a way record does not model, and the field bits it assigns.
 func (w *execRedirectWalker) forget(statement ast.Stmt, state execRedirectState) {
+	w.forgetParameters(statement, state, false)
 	for object := range state {
 		replaced, fields := execCommandChanges(w.ctx.Info(), statement, object)
 		if replaced {
@@ -554,4 +603,220 @@ func execGotoTargets(body *ast.BlockStmt) map[string]bool {
 		},
 	)
 	return targets
+}
+
+// execPointerParameters returns the *exec.Cmd parameters of function.
+func execPointerParameters(info *types.Info, function ast.Node) map[types.Object]bool {
+	var signature *ast.FuncType
+	switch function := function.(type) {
+	case *ast.FuncDecl:
+		signature = function.Type
+	case *ast.FuncLit:
+		signature = function.Type
+	}
+	parameters := make(map[types.Object]bool)
+	for _, field := range signature.Params.List {
+		for _, name := range field.Names {
+			object := info.Defs[name]
+			if !execCommandObject(object) {
+				continue
+			}
+			if _, pointer := types.Unalias(object.Type()).(*types.Pointer); pointer {
+				parameters[object] = true
+			}
+		}
+	}
+	return parameters
+}
+
+// forgetParameters drops the state of every tracked *exec.Cmd parameter
+// unless node is made only of forms that cannot change a command through
+// another name. The caller may pass the same command as another parameter,
+// or keep it in a field, a container or a package variable, and any code
+// that node runs, waits for or writes may reach it there. When checking
+// is set, the Output and CombinedOutput calls that node makes on the
+// parameter itself are the calls under check and count as harmless.
+func (w *execRedirectWalker) forgetParameters(
+	node ast.Node,
+	state execRedirectState,
+	checking bool,
+) {
+	for object := range state {
+		if w.parameters[object] && !w.harmless(node, object, checking) {
+			delete(state, object)
+		}
+	}
+}
+
+// harmless reports whether every node in node, outside function literals,
+// is an allowed form: an expression that runs no code, an assignment or
+// increment of a variable of the walked function or a field of parameter
+// or of a command the walker proves is new, a range over a value that is
+// neither a function nor a channel, control flow, or a harmless call.
+func (w *execRedirectWalker) harmless(node ast.Node, parameter types.Object, checking bool) bool {
+	if node == nil {
+		return true
+	}
+	allowed := true
+	ast.Inspect(
+		node,
+		func(current ast.Node) bool {
+			switch current := current.(type) {
+			case *ast.FuncLit:
+				return false
+			case *ast.CallExpr:
+				allowed = allowed && w.harmlessCall(current, parameter, checking)
+			case *ast.AssignStmt:
+				for _, target := range current.Lhs {
+					allowed = allowed && w.harmlessTarget(target, parameter)
+				}
+			case *ast.IncDecStmt:
+				allowed = allowed && w.harmlessTarget(current.X, parameter)
+			case *ast.RangeStmt:
+				allowed = allowed && w.harmlessRange(current, parameter)
+			case *ast.UnaryExpr:
+				allowed = allowed && current.Op != token.ARROW
+			case nil,
+				*ast.Ident,
+				*ast.BasicLit,
+				*ast.CompositeLit,
+				*ast.KeyValueExpr,
+				*ast.ParenExpr,
+				*ast.SelectorExpr,
+				*ast.IndexExpr,
+				*ast.IndexListExpr,
+				*ast.SliceExpr,
+				*ast.StarExpr,
+				*ast.BinaryExpr,
+				*ast.TypeAssertExpr,
+				*ast.ArrayType,
+				*ast.MapType,
+				*ast.ChanType,
+				*ast.FuncType,
+				*ast.StructType,
+				*ast.InterfaceType,
+				*ast.Ellipsis,
+				*ast.Field,
+				*ast.FieldList,
+				*ast.ExprStmt,
+				*ast.DeclStmt,
+				*ast.GenDecl,
+				*ast.ValueSpec,
+				*ast.BlockStmt,
+				*ast.IfStmt,
+				*ast.ForStmt,
+				*ast.SwitchStmt,
+				*ast.TypeSwitchStmt,
+				*ast.CaseClause,
+				*ast.ReturnStmt,
+				*ast.BranchStmt,
+				*ast.LabeledStmt,
+				*ast.EmptyStmt,
+				*ast.CommentGroup,
+				*ast.Comment:
+			default:
+				// Sends, selects, go and defer statements, type
+				// declarations and anything else are not proven harmless.
+				allowed = false
+			}
+			return allowed
+		},
+	)
+	return allowed
+}
+
+// execHarmlessFunctions holds the os/exec functions and methods that run
+// no command and no code of the caller.
+var execHarmlessFunctions = map[string]bool{
+	"Command": true,
+	"CommandContext": true,
+	"LookPath": true,
+	"StdinPipe": true,
+	"StdoutPipe": true,
+	"StderrPipe": true,
+	"String": true,
+	"Environ": true,
+}
+
+// execWritingBuiltins holds the builtins that may write a command held by
+// value in shared memory, or release a channel another goroutine waits on.
+var execWritingBuiltins = map[string]bool{
+	"append": true,
+	"copy": true,
+	"clear": true,
+	"close": true,
+}
+
+// harmlessCall reports whether call is a conversion, a builtin other than
+// append, copy, clear and close, a harmless os/exec function, or, when
+// checking, Output or CombinedOutput on parameter.
+func (w *execRedirectWalker) harmlessCall(
+	call *ast.CallExpr,
+	parameter types.Object,
+	checking bool,
+) bool {
+	info := w.ctx.Info()
+	if info.Types[call.Fun].IsType() {
+		return true
+	}
+	if identifier, ok := ast.Unparen(call.Fun).(*ast.Ident); ok {
+		if builtin, ok := info.Uses[identifier].(*types.Builtin); ok {
+			return !execWritingBuiltins[builtin.Name()]
+		}
+	}
+	function := typeutil.StaticCallee(info, call)
+	if function == nil || function.Pkg() == nil || function.Pkg().Path() != "os/exec" {
+		return false
+	}
+	object, method := execCmdMethod(info, call)
+	return execHarmlessFunctions[function.Name()] ||
+		checking &&
+			object == parameter &&
+			(method == "Output" || method == "CombinedOutput")
+}
+
+// harmlessTarget reports whether assigning to target cannot change the
+// command parameter points to: target is the blank identifier, a variable
+// of the walked function, whose storage parameter cannot point into, or a
+// field of parameter itself or of a command the walker proves is new.
+func (w *execRedirectWalker) harmlessTarget(target ast.Expr, parameter types.Object) bool {
+	target = ast.Unparen(target)
+	if selector, ok := target.(*ast.SelectorExpr); ok {
+		return w.ownCommand(selector.X, parameter)
+	}
+	identifier, _ := target.(*ast.Ident)
+	if identifier == nil {
+		return false
+	}
+	object := w.ctx.Info().ObjectOf(identifier)
+	return identifier.Name == "_" ||
+		object != nil && object.Pos() >= w.function.Pos() && object.Pos() < w.function.End()
+}
+
+// harmlessRange reports whether range runs no code of the caller and does
+// not synchronize with another goroutine: it ranges over an integer, a
+// string, a slice, an array, a pointer to an array or a map, never a
+// function, a channel or a type parameter, and assigns only harmless
+// targets.
+func (w *execRedirectWalker) harmlessRange(range_ *ast.RangeStmt, parameter types.Object) bool {
+	switch w.ctx.Info().TypeOf(range_.X).Underlying().(type) {
+	case *types.Basic, *types.Slice, *types.Array, *types.Map, *types.Pointer:
+	default:
+		return false
+	}
+	if range_.Tok != token.ASSIGN {
+		return true
+	}
+	return w.harmlessTarget(range_.Key, parameter) &&
+		(range_.Value == nil || w.harmlessTarget(range_.Value, parameter))
+}
+
+// ownCommand reports whether expression names parameter itself or a
+// command variable that cannot point to the command parameter holds: a
+// local the walker tracks that does not escape, other than another
+// parameter.
+func (w *execRedirectWalker) ownCommand(expression ast.Expr, parameter types.Object) bool {
+	object := directObject(w.ctx.Info(), expression)
+	return object == parameter ||
+		execCommandObject(object) && !w.escaped[object] && !w.parameters[object]
 }

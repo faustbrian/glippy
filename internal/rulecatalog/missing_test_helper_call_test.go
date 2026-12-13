@@ -3,9 +3,12 @@ package rulecatalog_test
 import (
 	"go/parser"
 	"go/token"
+	"path/filepath"
 	"strings"
 	"testing"
 
+	"github.com/faustbrian/glippy/internal/analysis"
+	"github.com/faustbrian/glippy/internal/rulecatalog"
 	"github.com/faustbrian/glippy/internal/rules"
 )
 
@@ -20,7 +23,10 @@ func TestMissingTestHelperCallReportsNamedHelpers(t *testing.T) {
 			"sample/sample.go": "package sample\n",
 			"sample/helpers_test.go": `package sample
 
-import "testing"
+import (
+	"testing"
+	"testing/synctest"
+)
 
 type suite struct{}
 
@@ -71,9 +77,37 @@ func assertHelped(t *testing.T, ok bool) {
 
 func assertLogsOnly(t *testing.T) { t.Log("nothing fails") }
 
-func runCase(t *testing.T) { t.Fatal("not a helper name") }
+func runCase(t *testing.T) { t.Fatal("any name") } //@ diag
 
-func assertion(t *testing.T) { t.Fatal("the prefix is part of a longer word") }
+func assertion(t *testing.T) { t.Fatal("the prefix is part of a longer word") } //@ diag
+
+func (suite) TestLike(t *testing.T) { t.Fatal("a method, not a test") } //@ diag
+
+func Testing(t *testing.T) { t.Fatal("a lower-case letter follows Test") } //@ diag
+
+func Example_helper(t *testing.T) { t.Fatal("an example takes no parameters") } //@ diag
+
+func namedBody(t *testing.T) { t.Fatal("a subtest body") }
+
+func namedCalled(t *testing.T) { t.Fatal("also called directly") } //@ diag
+
+func fuzzBody(t *testing.T, data []byte) { t.Fatal(data) }
+
+func TestRuns(t *testing.T) {
+	t.Run("named", namedBody)
+	t.Run("called", namedCalled)
+	namedCalled(t)
+}
+
+func BenchmarkRuns(b *testing.B) { b.Run("named", benchBody) }
+
+func benchBody(b *testing.B) { b.Fatal("a sub-benchmark body") }
+
+func FuzzRuns(f *testing.F) { f.Fuzz(fuzzBody) }
+
+func syncBody(t *testing.T) { t.Fatal("a synctest bubble body") }
+
+func TestSync(t *testing.T) { synctest.Test(t, syncBody) }
 
 func assertSubtest(t *testing.T) {
 	t.Run("case", func(t *testing.T) { t.Fatal("the subtest's own t") })
@@ -95,6 +129,8 @@ func FuzzVerify(f *testing.F) { f.Fatal("a fuzz test") }
 
 import "testing"
 
+func TestServer(t testing.TB) { t.Fatal("a helper in a non-test file") } //@ diag
+
 func AssertTrue(t testing.TB, ok bool) { //@ diag
 	if !ok {
 		t.Fatal("not true")
@@ -106,18 +142,18 @@ func AssertTrue(t testing.TB, ok bool) { //@ diag
 	requireToolingFinding(
 		t,
 		findings,
-		"sample/helpers_test.go:7",
+		"sample/helpers_test.go:10",
 		"assertEqual reports test failures through t but never calls t.Helper(), so a failure points at this function instead of its caller",
 		"assertEqual",
 	)
 	requireToolingFinding(
 		t,
 		findings,
-		"sample/helpers_test.go:13",
+		"sample/helpers_test.go:16",
 		"requireNoError reports test failures through tb but never calls tb.Helper(), so a failure points at this function instead of its caller",
 		"requireNoError",
 	)
-	finding := findings["sample/helpers_test.go:7"].diagnostic
+	finding := findings["sample/helpers_test.go:10"].diagnostic
 	if finding.Help != "call t.Helper() at the start of the helper" ||
 		len(finding.Fixes) != 1 ||
 		finding.Fixes[0].Name != "add-helper-call" ||
@@ -146,5 +182,70 @@ func TestMissingTestHelperCallRejectsUnexpectedInput(t *testing.T) {
 	rule := rules.NewMissingTestHelperCallRule().(rules.TypesRule)
 	if _, err := rule.RunTypes(nil, nil); err == nil {
 		t.Fatal("missing-test-helper-call accepted a missing context")
+	}
+}
+
+func TestMissingTestHelperCallPrefixedNamesOnly(t *testing.T) {
+	t.Parallel()
+
+	root := t.TempDir()
+	writeFixture(t, filepath.Join(root, "go.mod"), "module example.com/helpers\n\ngo 1.25.0\n")
+	writeFixture(
+		t,
+		filepath.Join(root, "helpers_test.go"),
+		`package helpers
+
+import "testing"
+
+func assertTrue(t *testing.T, ok bool) {
+	if !ok {
+		t.Fatal("not ok")
+	}
+}
+
+func runCase(t *testing.T) { t.Fatal("not a helper name") }
+
+func assertion(t *testing.T) { t.Fatal("the prefix is part of a longer word") }
+`,
+	)
+	registry, err := rulecatalog.NewRegistry()
+	if err != nil {
+		t.Fatal(err)
+	}
+	result, err := runFixturePackages(
+		t.Context(),
+		registry,
+		analysis.RunOptions{
+			Presets: []rules.Preset{},
+			Overrides: map[string]rules.Severity{
+				"missing-test-helper-call": rules.SeverityWarn,
+			},
+			RuleOptions: map[string]rules.OptionSet{
+				"missing-test-helper-call": rules.NewOptionSet(
+					map[string]rules.OptionValue{
+						"prefixed-names-only": rules.BooleanOption(true),
+					},
+				),
+			},
+			SourceGoVersion: "go1.25",
+		},
+		analysis.PackageLoadOptions{
+			Dir: root,
+			Patterns: []string{"./..."},
+			ModuleMode: analysis.ModuleReadonly,
+			Tests: true,
+		},
+	)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var names []string
+	for _, file := range result.Files {
+		for _, diagnostic := range file.Diagnostics {
+			names = append(names, strings.Fields(diagnostic.Message)[0])
+		}
+	}
+	if len(names) != 1 || names[0] != "assertTrue" {
+		t.Fatalf("prefixed-names-only reported %v", names)
 	}
 }

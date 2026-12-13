@@ -447,7 +447,7 @@ reusable `go-*` modules.
 | Rank | Candidate | Clippy source | Group | Estimated hits |
 | ---: | --- | --- | --- | --- |
 | 1 | `regexp-compile-in-loop` exit-path precision | `regex_creation_in_loops` | performance | 0; done, see [record](research/regexp-compile-in-loop-exit-paths-2026-12-04.md) |
-| 2 | `case-folded-literal-mismatch` | `match_str_case_mismatch` | correctness | 0 of 86 case-folded comparisons; admitted to suspicious, see [record](research/case-folded-literal-mismatch-rule-admission-2026-12-04.md) |
+| 2 | `case-folded-literal-mismatch` | `match_str_case_mismatch` | correctness | 0 of 86 case-folded comparisons; admitted to suspicious and promoted to correctness 2026-12-12, see [record](research/case-folded-literal-mismatch-rule-admission-2026-12-04.md) |
 | 3 | `mismatched-bit-width` | `mismatched_bit_width_type` | suspicious | 0; admitted, see [record](research/mismatched-bit-width-rule-admission-2026-12-04.md) |
 | 4 | `manual-hypot` | `imprecise_flops` | suspicious | 0; admitted, see [record](research/manual-hypot-rule-admission-2026-12-04.md) |
 | 5 | `test-failure-omits-value` | `assert_is_empty` | pedantic | 68; admitted, see [record](research/test-failure-omits-value-rule-admission-2026-12-04.md) |
@@ -477,7 +477,7 @@ application monorepo and the reusable `go-*` modules.
 
 | Rank | Candidate | Defect class | Estimated hits |
 | ---: | --- | --- | --- |
-| 1 | `pooled-value-escape` | Memory and aliasing | 1, confirmed; admitted to suspicious, see [record](research/pooled-value-escape-rule-admission-2026-12-04.md) |
+| 1 | `pooled-value-escape` | Memory and aliasing | 1, confirmed; admitted to suspicious and promoted to correctness 2026-12-12, see [record](research/pooled-value-escape-rule-admission-2026-12-04.md) |
 | 2 | `ineffective-omitempty` | API misuse | 10, lower bound |
 | 3 | `swallowed-error` | Error handling | 17 prod measured in the private application monorepo, none a defect; admitted to restriction, see [record](research/swallowed-error-rule-admission-2026-12-06.md) |
 | 4 | `read-before-finalize` | Resource lifetimes | 0; admitted to suspicious, see [record](research/read-before-finalize-rule-admission-2026-12-04.md) |
@@ -486,8 +486,8 @@ application monorepo and the reusable `go-*` modules.
 | 7 | `non-strict-sort-comparator` | Closed sets and ordering | 0; admitted to suspicious, see [record](research/non-strict-sort-comparator-rule-admission-2026-12-04.md) |
 | 8 | `http-error-without-return` | API misuse | 0; admitted to suspicious, see [record](research/http-error-without-return-rule-admission-2026-12-04.md) |
 | 9 | `context-grows-in-loop` | Performance | 0 in the private application monorepo, 2 in golib; admitted to suspicious, see [record](research/context-grows-in-loop-rule-admission-2026-12-06.md) |
-| 10 | `unchecked-split-index` | Numeric safety | 7 prod measured, none unvalidated; admitted to nursery, see [record](research/unchecked-split-index-rule-admission-2026-12-04.md) |
-| 11 | `string-rune-truncation` | Numeric safety | 11 prod measured; admitted to nursery, see [record](research/string-rune-truncation-rule-admission-2026-12-04.md) |
+| 10 | `unchecked-split-index` | Numeric safety | 12 prod measured on 2026-12-12, none unvalidated; admitted to nursery, see [record](research/unchecked-split-index-rule-admission-2026-12-04.md) |
+| 11 | `string-rune-truncation` | Numeric safety | 11 prod measured on 2026-12-12, 9 safe; admitted to nursery, see [record](research/string-rune-truncation-rule-admission-2026-12-04.md) |
 | 12 | `query-in-loop` | Resource lifetimes | 20 prod measured; admitted to nursery, see [record](research/query-in-loop-rule-admission-2026-12-04.md) |
 | 13 | `unchecked-type-assertion` on untrusted data | Closed sets | 365 prod measured, none unvalidated; admitted to restriction, see [record](research/unchecked-type-assertion-rule-admission-2026-12-06.md) |
 | 14 | `sleep-in-test` | Code smell | 30 tests measured; admitted to pedantic, see [record](research/sleep-in-test-rule-admission-2026-12-04.md) |
@@ -536,7 +536,7 @@ production code unless noted.
 | 2 | `log-and-return-error` | Uber, Google, Cheney | suspicious | 0; admitted to suspicious, see [record](research/log-and-return-error-rule-admission-2026-12-04.md) |
 | 3 | `ineffective-recover` | Effective Go | correctness | 0 |
 | 4 | `legacy-octal-literal` | 100 Go Mistakes | style | 21; admitted to style with a safe fix, see [record](research/legacy-octal-literal-rule-admission-2026-12-04.md) |
-| 3 | `ineffective-recover` | Effective Go | correctness | 0; admitted to suspicious, see [record](research/ineffective-recover-rule-admission-2026-12-04.md) |
+| 3 | `ineffective-recover` | Effective Go | correctness | 0; admitted to suspicious and promoted to correctness 2026-12-12, see [record](research/ineffective-recover-rule-admission-2026-12-04.md) |
 | 4 | `legacy-octal-literal` | 100 Go Mistakes | style | 21 |
 | 5 | `context-not-first-parameter` | Code Review Comments, Google | style | 77; admitted to style, see [record](research/context-not-first-parameter-rule-admission-2026-12-04.md) |
 | 6 | `pointer-to-reference-type` | Uber, Code Review Comments | pedantic | 11, lower bound; admitted to pedantic, see [record](research/pointer-to-reference-type-rule-admission-2026-12-04.md) |
@@ -559,7 +559,7 @@ adopts. These candidates rank after the shortlist above:
 
 | Rank | Candidate | go-skills source | Group | Estimated hits |
 | ---: | --- | --- | --- | --- |
-| 14 | `shutdown-with-done-context` | `go/references/http.md` | correctness | 0, lower bound; admitted to suspicious, see [record](research/shutdown-with-done-context-rule-admission-2026-12-04.md) |
+| 14 | `shutdown-with-done-context` | `go/references/http.md` | correctness | 0, lower bound; admitted to suspicious and promoted to correctness 2026-12-12, see [record](research/shutdown-with-done-context-rule-admission-2026-12-04.md) |
 | 15 | `timer-channel-len` | `go/references/concurrency.md` | correctness | 0; admitted to suspicious, see [record](research/timer-channel-len-rule-admission-2026-12-04.md) |
 | 16 | `exit-after-defer` | `cobra-viper/SKILL.md` | suspicious | 32, all in `main`; admitted, see [record](research/exit-after-defer-rule-admission-2026-12-04.md) |
 | 17 | `obsolete-timer-drain` | `go/references/concurrency.md` | style | 4, plus 2 test; admitted, see [record](research/obsolete-timer-drain-rule-admission-2026-12-04.md) |
@@ -958,6 +958,21 @@ gap between those linters and Glippy.
 | DEVELOP-6747 | revive `var-declaration` zero value | `redundant-type-declaration` | pedantic | extended, see [record](research/pedantic-control-rule-admission-2026-08-15.md#zero-value-initializers-2026-12-07) |
 | DEVELOP-6747 | copyloopvar | `redundant-loop-variable-copy` | style | extended, see [record](research/redundant-loop-variable-copy-rule-admission-2026-12-04.md#copies-later-in-the-body-2026-12-07) |
 
+## Pending Adoption-Affecting Changes
+
+These changes are on main and MUST ship in a minor release, with
+migration guidance in its release notes, under the
+[compatibility policy](compatibility-policy.md).
+
+| Ticket | Change | Migration guidance |
+| --- | --- | --- |
+| DEVELOP-6724 | `pooled-value-escape`, `shutdown-with-done-context`, `ineffective-recover` and `case-folded-literal-mismatch` join `correctness`, staying in `suspicious` | The `default` and `recommended` profiles report them; allow a rule with `-A <rule>` while fixing its findings, see each record's promotion section |
+| DEVELOP-6723 | `changed-wire-tag`, `changed-wire-type` and `wire-contract-out-of-date` report in generated files, and compare a recorded type that became generic by encoded name instead of reporting it removed | Projects with a wire contract may gain findings in generated files; regenerate the contract with `glippy wire`, baseline them, or turn the rules off for generated paths with `[[lint.overrides]]`, see the admission record's 2026-12-13 update |
+| DEVELOP-6723 | `log-and-return-error` also reports an error logged in a branch and returned after it, and its summary changes to "detects errors that are logged and then returned" | Existing configurations may gain findings; remove the log or the return, or suppress a deliberate one with a reason, see the record's 2026-12-12 update |
+| DEVELOP-6723 | `persisted-iota-enum` also reports iota enums used as JSON map keys whose type has no method that writes them as text | Configurations that select `persisted-iota-enum` may gain findings; give the key type `MarshalText`, or keep the map keyed by a string type, see the record's 2026-12-13 section |
+| DEVELOP-6723 | `map-order-hash` also reports a digest after a map loop that resets its buffer for each entry | Configurations that enable `suspicious` may gain findings; sort the keys before the loop, see the record's 2026-12-13 section |
+| DEVELOP-6723 | `dropped-context-cancellation` follows aliases of the operation context, such as `c := ctx` and `ctx := r.Context()`, and drops reports on parameters reassigned to a `WithTimeout` or `WithDeadline` budget | Opt-in `restriction` users may see new reports on aliased contexts and lose reports on budget timeouts; fix or suppress the new ones, see the record's aliases and budget timeouts section |
+
 ## Sound Linter Port Queue
 
 These golangci-lint checks are sound, but the private application
@@ -986,6 +1001,9 @@ Glippy rule that already covers it.
 | DEVELOP-6751 | ireturn | `returns-interface` | restriction | admitted, see [record](research/returns-interface-rule-admission-2026-12-12.md) |
 | DEVELOP-6751 | errchkjson check-error-free-encoding | `json-error-check-unneeded` | restriction | admitted, see [record](research/json-error-check-unneeded-rule-admission-2026-12-12.md) |
 | DEVELOP-6751 | dupl | `duplicate-code-block` | restriction | admitted, see [record](research/duplicate-code-block-rule-admission-2026-12-12.md) |
+| DEVELOP-6751 | loggercheck for logr | `invalid-logr-arguments` | restriction | admitted, see [record](research/invalid-logr-arguments-rule-admission-2026-12-12.md) |
+| DEVELOP-6751 | thelper | `missing-test-helper-call`, `test-helper-shape` | restriction | covered: helpers of any name that never call `Helper`, see [record](research/missing-test-helper-call-rule-admission-2026-12-07.md), and a late `Helper` call or a misplaced or misnamed testing parameter, see [record](research/test-helper-shape-rule-admission-2026-12-12.md) |
+| DEVELOP-6751 | usetesting | `test-os-call-not-t-method`, `test-context-not-t-context` | restriction, pedantic | covered: Setenv, Chdir, MkdirTemp, CreateTemp and TempDir, see [record](research/test-os-call-not-t-method-rule-admission-2026-12-07.md), and context.Background and TODO, see [record](research/test-context-not-t-context-rule-admission-2026-12-04.md) |
 
 ## Admission Evidence
 

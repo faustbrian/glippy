@@ -145,6 +145,20 @@ func finished(ctx context.Context, pool *pgxpool.Pool, batch *pgx.Batch) error {
 	return helper.Finish(results)
 }
 
+func inCase(ctx context.Context, pool *pgxpool.Pool, batch *pgx.Batch, kind int) {
+	switch kind {
+	case 1:
+		caseResults := pool.SendBatch(ctx, batch)
+		_, _ = caseResults.Exec()
+	}
+}
+
+func earlyDeferred(ctx context.Context, pool *pgxpool.Pool, batch *pgx.Batch) {
+	var earlyResults pgx.BatchResults
+	defer func() { earlyResults.Close() }()
+	earlyResults = pool.SendBatch(ctx, batch)
+}
+
 func returned(ctx context.Context, pool *pgxpool.Pool, batch *pgx.Batch) pgx.BatchResults {
 	results := pool.SendBatch(ctx, batch)
 	return results
@@ -158,7 +172,13 @@ func returned(ctx context.Context, pool *pgxpool.Pool, batch *pgx.Batch) pgx.Bat
 		result,
 		"pgx-batch-not-closed",
 		"batch-not-closed",
-		[]string{"poolResults", "txResults", "connResults", "acquiredResults"},
+		[]string{
+			"poolResults",
+			"txResults",
+			"connResults",
+			"acquiredResults",
+			"caseResults",
+		},
 	)
 	generic := runPGXLifecycleRule(t, root, "resource-not-closed")
 	if len(generic.Files) != 1 || len(generic.Files[0].Diagnostics) != 0 {

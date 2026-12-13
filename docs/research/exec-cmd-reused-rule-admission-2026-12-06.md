@@ -100,3 +100,13 @@ release, never a patch.
 
 One pass over the graph nodes for starting calls, and one forward walk
 of the graph per call. No SSA.
+
+## Aliasing Parameters, 2026-12-13
+
+A `*exec.Cmd` parameter that shares its command with another name is
+not a miss here, because the other name cannot undo a run. It is a
+known false positive in one case: overwriting the whole struct through
+the other name, as in `*other = *exec.Command("deploy")` between two
+runs, gives the variable a fresh command and the second run succeeds,
+but the rule still reports it. DEVELOP-7404 tracks it, and the rule's
+known limitations list it.

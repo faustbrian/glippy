@@ -81,6 +81,35 @@ const (
 
 func (*Binaried) MarshalBinary() ([]byte, error) { return nil, nil }
 
+type Jsoned int
+
+const (
+	Plain Jsoned = iota
+	Fancy
+)
+
+func (Jsoned) MarshalJSON() ([]byte, error) { return nil, nil }
+
+type Texted int
+
+const (
+	Draft Texted = iota
+	Final
+)
+
+func (*Texted) MarshalText() ([]byte, error) { return nil, nil }
+
+type Appended int
+
+const (
+	Opened Appended = iota
+	Closed
+)
+
+func (Appended) AppendText(b []byte) ([]byte, error) { return b, nil }
+
+type KindAlias = Kind
+
 type Single int
 
 const Only Single = iota
@@ -158,6 +187,51 @@ type Order struct {
 	BinaryJSON Binaried ` +
 	"`json:\"binary\"`" +
 	`
+	JSONValue Jsoned ` +
+	"`json:\"json_value\"`" +
+	`
+	JSONKeys map[Jsoned]int ` +
+	"`json:\"json_keys\"`" +
+	`
+	PointerTextKeys map[Texted]int ` +
+	"`json:\"pointer_text_keys\"`" +
+	`
+	NestedKeys []map[string]map[model.Status]bool ` +
+	"`json:\"nested_keys\"`" +
+	`
+	NamedKeys map[Named]int ` +
+	"`json:\"named_keys\"`" +
+	`
+	YAMLKeys map[Kind]int ` +
+	"`yaml:\"yaml_keys\"`" +
+	`
+	HiddenKeys map[Kind]int ` +
+	"`json:\"-\"`" +
+	`
+	WordKeys map[Word]int ` +
+	"`json:\"word_keys\"`" +
+	`
+	ExplicitKeys map[model.Explicit]int ` +
+	"`json:\"explicit_keys\"`" +
+	`
+	SingleKeys map[Single]int ` +
+	"`json:\"single_keys\"`" +
+	`
+	PointerKeys map[*Kind]int ` +
+	"`json:\"pointer_keys\"`" +
+	`
+	AppendKeys map[Appended]int ` +
+	"`json:\"append_keys\"`" +
+	`
+	AliasKeys map[KindAlias]int ` +
+	"`json:\"alias_keys\"`" +
+	`
+	PointerMap *map[Kind]int ` +
+	"`json:\"pointer_map\"`" +
+	`
+	OmitKeys map[Kind]int ` +
+	"`json:\",omitempty\"`" +
+	`
 }
 `
 
@@ -214,18 +288,24 @@ func TestPersistedIotaEnumReportsEncodedIotaEnums(t *testing.T) {
 	}
 	want := []struct {
 		field, key, type_, first string
+		mapKey bool
 	}{
-		{"Status", "json", "Status", "Pending"},
-		{"State", "db", "Status", "Pending"},
-		{"Priority", "json", "Priority", "Low"},
-		{"Kinds", "xml", "Kind", "Small"},
-		{"ByName", "yaml", "Kind", "Small"},
-		{"Column", "db", "Named", "Alpha"},
-		{"Dash", "json", "Kind", "Small"},
-		{"Quoted", "json", "Kind", "Small"},
-		{"Pair", "json", "Kind", "Small"},
-		{"Packed", "msgpack", "Kind", "Small"},
-		{"BinaryJSON", "json", "Binaried", "Zero"},
+		{"Status", "json", "Status", "Pending", false},
+		{"State", "db", "Status", "Pending", false},
+		{"Priority", "json", "Priority", "Low", false},
+		{"Kinds", "xml", "Kind", "Small", false},
+		{"ByName", "yaml", "Kind", "Small", false},
+		{"Column", "db", "Named", "Alpha", false},
+		{"Dash", "json", "Kind", "Small", false},
+		{"Keys", "json", "Kind", "Small", true},
+		{"Quoted", "json", "Kind", "Small", false},
+		{"Pair", "json", "Kind", "Small", false},
+		{"Packed", "msgpack", "Kind", "Small", false},
+		{"BinaryJSON", "json", "Binaried", "Zero", false},
+		{"NestedKeys", "json", "Status", "Pending", true},
+		{"AliasKeys", "json", "Kind", "Small", true},
+		{"PointerMap", "json", "Kind", "Small", true},
+		{"OmitKeys", "json", "Kind", "Small", true},
 	}
 	diagnostics := make([]rules.Diagnostic, 0)
 	var source string
@@ -243,11 +323,17 @@ func TestPersistedIotaEnumReportsEncodedIotaEnums(t *testing.T) {
 	}
 	for index, diagnostic := range diagnostics {
 		reported := source[diagnostic.Range.Start:diagnostic.Range.End]
+		encoded := " tag as a number, but "
+		if want[index].mapKey {
+			encoded = " tag with " +
+				want[index].type_ +
+				" map keys written as numbers, but "
+		}
 		message := "field " +
 			want[index].field +
 			" is encoded under its " +
 			want[index].key +
-			" tag as a number, but " +
+			encoded +
 			want[index].type_ +
 			" numbers its constants with iota from " +
 			want[index].first +

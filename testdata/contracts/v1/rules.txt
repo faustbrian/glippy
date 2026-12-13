@@ -35,7 +35,7 @@ byte-rune-index-mix	default=warn	presets=suspicious	tier=types	fixes=none
 call-without-context	default=warn	presets=restriction	tier=types	fixes=none
 callee-drops-context	default=warn	presets=restriction	tier=types	fixes=none
 capitalized-local-name	default=warn	presets=style	tier=types	fixes=none
-case-folded-literal-mismatch	default=warn	presets=suspicious	tier=types	fixes=none
+case-folded-literal-mismatch	default=warn	presets=correctness,suspicious	tier=types	fixes=none
 changed-wire-tag	default=warn	presets=correctness	tier=types	fixes=none
 changed-wire-type	default=warn	presets=suspicious	tier=types	fixes=none
 channel-buffer-size	default=warn	presets=restriction	tier=types	fixes=none
@@ -215,7 +215,7 @@ ineffective-assignment	default=warn	presets=nursery	tier=ssa	fixes=none
 ineffective-bitwise-operation	default=warn	presets=suspicious	tier=types	fixes=none
 ineffective-break	default=warn	presets=correctness	tier=syntax	fixes=suggestion
 ineffective-copy	default=warn	presets=suspicious	tier=syntax	fixes=none
-ineffective-recover	default=warn	presets=suspicious	tier=types	fixes=none
+ineffective-recover	default=warn	presets=correctness,suspicious	tier=types	fixes=none
 ineffective-sort-conversion	default=warn	presets=suspicious	tier=types	fixes=suggestion
 ineffective-url-query-mutation	default=warn	presets=correctness	tier=types	fixes=none
 ineffective-value-receiver-assignment	default=warn	presets=suspicious	tier=types	fixes=none
@@ -231,6 +231,7 @@ invalid-build-constraint	default=warn	presets=correctness	tier=syntax	fixes=none
 invalid-directive	default=warn	presets=correctness	tier=syntax	fixes=none
 invalid-flag-name	default=warn	presets=suspicious	tier=types	fixes=none
 invalid-listen-address	default=warn	presets=suspicious	tier=types	fixes=none
+invalid-logr-arguments	default=warn	presets=restriction	tier=types	fixes=none
 invalid-random-bound	default=warn	presets=correctness	tier=types	fixes=none
 invalid-regexp	default=warn	presets=correctness	tier=types	fixes=none
 invalid-slog-arguments	default=warn	presets=correctness	tier=types	fixes=none
@@ -300,7 +301,7 @@ missing-tzdata	default=warn	presets=restriction	tier=types	fixes=none
 misspelled-word	default=warn	presets=pedantic	tier=syntax	fixes=safe,suggestion
 mixed-atomic-access	default=warn	presets=suspicious	tier=types	fixes=none
 mixed-receiver-type	default=warn	presets=pedantic	tier=types	fixes=none
-modernize	default=warn	presets=migration	tier=types	fixes=suggestion
+modernize	default=warn	presets=migration	tier=types	fixes=suggestion,unsafe
 modulo-by-one	default=warn	presets=suspicious	tier=types	fixes=none
 money/no-float-amount	default=warn	presets=policy	tier=types	fixes=none
 month-as-minutes-layout	default=warn	presets=suspicious	tier=types	fixes=none
@@ -369,7 +370,7 @@ pointer-receiver-on-reference-type	default=warn	presets=restriction	tier=types	f
 pointer-to-reference-field-or-result	default=warn	presets=restriction	tier=types	fixes=none
 pointer-to-reference-type	default=warn	presets=pedantic	tier=types	fixes=none
 pointless-integer-rounding	default=warn	presets=suspicious	tier=types	fixes=none
-pooled-value-escape	default=warn	presets=suspicious	tier=types	fixes=none
+pooled-value-escape	default=warn	presets=correctness,suspicious	tier=types	fixes=none
 preallocatable-slice	default=warn	presets=performance	tier=types	fixes=suggestion
 predictable-temp-file	default=warn	presets=restriction	tier=types	fixes=none
 print-of-sprintf	default=warn	presets=style	tier=types	fixes=safe
@@ -434,7 +435,7 @@ shadowed-variable	default=warn	presets=restriction	tier=types	fixes=none
 shared-append-base	default=warn	presets=suspicious	tier=types	fixes=none
 shared-unsafe-value-in-goroutines	default=warn	presets=restriction	tier=types	fixes=none
 short-result-last-index	default=warn	presets=suspicious	tier=types	fixes=none
-shutdown-with-done-context	default=warn	presets=suspicious	tier=types	fixes=none
+shutdown-with-done-context	default=warn	presets=correctness,suspicious	tier=types	fixes=none
 single-argument-path-join	default=warn	presets=suspicious	tier=types	fixes=none
 single-case-select	default=warn	presets=style	tier=types	fixes=safe
 single-case-switch	default=warn	presets=style	tier=syntax	fixes=none
@@ -488,6 +489,7 @@ tautological-test-assertion	default=warn	presets=suspicious	tier=ssa	fixes=none
 temporary-variable-swap	default=warn	presets=style	tier=types	fixes=safe
 test-context-not-t-context	default=warn	presets=pedantic	tier=types	fixes=none
 test-failure-omits-value	default=warn	presets=pedantic	tier=types	fixes=none
+test-helper-shape	default=warn	presets=restriction	tier=types	fixes=none
 test-never-reaches-package	default=warn	presets=restriction	tier=types	fixes=none
 test-os-call-not-t-method	default=warn	presets=restriction	tier=types	fixes=none
 test-pairing	default=warn	presets=restriction	tier=types	fixes=none

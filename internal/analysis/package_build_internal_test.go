@@ -179,6 +179,7 @@ func TestPackageSelectionRejectsUnreadableEmbedInput(t *testing.T) {
 			},
 		},
 		newPackageBuildMemo(),
+		nil,
 	)
 	if err == nil || !strings.Contains(err.Error(), "syntax error in pattern") {
 		t.Fatalf("addPackageSelectionComponents = %v", err)
@@ -290,6 +291,7 @@ func TestPackageSessionReloadSharesBuildFacts(t *testing.T) {
 		options,
 		loaded.Packages,
 		loaded.builds,
+		nil,
 	);
 		err != nil {
 		t.Fatal(err)

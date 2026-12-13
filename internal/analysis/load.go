@@ -82,6 +82,10 @@ type PackageLoadOptions struct {
 	// so the load starts with them counted, and a source it reads again with
 	// the same contents is not counted twice.
 	retainedSources PackageSourceSet
+	// effectPrefixes, when set, are the local module paths the effect layers
+	// follow, taken from the whole run's listing. A load of only some roots
+	// must follow the same modules a load of every root does.
+	effectPrefixes []string
 }
 
 // PackageDiagnostic is one canonical package-loading or type-checking error.
@@ -136,6 +140,9 @@ type PackageLoadResult struct {
 	// wireTypes are the configured wire-contract types that package rules
 	// compare with the loaded source.
 	wireTypes []contracts.WireType
+	// constrainedTypes holds, by package ID when there are wire types, the
+	// type names each package declares in the files its build excludes.
+	constrainedTypes map[string]map[string]bool
 	builds *packageBuildMemo
 }
 
@@ -416,6 +423,7 @@ func LoadPackages(ctx context.Context, options PackageLoadOptions) (PackageLoadR
 		effectFacts: effects,
 		rootEffects: effects != nil && options.rootEffectLayer,
 		wireTypes: options.Contracts.WireTypes(),
+		constrainedTypes: constrainedTypesByPackage(ordered, options.Contracts.WireTypes()),
 		builds: newPackageBuildMemo(),
 	}, nil
 }

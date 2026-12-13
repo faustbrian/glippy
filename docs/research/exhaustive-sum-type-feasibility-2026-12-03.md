@@ -347,3 +347,15 @@ gains per-rule validators. Read imported
 enum directives only if a consumer relies on `//exhaustive:ignore` across
 packages. Promote `missing-sum-type-case` toward `correctness` after corpus
 evidence shows its findings are defects. NilAway stays out of scope.
+
+## Promotion Of missing-sum-type-case, 2026-12-12
+
+DEVELOP-6724 checks the bar this note sets: corpus evidence that the
+rule's findings are defects. A read-only run on 2026-12-12 over 248
+Golib modules, seven of which did not load, and nine private application
+modules reports nothing; two private application packages declare
+`//sumtype:decl` interfaces and the rule reports no type switch on them.
+Zero findings show no defect, so the bar is unmet, and the strict
+default of `default-signifies-exhaustive`, which reports deliberate
+default clauses, remains a project policy choice. The rule stays in
+`restriction`.
