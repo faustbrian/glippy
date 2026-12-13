@@ -17876,8 +17876,9 @@ None.
   then returning it is reported too.
 - Error-typed struct fields are not followed, and an error variable that is reassigned or has its
   address taken between the logging call and the return is treated as a different error.
-- A returned result counts when it has an error type and mentions the logged error variable, so a
-  return that converts the error into a different error built from it is reported.
+- A returned result counts when it has an error type and mentions the logged error variable, and the
+  result variable it is written into cannot change out of sight, so a return that converts the error
+  into a different error built from it is reported.
 - No fix is offered because whether to keep the log or the return is a design decision.
 
 ### Example: Return the error with context instead of logging it

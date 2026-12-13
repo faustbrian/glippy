@@ -502,6 +502,19 @@ func otherResultCleared() (count int, err error) {
 	return 1, cerr
 }
 
+func genericCleared[T any]() (err error) {
+	defer func() { err = nil }()
+	cerr := load()
+	log.Printf("generic cleared: %v", cerr)
+	return cerr
+}
+
+func genericUntouched[T any]() (err error) {
+	cerr := load()
+	log.Printf("generic untouched: %v", cerr)
+	return cerr
+}
+
 func outerClearedInnerReturn() (err error) {
 	defer func() { err = nil }()
 	inner := func() error {
@@ -525,6 +538,7 @@ func outerClearedInnerReturn() (err error) {
 			`log.Printf("untouched: %v", cerr)`,
 			`log.Printf("untouched branch: %v", cerr)`,
 			`log.Printf("other result: %v", cerr)`,
+			`log.Printf("generic untouched: %v", cerr)`,
 			`log.Printf("inner: %v", cerr)`,
 		},
 	)

@@ -94,7 +94,7 @@ func (logAndReturnErrorRule) Metadata() Metadata {
 			"Logging calls are the log and log/slog functions, the log.Logger and slog.Logger methods, and leveled methods such as Error, Errorf, Errorln, Errorw, Warn, Info, Debug, and Trace on types or interfaces named Logger, SugaredLogger, or Entry, including an error passed earlier in the chain as in logger.With(\"err\", err).Error(...); third-party package-level functions such as logrus.Errorf, interfaces that only embed another logger interface, and builders such as zerolog events are not recognized.",
 			"Any statement list is checked, not only an if err != nil body, so logging a possibly nil error and then returning it is reported too.",
 			"Error-typed struct fields are not followed, and an error variable that is reassigned or has its address taken between the logging call and the return is treated as a different error.",
-			"A returned result counts when it has an error type and mentions the logged error variable, so a return that converts the error into a different error built from it is reported.",
+			"A returned result counts when it has an error type and mentions the logged error variable, and the result variable it is written into cannot change out of sight, so a return that converts the error into a different error built from it is reported.",
 			"No fix is offered because whether to keep the log or the return is a design decision.",
 		},
 		Examples: []Example{
