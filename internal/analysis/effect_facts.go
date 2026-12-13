@@ -1530,6 +1530,7 @@ func loadNativeEffectFacts(
 		layerOptions.LoadEffectFacts = false
 		layerOptions.LoadPurityFacts = false
 		layerOptions.LoadNilabilityFacts = false
+		layerOptions.CollectVariantFacts = false
 		loaded, err := LoadPackages(ctx, layerOptions)
 		if err != nil {
 			return nil, fmt.Errorf("load native effect inputs: %w", err)
@@ -1540,6 +1541,9 @@ func loadNativeEffectFacts(
 				"native effect graph exceeds %d-package limit",
 				maximumPackages,
 			)
+		}
+		if facts.variants != nil {
+			facts.variants.noteSources(loaded.Sources)
 		}
 		for _, path := range loaded.Sources.Paths() {
 			if _, found := loadedSources[path]; found {

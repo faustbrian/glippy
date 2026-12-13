@@ -2,13 +2,16 @@ package analysis
 
 import (
 	"fmt"
+	"slices"
 	"go/ast"
 	"go/build/constraint"
 	"go/types"
 	"maps"
 	"strings"
 
+	"github.com/faustbrian/glippy/internal/cache"
 	"github.com/faustbrian/glippy/internal/rules"
+	"github.com/faustbrian/glippy/internal/source"
 	"golang.org/x/tools/go/packages"
 )
 
@@ -23,6 +26,9 @@ type VariantFacts struct {
 	// missing from functions is known not to be defined there only when
 	// its package was analyzed as completely as where it is defined.
 	packages map[string]variantPackage
+	// sources holds the digest of every source the target's facts were
+	// derived from; it takes no part in the intersection.
+	sources map[string]source.Digest
 }
 
 // variantFunction records one variant function: the identity its target
@@ -80,6 +86,7 @@ func newVariantFacts() *VariantFacts {
 	return &VariantFacts{
 		functions: make(map[string]*variantFunction),
 		packages: make(map[string]variantPackage),
+		sources: make(map[string]source.Digest),
 	}
 }
 
@@ -369,5 +376,76 @@ func (v *VariantFacts) observeHTTPResponseResults(analysis *httpResponseResultAn
 			atoms = append(atoms, variantAtom{kind: variantHTTPResponse, index: result})
 		}
 		v.observe(definition.function, variantHTTPResponseFamily, atoms...)
+	}
+}
+
+// noteSources records the sources a load read.
+func (v *VariantFacts) noteSources(sources PackageSourceSet) {
+	for _, path := range sources.Paths() {
+		file, _ := sources.Lookup(path)
+		v.sources[path] = file.Digest()
+	}
+}
+
+// digest identifies the record's facts, which key every run that reads
+// them.
+func (v *VariantFacts) digest() cache.Digest {
+	lines := make([]string, 0, len(v.functions))
+	for key, function := range v.functions {
+		for _, atoms := range function.families {
+			for atom := range atoms {
+				lines = append(
+					lines,
+					fmt.Sprintf("%s\x00%s\x00%v", key, function.identity, atom),
+				)
+			}
+		}
+	}
+	slices.Sort(lines)
+	return cache.DigestOf([]byte(strings.Join(lines, "\n")))
+}
+
+// addVariantFacts adds the facts every target agrees on to a target's own
+// facts. A contract's parameter or receiver effect stays first.
+func (f *nativeEffectFacts) addVariantFacts(variants *VariantFacts) {
+	for _, function := range variants.functions {
+		identity := function.identity
+		for _, atoms := range function.families {
+			for atom := range atoms {
+				f.addVariantAtom(identity, atom)
+			}
+		}
+	}
+}
+
+func (f *nativeEffectFacts) addVariantAtom(identity string, atom variantAtom) {
+	switch atom.kind {
+	case variantNoReturn:
+		f.noReturns[identity] = struct{}{}
+	case variantTestingSkip:
+		f.testingSkips[identity] = struct{}{}
+	case variantTestingFailure:
+		f.testingFailures[identity] = struct{}{}
+	case variantParameter:
+		if f.parameters[identity] == nil {
+			f.parameters[identity] = make(map[int]rules.ParameterEffectSummary)
+		}
+		if _, configured := f.parameters[identity][atom.index]; !configured {
+			f.parameters[identity][atom.index] = atom.parameter
+		}
+	case variantReceiver:
+		if _, configured := f.receivers[identity]; !configured {
+			f.receivers[identity] = atom.parameter
+		}
+	case variantHTTPBody:
+		if f.httpBodies[identity] == nil {
+			f.httpBodies[identity] = make(map[int]rules.HTTPBodyEffect)
+		}
+		f.httpBodies[identity][atom.index] = atom.body
+	case variantHTTPResponse:
+		if f.httpResponses[identity] == nil {
+			f.httpResponses[identity] = make(map[int]struct{})
+		}
+		f.httpResponses[identity][atom.index] = struct{}{}
 	}
 }
