@@ -139,17 +139,7 @@ control-flow graph or SSA.
 Revisit if `os/exec` stops rejecting a set `Stdout` or `Stderr`, or if a
 report turns out to be reachable without the redirect.
 
-## Helpers And Aliasing Parameters, 2026-12-13
-
-A `*exec.Cmd` variable assigned from a helper declared in the same
-package is now tracked like one assigned from `exec.Command`, when the
-helper has one unnamed `*exec.Cmd` result and every return statement
-yields an `exec.Command` or `exec.CommandContext` call, or a local
-used for nothing but being returned. Such a command cannot alias
-another one, so the earlier reason for dropping helper results does
-not apply. A helper with two results, one that changes the command,
-may return another command, or lives in another package is still not
-followed; the types tier has no cross-package facts.
+## Aliasing Parameters, 2026-12-13
 
 The parameter assumption was unsound. With `func f(a, b *exec.Cmd)`,
 `a.Stdout = os.Stdout` followed by `b.Stdout = nil` and `a.Output()`
@@ -161,15 +151,21 @@ to another goroutine can do the same. A `*exec.Cmd` parameter's
 redirect now survives only statements made entirely of allowed forms:
 expressions that run no code; assignments and increments of the
 function's own variables, the parameter's fields or a new local
-command's fields; ranges over integers, strings, slices, arrays and
-maps; control flow; conversions; builtins other than `copy` and
-`clear`; and the `os/exec` functions `Command`, `CommandContext`,
-`LookPath`, `StdinPipe`, `StdoutPipe`, `StderrPipe`, `String` and
-`Environ`. `Run`, `Start`, `Wait`, `Output` and `CombinedOutput` on
-another command are not allowed, since they may call a writer of the
-caller. The check also covers an `if` condition, a switch tag and a
-type switch guard before their bodies, and the statement that holds
-the call under check, where only that call itself is exempt.
+command's fields; ranges over integers, strings, slices, arrays,
+pointers to arrays and maps; control flow; conversions; builtins other
+than `append`, `copy`, `clear` and `close`, since the first three may
+write a command held by value in a shared array and `close` releases
+another goroutine; and the `os/exec` functions `Command`,
+`CommandContext`, `LookPath`, `StdinPipe`, `StdoutPipe`, `StderrPipe`,
+`String` and `Environ`. `Run`, `Start`, `Wait`, `Output` and
+`CombinedOutput` on another command are not allowed, since they may call
+a writer of the caller. The check also covers an `if` condition, a
+switch tag, a type switch guard, and a case body's own and earlier case
+expressions, or every case expression for a default body, before their
+bodies run. It covers the statement that holds the call under check,
+where only that call itself is exempt, and it runs again after a
+statement's redirect is recorded, so `use(cmd.StdoutPipe())` or
+`cmd.Stdout, other.Stdout = os.Stdout, nil` keeps nothing.
 
 The other direction stays a deliberate boundary. A redirect set
 through `b` is never carried to `a`, because the two need not point to
@@ -178,6 +174,20 @@ Proving that two pointers must alias needs whole-program points-to
 analysis, which the rule tier does not have.
 
 `internal/rulecatalog/exec_output_after_redirect_test.go` now reports
-commands from a helper and a parameter followed only by allowed
-forms. Near misses cover each name, call, iterator, channel operation
-and position listed above.
+a parameter followed only by allowed forms. Near misses cover each
+name, call, iterator, channel operation and position listed above.
+
+## Commands Built By Helpers, 2026-12-13
+
+A `*exec.Cmd` variable assigned from a helper declared in the same
+package is now tracked like one assigned from `exec.Command`, when the
+helper has one unnamed `*exec.Cmd` result and every return statement
+yields an `exec.Command` or `exec.CommandContext` call, or a local
+defined in the helper with one and used for nothing but being
+returned. Such a command cannot alias another one, so the earlier
+reason for dropping helper results does not apply. A helper with two
+results, one that changes the command, may return another command, or
+lives in another package is still not followed; the types tier has no
+cross-package facts. The fixture reports `Output` and
+`CombinedOutput` on commands from a helper, declared with `:=` and
+`var`, and keeps a two-result helper as a near miss.

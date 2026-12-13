@@ -108,6 +108,7 @@ func runTypes(
 		packageRules,
 		loaded.Tests,
 		loaded.wireTypes,
+		loaded.constrainedTypes,
 		loaded.builds,
 	)
 	if err != nil {
@@ -373,6 +374,23 @@ func constrainedTypeNames(packageName string, paths []string) map[string]bool {
 	return names
 }
 
+// constrainedTypesByPackage returns, when there are wire types, the type
+// names each package declares in the files its build excludes, by package
+// ID.
+func constrainedTypesByPackage(
+	packages_ []*packages.Package,
+	wireTypes []contracts.WireType,
+) map[string]map[string]bool {
+	names := make(map[string]map[string]bool)
+	if len(wireTypes) == 0 {
+		return names
+	}
+	for _, pkg := range packages_ {
+		names[pkg.ID] = constrainedTypeNames(pkg.Name, pkg.IgnoredFiles)
+	}
+	return names
+}
+
 func implementsNonTypesExecution(rule rules.Rule) bool {
 	_, syntax := rule.(rules.SyntaxRule)
 	_, syntaxFile := rule.(rules.SyntaxFileRule)
@@ -389,6 +407,7 @@ func runNativePackageRules(
 	activeRules []activePackageRule,
 	testsLoaded bool,
 	wireTypes []contracts.WireType,
+	constrainedTypes map[string]map[string]bool,
 	builds *packageBuildMemo,
 ) ([]rules.Diagnostic, []packageAbstention, error) {
 	if builds == nil {
@@ -410,7 +429,6 @@ func runNativePackageRules(
 		}
 	}
 	testVariantViews := make(map[*packages.Package]rules.PackageDependency)
-	constrainedTypes := make(map[*packages.Package]map[string]bool)
 	for _, active := range activeRules {
 		var programValues *rules.ProgramValues
 		if active.metadata.RequiresDependencySyntax {
@@ -494,12 +512,9 @@ func runNativePackageRules(
 			}
 			ruleContext = ruleContext.WithWireTypes(wireTypes).WithCancellation(ctx)
 			if len(wireTypes) > 0 {
-				names, found := constrainedTypes[pkg]
-				if !found {
-					names = constrainedTypeNames(pkg.Name, pkg.IgnoredFiles)
-					constrainedTypes[pkg] = names
-				}
-				ruleContext = ruleContext.WithConstrainedTypeNames(names)
+				ruleContext = ruleContext.WithConstrainedTypeNames(
+					constrainedTypes[pkg.ID],
+				)
 			}
 			if active.metadata.RequiresPackageBuild {
 				build, err := builds.get(pkg)

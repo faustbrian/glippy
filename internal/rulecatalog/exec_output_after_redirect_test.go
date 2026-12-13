@@ -185,6 +185,11 @@ func freshBeside(t *exec.Cmd, values []exec.Cmd) ([]byte, error) {
 	for key := range map[string]int{} {
 		_ = key
 	}
+	var note = len(values) // a comment inside the statement
+	switch note {
+	case 0, len(values):
+	default:
+	}
 	return t.Output()
 }
 `
@@ -682,6 +687,61 @@ func deferred(command *exec.Cmd) ([]byte, error) {
 	command.Stdout = os.Stdout
 	defer func() {}()
 	return command.Output()
+}
+
+func appended(command *exec.Cmd, commands []exec.Cmd) ([]byte, error) {
+	command.Stdout = os.Stdout
+	_ = append(commands[:0], exec.Cmd{})
+	return command.Output()
+}
+
+func closed(command *exec.Cmd, done chan struct{}) ([]byte, error) {
+	command.Stdout = os.Stdout
+	close(done)
+	return command.Output()
+}
+
+func earlierCase(command *exec.Cmd) ([]byte, error) {
+	command.Stdout = os.Stdout
+	switch {
+	case silence(shared):
+	case true:
+		return command.Output()
+	}
+	return nil, nil
+}
+
+func defaultFirst(command *exec.Cmd) ([]byte, error) {
+	command.Stdout = os.Stdout
+	switch {
+	default:
+		return command.Output()
+	case silence(shared):
+	}
+	return nil, nil
+}
+
+func pipedThenUsed(command *exec.Cmd, use func(io.ReadCloser, error)) ([]byte, error) {
+	use(command.StdoutPipe())
+	return command.Output()
+}
+
+func pairedReset(command, other *exec.Cmd) ([]byte, error) {
+	command.Stdout, other.Stdout = os.Stdout, nil
+	return command.Output()
+}
+
+func fellThrough(first bool) ([]byte, error) {
+	command := exec.Command("git", "status")
+	command.Stdout = os.Stdout
+	switch {
+	case first:
+		command.Stdout = nil
+		fallthrough
+	case true:
+		return command.Output()
+	}
+	return nil, nil
 }
 
 func escapedLocal(command *exec.Cmd, r runner) ([]byte, error) {

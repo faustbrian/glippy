@@ -140,6 +140,9 @@ type PackageLoadResult struct {
 	// wireTypes are the configured wire-contract types that package rules
 	// compare with the loaded source.
 	wireTypes []contracts.WireType
+	// constrainedTypes holds, by package ID when there are wire types, the
+	// type names each package declares in the files its build excludes.
+	constrainedTypes map[string]map[string]bool
 	builds *packageBuildMemo
 }
 
@@ -420,6 +423,7 @@ func LoadPackages(ctx context.Context, options PackageLoadOptions) (PackageLoadR
 		effectFacts: effects,
 		rootEffects: effects != nil && options.rootEffectLayer,
 		wireTypes: options.Contracts.WireTypes(),
+		constrainedTypes: constrainedTypesByPackage(ordered, options.Contracts.WireTypes()),
 		builds: newPackageBuildMemo(),
 	}, nil
 }

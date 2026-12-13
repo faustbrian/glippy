@@ -187,7 +187,7 @@ whole group. The `default` and `recommended` profiles enable some of its rules.
 | [`lock-held-across-blocking-call`](lint-rules.md#lock-held-across-blocking-call) | `strict`, `pedantic` | none | detects known blocking calls made while a sync lock is held |
 | [`lock-not-released`](lint-rules.md#lock-not-released) | `strict`, `pedantic` | none | detects sync locks left held on a normally returning path |
 | [`lock-order-inversion`](lint-rules.md#lock-order-inversion) | `strict`, `pedantic` | none | detects two mutexes acquired in opposite orders within one package |
-| [`log-and-return-error`](lint-rules.md#log-and-return-error) | `strict`, `pedantic` | none | detects errors that are logged and then returned from the same block |
+| [`log-and-return-error`](lint-rules.md#log-and-return-error) | `strict`, `pedantic` | none | detects errors that are logged and then returned |
 | [`loop-condition-unchanged`](lint-rules.md#loop-condition-unchanged) | `strict`, `pedantic` | none | detects for loops whose condition variable never changes |
 | [`lost-map-value-update`](lint-rules.md#lost-map-value-update) | `strict`, `pedantic` | none | detects field writes to a copy of a struct or array map value that is never stored back |
 | [`malformed-deprecation-notice`](lint-rules.md#malformed-deprecation-notice) | `strict`, `pedantic` | none | detects deprecation notices that Go tooling does not recognize |
@@ -648,7 +648,7 @@ as a whole; enable each rule by its ID in `[lint.rules]`.
 | [`deprecated-identifier-use`](lint-rules.md#deprecated-identifier-use) | none | none | detects uses of functions, variables, constants, fields, and packages documented as deprecated |
 | [`deprecated-ioutil`](lint-rules.md#deprecated-ioutil) | none | none | detects uses of deprecated io/ioutil APIs |
 | [`go-fix-inline`](lint-rules.md#go-fix-inline) | none | suggestion | suggests inlining calls, constants and aliases marked //go:fix inline |
-| [`modernize`](lint-rules.md#modernize) | none | suggestion | suggests modern Go forms that the source Go version allows |
+| [`modernize`](lint-rules.md#modernize) | none | suggestion, unsafe | suggests modern Go forms that the source Go version allows |
 | [`standard-library-version`](lint-rules.md#standard-library-version) | `default`, `recommended`, `strict`, `pedantic` | none | detects standard-library APIs newer than the source Go version |
 
 ## policy
