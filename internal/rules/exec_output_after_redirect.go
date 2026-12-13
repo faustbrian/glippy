@@ -34,7 +34,7 @@ func (execOutputAfterRedirectRule) Metadata() Metadata {
 			"A redirect counts only when it runs on every path to the call: one set inside an if, switch, select or loop is forgotten after that statement, and one set in a loop body does not carry into the next iteration.",
 			"A loop's condition and body are checked only for commands the loop never changes, since a later iteration may run after a reset; a call that fails on the first iteration of such a loop is not reported. A label that a goto names forgets every command, since a goto may reach it from before or after.",
 			"A command is not tracked at all when the function names it other than as the receiver of a method call or field selection or as an assignment or declaration target, such as passing it to a call, copying it to an alias or using it as a range variable; when it is named inside a nested function literal or, for a function literal, declared outside it; when the address of its Stdout or Stderr field is taken; or when a *exec.Cmd variable is assigned anything but exec.Command, exec.CommandContext or the address of an exec.Cmd literal, since it may then alias a command held in a field.",
-			"A *exec.Cmd parameter may point to the same command as another parameter, a receiver field, a container or a package variable, so its redirect survives only statements made entirely of harmless forms: expressions that run no code, assignments to variables of the function or to fields of the parameter or of a new local command, ranges over integers, strings, slices, arrays and maps, control flow, conversions, builtins other than copy and clear, and the os/exec functions Command, CommandContext, LookPath, StdinPipe, StdoutPipe, StderrPipe, String and Environ. Any other call, a send, receive or select, a go or defer statement, a range over a function or channel, or a write through any other name forgets it. A redirect set through another name is never carried to the parameter, because the two need not point to the same command.",
+			"A *exec.Cmd parameter may point to the same command as another parameter, a receiver field, a container or a package variable, so its redirect survives only statements made entirely of harmless forms: expressions that run no code, assignments to variables of the function or to fields of the parameter or of a new local command, ranges over integers, strings, slices, arrays, pointers to arrays and maps, control flow, conversions, builtins other than append, copy, clear and close, and the os/exec functions Command, CommandContext, LookPath, StdinPipe, StdoutPipe, StderrPipe, String and Environ. Any other call, a send, receive or select, a go or defer statement, a range over a function or channel, or a write through any other name forgets it. A redirect set through another name is never carried to the parameter, because the two need not point to the same command.",
 			"Assigning to or taking the address of the Stdout or Stderr field inside a branch or loop forgets that redirect after the statement.",
 			"A value of interface type assigned to Stdout or Stderr may be nil and is not treated as a redirect.",
 			"Generated files and packages with type errors are excluded.",
@@ -174,13 +174,28 @@ func (w *execRedirectWalker) statement(statement ast.Stmt, state execRedirectSta
 	}
 	w.forget(statement, state)
 	w.record(statement, state)
+	// A harmful form later in the statement, such as the call in
+	// use(cmd.StdoutPipe()), runs after the redirect that record saw.
+	w.forgetParameters(statement, state, false)
 }
 
 func (w *execRedirectWalker) clauses(body *ast.BlockStmt, state execRedirectState) {
-	for _, clause := range body.List {
+	for index, clause := range body.List {
 		switch clause := clause.(type) {
 		case *ast.CaseClause:
-			w.statements(clause.Body, state.clone())
+			// A case body runs after its own and every earlier case
+			// expression, and a default body after all of them.
+			branch := state.clone()
+			evaluated := body.List[:index + 1]
+			if clause.List == nil {
+				evaluated = body.List
+			}
+			for _, earlier := range evaluated {
+				for _, expression := range earlier.(*ast.CaseClause).List {
+					w.forgetParameters(expression, branch, false)
+				}
+			}
+			w.statements(clause.Body, branch)
 		case *ast.CommClause:
 			branch := state.clone()
 			w.statement(clause.Comm, branch)
@@ -678,7 +693,9 @@ func (w *execRedirectWalker) harmless(node ast.Node, parameter types.Object, che
 				*ast.ReturnStmt,
 				*ast.BranchStmt,
 				*ast.LabeledStmt,
-				*ast.EmptyStmt:
+				*ast.EmptyStmt,
+				*ast.CommentGroup,
+				*ast.Comment:
 			default:
 				// Sends, selects, go and defer statements, type
 				// declarations and anything else are not proven harmless.
@@ -703,9 +720,18 @@ var execHarmlessFunctions = map[string]bool{
 	"Environ": true,
 }
 
+// execWritingBuiltins holds the builtins that may write a command held by
+// value in shared memory, or release a channel another goroutine waits on.
+var execWritingBuiltins = map[string]bool{
+	"append": true,
+	"copy": true,
+	"clear": true,
+	"close": true,
+}
+
 // harmlessCall reports whether call is a conversion, a builtin other than
-// copy and clear, a harmless os/exec function, or, when checking, Output
-// or CombinedOutput on parameter.
+// append, copy, clear and close, a harmless os/exec function, or, when
+// checking, Output or CombinedOutput on parameter.
 func (w *execRedirectWalker) harmlessCall(
 	call *ast.CallExpr,
 	parameter types.Object,
@@ -717,7 +743,7 @@ func (w *execRedirectWalker) harmlessCall(
 	}
 	if identifier, ok := ast.Unparen(call.Fun).(*ast.Ident); ok {
 		if builtin, ok := info.Uses[identifier].(*types.Builtin); ok {
-			return builtin.Name() != "copy" && builtin.Name() != "clear"
+			return !execWritingBuiltins[builtin.Name()]
 		}
 	}
 	function := typeutil.StaticCallee(info, call)

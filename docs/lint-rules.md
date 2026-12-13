@@ -10304,12 +10304,13 @@ None.
 - A *exec.Cmd parameter may point to the same command as another parameter, a receiver field, a
   container or a package variable, so its redirect survives only statements made entirely of
   harmless forms: expressions that run no code, assignments to variables of the function or to
-  fields of the parameter or of a new local command, ranges over integers, strings, slices, arrays
-  and maps, control flow, conversions, builtins other than copy and clear, and the os/exec functions
-  Command, CommandContext, LookPath, StdinPipe, StdoutPipe, StderrPipe, String and Environ. Any
-  other call, a send, receive or select, a go or defer statement, a range over a function or
-  channel, or a write through any other name forgets it. A redirect set through another name is
-  never carried to the parameter, because the two need not point to the same command.
+  fields of the parameter or of a new local command, ranges over integers, strings, slices, arrays,
+  pointers to arrays and maps, control flow, conversions, builtins other than append, copy, clear
+  and close, and the os/exec functions Command, CommandContext, LookPath, StdinPipe, StdoutPipe,
+  StderrPipe, String and Environ. Any other call, a send, receive or select, a go or defer
+  statement, a range over a function or channel, or a write through any other name forgets it. A
+  redirect set through another name is never carried to the parameter, because the two need not
+  point to the same command.
 - Assigning to or taking the address of the Stdout or Stderr field inside a branch or loop forgets
   that redirect after the statement.
 - A value of interface type assigned to Stdout or Stderr may be nil and is not treated as a
