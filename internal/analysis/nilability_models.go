@@ -250,6 +250,22 @@ func (f *nativeEffectFacts) NilabilityDeclared(function *types.Func) (nilability
 	return declared, found
 }
 
+// NilabilityField returns the state a project contract declares for a
+// struct field: MayNil for nilable and NonNil for non-nil (DEVELOP-7093).
+func (f *nativeEffectFacts) NilabilityField(field *types.Var) (nilability.State, bool) {
+	if f == nil {
+		return nilability.Unknown, false
+	}
+	switch state, declared := f.contracts.Field(field); {
+	case !declared:
+		return nilability.Unknown, false
+	case state == contracts.FieldNilable:
+		return nilability.MayNil, true
+	default:
+		return nilability.NonNil, true
+	}
+}
+
 type declaredEntry struct {
 	declared nilability.Declared
 	found bool

@@ -198,8 +198,15 @@ func stubContracts(t *testing.T, root string) contracts.Set {
 			t.Fatalf("stub contracts lack %s", required)
 		}
 	}
+	fields, err := os.ReadFile(filepath.Join("testdata", "fields.toml"))
+	if err != nil {
+		t.Fatal(err)
+	}
 	set, err := contracts.ParseFiles(
-		[]contracts.File{{Path: "stubs.toml", Bytes: []byte(text)}},
+		[]contracts.File{
+			{Path: "stubs.toml", Bytes: []byte(text)},
+			{Path: "fields.toml", Bytes: fields},
+		},
 	)
 	if err != nil {
 		t.Fatal(err)

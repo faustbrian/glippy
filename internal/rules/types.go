@@ -1217,6 +1217,12 @@ func (n *NilabilityPackages) Package(pkg *ssa.Package) *nilability.Package {
 			known {
 			config.DependencyGlobal = globals.DependencyGlobalState
 		}
+		if fields, known := n.effects.(interface {
+			NilabilityField(*types.Var) (nilability.State, bool)
+		});
+			known {
+			config.DeclaredField = fields.NilabilityField
+		}
 	}
 	solved := nilability.NewPackage(pkg, config)
 	n.packages[pkg] = solved

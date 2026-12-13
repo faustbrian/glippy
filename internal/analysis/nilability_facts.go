@@ -52,6 +52,7 @@ func addNilabilityFacts(
 					Dependency: facts.Nilability,
 					Declared: facts.NilabilityDeclared,
 					DependencyGlobal: facts.DependencyGlobalState,
+					DeclaredField: facts.NilabilityField,
 				},
 			)
 			if err := facts.addPackageNilability(solved); err != nil {

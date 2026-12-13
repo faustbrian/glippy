@@ -13,7 +13,7 @@ import (
 // schema 20 lets shapes and field demands name paths from struct values
 // as well as pointers to structs, schema 21 adds result aliases, and
 // schema 22 adds inferred conditions on bool parameters.
-const FactSchema = 22
+const FactSchema = 23
 
 // ResultSummary is the fact form of one Result.
 type ResultSummary struct {

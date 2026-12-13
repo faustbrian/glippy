@@ -84,6 +84,7 @@ var nilFlowClasses = map[nilability.SinkKind]nilability.Class{
 	nilability.SinkClose: nilability.Dereference,
 	nilability.SinkDemandedParam: nilability.Dereference,
 	nilability.SinkElements: nilability.Dereference,
+	nilability.SinkDeclaredField: nilability.AnnotationContract,
 }
 
 // NilFlowClass returns the class of a nil-flow finding from its message key.
@@ -233,6 +234,7 @@ func demandedClass(ctx *SSAContext, sink nilability.Sink) nilability.Class {
 	}
 	for _, kind := range
 		[]nilability.SinkKind{
+			nilability.SinkDeclaredField,
 			nilability.SinkFieldAddr,
 			nilability.SinkInvoke,
 			nilability.SinkMapUpdate,
