@@ -676,3 +676,100 @@ func TestPackageSessionLoadsRetainedRootCopiesInFull(t *testing.T) {
 		}
 	}
 }
+
+// TestPackageSessionResolvesLayerFieldsAgainstEditedOwners edits a root
+// so Alias becomes a copy of Config, which makes the contract's
+// Alias.Next declaration cover Config.Next too. A helper the root's
+// external test imports reads Config.Next, so its summary changes. The
+// helper imports the root, so the session loads in full and gives the
+// facts a cold load gives (DEVELOP-7452, DEVELOP-7454).
+func TestPackageSessionResolvesLayerFieldsAgainstEditedOwners(t *testing.T) {
+	t.Parallel()
+
+	root := t.TempDir()
+	for _, directory := range []string{"p", "helper"} {
+		if err := os.MkdirAll(filepath.Join(root, directory), 0o755); err != nil {
+			t.Fatal(err)
+		}
+	}
+	writePackageSessionFixture(
+		t,
+		filepath.Join(root, "go.mod"),
+		"module example.com/project\n\ngo 1.26.0\n",
+	)
+	configPath := filepath.Join(root, "p", "config.go")
+	original := "package p\n\n// Config is a link.\ntype Config struct{ Next *Config }\n\n" +
+		"// Alias is another link.\ntype Alias struct{ Next *Config }\n"
+	writePackageSessionFixture(t, configPath, original)
+	writePackageSessionFixture(
+		t,
+		filepath.Join(root, "p", "p_test.go"),
+		"package p_test\n\nimport _ \"example.com/project/helper\"\n",
+	)
+	writePackageSessionFixture(
+		t,
+		filepath.Join(root, "helper", "helper.go"),
+		"package helper\n\nimport \"example.com/project/p\"\n\n" +
+			"// Next returns the link after config.\n" +
+			"func Next(config *p.Config) *p.Config { return config.Next }\n",
+	)
+	set, err := contracts.ParseFiles(
+		[]contracts.File{
+			{
+				Path: "contracts.toml",
+				Bytes: []byte(
+					"version = 1\n[[fields]]\nsymbol = \"example.com/project/p.Alias.Next\"\nstate = \"non-nil\"\n",
+				),
+			},
+		},
+	)
+	if err != nil {
+		t.Fatal(err)
+	}
+	options := PackageLoadOptions{
+		Dir: root,
+		Patterns: []string{"./p"},
+		Requirement: rules.RequireControlFlow,
+		Tests: true,
+		LoadEffectFacts: true,
+		LoadNilabilityFacts: true,
+		ModuleMode: ModuleReadonly,
+		Contracts: set,
+		Overlay: map[string][]byte{configPath: []byte(original)},
+	}
+	session := NewPackageSession()
+	before, err := session.load(context.Background(), "1.26", options)
+	if err != nil {
+		t.Fatal(err)
+	}
+	// edit reloads config.go as source; it returns the session's facts,
+	// a cold load's, and how many nilability programs the session built.
+	edit := func(source string) (*nativeEffectFacts, *nativeEffectFacts, int) {
+		t.Helper()
+		options.Overlay = map[string][]byte{configPath: []byte(source)}
+		rebuilt, err := session.load(context.Background(), "1.26", options)
+		if err != nil {
+			t.Fatal(err)
+		}
+		cold, err := LoadPackages(context.Background(), options)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return rebuilt.effectFacts, cold.effectFacts, rebuilt.effectFacts.nilabilityPrograms
+	}
+	rebuilt, cold, programs := edit(
+		"package p\n\n// Config is a link.\ntype Config struct{ Next *Config }\n\n" +
+			"// Alias renames Config.\ntype Alias Config\n",
+	)
+	if before.effectFacts.digest() == cold.digest() {
+		t.Fatal("the edit does not change the helper's facts, so the test proves nothing")
+	}
+	if programs == 0 ||
+		rebuilt.digest() != cold.digest() ||
+		session.Statistics().IncrementalLoads != 0 {
+		t.Errorf(
+			"session facts differ from a cold load's after an owner edit (statistics %#v)",
+			session.Statistics(),
+		)
+	}
+}
