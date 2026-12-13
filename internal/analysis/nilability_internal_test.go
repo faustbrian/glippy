@@ -5,8 +5,12 @@ import (
 	"slices"
 	"go/types"
 	"path/filepath"
+	"reflect"
+	"runtime"
 	"testing"
+	"weak"
 
+	"github.com/faustbrian/glippy/internal/contracts"
 	"github.com/faustbrian/glippy/internal/nilability"
 	"golang.org/x/tools/go/packages"
 	"golang.org/x/tools/go/types/objectpath"
@@ -362,16 +366,110 @@ func TestTestVariantIdentities(t *testing.T) {
 	}
 }
 
-// TestClonedFactsStartAFreshFieldOwnerIndex checks that each run's clone
-// of the facts gets its own field owner index, so the index is dropped
-// with the run and keeps no package copy past an editor reload
-// (DEVELOP-7389).
-func TestClonedFactsStartAFreshFieldOwnerIndex(t *testing.T) {
+// TestLayerSolveWalksADeclaringPackageOnce checks that the effect
+// layers read declared fields through one index for the whole solve, so
+// a declaring package read at two heights is walked once, and that the
+// index is dropped with the solve while its facts live on
+// (DEVELOP-7389). It replaces the index constructor, so it does not run
+// in parallel.
+func TestLayerSolveWalksADeclaringPackageOnce(t *testing.T) {
+	root := t.TempDir()
+	files := map[string]string{
+		"go.mod": "module example.com/project\n\ngo 1.26.0\n",
+		"config/config.go": "package config\n\ntype Config struct {\n\tNext *int\n\tName *int\n}\n",
+		"mid/mid.go": "package mid\n\nimport \"example.com/project/config\"\n\nfunc Next(c *config.Config) *int { return c.Next }\n",
+		"top/top.go": "package top\n\nimport (\n\t\"example.com/project/config\"\n\t\"example.com/project/mid\"\n)\n\nfunc Name(c *config.Config) *int {\n\t_ = mid.Next(c)\n\treturn c.Name\n}\n",
+		"user/user.go": "package user\n\nimport (\n\t\"example.com/project/config\"\n\t\"example.com/project/top\"\n)\n\nfunc Use(c *config.Config) *int { return top.Name(c) }\n",
+	}
+	for name, contents := range files {
+		writePurityInternalFile(t, filepath.Join(root, filepath.FromSlash(name)), contents)
+	}
+	set, err := contracts.ParseFiles(
+		[]contracts.File{
+			{
+				Path: "c.toml",
+				Bytes: []byte(
+					"version = 1\n[[fields]]\nsymbol = \"example.com/project/config.Config.Next\"\nstate = \"nilable\"\n" +
+						"[[fields]]\nsymbol = \"example.com/project/config.Config.Name\"\nstate = \"non-nil\"\n",
+				),
+			},
+		},
+	)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var indexes []*contracts.FieldOwners
+	original := newLayerFieldOwners
+	t.Cleanup(
+		func() {
+			newLayerFieldOwners = original
+		},
+	)
+	newLayerFieldOwners = func() *contracts.FieldOwners {
+		owners := original()
+		indexes = append(indexes, owners)
+		return owners
+	}
+	loaded, err := LoadPackages(
+		context.Background(),
+		PackageLoadOptions{
+			Dir: root,
+			Patterns: []string{"./user"},
+			Requirement: rules.RequireSSA,
+			LoadEffectFacts: true,
+			LoadNilabilityFacts: true,
+			Contracts: set,
+		},
+	)
+	if err != nil {
+		t.Fatal(err)
+	}
+	walks := 0
+	for _, owners := range indexes {
+		walks += owners.Walks()
+	}
+	if walks != 1 {
+		t.Errorf(
+			"two heights reading one declaring package walked it %d times through %d indexes, want 1",
+			walks,
+			len(indexes),
+		)
+	}
+	// The facts live on; the solve's indexes must not.
+	solved := make([]weak.Pointer[contracts.FieldOwners], 0, len(indexes))
+	for _, owners := range indexes {
+		solved = append(solved, weak.Make(owners))
+	}
+	indexes = nil
+	released := false
+	for range 20 {
+		runtime.GC()
+		if !slices.ContainsFunc(
+			solved,
+			func(owners weak.Pointer[contracts.FieldOwners]) bool {
+				return owners.Value() != nil
+			},
+		) {
+			released = true
+			break
+		}
+	}
+	runtime.KeepAlive(loaded)
+	if !released {
+		t.Error("the layer solve's field owner index outlived the solve")
+	}
+}
+
+// TestFactsHoldNoFieldOwnerIndex checks that the facts, which outlive a
+// run, hold no field owner index, so each run's index goes with the run
+// and keeps no package copy past an editor reload (DEVELOP-7389).
+func TestFactsHoldNoFieldOwnerIndex(t *testing.T) {
 	t.Parallel()
 
-	facts := newNativeEffectFacts()
-	clone := cloneNativeEffectFacts(facts)
-	if clone.fieldOwners == nil || clone.fieldOwners == facts.fieldOwners {
-		t.Fatal("a clone of the facts shares or lacks the field owner index")
+	index := reflect.TypeFor[*contracts.FieldOwners]()
+	for field := range reflect.TypeFor[nativeEffectFacts]().Fields() {
+		if field.Type == index {
+			t.Errorf("nativeEffectFacts.%s keeps a run's field owner index", field.Name)
+		}
 	}
 }

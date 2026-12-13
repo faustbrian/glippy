@@ -318,20 +318,16 @@ func (f *nativeEffectFacts) NilabilityDeclared(function *types.Func) (nilability
 
 // NilabilityField returns the state a project contract declares for a
 // struct field: MayNil for nilable and NonNil for non-nil (DEVELOP-7093).
-// It reads the field owners through the facts' per-run index.
-func (f *nativeEffectFacts) NilabilityField(field *types.Var) (nilability.State, bool) {
+// It finds the field's owning types through fieldOwners, the caller's
+// per-run index (DEVELOP-7389).
+func (f *nativeEffectFacts) NilabilityField(
+	fieldOwners *contracts.FieldOwners,
+	field *types.Var,
+) (nilability.State, bool) {
 	if f == nil {
 		return nilability.Unknown, false
 	}
-	return f.declaredField(f.fieldOwners, field)
-}
-
-// declaredField is NilabilityField through the given field owner index.
-func (f *nativeEffectFacts) declaredField(
-	owners *contracts.FieldOwners,
-	field *types.Var,
-) (nilability.State, bool) {
-	switch state, declared := f.contracts.Field(owners, field); {
+	switch state, declared := f.contracts.Field(fieldOwners, field); {
 	case !declared:
 		return nilability.Unknown, false
 	case state == contracts.FieldNilable:

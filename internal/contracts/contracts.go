@@ -1309,14 +1309,22 @@ func (r Resolved) Field(owners *FieldOwners, field *types.Var) (FieldState, bool
 }
 
 // FieldOwners indexes, for each package it is asked about, the named
-// struct types that own each of the package's fields. It is built for one
-// run and dropped with it, so it keeps no package copy alive past an
-// editor reload. It is safe for concurrent use.
+// struct types that own each of the package's fields. A caller creates one
+// for a run and lets it go with the run, never storing it in facts that
+// outlive the run, so it keeps no package copy alive past an editor
+// reload. It is safe for concurrent use.
 type FieldOwners struct {
 	mutex sync.Mutex
 	packages map[*types.Package]map[*types.Var][]string
 	// walks counts the package scopes walked, for tests.
 	walks int
+}
+
+// Walks reports how many package scopes the index has walked.
+func (o *FieldOwners) Walks() int {
+	o.mutex.Lock()
+	defer o.mutex.Unlock()
+	return o.walks
 }
 
 // NewFieldOwners returns an empty index.

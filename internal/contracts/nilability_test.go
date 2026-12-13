@@ -1566,10 +1566,10 @@ func TestFieldOwnersWalkEachPackageOnce(t *testing.T) {
 	if _, found := resolved.Field(owners, plain); found {
 		t.Error("a field of a package without declarations resolved")
 	}
-	if owners.walks != 1 {
+	if owners.Walks() != 1 {
 		t.Errorf(
 			"two fields of one package walked its scope %d times, want 1",
-			owners.walks,
+			owners.Walks(),
 		)
 	}
 }

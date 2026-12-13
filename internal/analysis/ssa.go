@@ -8,6 +8,7 @@ import (
 	"slices"
 	"sort"
 
+	"github.com/faustbrian/glippy/internal/contracts"
 	"github.com/faustbrian/glippy/internal/rules"
 	"golang.org/x/tools/go/packages"
 	"golang.org/x/tools/go/ssa"
@@ -147,6 +148,9 @@ func RunSSA(
 	if exportNilability {
 		ssaInputs = importOrder(ssaInputs)
 	}
+	// Every package of the run reads declared fields through one index,
+	// which the run drops when it returns (DEVELOP-7389).
+	fieldOwners := contracts.NewFieldOwners()
 	for _, wave := range ssaPackageWaves(ssaInputs, sourceBytesByPackage) {
 		if err := ctx.Err(); err != nil {
 			return nil, err
@@ -159,6 +163,7 @@ func RunSSA(
 			mode,
 			noReturn,
 			effects,
+			fieldOwners,
 			exportNilability,
 		)
 		if err != nil {
@@ -232,6 +237,7 @@ func runSSAPackageWave(
 	mode ssa.BuilderMode,
 	noReturn func(*types.Func) bool,
 	effects *nativeEffectFacts,
+	fieldOwners *contracts.FieldOwners,
 	exportNilability bool,
 ) ([]rules.Diagnostic, error) {
 	// Readers and exports key a test variant's facts by its variant.
@@ -266,6 +272,7 @@ func runSSAPackageWave(
 			activeRules,
 			noReturn,
 			effects,
+			fieldOwners,
 			// The effect layers already exported what they solved.
 			exportNilability && !effects.layerNilability[pkg.ID],
 		)
@@ -286,11 +293,12 @@ func runSSAProgramPackage(
 	activeRules []activeSSARule,
 	noReturn func(*types.Func) bool,
 	effects *nativeEffectFacts,
+	fieldOwners *contracts.FieldOwners,
 	exportNilability bool,
 ) ([]rules.Diagnostic, error) {
 	functionMap := sourceSSAFunctions(program, ssaPackage, pkg)
 	// Every rule and function of the package shares one nilability analysis.
-	nilabilityPackages := rules.NewNilabilityPackages(effects)
+	nilabilityPackages := rules.NewNilabilityPackages(effects, fieldOwners)
 	if exportNilability {
 		if err := effects.addPackageNilability(nilabilityPackages.Package(ssaPackage));
 			err != nil {
