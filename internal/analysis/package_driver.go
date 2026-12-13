@@ -115,18 +115,6 @@ func RunPackages(
 	if loadOptions.ConfiguredTarget && options.PackageSession != nil {
 		return result, fmt.Errorf("a configured target cannot run in a package session")
 	}
-	// Target facts and their record belong to the intersection that
-	// configured targets no longer use.
-	if loadOptions.ConfiguredTarget &&
-		(options.TargetFacts != nil || loadOptions.CollectVariantFacts) {
-		return result, fmt.Errorf(
-			"a configured target reads its own facts, not target facts",
-		)
-	}
-	if loadOptions, err = options.TargetFacts.use(options.VariantFacts, loadOptions);
-		err != nil {
-		return result, err
-	}
 	cachePlan, err := preparePackageCachePlan(options.Cache, selection, loadOptions)
 	if err != nil {
 		return result, err
@@ -158,11 +146,6 @@ func RunPackages(
 	if err != nil {
 		return result, fmt.Errorf("digest rule metadata: %w", err)
 	}
-	// Facts other targets agreed on change what the rules report.
-	if options.VariantFacts != nil {
-		variants := options.VariantFacts.digest()
-		ruleIdentity = cache.DigestOf(append(ruleIdentity[:], variants[:]...))
-	}
 	// Syntax results depend only on each file, so session runs keep them too.
 	syntaxCache := newSyntaxResultCache(cachePlan, loadOptions, ruleIdentity)
 	// A package session keeps loaded packages between runs, so its runs
@@ -187,15 +170,6 @@ func RunPackages(
 		if err != nil {
 			return result, err
 		}
-	}
-	// Facts loaded before a source changed no longer describe it, so the
-	// run derives its own, withholding build-variant facts, and keeps no
-	// result: its keys were built with the stale facts' digest. The
-	// listing's stamps catch a change after this check.
-	if options.TargetFacts != nil && !options.TargetFacts.sourcesUnchanged() {
-		options.TargetFacts, options.VariantFacts = nil, nil
-		loadOptions.effectFacts = nil
-		runCache = nil
 	}
 	if runCache != nil {
 		core, restored, err := runCache.restore(
