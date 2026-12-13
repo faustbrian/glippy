@@ -3,8 +3,11 @@ package analysis
 import (
 	"context"
 	"os"
+	"os/exec"
+	"path/filepath"
 	"slices"
 	"strings"
+	"sync"
 	"testing"
 
 	"github.com/faustbrian/glippy/internal/contracts"
@@ -220,4 +223,150 @@ func TestGoCommandVersionUsesTheLoadEnvironment(t *testing.T) {
 		strings.Contains(version, " ") {
 		t.Errorf("version = %q", version)
 	}
+}
+
+// TestGoCommandVersionAsksOncePerDirectoryAndEnvironment checks that the
+// go command is asked for its version once per directory and environment,
+// however many loads and goroutines ask, through a go command on PATH that
+// counts its own invocations.
+func TestGoCommandVersionAsksOncePerDirectoryAndEnvironment(t *testing.T) {
+	_, invocations := countingGoCommand(t, "")
+	first := PackageLoadOptions{Dir: t.TempDir()}
+	var group sync.WaitGroup
+	versions := make([]string, 8)
+	errs := make([]error, len(versions))
+	for index := range versions {
+		group.Go(
+			func() {
+				versions[index], errs[index] = goCommandVersion(
+					context.Background(),
+					first,
+				)
+			},
+		)
+	}
+	group.Wait()
+	for index, version := range versions {
+		if errs[index] != nil {
+			t.Fatal(errs[index])
+		}
+		if version != versions[0] || !strings.HasPrefix(version, "go1.") {
+			t.Fatalf("versions = %q", versions)
+		}
+	}
+	if got := invocations(); got != 1 {
+		t.Fatalf("go env GOVERSION ran %d times for one directory", got)
+	}
+	second := PackageLoadOptions{Dir: t.TempDir()}
+	if _, err := goCommandVersion(context.Background(), second); err != nil {
+		t.Fatal(err)
+	}
+	changed := first
+	changed.Env = append(os.Environ(), "GLIPPY_TEST_MARKER=1")
+	if _, err := goCommandVersion(context.Background(), changed); err != nil {
+		t.Fatal(err)
+	}
+	if got := invocations(); got != 3 {
+		t.Fatalf("go env GOVERSION ran %d times for three keys", got)
+	}
+}
+
+// TestGoCommandVersionAsksAgainWhenTheBinaryIsReplaced checks that a go
+// command replaced at the same path, as a long-lived editor session can
+// see, is asked again instead of serving the old binary's version.
+func TestGoCommandVersionAsksAgainWhenTheBinaryIsReplaced(t *testing.T) {
+	install, invocations := countingGoCommand(t, "")
+	options := PackageLoadOptions{Dir: t.TempDir()}
+	if _, err := goCommandVersion(context.Background(), options); err != nil {
+		t.Fatal(err)
+	}
+	install("# replaced\n")
+	if _, err := goCommandVersion(context.Background(), options); err != nil {
+		t.Fatal(err)
+	}
+	if got := invocations(); got != 2 {
+		t.Fatalf("go env GOVERSION ran %d times across a replacement", got)
+	}
+}
+
+// TestGoCommandVersionDoesNotKeepAFailedAsk checks that a failed ask
+// returns its error and leaves the next load to ask again.
+func TestGoCommandVersionDoesNotKeepAFailedAsk(t *testing.T) {
+	marker := filepath.Join(t.TempDir(), "failed")
+	_, invocations := countingGoCommand(
+		t,
+		"if [ ! -e '" + marker + "' ]; then : > '" + marker + "'; exit 1; fi\n",
+	)
+	options := PackageLoadOptions{Dir: t.TempDir()}
+	if _, err := goCommandVersion(context.Background(), options); err == nil {
+		t.Fatal("the failing go command reported a version")
+	}
+	version, err := goCommandVersion(context.Background(), options)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.HasPrefix(version, "go1.") {
+		t.Fatalf("version = %q", version)
+	}
+	if got := invocations(); got != 2 {
+		t.Fatalf("go env GOVERSION ran %d times after a failure", got)
+	}
+}
+
+// countingGoCommand puts first on PATH a go command that logs each
+// invocation, runs prelude, and then runs the real go command. It returns
+// a function that installs the command again with another prelude at the
+// same path, and one that counts the version asks so far.
+func countingGoCommand(
+	t *testing.T,
+	prelude string,
+) (install func(string), invocations func() int) {
+	t.Helper()
+	goBinary, err := exec.LookPath("go")
+	if err != nil {
+		t.Fatal(err)
+	}
+	bin := t.TempDir()
+	log := filepath.Join(bin, "invocations")
+	install = func(prelude string) {
+		script := "#!/bin/sh\necho \"$*\" >> '" +
+			log +
+			"'\n" +
+			prelude +
+			"exec '" +
+			goBinary +
+			"' \"$@\"\n"
+		// A new file renamed over the old one replaces the binary without
+		// writing to a file that may still be executing, which Linux
+		// refuses with ETXTBSY (golang/go#22315), and gives it a new inode.
+		staged, err := os.CreateTemp(bin, "go-*")
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := staged.WriteString(script); err != nil {
+			t.Fatal(err)
+		}
+		if err := staged.Chmod(0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := staged.Close(); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.Rename(staged.Name(), filepath.Join(bin, "go")); err != nil {
+			t.Fatal(err)
+		}
+	}
+	install(prelude)
+	t.Setenv("PATH", bin + string(os.PathListSeparator) + os.Getenv("PATH"))
+	invocations = func() int {
+		contents, err := os.ReadFile(log)
+		if os.IsNotExist(err) {
+			return 0
+		}
+		if err != nil {
+			t.Fatal(err)
+		}
+		return strings.Count(string(contents), "env GOVERSION\n")
+	}
+	return install, invocations
 }

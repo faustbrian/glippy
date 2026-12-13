@@ -95,6 +95,37 @@ type globalResolver interface {
 	GlobalState(global *ssa.Global) (Value, bool)
 }
 
+// fieldDeclarer gives the state a project contract declares for a struct
+// field, for a resolver that knows it.
+type fieldDeclarer interface {
+	DeclaredField(field *types.Var) (State, bool)
+}
+
+// DeclaredField returns the state a project contract declares for a
+// struct field, and whether one is declared.
+func (p *Package) DeclaredField(field *types.Var) (State, bool) {
+	if p.config.DeclaredField == nil || field == nil {
+		return Unknown, false
+	}
+	// The answers live as long as this solve, which reads one package's
+	// fields many times.
+	if answer, known := p.declaredFields[field]; known {
+		return answer.state, answer.declared
+	}
+	state, declared := p.config.DeclaredField(field)
+	if p.declaredFields == nil {
+		p.declaredFields = make(map[*types.Var]declaredField)
+	}
+	p.declaredFields[field] = declaredField{state: state, declared: declared}
+	return state, declared
+}
+
+// declaredField is one field's remembered declaration.
+type declaredField struct {
+	state State
+	declared bool
+}
+
 // GlobalState returns the state a read of one of this package's variables
 // gives, and reports whether it is known (divergence N29). The first solve
 // treats package variables as Unknown; solveWithGlobals then solves again

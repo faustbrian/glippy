@@ -6,6 +6,7 @@ import (
 	"go/ast"
 	"go/parser"
 	"go/token"
+	"go/types"
 	"maps"
 	"path/filepath"
 	"slices"
@@ -117,6 +118,8 @@ func runTypes(
 	packageSyntax := make(map[string]*rules.PackageSyntax, len(packages_))
 	importPathsByPackage := make(map[string]func(string) ([]string, bool))
 	importSourcesByPackage := make(map[string]func(string) ([]rules.ImportSource, bool, error))
+	importResolvers := make(map[string]func(string, string) (rules.ImportedPackage, bool))
+	declarationFileSets := make(map[string]func(*types.Package) (*token.FileSet, bool))
 	importSourceReader := newImportSourceReader(loaded)
 	for _, work := range files {
 		if err := ctx.Err(); err != nil {
@@ -140,6 +143,8 @@ func runTypes(
 			importPathsByPackage[pkg.ID] = importPaths
 			importSources = packageImportSources(graph, importSourceReader)
 			importSourcesByPackage[pkg.ID] = importSources
+			importResolvers[pkg.ID] = packageImportResolver(graph)
+			declarationFileSets[pkg.ID] = packageDeclarationFileSets(pkg)
 		}
 		var runErr error
 		ast.Inspect(
@@ -189,9 +194,15 @@ func runTypes(
 							importPaths,
 						)
 						if active.metadata.ReadsImportSource {
-							ruleContext = ruleContext.WithImportSources(
-								importSources,
-							)
+							ruleContext = ruleContext.
+								WithImportSources(importSources).
+								WithImportResolution(
+									importResolvers[pkg.ID],
+									pkg.TypesSizes,
+								).
+								WithDeclarationFileSets(
+									declarationFileSets[pkg.ID],
+								)
 						}
 						ruleContexts[active.metadata.ID] = ruleContext
 					}
@@ -985,6 +996,35 @@ func packageGraph(pkg *packages.Package) func(path string) (*packages.Package, b
 	}
 }
 
+// packageDeclarationFileSets returns a lookup of the file set that holds
+// the positions of each package in a closure, found by its type-checked
+// package. An editor session re-checks a package with a new file set and
+// keeps its dependencies, with their positions in an earlier load's file
+// set, so a dependency's positions resolve against its own; the lookup
+// is built only when asked for.
+func packageDeclarationFileSets(pkg *packages.Package) func(*types.Package) (*token.FileSet, bool) {
+	var once sync.Once
+	var byTypes map[*types.Package]*token.FileSet
+	return func(declared *types.Package) (*token.FileSet, bool) {
+		once.Do(
+			func() {
+				byTypes = make(map[*types.Package]*token.FileSet)
+				packages.Visit(
+					[]*packages.Package{pkg},
+					nil,
+					func(visited *packages.Package) {
+						if visited.Fset != nil {
+							byTypes[visited.Types] = visited.Fset
+						}
+					},
+				)
+			},
+		)
+		fileSet, listed := byTypes[declared]
+		return fileSet, listed
+	}
+}
+
 // packageImportPaths returns a lookup of the direct imports, as the go
 // command lists them, of every package in a closure; a path's import list
 // is built only when asked for.
@@ -997,6 +1037,27 @@ func packageImportPaths(
 			return nil, false
 		}
 		return slices.Sorted(maps.Keys(found.Imports)), true
+	}
+}
+
+// packageImportResolver returns a lookup of the package that an import
+// path written in a closure package's source binds to, as the go command
+// lists it, so a standard-library import of a vendored package resolves
+// to its vendor/ package path. An import the go command could not resolve,
+// which it lists with errors or without a name, resolves to nothing.
+func packageImportResolver(
+	graph func(string) (*packages.Package, bool),
+) func(from, path string) (rules.ImportedPackage, bool) {
+	return func(from, path string) (rules.ImportedPackage, bool) {
+		found, listed := graph(from)
+		if !listed {
+			return rules.ImportedPackage{}, false
+		}
+		imported, bound := found.Imports[path]
+		if !bound || len(imported.Errors) > 0 || imported.Name == "" {
+			return rules.ImportedPackage{}, false
+		}
+		return rules.ImportedPackage{Path: imported.PkgPath, Name: imported.Name}, true
 	}
 }
 

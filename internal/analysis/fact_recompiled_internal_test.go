@@ -57,7 +57,7 @@ func recompiledFixture(
 	if err != nil {
 		t.Fatal(err)
 	}
-	return plan.recompiled
+	return recompiledPackages(loaded.Packages, plan.roots)
 }
 
 func recompiledFor(test string, paths ...string) []packageFactRecompiled {

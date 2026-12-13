@@ -412,8 +412,75 @@ file the build excludes. An ignore in a file that imports "C" holds,
 because the cgo-processed file the go command lists keeps the doc
 comment.
 
-An enum whose package the switch's package reaches only through another
-package's export data has only the constants that export data carries,
-so whether it is checked depends on the packages selected
-(DEVELOP-7412). The `ignore-enum-types` and `ignore-enum-members`
-options remain for enums whose packages cannot be edited.
+The `ignore-enum-types` and `ignore-enum-members` options remain for
+enums whose packages cannot be edited. The selection-dependent members
+this section first recorded are resolved below.
+
+## Members Through Export Data, 2026-12-13
+
+DEVELOP-7412 makes an enum's members the same whichever packages a run
+selects. Before it, an enum whose package the switch's package reached
+only through another package's export data had only the constants that
+export data carried, usually none, so `missing-enum-switch-case` and
+`missing-enum-map-key` checked the enum when its package was a root and
+skipped it otherwise.
+
+The rules now tell the two cases apart by `Complete` on the imported
+`*types.Package`: export data marks complete only the package it is read
+for, and a package type-checked from source is complete too. A complete
+scope still gives the members. For an incomplete one, the rules read the
+package's compiled sources through `ImportSources`, which lists only the
+files the build compiles, and type-check a reduced copy with go/types:
+its const declarations, the type declarations whose type is another
+named type, such as `type T int` or `type A = T`, and the imports those
+use, each checked the same way from its own sources with the analysis
+target's type sizes. Each import path resolves, with its package name,
+through the importing package's imports as the load lists them, so a
+standard-library import of a vendored package finds its `vendor/`
+package. An import the load does not bind fails the run only while a
+qualifier the kept declarations use has no import. Members are the
+exported constants of each enum type the partial scope holds; a member
+the partial scope also holds takes its value from there, so it compares
+equal to case values read from export data, and the
+`//exhaustive:ignore` directives apply as before. Ordering keeps #629's
+value-then-name rule on the `declaredAt` lines. Sources that cannot be
+listed, read or parsed fail the run, as directive reads do.
+
+The reduced check leaves out variables, functions, composite types and
+`unsafe`, because type-checking whole dependency closures from source
+for every analyzed package would cost far more than these rules. A
+member whose value needs one of them has no value and is left out when
+its package is reached only through export data, unless that export
+data carries the constant. `unsafe` is dropped rather than resolved
+because go/types gives `unsafe.Sizeof` of a left-out type a wrong size
+instead of no value. These members stay a recorded limitation of both
+rules.
+
+A fixture declares an enum with iota and a blank, an implicit repeat, a
+conversion, an alias, a duplicate value, a constant of a package whose
+name differs from its path, a second file, an unexported member, an
+ignored member and a member in a file the build excludes. It runs both
+rules on `./use` and on `./...` and expects the same finding from each.
+The boundary fixture of the previous section now reports `deep.Kept` in
+both selections.
+
+Two further fixtures guard the source reading. One reaches net/http's
+ConnState through a package that re-exports it, so the reduced check
+resolves the vendored golang.org/x/net imports of the standard library
+through the load rather than by their written path, which used to fail
+the run. The other runs on linux/386 with a member declared as ^Flags(0)
+of an unsigned type, so the reduced check uses the target's sizes and
+the member keeps its 32-bit value, which used to differ from the value
+in export data.
+
+A read-only run of missing-enum-switch-case and missing-enum-map-key
+over the Golib modules and nine private application modules on the
+merged head finds one finding that main does not:
+go-config/yaml/yaml.go:204, a switch on libyaml.Kind missing
+DocumentNode and StreamNode. The switch names AliasNode, MappingNode,
+SequenceNode and ScalarNode and has a default clause, which does not
+count unless default-signifies-exhaustive is enabled. libyaml is an
+internal package of go.yaml.in/yaml/v4 that the module reaches only
+through export data, so main saw only part of its members. The finding
+is correct under the rule's contract. The other 1235 findings are
+unchanged.

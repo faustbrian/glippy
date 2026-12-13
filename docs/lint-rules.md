@@ -12685,8 +12685,8 @@ None.
   transfers ownership only when the destination parameter itself has Close() error or the body is
   the request body of the net/http Post function, the Client Post method, NewRequest or
   NewRequestWithContext; passing Body as another io.Reader does not discharge the obligation. A body
-  passed into a variadic parameter is judged by its element type alone, because a summary does not
-  follow the slice's elements.
+  passed into a variadic parameter is judged by its element type alone, because the strict body
+  summary does not follow the slice's elements.
 - Passing the response to a statically resolved selected-module function completes the obligation
   when the strict body summary of its *http.Response parameter ends the body on every normally
   returning path, and leaves it open when the helper only reads Body, through Read or the exact io
@@ -19002,33 +19002,47 @@ None.
 - A buffer built in map order is a *strings.Builder or *bytes.Buffer written in the loop, or a
   []byte variable that the loop assigns from its own contents, as in x = append(x, ...), x =
   strconv.AppendInt(x, ...) or x, err = encode(x), declared outside the loop and not reset in it: a
-  Reset of the buffer, or an assignment of x[:0], of append(x[:0], ...) whose appended values do not
-  mention x, or of a value that does not mention the []byte, such as nil, a fresh literal or make,
-  builds each entry on its own. Such a buffer digested after the loop holds only the last entry, and
-  is reported only when the last reset is a statement of the loop body itself rather than inside a
-  condition, a write that mentions the range's key or value, or a variable the loop defines from
-  them, follows that reset, and the body has no goto, no labeled break or continue, no break that
-  ends the range itself and no continue to it before the reset: a reset under a condition or after a
-  continue guard picks a chosen entry, such as the highest key, and breaking at a chosen entry would
-  be deterministic too. Sinks are identified by their full path, such as s.log, not only their root
-  variable. It is reported when a call that can run after the loop completes, in the same function
-  and before any Reset of the buffer or assignment to it of a value not built from it, passes an
-  expression that mentions it to a Sum function of crypto/md5, crypto/sha1, crypto/sha256,
-  crypto/sha512 or crypto/sha3, to Write on a hash, or to ed25519.Sign, rsa.SignPKCS1v15,
-  rsa.SignPSS, ecdsa.Sign or ecdsa.SignASN1. Such a call is one in a statement that follows the
-  loop, or a statement that encloses it, in its block or clause; a break or continue resumes after
-  the statement it leaves, and a return, goto or fallthrough ends the search. The arguments of a
-  defer or go statement, which are evaluated at once, count, but the deferred or started call itself
-  and the function literals in it are not searched for digests, and neither are the else branch of
-  an if whose then branch holds the loop, another clause of the switch or select that holds it, or
-  earlier statements of an enclosing loop that run again on its next iteration. Resets are searched
-  more widely than digests: in the function literals of defer and go statements, and anywhere in an
-  enclosing loop that the search leaves, other than the map range itself, because that loop may run
-  its body again before the digest. An assignment of append(y[:0], ...) counts as a reset of the
-  []byte it assigns and as a write to it for any y, not only for that []byte itself. A write that
-  copies another sink the loop writes without a reset for each entry, as in x = append(x[:0],
-  acc...) after acc = append(acc, k...), counts as building x in iteration order. Flows through
-  other functions, fields, channels or later copies are not followed.
+  Reset of the buffer, a Truncate(0) of a bytes.Buffer, or an assignment of x[:0], of append(x[:0],
+  ...) whose appended values do not mention x, or of a value that does not mention the []byte, such
+  as nil, a fresh literal or make, builds each entry on its own. Such a buffer digested after the
+  loop holds only the last entry, and is reported only when the last reset is a statement of the
+  loop body itself rather than inside a condition, a write that mentions the range's key or value,
+  or a variable the loop defines from them, follows that reset, and the body has no goto, no labeled
+  break or continue, no break that ends the range itself and no continue to it before the reset: a
+  reset under a condition or after a continue guard picks a chosen entry, such as the highest key,
+  and breaking at a chosen entry would be deterministic too. Sinks are identified by their full
+  path, such as s.log, not only their root variable. It is reported when a call that can run after
+  the loop completes, in the same function and before any Reset or Truncate(0) of the buffer,
+  assignment to it of a value not built from it, or expression that passes on a pointer to it or to
+  a value that holds it, or a value that reaches it through a pointer field, such as
+  canonicalize(&buf), a *bytes.Buffer variable passed as an argument, a pointer to the struct whose
+  field it is or that struct by value when the field is a pointer, other than as the writer of
+  fmt.Fprint, Fprintf, Fprintln, io.WriteString or binary.Write, passes an expression that mentions
+  it to a Sum function of crypto/md5, crypto/sha1, crypto/sha256, crypto/sha512 or crypto/sha3, to
+  Write on a hash, or to ed25519.Sign, rsa.SignPKCS1v15, rsa.SignPSS, ecdsa.Sign or ecdsa.SignASN1.
+  Such a call is one in a statement that follows the loop, or a statement that encloses it, in its
+  block or clause; a break or continue resumes after the statement it leaves, and a return, goto or
+  fallthrough ends the search. The arguments of a defer or go statement, which are evaluated at
+  once, count, but the deferred or started call itself and the function literals in it are not
+  searched for digests, and neither are the else branch of an if whose then branch holds the loop,
+  another clause of the switch or select that holds it, or earlier statements of an enclosing loop
+  that run again on its next iteration. Resets are searched more widely than digests: in the
+  function literals of defer and go statements, and anywhere in an enclosing loop that the search
+  leaves, other than the map range itself, because that loop may run its body again before the
+  digest. An assignment of append(y[:0], ...) counts as a reset of the []byte it assigns and as a
+  write to it for any y, not only for that []byte itself. A write that copies another sink the loop
+  writes without a reset for each entry, as in x = append(x[:0], acc...) after acc = append(acc,
+  k...), counts as building x in iteration order. A function that has a goto back to a label before
+  the loop, or that takes the address of the buffer or of a value that holds it anywhere other than
+  as the writer of those write functions, as in w := &buf before the loop, is not reported, because
+  the goto can rerun a reset the search does not follow and the pointer can reset it under another
+  name. When a goto jumps back to a label after the loop and the span from the label to the goto
+  holds the digest, the whole span is searched for resets, because the goto can run them before the
+  digest runs again. A call that takes the buffer by value, a []byte or buf.Bytes() is not treated
+  as a reset, although it can rewrite or reorder the contents in place through the shared backing
+  array, as slices.Sort(b) does, so such a digest is still reported. A method call on the buffer or
+  on a value that holds it, such as h.rebuild() for the sink h.log, is not treated as a reset. Flows
+  through other functions, fields, channels or later copies are not followed.
 - A map range is a range over a value whose type is a map, or over maps.All, maps.Keys or
   maps.Values of one. A range over a type parameter whose type set holds only maps is not
   recognized.
@@ -19103,7 +19117,8 @@ None.
   io.Writer values, such as files and HTTP responses, are not checked, and hashes are left to
   map-order-hash.
 - The sink must be declared outside the range statement, and is not reported when the loop calls its
-  Reset method: a builder created or reset for each entry does not carry the order out of the loop.
+  Reset method, or Truncate(0) on a bytes.Buffer: a builder created or reset for each entry does not
+  carry the order out of the loop.
 - Output whose consumer ignores order, such as a set compared after parsing, is still reported.
 - A map range is a range over a value whose type is a map, or over maps.All, maps.Keys or
   maps.Values of one. A range over a type parameter whose type set holds only maps is not
@@ -19688,6 +19703,10 @@ None.
 - An //exhaustive:ignore on a type or constant declared in another package counts only as the doc
   comment of a top-level declaration in a file the build compiles; a trailing, detached or block
   comment does not, as upstream.
+- An enum whose package the analyzed package reaches only through another package's export data
+  takes its members from that package's compiled const declarations, so the same members count
+  whichever packages are selected; there, a member whose value needs a variable, a function, a
+  composite type or unsafe is left out unless that export data carries it.
 - Members declared on one line list by value, then name, rather than by column as upstream, so the
   order is the same whether the enum's package was type-checked from source or read from export
   data.
@@ -19766,6 +19785,10 @@ None.
 - An //exhaustive:ignore on a type or constant declared in another package counts only as the doc
   comment of a top-level declaration in a file the build compiles; a trailing, detached or block
   comment does not, as upstream.
+- An enum whose package the analyzed package reaches only through another package's export data
+  takes its members from that package's compiled const declarations, so the same members count
+  whichever packages are selected; there, a member whose value needs a variable, a function, a
+  composite type or unsafe is left out unless that export data carries it.
 - Members declared on one line list by value, then name, rather than by column as upstream, so the
   order is the same whether the enum's package was type-checked from source or read from export
   data.
@@ -20782,20 +20805,27 @@ None.
 ### Known limitations
 
 - Only struct fields locked through a sync.Mutex or sync.RWMutex field, named or embedded, of the
-  same struct value path are tracked, not mutexes held as a sync.Locker or reached through an index
-  expression or a call. A field is filled by field = append(field, ...) on a slice or field[key] =
-  value on a map, and drained by assigning it nil, an empty literal, make, or a slice of itself, or,
-  for a map, by clear, in a function that also reads it, as in batch := field or field[0]. The lock
-  is followed through the branches of one function: a mutex counts as held only when every path to
-  the operation holds it, so an unlock in a branch that returns or continues keeps it held after the
-  branch, while a lock taken in only one branch, or released by a loop before it loops back, does
-  not. Every path must hold the mutex through the same variable, so a branch that locks the same
-  field of another value does not count. A function that uses goto or fallthrough is skipped. When
-  two values of one type are locked at once, only the one locked first counts as held, and when
-  several mutexes of the same path are held, the first one locked is the queue's mutex. A variable
-  reassigned while it holds the mutex, as in q = q.next under q.mu, still counts as holding it
-  through that variable, so a drain after the reassignment can be reported for a value whose mutex
-  is not held.
+  same struct value path are tracked, not mutexes held as a sync.Locker or reached through a call.
+  The path may index a slice or array with a constant or with a local variable that is never
+  reassigned and whose address is never taken, and the same index must reach the mutex and the
+  field; map indexes and other indexes are not followed. A mutex reached through an index is
+  forgotten at any call other than a builtin that writes nothing, which excludes append, at a write
+  that may replace its element, the slice or the variable it is reached from, and at an unlock of
+  the same field or of a mutex variable. Calls inside the filling or draining statement itself, as
+  in field = make([]T, 0, f()), are taken as made while the mutex is held, even when they may move
+  the element. A range variable counts as a stable index only in files whose Go version is 1.22 or
+  later. A field is filled by field = append(field, ...) on a slice or field[key] = value on a map,
+  and drained by assigning it nil, an empty literal, make, or a slice of itself, or, for a map, by
+  clear, in a function that also reads it, as in batch := field or field[0]. The lock is followed
+  through the branches of one function: a mutex counts as held only when every path to the operation
+  holds it, so an unlock in a branch that returns or continues keeps it held after the branch, while
+  a lock taken in only one branch, or released by a loop before it loops back, does not. Every path
+  must hold the mutex through the same variable, so a branch that locks the same field of another
+  value does not count. A function that uses goto or fallthrough is skipped. When two values of one
+  type are locked at once, only the one locked first counts as held, and when several mutexes of the
+  same path are held, the first one locked is the queue's mutex. A variable reassigned while it
+  holds the mutex, as in q = q.next under q.mu, still counts as holding it through that variable, so
+  a drain after the reassignment can be reported for a value whose mutex is not held.
 - The filling and draining functions must differ, and at least one must be started by a go statement
   in the package, as a function literal or a function or method declared in the package, or be
   called directly from such a function. The drain must repeat: it sits inside a for or range loop,
@@ -22084,9 +22114,9 @@ None.
 - The shared SSA program propagates no-return behavior and explicit nil/error return relationships
   through selected local-source modules. Third-party helpers outside those modules remain
   conservative unless they match an exact standard-library terminal API.
-- Functions defined in build-constrained, GOOS/GOARCH-suffixed or cgo files do not export
-  return-state relationships because an unloaded platform, tag or !cgo variant may have a different
-  contract.
+- Functions defined in build-constrained, GOOS/GOARCH-suffixed or cgo files do not export no-return
+  behavior or return-state relationships because an unloaded platform, tag or !cgo variant may have
+  a different contract.
 - Return relationships require explicit results with exact nil, definitely non-nil allocation forms,
   errors.New, or fmt.Errorf. Exact static same-arity delegation may reuse a selected local-source
   relationship through a bounded recursion-rejecting summary. Bare returns, dynamic or recursive
@@ -25609,9 +25639,9 @@ None.
 - The CLI isolates the exact upstream fact graph in one serialized same-binary unitchecker process;
   internal callers without that runner use the bounded in-process fact scheduler.
 - The in-process fact scheduler, which a run whose packages failed to load also falls back to,
-  analyzes a dependency that a test recompiles once, against the non-test package, so findings
-  through a wrapper that only an internal test file makes one can differ from go vet's in the
-  external test.
+  analyzes a dependency that a test recompiles against the non-test package when that dependency is
+  built with cgo, so findings through a wrapper that only an internal test file makes one can differ
+  from go vet's there.
 - The configurable upstream funcs flag is not exposed as a Glippy rule option in this release.
 - The non-constant-format repair is suggestion-only because adding %s may not reflect the caller's
   intended formatting contract.
@@ -38418,9 +38448,9 @@ None.
   and the = form.
 - As upstream, any other read or write of the same field anywhere in the function counts as a use,
   so two dead writes to one field hide each other.
-- A dependency that a test recompiles is analyzed against the non-test package, so whether one of
-  its functions never returns can differ from go vet's when an internal test file adds a method that
-  shadows a promoted one.
+- A dependency that a test recompiles and that is built with cgo is analyzed against the non-test
+  package, so whether one of its functions never returns can differ from go vet's when an internal
+  test file adds a method that shadows a promoted one.
 
 ### Example: Update the element, not a copy
 

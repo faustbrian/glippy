@@ -1395,12 +1395,15 @@ func (r Resolved) Bindings() []Binding {
 }
 
 // resolveField finds the struct field a declaration names as
-// package.Type.field among the loaded packages. A declaration for a package
-// that is not loaded stays deferred, and one whose package is loaded but
-// whose type or field is missing is invalid.
-func resolveField(declaration Field, packages []*types.Package) (*types.Var, error) {
+// package.Type.field in every loaded copy of its package that declares the
+// type. A declaration for a package that is not loaded stays deferred, and
+// one whose package is loaded but whose type or field is missing from
+// every copy is invalid.
+func resolveField(declaration Field, packages []*types.Package) ([]*types.Var, error) {
 	// Every loaded copy of the package with the longest matching path is
-	// tried, so a struct type only a test copy declares resolves too.
+	// searched, so a struct type only a test copy declares resolves too,
+	// and two declarations naming one field meet in whichever copy holds
+	// both owning types (DEVELOP-7390).
 	longest := ""
 	for _, candidate := range packages {
 		if candidate != nil &&
@@ -1416,6 +1419,7 @@ func resolveField(declaration Field, packages []*types.Package) (*types.Var, err
 		strings.TrimPrefix(declaration.Symbol, longest + "."),
 		".",
 	)
+	var fields []*types.Var
 	for _, package_ := range packages {
 		if package_ == nil || package_.Path() != longest || !split {
 			continue
@@ -1430,9 +1434,13 @@ func resolveField(declaration Field, packages []*types.Package) (*types.Var, err
 		}
 		for index := range structure.NumFields() {
 			if field := structure.Field(index); field.Name() == fieldName {
-				return field, nil
+				fields = append(fields, field)
+				break
 			}
 		}
+	}
+	if len(fields) != 0 {
+		return fields, nil
 	}
 	return nil, sourceError(
 		declaration.Source,
@@ -1495,32 +1503,33 @@ func Resolve(set Set, packages []*types.Package) (Resolved, error) {
 	resolved.fieldPaths = make(map[string]bool)
 	declaredStates := make(map[*types.Var]FieldState, len(set.fields))
 	for _, declaration := range set.fields {
-		field, err := resolveField(declaration, packages)
+		fields, err := resolveField(declaration, packages)
 		if err != nil {
 			return Resolved{}, err
 		}
-		if field == nil {
-			continue
+		for _, field := range fields {
+			if !nilabilityCapable(field.Type()) {
+				return Resolved{}, sourceError(
+					declaration.Source,
+					"field %q cannot be nil",
+					declaration.Symbol,
+				)
+			}
+			// Two declarations can name one field, as through a defined
+			// type whose underlying type is another's struct, in any one
+			// loaded copy of the package.
+			if previous, seen := declaredStates[field];
+				seen && previous != declaration.State {
+				return Resolved{}, sourceError(
+					declaration.Source,
+					"field %q is declared both nilable and non-nil",
+					declaration.Symbol,
+				)
+			}
+			declaredStates[field] = declaration.State
+			resolved.fields[declaration.Symbol] = declaration.State
+			resolved.fieldPaths[field.Pkg().Path()] = true
 		}
-		if !nilabilityCapable(field.Type()) {
-			return Resolved{}, sourceError(
-				declaration.Source,
-				"field %q cannot be nil",
-				declaration.Symbol,
-			)
-		}
-		// Two declarations can name one field, as through a defined type
-		// whose underlying type is another's struct.
-		if previous, seen := declaredStates[field]; seen && previous != declaration.State {
-			return Resolved{}, sourceError(
-				declaration.Source,
-				"field %q is declared both nilable and non-nil",
-				declaration.Symbol,
-			)
-		}
-		declaredStates[field] = declaration.State
-		resolved.fields[declaration.Symbol] = declaration.State
-		resolved.fieldPaths[field.Pkg().Path()] = true
 	}
 	for _, contract := range set.functions {
 		candidates := bySymbol[contract.Symbol]
