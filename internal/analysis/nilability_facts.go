@@ -87,8 +87,8 @@ func rootGlobalWrites(roots []*packages.Package, prefixes []string) []string {
 }
 
 // localGlobalIdentities keys, sorted and once each, the variables of the
-// local packages within prefixes, other than test variants', which the
-// layers solve.
+// local packages within prefixes, which the layers solve. Test variants'
+// variables are left out.
 func (f *nativeEffectFacts) localGlobalIdentities(
 	variables []*types.Var,
 	prefixes []string,
