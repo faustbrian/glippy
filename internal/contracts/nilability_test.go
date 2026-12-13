@@ -1433,7 +1433,7 @@ func TestNonNilBeside(t *testing.T) {
 			},
 			"sentinel not an error": {
 				build(pointer, errorType, types.Typ[types.Int], true),
-				"sentinel",
+				`sentinel "example.com/p.ErrRejected" is not an error`,
 			},
 		} {
 		_, err := Resolve(set, []*types.Package{test.pkg})

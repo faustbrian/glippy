@@ -338,6 +338,8 @@ func TestEmbeddedModelsParse(t *testing.T) {
 // non-nil-beside, whose sentinel only project contracts resolve
 // (DEVELOP-7123).
 func TestParseRejectsNonNilBeside(t *testing.T) {
+	t.Parallel()
+
 	model := "schema = 1\nmodule = \"example.com/lib\"\nversions = \">=1.0.0\"\n\n[[functions]]\n" +
 		"symbol = \"example.com/lib.Mutate\"\n" +
 		"non-nil-beside = [{ result = 0, error = 1, sentinel = \"example.com/lib.ErrRejected\" }]\n"
