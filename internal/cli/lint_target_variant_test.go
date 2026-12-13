@@ -111,7 +111,10 @@ func TestRunLintTargetMatrixDropsAdviceFromOneTargetsStub(t *testing.T) {
 	// On windows alone the second nil check is impossible.
 	if exitCode, stdout, stderr := lint(windows);
 		exitCode != ExitFindings ||
-			!strings.Contains(stdout, "limit.go:11:11: warn[nilness][windows/amd64]: impossible condition") ||
+			!strings.Contains(
+				stdout,
+				"limit.go:11:11: warn[nilness][windows/amd64]: impossible condition",
+			) ||
 			stderr != "" {
 		t.Fatalf("windows only: exit %d\nstdout:\n%s\nstderr %q", exitCode, stdout, stderr)
 	}
