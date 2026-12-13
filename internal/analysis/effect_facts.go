@@ -1619,16 +1619,6 @@ func solveNativeEffectLayers(
 		groupRoots = roots
 	}
 	groups := effectHeightGroups(groupRoots, layers)
-	// A session rebuild solves a few fresh packages; one group, as the
-	// rebuild solved them before, builds one SSA program instead of one
-	// per height, and the analyses order their packages themselves.
-	if rootsCoverLayers && len(groups) > 1 {
-		var all []*packages.Package
-		for _, group := range groups {
-			all = append(all, group...)
-		}
-		groups = [][]*packages.Package{all}
-	}
 	var solveNilability map[*packages.Package]bool
 	if options.LoadNilabilityFacts {
 		var err error
@@ -1645,6 +1635,7 @@ func solveNativeEffectLayers(
 		}
 		facts.noteNilabilityWriters(roots, loaded, prefixes)
 	}
+	var deferredNilability []*packages.Package
 	for _, group := range groups {
 		var nilabilityGroup []*packages.Package
 		for _, pkg := range group {
@@ -1653,12 +1644,32 @@ func solveNativeEffectLayers(
 				facts.layerNilability[pkg.ID] = true
 			}
 		}
+		// A session rebuild solves the nilability of its few fresh
+		// packages in one wave after the height groups, which builds one
+		// SSA program instead of one per height; the wave orders its
+		// packages by import itself. The other analyses keep the height
+		// groups, where a lower group's facts, contracts first, are known.
+		if rootsCoverLayers {
+			deferredNilability = append(deferredNilability, nilabilityGroup...)
+			nilabilityGroup = nil
+		}
 		if err := addEffectLayer(
 			ctx,
 			group,
 			facts,
 			options.LoadPurityFacts,
 			nilabilityGroup,
+		);
+			err != nil {
+			return err
+		}
+	}
+	if len(deferredNilability) > 0 {
+		if err := addNilabilityFacts(
+			ctx,
+			deferredNilability,
+			facts,
+			recordedNoReturn(facts),
 		);
 			err != nil {
 			return err
