@@ -7,6 +7,7 @@ import (
 	"go/types"
 
 	"golang.org/x/tools/go/cfg"
+	"golang.org/x/tools/go/types/typeutil"
 )
 
 type execStartNotWaitedRule struct{}
@@ -67,7 +68,7 @@ func (execCmdReusedRule) Metadata() Metadata {
 			"Only local variables and parameters are followed; a Cmd in a field, a container or a package variable is not.",
 			"A variable whose address is taken or that a function literal assigns is skipped, because it may be replaced where the path does not show it.",
 			"Each iteration of a range loop over Cmd values gets a new Cmd, so the range key and value variables reset the path, as does a var declaration of the variable.",
-			"A *exec.Cmd parameter, or a local that is assigned anything but a new command or is used other than through its methods and fields, may share its command with another name, so its earlier run survives only statements made entirely of harmless forms: expressions that run no code, assignments to targets that cannot hold an exec.Cmd in place, ranges over integers, strings, slices, arrays, pointers to arrays and maps, control flow, conversions, builtins other than append, copy, clear and close, the os/exec functions Command, CommandContext, LookPath, StdinPipe, StdoutPipe, StderrPipe, String and Environ, and the starting calls on the variable itself. Any other call, a send, receive or select, a go or defer statement, or a range over a function or channel forgets it, so a second run after such a statement is not reported.",
+			"A *exec.Cmd parameter, or a local that is assigned anything but a new command or is used other than through its methods and fields, may share its command with another name, so its earlier run survives only statements made entirely of harmless forms: expressions that run no code, assignments to new variables or to targets that cannot hold an exec.Cmd in place, ranges over integers, strings, slices, arrays, pointers to arrays and maps, control flow, conversions, builtins other than append, copy, clear and close, the os/exec functions Command, CommandContext, LookPath, StdinPipe, StdoutPipe, StderrPipe, String and Environ, time.Sleep, and the starting calls on the variable itself. A command declared in an enclosing function counts as shared inside a function literal. Any other call, a send, receive or select, a go or defer statement, or a range over a function or channel forgets it, so a second run after such a statement is not reported.",
 			"Before Go 1.26, Start allowed a retry after a call that created no process, so the rule applies only to Go 1.26 and later.",
 			"Generated files and packages with type errors are excluded.",
 		},
@@ -196,7 +197,13 @@ func (execCmdReusedRule) RunControlFlow(ctx *ControlFlowContext) ([]Finding, err
 			execNodeAssigns(info, first.node, first.object) {
 			continue
 		}
-		forms := execSharedCommandForms(info, ctx.PackageSyntax(), body, first.object)
+		forms := execSharedCommandForms(
+			info,
+			ctx.PackageSyntax(),
+			ctx.Function(),
+			body,
+			first.object,
+		)
 		if forms != nil && !forms.node(first.node) {
 			continue
 		}
@@ -358,42 +365,67 @@ func execHarmlessRangeLoop(forms execHarmlessForms, block *cfg.Block) bool {
 }
 
 // execSharedCommandForms returns nil when no other name can reach the
-// command object holds: object is an exec.Cmd value, or a *exec.Cmd local
-// that is assigned only new commands and never escapes. Otherwise another
-// name or any code the function runs may overwrite the whole command, and
-// the result proves harmless only the forms exec-output-after-redirect
-// allows for a parameter, assignments that cannot store an exec.Cmd in
-// place, and the starting calls on object.
+// command object holds: object is declared in function and is an
+// exec.Cmd value, or a *exec.Cmd local that is assigned only new commands
+// and never escapes. Otherwise another name, another function literal or
+// any code the function runs may overwrite the whole command, and the
+// result proves harmless only the forms exec-output-after-redirect allows
+// for a parameter, assignments to new variables or to targets that cannot
+// store an exec.Cmd in place, time.Sleep, and the starting calls on
+// object.
 func execSharedCommandForms(
 	info *types.Info,
 	syntax *PackageSyntax,
+	function ast.Node,
 	body *ast.BlockStmt,
 	object types.Object,
 ) *execHarmlessForms {
-	if _, pointer := object.Type().Underlying().(*types.Pointer);
-		!pointer ||
+	_, pointer := object.Type().Underlying().(*types.Pointer)
+	// A local the function names but did not declare belongs to an
+	// enclosing function, which declared it earlier in the file.
+	if object.Pos() >= function.Pos() &&
+		(!pointer ||
 			execLocallyConstructed(info, syntax, body, object) &&
-				!execCmdEscapes(info, body, object) {
+				!execCmdEscapes(info, body, object)) {
 		return nil
 	}
 	return &execHarmlessForms{
 		info: info,
 		target: func(target ast.Expr) bool {
+			// A definition creates storage that no command can live in
+			// yet. The symbolic variable of a type switch has no type of
+			// its own, and execHoldsCommand accepts it.
 			identifier, _ := ast.Unparen(target).(*ast.Ident)
-			return identifier != nil && identifier.Name == "_" ||
+			return identifier != nil &&
+				(identifier.Name == "_" || info.Defs[identifier] != nil) ||
 				!execHoldsCommand(info.TypeOf(target))
 		},
 		exempt: func(call *ast.CallExpr) bool {
 			called, method := execCmdMethod(info, call)
-			return called == object && execStartingMethods[method]
+			return called == object && execStartingMethods[method] ||
+				execSleepCall(info, call)
 		},
 	}
 }
 
+// execSleepCall reports whether call is time.Sleep, which takes only a
+// Duration and blocks without running code of the caller or
+// synchronizing with another goroutine.
+func execSleepCall(info *types.Info, call *ast.CallExpr) bool {
+	function := typeutil.StaticCallee(info, call)
+	return function != nil &&
+		function.Pkg() != nil &&
+		function.Pkg().Path() == "time" &&
+		function.Name() == "Sleep"
+}
+
 // execHoldsCommand reports whether a value of type_ may store an exec.Cmd
 // in place, so writing it may overwrite a command: an exec.Cmd, a struct or
-// array holding one, or a type parameter.
+// array holding one, or a type parameter. A nil type holds nothing.
 func execHoldsCommand(type_ types.Type) bool {
+	if type_ == nil {
+		return false
+	}
 	if _, parameter := types.Unalias(type_).(*types.TypeParam); parameter {
 		return true
 	}

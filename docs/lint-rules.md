@@ -10125,12 +10125,13 @@ None.
 - A *exec.Cmd parameter, or a local that is assigned anything but a new command or is used other
   than through its methods and fields, may share its command with another name, so its earlier run
   survives only statements made entirely of harmless forms: expressions that run no code,
-  assignments to targets that cannot hold an exec.Cmd in place, ranges over integers, strings,
-  slices, arrays, pointers to arrays and maps, control flow, conversions, builtins other than
-  append, copy, clear and close, the os/exec functions Command, CommandContext, LookPath, StdinPipe,
-  StdoutPipe, StderrPipe, String and Environ, and the starting calls on the variable itself. Any
-  other call, a send, receive or select, a go or defer statement, or a range over a function or
-  channel forgets it, so a second run after such a statement is not reported.
+  assignments to new variables or to targets that cannot hold an exec.Cmd in place, ranges over
+  integers, strings, slices, arrays, pointers to arrays and maps, control flow, conversions,
+  builtins other than append, copy, clear and close, the os/exec functions Command, CommandContext,
+  LookPath, StdinPipe, StdoutPipe, StderrPipe, String and Environ, time.Sleep, and the starting
+  calls on the variable itself. A command declared in an enclosing function counts as shared inside
+  a function literal. Any other call, a send, receive or select, a go or defer statement, or a range
+  over a function or channel forgets it, so a second run after such a statement is not reported.
 - Before Go 1.26, Start allowed a retry after a call that created no process, so the rule applies
   only to Go 1.26 and later.
 - Generated files and packages with type errors are excluded.

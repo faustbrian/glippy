@@ -117,12 +117,20 @@ earlier run survives only statements made entirely of forms that cannot
 overwrite a command: expressions that run no code, assignments to
 targets whose type cannot hold an `exec.Cmd` in place, harmless ranges,
 control flow, conversions, non-writing builtins, the harmless `os/exec`
-functions and the starting calls on the variable itself. Anything else
-forgets the run, including a node that holds the second call. An
-`exec.Cmd` value, and a `*exec.Cmd` local that is assigned only new
-commands and never escapes, cannot be reached through another name, so
-they keep the earlier walk, and a call between their runs still
-reports.
+functions, `time.Sleep` and the starting calls on the variable itself.
+A new variable, including a type switch binding, is a harmless target.
+Anything else forgets the run, including a node that holds the second
+call. An `exec.Cmd` value, and a `*exec.Cmd` local that is assigned
+only new commands and never escapes, cannot be reached through another
+name when the function declares it, so they keep the earlier walk, and
+a call between their runs still reports. A function literal that runs
+a command declared in an enclosing function shares it with every other
+literal there, one of which may overwrite it, so such a command counts
+as shared.
+
+`time.Sleep` takes only a `Duration`, runs no code of the caller and
+does not synchronize with another goroutine, so a retry loop that
+sleeps between runs on a parameter still reports.
 
 A starting call in a node that also assigns the variable is no longer
 treated as the first run, since the assignment follows the call and
@@ -131,10 +139,14 @@ replaces the command.
 The fixture adds near misses that overwrite through an alias, a copy
 whose address is taken, a pointer parameter, a helper call, a struct,
 an array, a type parameter, a range target, a range over a channel, a
-select, and a node that runs and then resets or assigns the command.
+select, a type switch whose every case resets the command, a closure
+that resets a command declared outside it, and a node that runs and
+then resets or assigns the command.
 Retries on a parameter, harmless statements between runs on a
-parameter and an unused alias, a logged retry on a local, and an
-`exec.Cmd` value parameter still report. The known limitation that
+parameter and an unused alias, a type switch and a new copy on a
+parameter, a retry that sleeps on a parameter, a closure with nothing
+between its runs, a logged retry on a local, and an `exec.Cmd` value
+parameter still report. The known limitation that
 named this false positive is replaced by the allowlist above.
 
 ## Commands Built By Helpers, 2026-12-13

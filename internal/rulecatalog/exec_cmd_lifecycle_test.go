@@ -949,6 +949,29 @@ func secondNodeResets(command *exec.Cmd) error {
 	return errors.Join(resetting(command), command.Run())
 }
 
+func typeSwitch(command *exec.Cmd, value any) error {
+	_ = command.Run()
+	switch typed := value.(type) {
+	case string:
+		_ = typed
+		reset(command)
+	default:
+		reset(command)
+	}
+	return command.Run()
+}
+
+func closures() error {
+	var command exec.Cmd
+	refresh := func() { command = *exec.Command("deploy") }
+	run := func() error {
+		_ = command.Run()
+		refresh()
+		return command.Run()
+	}
+	return run()
+}
+
 func firstNodeAssigns() error {
 	command := exec.Command("first")
 	var err error
@@ -973,6 +996,7 @@ func TestExecCmdReusedKeepsHarmlessForms(t *testing.T) {
 import (
 	"fmt"
 	"os/exec"
+	"time"
 )
 
 func retryParameter(command *exec.Cmd) error {
@@ -1016,6 +1040,36 @@ func loggedRetry() error {
 	return command.Run()
 }
 
+func typeSwitchKept(command *exec.Cmd, value any) error {
+	_, _ = command.Output()
+	switch typed := value.(type) {
+	case string:
+		_ = typed
+	}
+	copied := *command
+	_ = copied
+	return command.Run()
+}
+
+func sleepingRetry(command *exec.Cmd) error {
+	for attempt := 0; attempt < 3; attempt++ {
+		if command.Start() == nil {
+			return nil
+		}
+		time.Sleep(time.Second)
+	}
+	return nil
+}
+
+func closureKept() error {
+	var command exec.Cmd
+	run := func() error {
+		_, _ = command.Output()
+		return command.Run()
+	}
+	return run()
+}
+
 func valueCommand(command exec.Cmd) error {
 	_, _ = command.Output()
 	fmt.Println("retrying")
@@ -1033,6 +1087,9 @@ func valueCommand(command exec.Cmd) error {
 			"command.Run()",
 			"command.Run()",
 			"command.Run()",
+			"command.Run()",
+			"command.Run()",
+			"command.Start()",
 			"command.Run()",
 			"command.Run()",
 		},
