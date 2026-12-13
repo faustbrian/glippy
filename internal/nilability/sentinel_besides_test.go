@@ -59,6 +59,40 @@ func silentPhiRetry() int {
 	return next.f
 }
 
+func reportedNilledOnError() int {
+	next, err := mutate()
+	if err != nil {
+		next = nil
+	}
+	if err != nil && !errors.Is(err, ErrRejected) {
+		return 0
+	}
+	return next.f
+}
+
+func reportedNilledBeforeCall() int {
+	var next *T
+	var err error
+	if ready {
+		next, err = mutate()
+	}
+	if err != nil && !errors.Is(err, ErrRejected) {
+		return 0
+	}
+	return next.f
+}
+
+func silentFallbackOnError() int {
+	next, err := mutate()
+	if err != nil {
+		next = &T{}
+	}
+	if err != nil && !errors.Is(err, ErrRejected) {
+		return 0
+	}
+	return next.f
+}
+
 func reportedPhiMixedSentinel() int {
 	var next *T
 	var err error
@@ -159,8 +193,8 @@ func reportedUnchecked() int {
 			}
 		}
 	}
-	if checked != 9 {
-		t.Errorf("checked %d probes, want 9", checked)
+	if checked != 12 {
+		t.Errorf("checked %d probes, want 12", checked)
 	}
 }
 
