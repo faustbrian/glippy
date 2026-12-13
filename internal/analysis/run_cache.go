@@ -850,7 +850,17 @@ func goEnvironmentPaths(
 	options PackageLoadOptions,
 	names ...string,
 ) ([]string, error) {
-	command := exec.CommandContext(ctx, "go", append([]string{"env"}, names...)...)
+	return goEnvironmentValues(ctx, options, "go", names...)
+}
+
+// goEnvironmentValues asks the go command at binary for settings.
+func goEnvironmentValues(
+	ctx context.Context,
+	options PackageLoadOptions,
+	binary string,
+	names ...string,
+) ([]string, error) {
+	command := exec.CommandContext(ctx, binary, append([]string{"env"}, names...)...)
 	command.Dir = options.Dir
 	command.Env = packageLoadEnvironment(options)
 	output, err := command.Output()

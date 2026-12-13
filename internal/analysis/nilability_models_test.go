@@ -230,27 +230,7 @@ func TestGoCommandVersionUsesTheLoadEnvironment(t *testing.T) {
 // however many loads and goroutines ask, through a go command on PATH that
 // counts its own invocations.
 func TestGoCommandVersionAsksOncePerDirectoryAndEnvironment(t *testing.T) {
-	goBinary, err := exec.LookPath("go")
-	if err != nil {
-		t.Fatal(err)
-	}
-	bin := t.TempDir()
-	log := filepath.Join(bin, "invocations")
-	script := "#!/bin/sh\necho \"$*\" >> '" + log + "'\nexec '" + goBinary + "' \"$@\"\n"
-	if err := os.WriteFile(filepath.Join(bin, "go"), []byte(script), 0o755); err != nil {
-		t.Fatal(err)
-	}
-	t.Setenv("PATH", bin + string(os.PathListSeparator) + os.Getenv("PATH"))
-	invocations := func() int {
-		contents, err := os.ReadFile(log)
-		if os.IsNotExist(err) {
-			return 0
-		}
-		if err != nil {
-			t.Fatal(err)
-		}
-		return strings.Count(string(contents), "env GOVERSION\n")
-	}
+	_, invocations := countingGoCommand(t, "")
 	first := PackageLoadOptions{Dir: t.TempDir()}
 	var group sync.WaitGroup
 	versions := make([]string, 8)
@@ -289,4 +269,89 @@ func TestGoCommandVersionAsksOncePerDirectoryAndEnvironment(t *testing.T) {
 	if got := invocations(); got != 3 {
 		t.Fatalf("go env GOVERSION ran %d times for three keys", got)
 	}
+}
+
+// TestGoCommandVersionAsksAgainWhenTheBinaryIsReplaced checks that a go
+// command replaced at the same path, as a long-lived editor session can
+// see, is asked again instead of serving the old binary's version.
+func TestGoCommandVersionAsksAgainWhenTheBinaryIsReplaced(t *testing.T) {
+	install, invocations := countingGoCommand(t, "")
+	options := PackageLoadOptions{Dir: t.TempDir()}
+	if _, err := goCommandVersion(context.Background(), options); err != nil {
+		t.Fatal(err)
+	}
+	install("# replaced\n")
+	if _, err := goCommandVersion(context.Background(), options); err != nil {
+		t.Fatal(err)
+	}
+	if got := invocations(); got != 2 {
+		t.Fatalf("go env GOVERSION ran %d times across a replacement", got)
+	}
+}
+
+// TestGoCommandVersionDoesNotKeepAFailedAsk checks that a failed ask
+// returns its error and leaves the next load to ask again.
+func TestGoCommandVersionDoesNotKeepAFailedAsk(t *testing.T) {
+	marker := filepath.Join(t.TempDir(), "failed")
+	_, invocations := countingGoCommand(
+		t,
+		"if [ ! -e '" + marker + "' ]; then : > '" + marker + "'; exit 1; fi\n",
+	)
+	options := PackageLoadOptions{Dir: t.TempDir()}
+	if _, err := goCommandVersion(context.Background(), options); err == nil {
+		t.Fatal("the failing go command reported a version")
+	}
+	version, err := goCommandVersion(context.Background(), options)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.HasPrefix(version, "go1.") {
+		t.Fatalf("version = %q", version)
+	}
+	if got := invocations(); got != 2 {
+		t.Fatalf("go env GOVERSION ran %d times after a failure", got)
+	}
+}
+
+// countingGoCommand puts first on PATH a go command that logs each
+// invocation, runs prelude, and then runs the real go command. It returns
+// a function that installs the command again with another prelude at the
+// same path, and one that counts the version asks so far.
+func countingGoCommand(
+	t *testing.T,
+	prelude string,
+) (install func(string), invocations func() int) {
+	t.Helper()
+	goBinary, err := exec.LookPath("go")
+	if err != nil {
+		t.Fatal(err)
+	}
+	bin := t.TempDir()
+	log := filepath.Join(bin, "invocations")
+	install = func(prelude string) {
+		script := "#!/bin/sh\necho \"$*\" >> '" +
+			log +
+			"'\n" +
+			prelude +
+			"exec '" +
+			goBinary +
+			"' \"$@\"\n"
+		err := os.WriteFile(filepath.Join(bin, "go"), []byte(script), 0o755)
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+	install(prelude)
+	t.Setenv("PATH", bin + string(os.PathListSeparator) + os.Getenv("PATH"))
+	invocations = func() int {
+		contents, err := os.ReadFile(log)
+		if os.IsNotExist(err) {
+			return 0
+		}
+		if err != nil {
+			t.Fatal(err)
+		}
+		return strings.Count(string(contents), "env GOVERSION\n")
+	}
+	return install, invocations
 }

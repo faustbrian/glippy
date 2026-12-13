@@ -4,6 +4,8 @@ import (
 	"context"
 	"fmt"
 	"go/types"
+	"os"
+	"os/exec"
 	"path/filepath"
 	"strings"
 	"sync"
@@ -76,15 +78,23 @@ func resolveNilabilityModelsFor(
 // goCommandVersion returns the version of the go command whose standard
 // library the load type-checks, such as go1.27.4, asked under the load's
 // own environment so it names the same toolchain. A suffix such as
-// " X:boringcrypto" is dropped. The go command is asked once per directory
-// and environment in a process; a failed ask is not kept, so the next load
+// " X:boringcrypto" is dropped. A process asks once per go binary,
+// directory and environment; a failed ask is not kept, so the next load
 // asks again.
 func goCommandVersion(ctx context.Context, options PackageLoadOptions) (string, error) {
 	directory, err := filepath.Abs(options.Dir)
 	if err != nil {
 		return "", fmt.Errorf("resolve go command directory: %w", err)
 	}
-	key := directory + "\x00" + strings.Join(packageLoadEnvironment(options), "\x00")
+	binary, identity, err := goBinaryIdentity()
+	if err != nil {
+		return "", err
+	}
+	key := identity +
+		"\x00" +
+		directory +
+		"\x00" +
+		strings.Join(packageLoadEnvironment(options), "\x00")
 	goVersions.mutex.Lock()
 	entry := goVersions.entries[key]
 	if entry == nil {
@@ -97,7 +107,7 @@ func goCommandVersion(ctx context.Context, options PackageLoadOptions) (string, 
 	if entry.version != "" {
 		return entry.version, nil
 	}
-	values, err := goEnvironmentPaths(ctx, options, "GOVERSION")
+	values, err := goEnvironmentValues(ctx, options, binary, "GOVERSION")
 	if err != nil {
 		return "", err
 	}
@@ -109,8 +119,30 @@ func goCommandVersion(ctx context.Context, options PackageLoadOptions) (string, 
 	return entry.version, nil
 }
 
+// goBinaryIdentity resolves the go command as exec.Command does, from the
+// process PATH, and identifies the file by its path, size, modification
+// time and inode, so a binary replaced in place gets a fresh ask.
+func goBinaryIdentity() (string, string, error) {
+	binary, err := exec.LookPath("go")
+	if err != nil {
+		return "", "", fmt.Errorf("find the go command: %w", err)
+	}
+	info, err := os.Stat(binary)
+	if err != nil {
+		return "", "", fmt.Errorf("inspect the go command: %w", err)
+	}
+	identity := fmt.Sprintf(
+		"%s\x00%d\x00%d\x00%d",
+		binary,
+		info.Size(),
+		info.ModTime().UnixNano(),
+		fileInode(info),
+	)
+	return binary, identity, nil
+}
+
 // goVersions holds the go command's version for each directory and
-// environment this process has asked under.
+// environment this process has asked under, keyed with the binary.
 var goVersions = struct {
 	mutex sync.Mutex
 	entries map[string]*goVersionEntry
