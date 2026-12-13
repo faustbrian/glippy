@@ -346,7 +346,11 @@ func RunPackages(
 	}
 	// The fact analyzers release the package load before the go.mod files
 	// are checked, so the main modules are recorded now.
-	moduleFilePaths := mainModuleFiles(files)
+	owners := make([]*packages.Package, len(files))
+	for index, work := range files {
+		owners[index] = work.package_
+	}
+	moduleFilePaths := mainModuleFiles(owners)
 	ordinaryPackageAnalyzers, factPackageAnalyzers, err := partitionFactPackageAnalyzers(
 		registry,
 		packageAnalyzerSelection,
