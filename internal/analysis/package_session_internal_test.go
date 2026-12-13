@@ -11,6 +11,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/faustbrian/glippy/internal/contracts"
+	"github.com/faustbrian/glippy/internal/nilability"
 	"github.com/faustbrian/glippy/internal/rules"
 	"github.com/faustbrian/glippy/internal/source"
 	"golang.org/x/tools/go/packages"
@@ -678,5 +680,107 @@ func writePackageSessionFixture(t *testing.T, path, contents string) {
 	t.Helper()
 	if err := os.WriteFile(path, []byte(contents), 0o600); err != nil {
 		t.Fatal(err)
+	}
+}
+
+// TestPackageSessionDeclaresSelectedNilability checks that an incremental
+// rebuild declares a selected package's nilability as a full load does
+// (DEVELOP-7388): a session type-checks selected packages from source, so
+// the roots' resolution reaches what their source imports, and a wrapper
+// around errors.Unwrap may return nil unless a contract declaring
+// errors.Unwrap non-nil wins.
+func TestPackageSessionDeclaresSelectedNilability(t *testing.T) {
+	t.Parallel()
+
+	root := t.TempDir()
+	writePackageSessionFixture(
+		t,
+		filepath.Join(root, "go.mod"),
+		"module example.com/m\n\ngo 1.26.0\n",
+	)
+	for _, directory := range []string{"wrap", "leaf"} {
+		if err := os.MkdirAll(filepath.Join(root, directory), 0o700); err != nil {
+			t.Fatal(err)
+		}
+	}
+	writePackageSessionFixture(
+		t,
+		filepath.Join(root, "wrap", "wrap.go"),
+		"package wrap\n\nimport \"errors\"\n\n//go:noinline\nfunc Cause(err error) error { return errors.Unwrap(err) }\n",
+	)
+	writePackageSessionFixture(
+		t,
+		filepath.Join(root, "leaf", "leaf.go"),
+		"package leaf\n\nimport \"example.com/m/wrap\"\n\nfunc Use(err error) error { return wrap.Cause(err) }\n",
+	)
+	contractSet, err := contracts.ParseFiles(
+		[]contracts.File{
+			{
+				Path: "contracts.toml",
+				Bytes: []byte(
+					"version = 1\n[[functions]]\nsymbol = \"errors.Unwrap\"\nnil-results = [{ result = 0, state = \"non-nil\" }]\n",
+				),
+			},
+		},
+	)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, test := range
+		[]struct {
+			contracts contracts.Set
+			want nilability.ResultState
+		}{
+			{contracts.Set{}, nilability.ResultMayNil},
+			{contractSet, nilability.ResultNonNil},
+		} {
+		options := PackageLoadOptions{
+			Dir: root,
+			Patterns: []string{"./leaf"},
+			Requirement: rules.RequireSSA,
+			LoadDependencySyntax: true,
+			LoadEffectFacts: true,
+			LoadNilabilityFacts: true,
+			ModuleMode: ModuleReadonly,
+			Contracts: test.contracts,
+		}
+		loaded, err := LoadPackages(context.Background(), options)
+		if err != nil {
+			t.Fatal(err)
+		}
+		graph, err := reachablePackageGraph(loaded.Packages)
+		if err != nil {
+			t.Fatal(err)
+		}
+		freshByID := make(map[string]*packages.Package, len(graph))
+		var cause *types.Func
+		for _, pkg := range graph {
+			freshByID[pkg.ID] = pkg
+			if pkg.PkgPath == "example.com/m/wrap" && pkg.Types != nil {
+				cause, _ = pkg.Types.Scope().Lookup("Cause").(*types.Func)
+			}
+		}
+		if cause == nil {
+			t.Fatal("loaded graph omitted wrap.Cause")
+		}
+		facts, err := rebuildPackageSessionEffectFacts(
+			context.Background(),
+			options,
+			loaded.Packages,
+			freshByID,
+		)
+		if err != nil {
+			t.Fatal(err)
+		}
+		summary, found := facts.Nilability(cause)
+		if !found || len(summary.Results) == 0 || summary.Results[0].State != test.want {
+			t.Errorf(
+				"%d contract bytes: wrap.Cause summary %+v (found %t), want result %v",
+				len(test.contracts.CanonicalBytes()),
+				summary.Results,
+				found,
+				test.want,
+			)
+		}
 	}
 }
