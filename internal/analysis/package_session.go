@@ -2030,8 +2030,10 @@ func reloadPackageSessionDependencies(
 // session rebuild solves are the layers a cold load would load. A cold load
 // loads its layers without tests, so a local package recompiled for a
 // root's test, such as a helper an external test imports that imports the
-// root, is a layer only as its ordinary package; the session then loads the
-// facts as a cold load does instead.
+// root, is a layer only as its ordinary package; and it loads every package
+// under the roots' modules that they import, which the session refreshes
+// only when it can change. Otherwise the session loads the facts as a cold
+// load does.
 func freshLayersMatchColdLoad(
 	roots []*packages.Package,
 	freshByID map[string]*packages.Package,
@@ -2042,8 +2044,30 @@ func freshLayersMatchColdLoad(
 			isRoot[root.ID] = true
 		}
 	}
+	freshPaths := make(map[string]bool, len(freshByID))
 	for id, pkg := range freshByID {
 		if pkg != nil && !isRoot[id] && pkg.ForTest != "" {
+			return false
+		}
+		if pkg != nil {
+			freshPaths[pkg.PkgPath] = true
+		}
+	}
+	// A cold load's layers are every package under the roots' modules that
+	// they import, such as a versioned module nested under the main
+	// module's path; one the session never refreshed would drop out.
+	seen := make(map[string]struct{}, len(roots))
+	for _, root := range roots {
+		if root != nil {
+			seen[root.PkgPath] = struct{}{}
+		}
+	}
+	closure, err := localEffectClosure(roots, effectModulePrefixes(roots), seen)
+	if err != nil {
+		return false
+	}
+	for _, path := range closure {
+		if !freshPaths[path] {
 			return false
 		}
 	}

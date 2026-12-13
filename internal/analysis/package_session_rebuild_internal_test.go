@@ -210,4 +210,22 @@ func TestFreshLayersMatchColdLoad(t *testing.T) {
 	) {
 		t.Error("a recompiled fresh package matches a cold load")
 	}
+	// The root imports a versioned module nested under its own module's
+	// path, which the session never refreshes.
+	nested := &packages.Package{ID: "example.com/m/sub/x", PkgPath: "example.com/m/sub/x"}
+	importer := &packages.Package{
+		ID: "example.com/m/r",
+		PkgPath: "example.com/m/r",
+		Module: &packages.Module{Path: "example.com/m", Main: true},
+		Imports: map[string]*packages.Package{nested.PkgPath: nested},
+	}
+	if freshLayersMatchColdLoad([]*packages.Package{importer}, map[string]*packages.Package{}) {
+		t.Error("a layer the session never refreshed matches a cold load")
+	}
+	if !freshLayersMatchColdLoad(
+		[]*packages.Package{importer},
+		map[string]*packages.Package{nested.ID: nested},
+	) {
+		t.Error("a refreshed layer does not match a cold load")
+	}
 }
