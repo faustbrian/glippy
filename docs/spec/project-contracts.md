@@ -243,6 +243,35 @@ A snapshot without nilability fields keeps its earlier canonical identity.
 Until a rule that reads nilability is enabled, these fields are validated and
 bound into the contract identity but change no finding.
 
+## Fields
+
+A contract file MAY declare the nilability of struct fields, for fields that
+nothing in their package stores into, so it cannot be inferred:
+
+```toml
+version = 1
+
+[[fields]]
+symbol = "example.com/project/config.Config.Parent"
+state = "nilable"
+
+[[fields]]
+symbol = "example.com/project/config.Config.Logger"
+state = "non-nil"
+```
+
+`symbol` names the field as `package/path.Type.field`, where `Type` is a named
+struct type of that package and `field` one of its fields, exported or not.
+`state` is `nilable` or `non-nil`. A symbol MUST NOT be declared twice across
+the snapshot, and one snapshot is limited to 4,096 field declarations. A
+declaration whose package is loaded but whose type or field is missing fails
+strict loading; one whose package is not loaded stays deferred. A declared
+field MUST be able to hold nil, and two declarations that name one field, as
+through a defined type with the same struct, MUST NOT disagree. Field
+declarations contribute to the canonical contract identity only when present.
+Until a rule reads them, field declarations are validated and bound into the
+contract identity but change no finding.
+
 ## Wire Types
 
 A contract file MAY record the encoded shape of struct types:
