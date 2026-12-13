@@ -68,7 +68,6 @@ func (missingEnumSwitchCaseRule) Metadata() Metadata {
 			"Unexported members are required only for enums declared in the switch's own package.",
 			"The three modes apply to this rule only; missing-enum-map-key has no explicit-exhaustive-map or package-scope-only option.",
 			"An //exhaustive: directive above a labeled switch attaches to the label, not the switch, so it is not seen, as upstream.",
-			"Members declared on one line list by value, then name, rather than by column as upstream, so the order is the same whether the enum's package was type-checked from source or read from export data.",
 			"Generated files and packages with type errors are excluded.",
 		},
 		Examples: []Example{
