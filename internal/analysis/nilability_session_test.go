@@ -20,7 +20,8 @@ import (
 // (DEVELOP-7387). A variable no package sets still reports through its
 // summary, so the session keeps solving the summaries. The edit runs once
 // on the root alone and once with a dependency edited too, which solves
-// the reloaded dependencies again in the session.
+// the reloaded dependencies again in the session. Restoring the root
+// afterwards removes the write, and both dereferences report again.
 func TestPackageSessionSolvesSummariesAfterRootGlobalWrites(t *testing.T) {
 	t.Parallel()
 
@@ -155,6 +156,34 @@ func TestPackageSessionSolvesSummariesAfterRootGlobalWrites(t *testing.T) {
 					t.Errorf(
 						"session diagnostics on %q, cold run on %q, want equal",
 						after,
+						cold,
+					)
+				}
+				// Restoring the original root removes the write, so the
+				// summary may be nil again.
+				restored := map[string][]byte{
+					mainPath: []byte(original),
+					userPath: []byte(user),
+				}
+				again := run(session, restored)
+				if statistics := session.Statistics();
+					statistics.IncrementalLoads != 2 {
+					t.Fatalf(
+						"session statistics = %#v, want two incremental reloads",
+						statistics,
+					)
+				}
+				if !slices.Equal(again, before) {
+					t.Errorf(
+						"after the restore, session diagnostics on %q, want %q",
+						again,
+						before,
+					)
+				}
+				if cold := run(nil, restored); !slices.Equal(again, cold) {
+					t.Errorf(
+						"restored session diagnostics on %q, cold run on %q, want equal",
+						again,
 						cold,
 					)
 				}

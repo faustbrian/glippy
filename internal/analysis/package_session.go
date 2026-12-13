@@ -1468,7 +1468,10 @@ func (entry packageSessionEntry) reload(
 	// a cold run of the edited tree loads them (DEVELOP-7387).
 	if options.LoadNilabilityFacts &&
 		len(changedDependencies) == 0 &&
-		!slices.Equal(rootGlobalWrites(packages_), effectFacts.rootGlobalWrites) {
+		!slices.Equal(
+			rootGlobalWrites(packages_, effectModulePrefixes(packages_)),
+			effectFacts.rootGlobalWrites,
+		) {
 		fullEffects = true
 	}
 	if options.LoadEffectFacts && (len(changedDependencies) > 0 || fullEffects) {
@@ -2070,7 +2073,7 @@ func rebuildPackageSessionEffectFacts(
 	if options.LoadNilabilityFacts {
 		// The roots' writes into their imports' variables are known
 		// before any import is solved, as in a cold run (DEVELOP-7387).
-		facts.noteNilabilityWriters(roots, selected)
+		facts.noteNilabilityWriters(roots, selected, prefixes)
 	}
 	if len(selected) == 0 {
 		return facts, nil

@@ -7,7 +7,6 @@ import (
 	"go/token"
 	"go/types"
 	"hash"
-	"maps"
 	"slices"
 	"sort"
 
@@ -66,25 +65,45 @@ func addNilabilityFacts(
 // noteNilabilityWriters records the test variants and the writers of other
 // packages' variables among the roots and the other loaded packages before
 // any summary is solved, so every loaded writer is known whatever layer it
-// is in (DEVELOP-7150). It keeps the roots' writes, which a session compares
-// after an edit to tell whether the summaries must be solved again.
+// is in (DEVELOP-7150). It keeps the roots' writes into the local packages
+// the layers solve, within prefixes, which a session compares after an
+// edit to tell whether the summaries must be solved again.
 func (f *nativeEffectFacts) noteNilabilityWriters(
 	roots []*packages.Package,
 	loaded []*packages.Package,
+	prefixes []string,
 ) {
-	scanned := append(slices.Clone(roots), loaded...)
-	f.noteTestVariants(scanned)
-	f.noteForeignGlobalWrites(scanned)
-	f.rootGlobalWrites = rootGlobalWrites(roots)
+	f.noteTestVariants(append(slices.Clone(roots), loaded...))
+	f.rootGlobalWrites = f.localGlobalIdentities(f.noteForeignGlobalWrites(roots), prefixes)
+	f.noteForeignGlobalWrites(loaded)
 }
 
-// rootGlobalWrites lists, sorted, the identities of the variables of other
-// packages that roots write, keyed as noteForeignGlobalWrites keys them.
-func rootGlobalWrites(roots []*packages.Package) []string {
+// rootGlobalWrites lists, as noteNilabilityWriters keeps them, the roots'
+// writes into the variables of local packages within prefixes.
+func rootGlobalWrites(roots []*packages.Package, prefixes []string) []string {
 	scratch := newNativeEffectFacts()
 	scratch.noteTestVariants(roots)
-	scratch.noteForeignGlobalWrites(roots)
-	return slices.Sorted(maps.Keys(scratch.foreignWrittenGlobals))
+	return scratch.localGlobalIdentities(scratch.noteForeignGlobalWrites(roots), prefixes)
+}
+
+// localGlobalIdentities keys, sorted and once each, the variables of the
+// local packages within prefixes, which the layers solve.
+func (f *nativeEffectFacts) localGlobalIdentities(
+	variables []*types.Var,
+	prefixes []string,
+) []string {
+	encoder := new(objectpath.Encoder)
+	identities := make([]string, 0, len(variables))
+	for _, variable := range variables {
+		if !effectPathWithinModules(variable.Pkg().Path(), prefixes) {
+			continue
+		}
+		if identity, named := f.variantIdentity(variable, encoder); named {
+			identities = append(identities, identity)
+		}
+	}
+	slices.Sort(identities)
+	return slices.Compact(identities)
 }
 
 // addPackageNilability records the facts of one solved package's exported
@@ -197,14 +216,16 @@ func (f *nativeEffectFacts) variantPrefix(pkg *types.Package) string {
 // package stores into, or takes the address of, from outside the package
 // that declares them, as main setting a library's default before use. Such
 // a variable's state after its package's initialization says nothing about
-// what its readers see, so it reads as Unknown.
-func (f *nativeEffectFacts) noteForeignGlobalWrites(packages_ []*packages.Package) {
+// what its readers see, so it reads as Unknown. It returns the variables
+// it records.
+func (f *nativeEffectFacts) noteForeignGlobalWrites(packages_ []*packages.Package) []*types.Var {
 	if f == nil {
-		return
+		return nil
 	}
 	f.nilabilityMutex.Lock()
 	defer f.nilabilityMutex.Unlock()
 	encoder := new(objectpath.Encoder)
+	var noted []*types.Var
 	for _, pkg := range packages_ {
 		if pkg == nil || pkg.TypesInfo == nil || pkg.Types == nil {
 			continue
@@ -218,9 +239,11 @@ func (f *nativeEffectFacts) noteForeignGlobalWrites(packages_ []*packages.Packag
 			}
 			if identity, named := f.variantIdentity(variable, encoder); named {
 				f.foreignWrittenGlobals[identity] = true
+				noted = append(noted, variable)
 			}
 		}
 	}
+	return noted
 }
 
 // foreignGlobalWrites lists the exported package variables of other

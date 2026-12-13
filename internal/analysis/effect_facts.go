@@ -1440,11 +1440,6 @@ func loadNativeEffectFacts(
 	// command-line-arguments, have no local imports, but in root-layer
 	// mode their own facts still come from here.
 	if len(prefixes) == 0 && !options.rootEffectLayer {
-		if options.LoadNilabilityFacts {
-			// No import is solved, but a session compares the roots'
-			// writes after an edit.
-			facts.rootGlobalWrites = rootGlobalWrites(roots)
-		}
 		return facts, nil
 	}
 	seen := make(map[string]struct{})
@@ -1596,7 +1591,7 @@ func loadNativeEffectFacts(
 		for _, layer := range layers {
 			loaded = append(loaded, layer...)
 		}
-		facts.noteNilabilityWriters(roots, loaded)
+		facts.noteNilabilityWriters(roots, loaded, prefixes)
 	}
 	for _, group := range groups {
 		var nilabilityGroup []*packages.Package
