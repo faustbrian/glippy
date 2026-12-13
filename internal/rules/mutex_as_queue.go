@@ -6,6 +6,7 @@ import (
 	"go/token"
 	"go/types"
 	"sort"
+	"strings"
 )
 
 type mutexAsQueueRule struct{}
@@ -27,7 +28,7 @@ func (mutexAsQueueRule) Metadata() Metadata {
 		Requirement: RequireTypes,
 		Categories: []Category{CategoryMaintainability, CategorySuspicious},
 		KnownLimitations: []string{
-			"Only struct fields locked through a sync.Mutex or sync.RWMutex field, named or embedded, of the same struct value path are tracked, not mutexes held as a sync.Locker. A field is filled by field = append(field, ...) on a slice or field[key] = value on a map, and drained by assigning it nil, an empty literal, make, or a slice of itself, or, for a map, by clear, in a function that also reads it, as in batch := field or field[0]. The lock is followed in source order within one function: Lock or RLock marks the mutex held and a call to Unlock or RUnlock that is not deferred releases it, so branches and early unlocks are approximated. When several mutexes of the same path are held, the first one locked is the queue's mutex.",
+			"Only struct fields locked through a sync.Mutex or sync.RWMutex field, named or embedded, of the same struct value path are tracked, not mutexes held as a sync.Locker or reached through an index expression or a call. A field is filled by field = append(field, ...) on a slice or field[key] = value on a map, and drained by assigning it nil, an empty literal, make, or a slice of itself, or, for a map, by clear, in a function that also reads it, as in batch := field or field[0]. The lock is followed through the branches of one function: a mutex counts as held only when every path to the operation holds it, so an unlock in a branch that returns or continues keeps it held after the branch, while a lock taken in only one branch, or released by a loop before it loops back, does not. Every path must hold the mutex through the same variable, so a branch that locks the same field of another value does not count. A function that uses goto or fallthrough is skipped. When two values of one type are locked at once, only the one locked first counts as held, and when several mutexes of the same path are held, the first one locked is the queue's mutex. A variable reassigned while it holds the mutex, as in q = q.next under q.mu, still counts as holding it through that variable, so a drain after the reassignment can be reported for a value whose mutex is not held.",
 			"The filling and draining functions must differ, and at least one must be started by a go statement in the package, as a function literal or a function or method declared in the package, or be called directly from such a function. The drain must repeat: it sits inside a for or range loop, or its function is called inside a loop of a started goroutine, so a list emptied once, as at shutdown, is not reported. Goroutines started in other packages, through function values, or more than one call deep are not followed, so queues drained by an exported method that callers run on their own goroutines are not reported.",
 			"No fix is offered because replacing the field with a channel changes the type's API and its blocking behavior.",
 		},
@@ -281,54 +282,41 @@ type queueOperation struct {
 }
 
 // queueOperations returns the fills and drains of struct fields that the
-// body makes while it holds a mutex of the same struct value path, in
-// source order and outside nested function literals.
+// body makes while every path to them holds a mutex of the same struct
+// value path, outside nested function literals. A body that uses goto or
+// fallthrough is skipped, because the lock walker does not follow them.
 func queueOperations(info *types.Info, body *ast.BlockStmt) ([]queueOperation, []queueOperation) {
-	held := make(map[string][]types.Object)
-	reads := make(map[types.Object]bool)
+	if jumpsBetweenBlocks(body) {
+		return nil, nil
+	}
 	consumed := make(map[ast.Expr]bool)
 	var fills []queueOperation
 	var candidates []queueOperation
-	ast.Inspect(
-		body,
-		func(node ast.Node) bool {
-			switch value := node.(type) {
-			case *ast.FuncLit:
-				return false
-			case *ast.DeferStmt:
-				return false
-			case *ast.CallExpr:
-				if path, mutex, op := mutexCall(info, value); mutex != nil {
-					if op == "Lock" || op == "RLock" {
-						held[path] = holdMutex(held[path], mutex)
-					} else {
-						held[path] = releaseMutex(held[path], mutex)
-					}
-					return true
+	lockWalker{
+		info: info,
+		mustHold: true,
+		loopBackEdges: true,
+		statement: func(statement ast.Stmt, held []heldLock) {
+			switch value := statement.(type) {
+			case *ast.ExprStmt:
+				call, ok := ast.Unparen(value.X).(*ast.CallExpr)
+				if !ok ||
+					!builtinNamed(info, call.Fun, "clear") ||
+					len(call.Args) != 1 ||
+					!isMap(info.TypeOf(call.Args[0])) {
+					return
 				}
-				if builtinNamed(info, value.Fun, "clear") &&
-					len(value.Args) == 1 &&
-					isMap(info.TypeOf(value.Args[0])) {
-					consumed[ast.Unparen(value.Args[0])] = true
-					if key, ok := heldQueueField(info, held, value.Args[0]);
-						ok {
-						candidates = append(
-							candidates,
-							queueOperation{key: key, node: value},
-						)
-					}
-				}
-				if builtinNamed(info, value.Fun, "len") ||
-					builtinNamed(info, value.Fun, "cap") {
-					for _, argument := range value.Args {
-						consumed[ast.Unparen(argument)] = true
-					}
+				if key, ok := heldQueueField(info, held, call.Args[0]); ok {
+					candidates = append(
+						candidates,
+						queueOperation{key: key, node: call},
+					)
 				}
 			case *ast.AssignStmt:
 				if value.Tok != token.ASSIGN ||
 					len(value.Lhs) != 1 ||
 					len(value.Rhs) != 1 {
-					return true
+					return
 				}
 				left := ast.Unparen(value.Lhs[0])
 				right := ast.Unparen(value.Rhs[0])
@@ -341,11 +329,11 @@ func queueOperations(info *types.Info, body *ast.BlockStmt) ([]queueOperation, [
 							queueOperation{key: key, node: value},
 						)
 					}
-					return true
+					return
 				}
 				key, ok := heldQueueField(info, held, left)
 				if !ok {
-					return true
+					return
 				}
 				consumed[left] = true
 				if call, ok := right.(*ast.CallExpr);
@@ -355,13 +343,33 @@ func queueOperations(info *types.Info, body *ast.BlockStmt) ([]queueOperation, [
 						sameField(info, call.Args[0], key.field) {
 					consumed[ast.Unparen(call.Args[0])] = true
 					fills = append(fills, queueOperation{key: key, node: value})
-					return true
+					return
 				}
 				if resetsQueue(info, right, key.field, consumed) {
 					candidates = append(
 						candidates,
 						queueOperation{key: key, node: value},
 					)
+				}
+			}
+		},
+	}.walk(body)
+	reads := make(map[types.Object]bool)
+	ast.Inspect(
+		body,
+		func(node ast.Node) bool {
+			switch value := node.(type) {
+			case *ast.FuncLit, *ast.DeferStmt:
+				return false
+			case *ast.CallExpr:
+				if builtinNamed(info, value.Fun, "clear") &&
+					len(value.Args) == 1 &&
+					isMap(info.TypeOf(value.Args[0])) ||
+					builtinNamed(info, value.Fun, "len") ||
+					builtinNamed(info, value.Fun, "cap") {
+					for _, argument := range value.Args {
+						consumed[ast.Unparen(argument)] = true
+					}
 				}
 			case *ast.SelectorExpr:
 				if consumed[value] {
@@ -384,6 +392,27 @@ func queueOperations(info *types.Info, body *ast.BlockStmt) ([]queueOperation, [
 		}
 	}
 	return fills, drains
+}
+
+// jumpsBetweenBlocks reports whether a body, outside nested function
+// literals, uses goto or fallthrough.
+func jumpsBetweenBlocks(body *ast.BlockStmt) bool {
+	found := false
+	ast.Inspect(
+		body,
+		func(node ast.Node) bool {
+			switch value := node.(type) {
+			case *ast.FuncLit:
+				return false
+			case *ast.BranchStmt:
+				found = found ||
+					value.Tok == token.GOTO ||
+					value.Tok == token.FALLTHROUGH
+			}
+			return !found
+		},
+	)
+	return found
 }
 
 type spans [][2]token.Pos
@@ -442,12 +471,11 @@ func resetsQueue(
 }
 
 // heldQueueField returns the queue key for a slice or map field selector
-// whose struct value path also holds a mutex the body has locked.
-func heldQueueField(
-	info *types.Info,
-	held map[string][]types.Object,
-	expression ast.Expr,
-) (queueKey, bool) {
+// whose struct value path, the variable and fields it is selected through,
+// also holds a mutex field the walk holds. The first such mutex locked
+// guards the field; a second one locked inside it guards something
+// narrower.
+func heldQueueField(info *types.Info, held []heldLock, expression ast.Expr) (queueKey, bool) {
 	selector, ok := ast.Unparen(expression).(*ast.SelectorExpr)
 	if !ok {
 		return queueKey{}, false
@@ -461,79 +489,24 @@ func heldQueueField(
 	default:
 		return queueKey{}, false
 	}
-	// The first mutex still held on the path guards the field; a second one
-	// locked inside it guards something narrower.
-	mutexes := held[types.ExprString(selector.X)]
-	if len(mutexes) == 0 {
+	chain, root, ok := lockFieldChain(info, selector.X)
+	if !ok {
 		return queueKey{}, false
 	}
-	return queueKey{mutex: mutexes[0], field: fieldOrigin(selection.Obj())}, true
-}
-
-// mutexCall returns the struct value path, the mutex field, and the method
-// name of a Lock, RLock, Unlock, or RUnlock call on a sync.Mutex or
-// sync.RWMutex field, named as in s.mu.Lock() or embedded as in s.Lock().
-func mutexCall(info *types.Info, call *ast.CallExpr) (string, types.Object, string) {
-	selector, ok := ast.Unparen(call.Fun).(*ast.SelectorExpr)
-	if !ok {
-		return "", nil, ""
+	path := make([]string, 0, len(chain) + 1)
+	for _, object := range chain {
+		path = append(path, fmt.Sprintf("%p", object))
 	}
-	switch selector.Sel.Name {
-	case "Lock", "RLock", "Unlock", "RUnlock":
-	default:
-		return "", nil, ""
-	}
-	method, _ := info.Uses[selector.Sel].(*types.Func)
-	if method == nil || !syncMutexMethod(method) {
-		return "", nil, ""
-	}
-	selection := info.Selections[selector]
-	if selection == nil || selection.Kind() != types.MethodVal {
-		return "", nil, ""
-	}
-	if len(selection.Index()) > 1 {
-		field := embeddedField(
-			selection.Recv(),
-			selection.Index()[:len(selection.Index()) - 1],
-		)
-		if field == nil {
-			return "", nil, ""
+	for _, lock := range held {
+		if lock.root == root &&
+			lock.key == strings.Join(append(path, fmt.Sprintf("%p", lock.field)), ".") {
+			return queueKey{
+				mutex: lock.field,
+				field: fieldOrigin(selection.Obj()),
+			}, true
 		}
-		return types.ExprString(selector.X), field, selector.Sel.Name
 	}
-	inner, ok := ast.Unparen(selector.X).(*ast.SelectorExpr)
-	if !ok {
-		return "", nil, ""
-	}
-	fieldSelection := info.Selections[inner]
-	if fieldSelection == nil || fieldSelection.Kind() != types.FieldVal {
-		return "", nil, ""
-	}
-	return types.ExprString(inner.X), fieldOrigin(fieldSelection.Obj()), selector.Sel.Name
-}
-
-// embeddedField follows a promoted method's field path from the receiver
-// type and returns the last field, the embedded mutex.
-func embeddedField(receiver types.Type, path []int) types.Object {
-	var field *types.Var
-	current := receiver
-	for _, index := range path {
-		if pointer, ok := current.Underlying().(*types.Pointer); ok {
-			current = pointer.Elem()
-		}
-		structure, ok := current.Underlying().(*types.Struct)
-		if !ok || index >= structure.NumFields() {
-			return nil
-		}
-		field = structure.Field(index)
-		current = field.Type()
-	}
-	if len(path) > 1 {
-		// Only a mutex embedded directly in the receiver's struct shares the
-		// struct value path that the queue field is read through.
-		return nil
-	}
-	return fieldOrigin(field)
+	return queueKey{}, false
 }
 
 func sameField(info *types.Info, expression ast.Expr, field types.Object) bool {
@@ -545,28 +518,6 @@ func sameField(info *types.Info, expression ast.Expr, field types.Object) bool {
 	return selection != nil &&
 		selection.Kind() == types.FieldVal &&
 		fieldOrigin(selection.Obj()) == field
-}
-
-// holdMutex adds the mutex to the held list of a struct value path unless
-// it is already there, as when both branches of an if lock it.
-func holdMutex(held []types.Object, mutex types.Object) []types.Object {
-	for _, object := range held {
-		if object == mutex {
-			return held
-		}
-	}
-	return append(held, mutex)
-}
-
-// releaseMutex removes the first occurrence of the mutex from the held
-// list of a struct value path.
-func releaseMutex(held []types.Object, mutex types.Object) []types.Object {
-	for index, object := range held {
-		if object == mutex {
-			return append(held[:index:index], held[index + 1:]...)
-		}
-	}
-	return held
 }
 
 // fieldOrigin returns the generic field a field of an instantiated type

@@ -38,13 +38,23 @@ type lockWalker struct {
 	// mustHold keeps after an if statement only the mutexes held on every
 	// branch that falls out of it, instead of those of the branch taken.
 	mustHold bool
+	// loopBackEdges enters a loop body with only the mutexes that are also
+	// held where the body loops back, at its end or at a continue, instead
+	// of all those held before the loop, runs a for statement's post
+	// statement with the mutexes held at every such point, and keeps a
+	// mutex at a join only when every path holds it through the same
+	// variable, not merely the same field of another value.
+	loopBackEdges bool
 }
 
 // lockBreakTarget is a for, range, switch, type switch or select statement a
-// break can leave, with the held sets at each break that targets it.
+// break can leave, with the held sets at each break that targets it and, for
+// a loop, at each continue that targets it.
 type lockBreakTarget struct {
 	label string
 	held [][]heldLock
+	loop bool
+	continued [][]heldLock
 }
 
 func (w lockWalker) walk(body *ast.BlockStmt) {
@@ -55,19 +65,97 @@ func (w lockWalker) walk(body *ast.BlockStmt) {
 }
 
 // enter pushes a break target and returns a function that pops it and
-// returns the held sets its breaks recorded.
-func (w lockWalker) enter(label string) func() [][]heldLock {
-	*w.breaks = append(*w.breaks, lockBreakTarget{label: label})
-	return func() [][]heldLock {
+// returns the held sets its breaks and continues recorded.
+func (w lockWalker) enter(label string, loop bool) func() lockBreakTarget {
+	*w.breaks = append(*w.breaks, lockBreakTarget{label: label, loop: loop})
+	return func() lockBreakTarget {
 		targets := *w.breaks
 		top := targets[len(targets) - 1]
 		*w.breaks = targets[:len(targets) - 1]
-		return top.held
+		return top
 	}
+}
+
+// branch records the held set at a break or continue on the statement it
+// targets: the innermost one with its label, or, without a label, the
+// innermost one, which for a continue must be a loop.
+func (w lockWalker) branch(statement *ast.BranchStmt, held []heldLock) {
+	targets := *w.breaks
+	for index := len(targets) - 1; index >= 0; index-- {
+		target := &targets[index]
+		if statement.Label != nil && target.label != statement.Label.Name ||
+			statement.Tok == token.CONTINUE && !target.loop {
+			continue
+		}
+		if statement.Tok == token.BREAK {
+			target.held = append(target.held, cloneHeld(held))
+		} else {
+			target.continued = append(target.continued, cloneHeld(held))
+		}
+		return
+	}
+}
+
+// loopEntry returns the mutexes held at the start of every iteration of a
+// loop entered holding held: with loopBackEdges, those that the end of the
+// body and each continue, followed by the post statement, still hold. A
+// quiet walk without callbacks finds them; one pass reaches the fixed point
+// because locks only add and unlocks only remove mutexes.
+func (w lockWalker) loopEntry(
+	held []heldLock,
+	label string,
+	body *ast.BlockStmt,
+	post ast.Stmt,
+) []heldLock {
+	if !w.loopBackEdges || len(held) == 0 {
+		return held
+	}
+	quiet := lockWalker{
+		info: w.info,
+		breaks: &[]lockBreakTarget{},
+		mustHold: w.mustHold,
+		loopBackEdges: true,
+	}
+	leave := quiet.enter(label, true)
+	after, terminated := quiet.block(body.List, cloneHeld(held))
+	sets := [][]heldLock{held}
+	for _, state := range backEdges(leave(), after, terminated) {
+		state, _ = quiet.stmt(post, state)
+		sets = append(sets, state)
+	}
+	return quiet.intersect(sets)
+}
+
+// backEdges returns the held sets where a loop body loops back: at each
+// continue that targets the loop and at the end of the body when it falls
+// out.
+func backEdges(target lockBreakTarget, after []heldLock, terminated bool) [][]heldLock {
+	back := target.continued
+	if !terminated {
+		back = append(back, after)
+	}
+	return back
+}
+
+// intersect keeps the mutexes held in every one of the sets: those with
+// the same identity or, with loopBackEdges, also reached through the same
+// variable.
+func (w lockWalker) intersect(sets [][]heldLock) []heldLock {
+	if w.loopBackEdges {
+		return intersectHeldBy(sets, true)
+	}
+	return intersectHeld(sets)
 }
 
 // intersectHeld keeps the mutexes held in every one of the sets.
 func intersectHeld(sets [][]heldLock) []heldLock {
+	return intersectHeldBy(sets, false)
+}
+
+// intersectHeldBy keeps the mutexes held in every one of the sets, matched
+// by identity and, when sameRoot is set, by the variable they are reached
+// through.
+func intersectHeldBy(sets [][]heldLock, sameRoot bool) []heldLock {
 	if len(sets) == 0 {
 		return nil
 	}
@@ -77,7 +165,9 @@ func intersectHeld(sets [][]heldLock) []heldLock {
 		for _, other := range sets[1:] {
 			found := false
 			for _, candidate := range other {
-				found = found || candidate.key == lock.key
+				found = found ||
+					candidate.key == lock.key &&
+						(!sameRoot || candidate.root == lock.root)
 			}
 			everywhere = everywhere && found
 		}
@@ -128,7 +218,7 @@ func (w lockWalker) labeled(statement ast.Stmt, held []heldLock, label string) (
 		case elseTerminated:
 			return then, false
 		case w.mustHold:
-			return intersectHeld([][]heldLock{then, otherwise}), false
+			return w.intersect([][]heldLock{then, otherwise}), false
 		case value.Else == nil:
 			return then, false
 		}
@@ -146,11 +236,16 @@ func (w lockWalker) labeled(statement ast.Stmt, held []heldLock, label string) (
 	case *ast.ForStmt:
 		held, _ = w.stmt(value.Init, held)
 		held = w.expressions(held, value.Cond)
-		saved := cloneHeld(held)
-		leave := w.enter(label)
-		after, _ := w.block(value.Body.List, cloneHeld(saved))
-		w.stmt(value.Post, after)
-		exits := leave()
+		saved := w.loopEntry(cloneHeld(held), label, value.Body, value.Post)
+		leave := w.enter(label, true)
+		after, terminated := w.block(value.Body.List, cloneHeld(saved))
+		target := leave()
+		if !w.loopBackEdges {
+			w.stmt(value.Post, after)
+		} else if back := backEdges(target, after, terminated); len(back) != 0 {
+			w.stmt(value.Post, w.intersect(back))
+		}
+		exits := target.held
 		if value.Cond != nil {
 			exits = append(exits, saved)
 		}
@@ -158,13 +253,13 @@ func (w lockWalker) labeled(statement ast.Stmt, held []heldLock, label string) (
 			// An endless loop without a break never falls out.
 			return saved, true
 		}
-		return intersectHeld(exits), false
+		return w.intersect(exits), false
 	case *ast.RangeStmt:
 		held = w.expressions(held, value.X)
-		saved := cloneHeld(held)
-		leave := w.enter(label)
+		saved := w.loopEntry(cloneHeld(held), label, value.Body, nil)
+		leave := w.enter(label, true)
 		w.block(value.Body.List, cloneHeld(saved))
-		return intersectHeld(append(leave(), saved)), false
+		return w.intersect(append(leave().held, saved)), false
 	case *ast.DeferStmt:
 		return held, false
 	case *ast.GoStmt:
@@ -180,17 +275,8 @@ func (w lockWalker) labeled(statement ast.Stmt, held []heldLock, label string) (
 		}
 		return w.expressions(held, value.Results...), true
 	case *ast.BranchStmt:
-		if value.Tok == token.BREAK {
-			targets := *w.breaks
-			for index := len(targets) - 1; index >= 0; index-- {
-				if value.Label == nil || targets[index].label == value.Label.Name {
-					targets[index].held = append(
-						targets[index].held,
-						cloneHeld(held),
-					)
-					break
-				}
-			}
+		if value.Tok == token.BREAK || value.Tok == token.CONTINUE {
+			w.branch(value, held)
 		}
 		return held, value.Tok != token.FALLTHROUGH
 	case *ast.ExprStmt:
@@ -236,7 +322,7 @@ func (w lockWalker) clauses(
 	isSwitch bool,
 ) ([]heldLock, bool) {
 	saved := cloneHeld(held)
-	leave := w.enter(label)
+	leave := w.enter(label, false)
 	exits := make([][]heldLock, 0)
 	hasDefault := false
 	for _, clause := range body.List {
@@ -256,14 +342,14 @@ func (w lockWalker) clauses(
 			exits = append(exits, after)
 		}
 	}
-	exits = append(exits, leave()...)
+	exits = append(exits, leave().held...)
 	if isSwitch && !hasDefault {
 		exits = append(exits, saved)
 	}
 	if len(exits) == 0 {
 		return saved, true
 	}
-	return intersectHeld(exits), false
+	return w.intersect(exits), false
 }
 
 // expressions visits the calls in expressions in source order, without
