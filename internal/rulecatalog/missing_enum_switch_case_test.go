@@ -176,9 +176,6 @@ func mixed[T eco.Wide | eco.Other](value T) {
 	want := []string{
 		"use/generic.go:6: missing-cases: missing cases in switch of type eco.Wide|eco.Narrow: eco.WideB, eco.NarrowC",
 		"use/use.go:16: invalid-directive: failed to parse directives: invalid directive \"bogus\"",
-		// Documented boundary: export data has no comments, so the
-		// //exhaustive:ignore on eco.Skipped is not visible here.
-		"use/use.go:31: missing-cases: missing cases in switch of type eco.Skipped: eco.SkippedA",
 		"use/use.go:42: missing-cases: missing cases in switch of type eco.Biome: eco.Savanna, eco.Desert|eco.Sand",
 		"use/use.go:46: missing-cases: missing cases in switch of type use.Mood: use.Sad, use.quiet, use.Loud",
 		"use/use.go:49: missing-cases: missing cases in switch of type eco.Ratio: eco.Half, eco.Whole",
