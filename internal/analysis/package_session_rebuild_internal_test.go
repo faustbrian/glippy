@@ -76,7 +76,9 @@ func assertDependencyEditRebuild(t *testing.T, recompiled bool) {
 		t.Fatal(err)
 	}
 	// A session whose roots' test recompiles a local package loads in full
-	// today; either way the facts must match a cold load's.
+	// today, so the recompiled case only guards a future incremental path
+	// (freshLayersMatchColdLoad); either way the facts must match a cold
+	// load's.
 	if statistics := session.Statistics(); !recompiled && statistics.IncrementalLoads != 1 {
 		t.Fatalf("session statistics = %#v, want an incremental rebuild", statistics)
 	}
