@@ -395,3 +395,54 @@ func runMalformedDeprecationNotice(t testing.TB, path string, input string) anal
 	}
 	return result
 }
+
+func TestMalformedDeprecationNoticeReportsTabAfterMarker(t *testing.T) {
+	t.Parallel()
+
+	input := "package sample\n\n" +
+		"// Tabbed is old.\n//\n// Deprecated:\tUse New.\nfunc Tabbed() {}\n\n" +
+		"// Spaced is old.\n//\n// Deprecated:\t Use New.\nfunc Spaced() {}\n\n" +
+		"// Lower is old.\n//\n// deprecated:\tuse New.\nfunc Lower() {}\n\n" +
+		"// Joined is old.\n// Deprecated:\tUse New.\nfunc Joined() {}\n\n" +
+		"// TabbedComment is old.\n//\n//\tDeprecated is shown in a code block.\n//\n// Deprecated:\tUse New.\nfunc TabbedComment() {}\n"
+	result := runMalformedDeprecationNotice(t, "sample.go", input)
+	want := []string{
+		"Deprecated:\t",
+		"Deprecated:\t",
+		"deprecated:\t",
+		"Deprecated:\t",
+		"Deprecated:\t",
+	}
+	if got := diagnosticNames(input, result); !reflect.DeepEqual(got, want) {
+		t.Fatalf("tab malformed-deprecation-notice ranges = %#v, want %#v", got, want)
+	}
+	for _, diagnostic := range result.Diagnostics {
+		if !strings.HasSuffix(
+			diagnostic.Message,
+			`, but pkgsite, gopls and Staticcheck need a space after "Deprecated:" to recognize the notice`,
+		) {
+			t.Fatalf("tab diagnostic message = %q", diagnostic.Message)
+		}
+	}
+	if first := result.Diagnostics[0].Message;
+		first !=
+			`deprecation notice separates "Deprecated:\t" from its text with a tab, but pkgsite, gopls and Staticcheck need a space after "Deprecated:" to recognize the notice` {
+		t.Fatalf("tab diagnostic = %q", first)
+	}
+}
+
+func TestMalformedDeprecationNoticeIgnoresRecognizedTabForms(t *testing.T) {
+	t.Parallel()
+
+	// doc.Text keeps a tab after the colon, so "Deprecated: \tUse" still
+	// starts with "Deprecated: " and tools recognize it.
+	input := "package sample\n\n" +
+		"// Spaced is old.\n//\n// Deprecated: Use New.\nfunc Spaced() {}\n\n" +
+		"// SpaceTab is old.\n//\n// Deprecated: \tUse New.\nfunc SpaceTab() {}\n\n" +
+		"// Code shows an example:\n//\n//\tDeprecated:\tUse New.\nfunc Code() {}\n\n" +
+		"// Bare is old.\n//\n// Deprecated:\t\nfunc Bare() {}\n"
+	result := runMalformedDeprecationNotice(t, "sample.go", input)
+	if len(result.Diagnostics) != 0 {
+		t.Fatalf("recognized tab forms diagnostics = %#v", result.Diagnostics)
+	}
+}

@@ -18191,10 +18191,11 @@ recognize Deprecated: paragraphs.
 
 Go recognizes a deprecation only in a doc comment paragraph that begins with Deprecated: and a
 space. pkgsite then marks the identifier deprecated, and Staticcheck SA1019 and gopls warn at every
-use. A notice spelled deprecated: or DEPRECATED:, written Deprecated, with a comma, misspelled as
-Depreacted:, placed inside another paragraph, or written as prose such as This function is
-deprecated or Deprecated! Use X tells a reader but no tool, so callers are never warned. The rule
-reports the first such line of a doc comment, as gocritic's deprecatedComment check does.
+use. A notice spelled deprecated: or DEPRECATED:, written Deprecated, with a comma, separated from
+its text by a tab, misspelled as Depreacted:, placed inside another paragraph, or written as prose
+such as This function is deprecated or Deprecated! Use X tells a reader but no tool, so callers are
+never warned. The rule reports the first such line of a doc comment, as gocritic's deprecatedComment
+check does.
 
 - Default severity: `warn`
 - Presets: `suspicious`
@@ -18221,11 +18222,13 @@ None.
 - Only doc comments of the package clause, package-level declarations, type and value
   specifications, and struct fields and interface methods are inspected; local declarations inside
   function bodies are not.
-- A line is checked only at its start, including a wrapped line of a sentence, for gocritic's
-  prefixes: a case or comma variant of Deprecated:, one of its thirteen misspellings, such as
-  Depreacted: or Deprcated:, and the prose openings this type is deprecated, this function is
-  deprecated, [[deprecated]], note: deprecated, deprecated in, and deprecated use with an optional
-  period or exclamation mark. Prose elsewhere in a line is not reported.
+- A line is checked only at its start, including a wrapped line of a sentence, for Deprecated:
+  followed by a tab in any case, and for gocritic's prefixes: a case or comma variant of
+  Deprecated:, one of its thirteen misspellings, such as Depreacted: or Deprcated:, and the prose
+  openings this type is deprecated, this function is deprecated, [[deprecated]], note: deprecated,
+  deprecated in, and deprecated use with an optional period or exclamation mark. Prose elsewhere in
+  a line is not reported, and neither is Deprecated: followed by a space and then a tab, which tools
+  recognize.
 - Unlike gocritic, lines in code blocks and the wrapped lines of a recognized notice are skipped, a
   dropped directive line neither starts nor ends a paragraph, so a notice right after a blank line
   and a directive still starts one, block comments and the doc comments of the package clause and of
