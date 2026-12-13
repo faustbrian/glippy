@@ -1,6 +1,9 @@
 package nilability
 
-import "testing"
+import (
+	"go/types"
+	"testing"
+)
 
 // TestPassthroughKeepsCalleeResults covers returning a callee's results
 // directly: a result the callee may return nil beside a passing guard stays
@@ -1086,5 +1089,140 @@ func reportedInvertedAcrossCall() {
 		if sinks := Analyze(pkg.Func(name), solved).Sinks(); len(sinks) != 1 {
 			t.Errorf("%s: %v, want one finding", name, sinkLabels(sinks))
 		}
+	}
+}
+
+// TestPassthroughKeepsInvertedGuardInRecursion covers a refined
+// passthrough inside a recursive component: a check of v for nil before
+// the return keeps the callee's inverted guard there too (DEVELOP-7446).
+func TestPassthroughKeepsInvertedGuardInRecursion(t *testing.T) {
+	solved, pkg := solveTest(
+		t,
+		`
+var dummy bool
+func refinedA(n int) (*int, bool) {
+	if n == 0 {
+		return nil, true
+	}
+	if dummy {
+		return new(int), false
+	}
+	v, ok := refinedB(n - 1)
+	if v == nil {
+		return v, ok
+	}
+	return v, ok
+}
+func refinedB(n int) (*int, bool) { return refinedA(n) }
+func reportedRefinedChecked() int {
+	if v, ok := refinedA(1); ok {
+		return *v
+	}
+	return 0
+}
+func silentRefinedChecked() int {
+	if v, ok := refinedA(1); !ok {
+		return *v
+	}
+	return 0
+}
+func spinA() (*int, bool) {
+	v, ok := spinB()
+	if v == nil {
+		return v, ok
+	}
+	return v, ok
+}
+func spinB() (*int, bool) { return spinA() }
+`,
+		Config{},
+	)
+	for _, name := range []string{"refinedA", "refinedB"} {
+		result := summaryOf(t, solved, pkg, name).Results[0]
+		if result.State != ResultNilWithError ||
+			result.Guards != 1 << 1 ||
+			result.Inverted != 1 << 1 {
+			t.Errorf(
+				"%s result 0 = %+v, want nil-with-error on g2 inverted",
+				name,
+				result,
+			)
+		}
+	}
+	// A cycle that never returns normally stays at Bottom while it solves
+	// and settles as never returning.
+	for _, name := range []string{"spinA", "spinB"} {
+		if state := summaryOf(t, solved, pkg, name).Results[0].State;
+			state != ResultNonNil {
+			t.Errorf("%s result 0 = %v, want non-nil", name, state)
+		}
+	}
+	if sinks := Analyze(pkg.Func("reportedRefinedChecked"), solved).Sinks(); len(sinks) != 1 {
+		t.Errorf("reportedRefinedChecked: %v, want one finding", sinkLabels(sinks))
+	}
+	if sinks := Analyze(pkg.Func("silentRefinedChecked"), solved).Sinks(); len(sinks) != 0 {
+		t.Errorf("silentRefinedChecked: %v, want none", sinkLabels(sinks))
+	}
+}
+
+// TestNeverReturningFieldEffectExports covers a field written from a
+// cycle that never returns: its effect settles as never returning, as its
+// results do, so the package's facts still export (DEVELOP-7446).
+func TestNeverReturningFieldEffectExports(t *testing.T) {
+	solved, _ := solveTest(
+		t,
+		`
+type U struct{ f *int }
+func Store(p *U) *int { p.f = loop(p); return nil }
+func loop(p *U) *int { Store(p); return loop(p) }
+`,
+		Config{},
+	)
+	if _, err := solved.Export(); err != nil {
+		t.Errorf("Export: %v", err)
+	}
+	checkFixedPoint(t, 0, solved)
+}
+
+// TestDeclaredNeverReturningKeepsFixedPoint covers a declared function in
+// a cycle that never returns: the declaration keeps the results it does
+// not name unreached, so the cycle stays a fixed point, and a result it
+// names is the declaration's (DEVELOP-7446).
+func TestDeclaredNeverReturningKeepsFixedPoint(t *testing.T) {
+	declare := func(results map[int]Result) Config {
+		return Config{
+			Declared: func(function *types.Func) (Declared, bool) {
+				if function.Name() != "spinD" {
+					return Declared{}, false
+				}
+				return Declared{Results: results, WritesNothing: true}, true
+			},
+		}
+	}
+	body := `
+func spinA() (*int, bool) {
+	v, ok := spinD()
+	if v == nil {
+		return v, ok
+	}
+	return v, ok
+}
+func spinD() (*int, bool) { return spinA() }
+`
+	solved, pkg := solveTest(t, body, declare(nil))
+	checkFixedPoint(t, 0, solved)
+	summary, _ := solved.Summary(pkg.Func("spinD").Object().(*types.Func))
+	// The bool result is never Bottom, so only v is unreached.
+	if summary.unreached != 1 {
+		t.Errorf("spinD unreached = %b, want 1", summary.unreached)
+	}
+	solved, pkg = solveTest(t, body, declare(map[int]Result{0: {State: ResultMayNil}}))
+	checkFixedPoint(t, 1, solved)
+	summary, _ = solved.Summary(pkg.Func("spinD").Object().(*types.Func))
+	if summary.unreached != 0 {
+		t.Errorf("spinD unreached = %b, want 0", summary.unreached)
+	}
+	if state := summaryOf(t, solved, pkg, "spinA").Results[0].State; state != ResultMayNil {
+		t.Errorf("spinA result 0 = %v, want may-nil through the declared result", state)
 	}
 }

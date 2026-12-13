@@ -501,6 +501,11 @@ type Summary struct {
 	// that are an argument or one of its field chains at every normal
 	// return. It is inferred and holds only where every analysis agrees.
 	ResultAliases []ResultAlias
+	// unreached holds a bit per result index that no normal return
+	// reached by the time the function's component settled, now NonNil:
+	// a value this package's functions read from it never arrives
+	// (DEVELOP-7446). Facts leave it out, so other packages read NonNil.
+	unreached uint64
 }
 
 // Param returns the summary of parameter index, or of the receiver for -1.

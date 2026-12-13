@@ -46,6 +46,9 @@ func newHTTPBodyAnalysis(
 			continue
 		}
 		for _, file := range pkg.Syntax {
+			if !sourceIsBuildInvariant(pkg, file) {
+				continue
+			}
 			for _, declaration := range file.Decls {
 				function, ok := declaration.(*ast.FuncDecl)
 				if !ok || function.Body == nil {

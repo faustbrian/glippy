@@ -99,12 +99,6 @@ func summarize(result *analyzed) Summary {
 		summary.NilErrorOnlyIf = result.flow.nilErrorConditions()
 	}
 	summary.analyzed = true
-	for index, value := range summary.Results {
-		if value.State == ResultBottom {
-			// A function that never returns normally.
-			summary.Results[index] = Result{State: ResultNonNil}
-		}
-	}
 	summary.FieldDemands = fieldDemandsOf(result.fieldDemands)
 	summary.Besides = besides.besides()
 	summary.ResultAliases = summarizeAliases(aliases, returns)
@@ -196,6 +190,16 @@ func (f *flow) stateContribution(
 	state Value,
 	current *facts,
 ) Result {
+	// A callee's result returned directly, as the callee has not
+	// returned it yet, gives nothing yet: a member of this function's
+	// recursive component in an early round has not. A check before the
+	// return would otherwise refine it to nil or non-nil whatever the
+	// callee returns, and the summary join would keep that once the
+	// callee's own guard arrives (DEVELOP-7446). Where the callee never
+	// returns, neither does this return.
+	if f.calleeNotReturned(ret.Results[index]) {
+		return Result{}
+	}
 	switch state.State {
 	case Bottom:
 		return Result{}
@@ -574,6 +578,23 @@ func (f *flow) passthroughDefinition(
 		entry.Params &^= bit
 	}
 	return f.instantiate(call, entry, Origin{Kind: CalleeResult}, atCall), elementsWritten, true
+}
+
+// calleeNotReturned reports whether value is a callee's result, through
+// conversions, that no normal return of the callee has reached: still
+// Bottom while its component solves, or marked unreached once it settled.
+func (f *flow) calleeNotReturned(value ssa.Value) bool {
+	call, result, isCall := callRoot(stripConversions(value))
+	if !isCall {
+		return false
+	}
+	callee, known := f.resolver.Resolve(&call.Call)
+	if !known || result >= len(callee.Summary.Results) {
+		return false
+	}
+	bit, fits := guardBit(result)
+	return callee.Summary.Results[result].State == ResultBottom ||
+		fits && callee.Summary.unreached & bit != 0
 }
 
 // resultElementsWritten reports whether something between a call and at

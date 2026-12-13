@@ -20,7 +20,7 @@ import (
 	"golang.org/x/tools/go/packages"
 )
 
-const nativeEffectFactSchemaVersion = 35
+const nativeEffectFactSchemaVersion = 36
 
 type returnStateKey struct {
 	value int
@@ -619,10 +619,10 @@ func (f *nativeEffectFacts) addNoReturns(analysis *noReturnAnalysis) {
 	testingFailures := make(map[string]bool)
 	for function, definition := range analysis.definitions {
 		identity := stableFunctionIdentity(function)
-		if identity == "" {
+		if identity == "" || definition == nil || definition.variant {
 			continue
 		}
-		if definition != nil && definition.noReturn {
+		if definition.noReturn {
 			f.noReturns[identity] = struct{}{}
 		}
 		candidate := definition != nil && definition.noReturn && definition.testingSkip
@@ -662,7 +662,7 @@ func (f *nativeEffectFacts) addParameterEffects(analysis *parameterEffectAnalysi
 	}
 	for function, definition := range analysis.definitions {
 		identity := stableFunctionIdentity(function)
-		if identity == "" || definition == nil {
+		if identity == "" || definition == nil || definition.variant {
 			continue
 		}
 		parameters := make(map[int]rules.ParameterEffectSummary)
@@ -691,6 +691,7 @@ func (f *nativeEffectFacts) addParameterEffects(analysis *parameterEffectAnalysi
 	receivers := make(map[string]receiverAggregate)
 	for function, definition := range analysis.definitions {
 		if definition == nil ||
+			definition.variant ||
 			definition.signature == nil ||
 			definition.signature.Recv() == nil {
 			continue

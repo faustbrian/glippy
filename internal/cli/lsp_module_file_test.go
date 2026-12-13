@@ -1,6 +1,7 @@
 package cli
 
 import (
+	"bufio"
 	"slices"
 	"time"
 	"sync"
@@ -938,10 +939,11 @@ func TestLSPGoModListingCacheFollowsTheTree(t *testing.T) {
 	list(8, false)
 }
 
-// TestLSPGoModFixtureUsesTheNearestProjectRoot opens a go.mod in a fixture
-// below a folder whose check fails; it is checked from the nearest project
-// root above the fixture before its own directory.
-func TestLSPGoModFixtureUsesTheNearestProjectRoot(t *testing.T) {
+// TestLSPGoModFixtureIsCheckedFromItsOwnDirectory opens a go.mod in a
+// fixture below a folder whose check fails. go list ./... from a directory
+// above never reaches a nested go.mod, so only the fixture's own directory
+// is listed.
+func TestLSPGoModFixtureIsCheckedFromItsOwnDirectory(t *testing.T) {
 	t.Parallel()
 
 	root := t.TempDir()
@@ -972,7 +974,7 @@ func TestLSPGoModFixtureUsesTheNearestProjectRoot(t *testing.T) {
 			options analysis.PackageLoadOptions,
 		) ([]string, error) {
 			asked = append(asked, options.Dir)
-			if options.Dir == project {
+			if options.Dir == fixture {
 				return []string{goModPath}, nil
 			}
 			return nil, errors.New("listing failed")
@@ -983,8 +985,13 @@ func TestLSPGoModFixtureUsesTheNearestProjectRoot(t *testing.T) {
 	if err != nil || !checked {
 		t.Fatalf("checkedModuleFile() = %v, %v after listing %q", checked, err, asked)
 	}
-	if !slices.Contains(asked, project) || slices.Contains(asked, fixture) {
-		t.Fatalf("listed %q, want the project root %q before the fixture", asked, project)
+	if slices.Contains(asked, project) || !slices.Contains(asked, fixture) {
+		t.Fatalf(
+			"listed %q, want the fixture %q and not the project root %q",
+			asked,
+			fixture,
+			project,
+		)
 	}
 }
 
@@ -1090,15 +1097,31 @@ func TestLSPPackageGroupKeyFollowsTheBaselineRoot(t *testing.T) {
 	}
 }
 
-// TestLSPGoModListingCacheFollowsWorkspaceMembers adds a Go file inside a
-// go.work member; the kept listing of the workspace lists again.
-func TestLSPGoModListingCacheFollowsWorkspaceMembers(t *testing.T) {
+// TestLSPGoModListingOfAWorkspaceSkipsMembers pins what go list ./...
+// lists from a go.work's root: only the root module, not a member, whether
+// it sits in testdata, a "_" or "." directory or an ordinary one. The kept
+// listing therefore does not follow files inside members.
+func TestLSPGoModListingOfAWorkspaceSkipsMembers(t *testing.T) {
 	t.Parallel()
 
 	root := t.TempDir()
-	tools := filepath.Join(root, "tools")
-	if err := os.MkdirAll(filepath.Join(tools, "cmd", "x"), 0o755); err != nil {
-		t.Fatal(err)
+	members := []string{"testdata/a", "_b", ".c", "d"}
+	for _, member := range members {
+		directory := filepath.Join(root, filepath.FromSlash(member))
+		if err := os.MkdirAll(directory, 0o755); err != nil {
+			t.Fatal(err)
+		}
+		name := strings.NewReplacer("/", "", "_", "", ".", "").Replace(member)
+		writeChangedCLIFile(
+			t,
+			filepath.Join(directory, "go.mod"),
+			"module example.com/" + name + "\n\ngo 1.26.0\n",
+		)
+		writeChangedCLIFile(
+			t,
+			filepath.Join(directory, name + ".go"),
+			"package " + name + "\n",
+		)
 	}
 	writeChangedCLIFile(
 		t,
@@ -1108,14 +1131,9 @@ func TestLSPGoModListingCacheFollowsWorkspaceMembers(t *testing.T) {
 	writeChangedCLIFile(
 		t,
 		filepath.Join(root, "go.work"),
-		"go 1.26.0\n\nuse (\n\t.\n\t./tools\n)\n",
+		"go 1.26.0\n\nuse (\n\t.\n\t./testdata/a\n\t./_b\n\t./.c\n\t./d\n)\n",
 	)
 	writeChangedCLIFile(t, filepath.Join(root, "work.go"), "package work\n")
-	writeChangedCLIFile(
-		t,
-		filepath.Join(tools, "go.mod"),
-		"module example.com/tools\n\ngo 1.26.0\n",
-	)
 	writeChangedCLIFile(
 		t,
 		filepath.Join(root, ".glippy.toml"),
@@ -1136,24 +1154,109 @@ func TestLSPGoModListingCacheFollowsWorkspaceMembers(t *testing.T) {
 			return analysis.DiscoverMainModuleFiles(ctx, options)
 		},
 	}
-	list := func(want int) {
+	moduleFiles, _, err := backend.checkedModuleFiles(context.Background(), root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if want := []string{filepath.Join(root, "go.mod")}; !slices.Equal(moduleFiles, want) {
+		t.Fatalf("listed %q, want only the root module %q", moduleFiles, want)
+	}
+	writeChangedCLIFile(t, filepath.Join(root, "d", "more.go"), "package d\n")
+	if _, _, err := backend.checkedModuleFiles(context.Background(), root);
+		err != nil || listings != 1 {
+		t.Fatalf("a member's new file relisted: error %v after %d listings", err, listings)
+	}
+}
+
+// TestLSPGoModListingCacheFollowsBuildConstraints flips the only Go file of
+// a package out of the build: the kept listing lists again, while an edit
+// that keeps the constraint does not.
+func TestLSPGoModListingCacheFollowsBuildConstraints(t *testing.T) {
+	t.Parallel()
+
+	root := t.TempDir()
+	writeChangedCLIFile(
+		t,
+		filepath.Join(root, "go.mod"),
+		"module example.com/flip\n\ngo 1.26.0\n",
+	)
+	path := filepath.Join(root, "flip.go")
+	writeChangedCLIFile(t, path, "package flip\n")
+	writeChangedCLIFile(
+		t,
+		filepath.Join(root, ".glippy.toml"),
+		lspModuleFileSelectionConfiguration,
+	)
+	registry, err := rulecatalog.NewRegistry()
+	if err != nil {
+		t.Fatal(err)
+	}
+	listings := 0
+	backend := &lspBackend{
+		registry: registry,
+		runMainModuleDiscovery: func(
+			ctx context.Context,
+			options analysis.PackageLoadOptions,
+		) ([]string, error) {
+			listings++
+			return analysis.DiscoverMainModuleFiles(ctx, options)
+		},
+	}
+	goMod := filepath.Join(root, "go.mod")
+	list := func(want int, listed bool) {
 		t.Helper()
-		if _, _, err := backend.checkedModuleFiles(context.Background(), root);
-			err != nil || listings != want {
+		moduleFiles, _, err := backend.checkedModuleFiles(context.Background(), root)
+		if err != nil || listings != want || slices.Contains(moduleFiles, goMod) != listed {
 			t.Fatalf(
-				"checkedModuleFiles() error %v after %d listings, want %d",
+				"checkedModuleFiles() = %q, %v after %d listings, want %d listings and go.mod listed %t",
+				moduleFiles,
 				err,
 				listings,
 				want,
+				listed,
 			)
 		}
 	}
-	list(1)
-	list(1)
-	writeChangedCLIFile(
-		t,
-		filepath.Join(tools, "cmd", "x", "main.go"),
-		"package main\n\nfunc main() {}\n",
-	)
-	list(2)
+	list(1, true)
+	writeChangedCLIFile(t, path, "package flip\n\nfunc F() {}\n")
+	list(1, true)
+	writeChangedCLIFile(t, path, "//go:build ignore\n\npackage flip\n\nfunc F() {}\n")
+	list(2, false)
+	writeChangedCLIFile(t, path, "package flip\n\nfunc F() {}\n")
+	list(3, true)
+}
+
+// TestLSPGoHeaderSelection covers what the kept listing reads of a Go
+// file: its constraint lines before the package clause, after a byte order
+// mark too, and whether it imports "C"; nothing after the first
+// declaration.
+func TestLSPGoHeaderSelection(t *testing.T) {
+	t.Parallel()
+
+	for _, test := range
+		[]struct {
+			source string
+			want string
+		}{
+			{"package p\n", ""},
+			{"//go:build linux\n\npackage p\n", "//go:build linux"},
+			{"\uFEFF//go:build ignore\npackage p\n", "//go:build ignore"},
+			{"// +build tools\r\n\r\npackage p\r\n", "// +build tools"},
+			{"/* doc */\n//go:build a\npackage p\n", "//go:build a"},
+			{"package p\n\nimport \"C\"\n", "|cgo"},
+			{"package p\n\nimport (\n\t\"C\"\n\t\"os\"\n)\n", "|cgo"},
+			{"package p\n\nfunc f() {}\n\n// import \"C\"\nimport \"C\"\n", ""},
+			{"package p\n\n/*\nconst int x = 1;\n*/\nimport \"C\"\n", "|cgo"},
+			{"package p\n\n// const in a comment\nimport \"C\"\n", "|cgo"},
+		} {
+		got, err := lspGoHeaderSelection(bufio.NewScanner(strings.NewReader(test.source)))
+		if err != nil || got != test.want {
+			t.Errorf(
+				"lspGoHeaderSelection(%q) = %q, want %q",
+				test.source,
+				got,
+				test.want,
+			)
+		}
+	}
 }
