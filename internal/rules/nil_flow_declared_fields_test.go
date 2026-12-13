@@ -181,3 +181,108 @@ func TestNilFlowDeclaredFields(t *testing.T) {
 		t.Fatalf("diagnostics on %q, want %q", reported, want)
 	}
 }
+
+// TestNilFlowLayerFieldDeclarations checks that a field declaration for a
+// package only an effect layer's own source imports applies whether that
+// layer is a root or not (DEVELOP-7093, DEVELOP-7388): wrap reads a
+// declared nilable field of inner, which leaf's types do not reach, and
+// leaf's call on the result is reported both ways.
+func TestNilFlowLayerFieldDeclarations(t *testing.T) {
+	t.Parallel()
+
+	root := t.TempDir()
+	leaf := `package leaf
+
+import "example.com/m/wrap"
+
+func Use() string {
+	return wrap.Err().Error() /* declared */
+}
+`
+	files := map[string]string{
+		"go.mod": "module example.com/m\n\ngo 1.26.0\n",
+		"inner/inner.go": `package inner
+
+type T struct{ Err error }
+
+var Current *T
+
+func Set(t *T) { Current = t }
+`,
+		"wrap/wrap.go": `package wrap
+
+import "example.com/m/inner"
+
+// Err is not inlined, so its export data does not name inner.
+//
+//go:noinline
+func Err() error {
+	return inner.Current.Err
+}
+`,
+		"leaf/leaf.go": leaf,
+	}
+	for name, content := range files {
+		path := filepath.Join(root, filepath.FromSlash(name))
+		if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(path, []byte(content), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	contractSet, err := contracts.ParseFiles(
+		[]contracts.File{
+			{
+				Path: "contracts.toml",
+				Bytes: []byte(
+					"version = 1\n[[fields]]\nsymbol = \"example.com/m/inner.T.Err\"\nstate = \"nilable\"\n",
+				),
+			},
+		},
+	)
+	if err != nil {
+		t.Fatal(err)
+	}
+	registry, err := rules.NewRegistry(rules.NewNilFlowRule())
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, patterns := range [][]string{{"./..."}, {"./leaf"}} {
+		result, err := analysis.RunPackages(
+			context.Background(),
+			registry,
+			analysis.RunOptions{
+				Presets: []rules.Preset{
+					rules.PresetNursery,
+					rules.PresetSuspicious,
+				},
+			},
+			analysis.PackageLoadOptions{
+				Dir: root,
+				Patterns: patterns,
+				Contracts: contractSet,
+			},
+		)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var reported []string
+		for _, file := range result.Files {
+			if !strings.HasSuffix(filepath.ToSlash(file.Path), "leaf/leaf.go") {
+				continue
+			}
+			for _, diagnostic := range file.Diagnostics {
+				line := strings.Count(leaf[:diagnostic.Range.Start], "\n")
+				reported = append(
+					reported,
+					strings.TrimSpace(strings.Split(leaf, "\n")[line]),
+				)
+			}
+		}
+		want := []string{"return wrap.Err().Error() /* declared */"}
+		if !slices.Equal(reported, want) {
+			t.Errorf("%v: diagnostics on %q, want %q", patterns, reported, want)
+		}
+	}
+}
