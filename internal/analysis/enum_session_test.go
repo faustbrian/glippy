@@ -25,31 +25,55 @@ func TestPackageSessionReloadOrdersImportedEnumMembersAsTheCLI(t *testing.T) {
 	// reloaded file set, a short enum file's positions land in the
 	// edited file, where Blue and Green share a line, and a long one's
 	// fall past it, where every member has no line. An enum the package
-	// reaches only through another package is retained the same way.
-	cases := map[string]map[string]string{
+	// reaches only through another package is retained the same way, and
+	// an edit to the enum's package re-checks it with a file set of its
+	// own.
+	padded := "// " + strings.Repeat("padding ", 200) + "\n" + enumSessionColor
+	type sessionCase struct {
+		files map[string]string
+		// edited is the file the editor changes between the two runs;
+		// an edit to color re-checks the enum's package too.
+		edited string
+	}
+	cases := map[string]sessionCase{
 		"positions inside the reloaded file": {
-			"color/color.go": enumSessionColor,
-			"use/use.go": use,
+			files: map[string]string{
+				"color/color.go": enumSessionColor,
+				"use/use.go": use,
+			},
+			edited: "use/use.go",
 		},
 		"positions past the reloaded file": {
-			"color/color.go": "// " +
-				strings.Repeat("padding ", 200) +
-				"\n" +
-				enumSessionColor,
-			"use/use.go": use,
+			files: map[string]string{"color/color.go": padded, "use/use.go": use},
+			edited: "use/use.go",
 		},
 		"enum reached through another package": {
-			"color/color.go": enumSessionColor,
-			"mid/mid.go": "package mid\n\nimport \"example.com/enumsession/color\"\n\nconst Black = color.Black\n\nfunc Get() color.Color { return 0 }\n",
-			"use/use.go": "package use\n\nimport \"example.com/enumsession/mid\"\n\nfunc Name() string {\n\tswitch mid.Get() {\n\tcase mid.Black:\n\t\treturn \"black\"\n\t}\n\treturn \"\"\n}\n",
+			files: map[string]string{
+				"color/color.go": enumSessionColor,
+				"mid/mid.go": "package mid\n\nimport \"example.com/enumsession/color\"\n\nconst Black = color.Black\n\nfunc Get() color.Color { return 0 }\n",
+				"use/use.go": "package use\n\nimport \"example.com/enumsession/mid\"\n\nfunc Name() string {\n\tswitch mid.Get() {\n\tcase mid.Black:\n\t\treturn \"black\"\n\t}\n\treturn \"\"\n}\n",
+			},
+			edited: "use/use.go",
+		},
+		"edited enum package": {
+			files: map[string]string{"color/color.go": padded, "use/use.go": use},
+			edited: "color/color.go",
+		},
+		"edited enum package reached through another package": {
+			files: map[string]string{
+				"color/color.go": padded,
+				"mid/mid.go": "package mid\n\nimport \"example.com/enumsession/color\"\n\nconst Black = color.Black\n\nfunc Get() color.Color { return 0 }\n",
+				"use/use.go": "package use\n\nimport \"example.com/enumsession/mid\"\n\nfunc Name() string {\n\tswitch mid.Get() {\n\tcase mid.Black:\n\t\treturn \"black\"\n\t}\n\treturn \"\"\n}\n",
+			},
+			edited: "color/color.go",
 		},
 	}
-	for name, files := range cases {
+	for name, test := range cases {
 		t.Run(
 			name,
 			func(t *testing.T) {
 				t.Parallel()
-				cli, reloaded := enumSessionMessages(t, files)
+				cli, reloaded := enumSessionMessages(t, test.files, test.edited)
 				if len(cli) == 0 {
 					t.Fatal("CLI run reported no missing members")
 				}
@@ -78,10 +102,15 @@ func TestPackageSessionReloadOrdersImportedEnumMembersAsTheCLI(t *testing.T) {
 
 const enumSessionColor = "package color\n\ntype Color int\n\nconst (\n\tRed Color = 3\n\tBlue Color = 2\n\tGreen Color = 1\n\tBlack Color = 0\n)\n"
 
-// enumSessionMessages returns the diagnostics of a CLI run of the edited
-// use package of a module with the given files, and those of an editor
-// session that loaded the package before the edit and reloads it.
-func enumSessionMessages(t *testing.T, files map[string]string) ([]string, []string) {
+// enumSessionMessages returns the diagnostics of a CLI run of the use
+// package of a module with the given files after an edit to the edited
+// file, and those of an editor session that loaded the package before
+// the edit and reloads it.
+func enumSessionMessages(
+	t *testing.T,
+	files map[string]string,
+	edited string,
+) ([]string, []string) {
 	t.Helper()
 	root := t.TempDir()
 	use := filepath.Join(root, "use", "use.go")
@@ -102,6 +131,7 @@ func enumSessionMessages(t *testing.T, files map[string]string) ([]string, []str
 	if err != nil {
 		t.Fatal(err)
 	}
+	editedPath := filepath.Join(root, edited)
 	run := func(session *analysis.PackageSession, content string) []string {
 		t.Helper()
 		result, err := analysis.RunPackages(
@@ -120,7 +150,7 @@ func enumSessionMessages(t *testing.T, files map[string]string) ([]string, []str
 				Dir: root,
 				Patterns: []string{"file=" + use},
 				ModuleMode: analysis.ModuleReadonly,
-				Overlay: map[string][]byte{use: []byte(content)},
+				Overlay: map[string][]byte{editedPath: []byte(content)},
 			},
 		)
 		if err != nil {
@@ -135,12 +165,12 @@ func enumSessionMessages(t *testing.T, files map[string]string) ([]string, []str
 		slices.Sort(messages)
 		return messages
 	}
-	original := files["use/use.go"]
-	edited := strings.Replace(original, "package use\n", "package use\n\n// Edited.\n", 1)
-	cli := run(nil, edited)
+	original := files[edited]
+	// The edit adds a line before the package clause.
+	cli := run(nil, "// Edited.\n" + original)
 	session := analysis.NewPackageSession()
 	run(session, original)
-	reloaded := run(session, edited)
+	reloaded := run(session, "// Edited.\n" + original)
 	if statistics := session.Statistics(); statistics.IncrementalLoads != 1 {
 		t.Fatalf("session statistics = %#v, want one incremental reload", statistics)
 	}
