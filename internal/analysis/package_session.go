@@ -1455,7 +1455,11 @@ func (entry packageSessionEntry) reload(
 		packages_ = append(packages_, root)
 	}
 	effectFacts := cloneNativeEffectFacts(entry.effectFacts)
-	if options.LoadEffectFacts && len(changedDependencies) > 0 {
+	// A newly imported package may be named by contracts and library
+	// models that the session's facts, resolved against its first import
+	// graph, never bound, such as a model's noreturn for a logger's Fatal,
+	// so its facts are rebuilt as for a changed dependency (DEVELOP-7380).
+	if options.LoadEffectFacts && (len(changedDependencies) > 0 || len(missingSet) > 0) {
 		var effectErr error
 		if len(dependencyImports) > 0 {
 			effectFacts, effectErr = loadNativeEffectFacts(
