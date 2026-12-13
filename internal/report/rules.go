@@ -52,6 +52,9 @@ type RuleMetadata struct {
 type RuleTargetMatrix struct {
 	Merge string `json:"merge"`
 	PackageMessageKeys []string `json:"package_message_keys"`
+	// UnionMessageKeys name findings that merge by union in a rule that
+	// otherwise intersects.
+	UnionMessageKeys []string `json:"union_message_keys,omitempty"`
 }
 
 type RuleFix struct {
@@ -180,11 +183,12 @@ func mapRuleMetadata(metadata rules.Metadata) RuleMetadata {
 		RunDespiteTypeErrors: metadata.RunDespiteTypeErrors,
 		Categories: make([]string, len(metadata.Categories)),
 		TargetMatrix: RuleTargetMatrix{
-			Merge: TargetMatrixMergeName(metadata.TargetMatrix),
+			Merge: TargetMatrixMergeName(metadata.EffectiveTargetMatrix()),
 			PackageMessageKeys: append(
 				[]string{},
 				metadata.TargetMatrix.PackageMessageKeys...,
 			),
+			UnionMessageKeys: metadata.TargetMatrix.UnionMessageKeys,
 		},
 		Fixes: make([]RuleFix, len(metadata.Fixes)),
 		Options: make([]RuleOption, len(metadata.Options)),

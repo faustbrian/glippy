@@ -65,6 +65,9 @@ func (execCmdReusedRule) Metadata() Metadata {
 		MinimumGoVersion: "1.26",
 		Requirement: RequireControlFlow,
 		Categories: []Category{CategoryCorrectness},
+		TargetMatrix: TargetMatrixMerge{
+			UnionSafe: "a reused Cmd fails on each target that reports it, and a fresh Cmd is correct on every target",
+		},
 		KnownLimitations: []string{
 			"Only local variables and parameters are followed; a Cmd in a field, a container or a package variable is not.",
 			"A variable whose address is taken or that a function literal assigns is skipped, because it may be replaced where the path does not show it.",

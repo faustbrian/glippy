@@ -58,7 +58,7 @@ func newParameterEffectAnalysis(
 		noReturns: noReturns,
 		rebound: make(map[types.Object]bool),
 	}
-	variants := buildVariantUses(packages_)
+	variants := effects.variantUses(packages_)
 	for _, pkg := range packages_ {
 		if ctx.Err() != nil {
 			break
