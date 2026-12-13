@@ -386,3 +386,32 @@ func TestImportedEnumMembersFailWhenAPartialScopeSourceCannotBeRead(t *testing.T
 		}
 	}
 }
+
+// TestDeclaredAtClampsLinesAsExportData gives a line past the 65,536
+// that export data records as line 1, as the export-data importer does,
+// and keeps the last recorded line (DEVELOP-7418).
+func TestDeclaredAtClampsLinesAsExportData(t *testing.T) {
+	t.Parallel()
+
+	const lines = exportDataMaxLines + 2
+	fileSet := token.NewFileSet()
+	file := fileSet.AddFile("long.go", -1, lines)
+	offsets := make([]int, lines)
+	for index := range offsets {
+		offsets[index] = index
+	}
+	if !file.SetLines(offsets) {
+		t.Fatal("SetLines failed")
+	}
+	for line, want := range
+		map[int]int{
+			1: 1,
+			exportDataMaxLines: exportDataMaxLines,
+			exportDataMaxLines + 1: 1,
+		} {
+		position := declaredAt(fileSet, file.LineStart(line))
+		if position.Filename != "long.go" || position.Line != want || position.Column != 0 {
+			t.Errorf("line %d declared at %v, want long.go:%d", line, position, want)
+		}
+	}
+}

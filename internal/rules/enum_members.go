@@ -221,11 +221,20 @@ func enumMemberOf(fileSet *token.FileSet, member *types.Const) (*types.TypeName,
 	}, true
 }
 
+// exportDataMaxLines is the most lines of a file that export data records:
+// the importer gives a later line as line 1.
+const exportDataMaxLines = 64 * 1024
+
 // declaredAt returns a member's file and line as export data records
-// them: the file a //line directive names, but the physical line.
+// them: the file a //line directive names, but the physical line, and
+// line 1 past exportDataMaxLines, so a member checked from source orders
+// as it does when read from export data.
 func declaredAt(fileSet *token.FileSet, pos token.Pos) token.Position {
 	position := fileSet.Position(pos)
 	position.Line = fileSet.PositionFor(pos, false).Line
+	if position.Line > exportDataMaxLines {
+		position.Line = 1
+	}
 	position.Column = 0
 	return position
 }
@@ -282,7 +291,7 @@ func importedEnumMembers(ctx *TypesContext, typeName *types.TypeName) ([]enumMem
 		constants = make(map[*types.TypeName][]enumCandidate)
 		if imported.Complete() {
 			scopeEnumConstants(
-				ctx.fileSet,
+				ctx.DeclarationFileSet(imported),
 				imported,
 				func(
 					owner *types.TypeName,

@@ -1,6 +1,8 @@
 package analysis
 
 import (
+	"go/token"
+	"go/types"
 	"os"
 	"path/filepath"
 	"slices"
@@ -159,6 +161,61 @@ func TestPackageImportResolverBindsSourcePathsAsTheLoadDoes(t *testing.T) {
 		} {
 		if imported, bound := resolve(pair[0], pair[1]); bound {
 			t.Fatalf("%s imports %s as %v", pair[0], pair[1], imported)
+		}
+	}
+}
+
+// TestPackageDeclarationFileSetsFindsEachPackagesOwnFileSet covers the
+// lookup the enum rules resolve declaration lines with: a package of the
+// closure answers with its own file set, found by its type-checked
+// package, and a package without a file set, or outside the closure, is
+// not listed (DEVELOP-7418).
+func TestPackageDeclarationFileSetsFindsEachPackagesOwnFileSet(t *testing.T) {
+	t.Parallel()
+
+	retained, reloaded := token.NewFileSet(), token.NewFileSet()
+	leafTypes := types.NewPackage("example.com/leaf", "leaf")
+	untypedTypes := types.NewPackage("example.com/untyped", "untyped")
+	rootTypes := types.NewPackage("example.com/root", "root")
+	root := &packages.Package{
+		ID: "example.com/root",
+		PkgPath: "example.com/root",
+		Types: rootTypes,
+		Fset: reloaded,
+		Imports: map[string]*packages.Package{
+			"example.com/leaf": {
+				ID: "example.com/leaf",
+				PkgPath: "example.com/leaf",
+				Types: leafTypes,
+				Fset: retained,
+			},
+			"example.com/untyped": {
+				ID: "example.com/untyped",
+				PkgPath: "example.com/untyped",
+				Types: untypedTypes,
+			},
+		},
+	}
+	lookup := packageDeclarationFileSets(root)
+	for _, test := range
+		[]struct {
+			declared *types.Package
+			want *token.FileSet
+		}{
+			{declared: rootTypes, want: reloaded},
+			{declared: leafTypes, want: retained},
+			{declared: untypedTypes},
+			{declared: types.NewPackage("example.com/other", "other")},
+		} {
+		if fileSet, listed := lookup(test.declared);
+			fileSet != test.want || listed != (test.want != nil) {
+			t.Errorf(
+				"%s: file set = %p, %t, want %p",
+				test.declared.Path(),
+				fileSet,
+				listed,
+				test.want,
+			)
 		}
 	}
 }
