@@ -326,11 +326,16 @@ func TestMissingEnumSwitchCaseReadsTestVariantDirectives(t *testing.T) {
 func TestMissingEnumSwitchCaseReadsDirectivesInACgoFile(t *testing.T) {
 	t.Parallel()
 
-	compiler, err := exec.Command("go", "env", "CC").Output()
+	environment, err := exec.Command("go", "env", "CGO_ENABLED", "CC").Output()
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := exec.LookPath(strings.TrimSpace(string(compiler))); err != nil {
+	lines := strings.Split(strings.TrimSpace(string(environment)), "\n")
+	compiler := strings.Fields(lines[len(lines) - 1])
+	if len(lines) != 2 || strings.TrimSpace(lines[0]) != "1" || len(compiler) == 0 {
+		t.Skip("cgo is disabled or has no C compiler")
+	}
+	if _, err := exec.LookPath(compiler[0]); err != nil {
 		t.Skip("cgo needs the go command's C compiler")
 	}
 	root := writeEnumModule(
