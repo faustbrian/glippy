@@ -18993,11 +18993,18 @@ None.
   expression that mentions it to a Sum function of crypto/md5, crypto/sha1, crypto/sha256,
   crypto/sha512 or crypto/sha3, to Write on a hash, or to ed25519.Sign, rsa.SignPKCS1v15,
   rsa.SignPSS, ecdsa.Sign or ecdsa.SignASN1. Such a call is one in a statement that follows the
-  loop, or a statement that encloses it, in its block or clause, up to the first return or branch
-  statement. Calls in a defer or go statement, in the else branch of an if whose then branch holds
-  the loop, in another clause of the switch or select that holds it, and in earlier statements of an
-  enclosing loop that run again on its next iteration are not followed. Flows through other
-  functions, fields, channels or later copies are not followed.
+  loop, or a statement that encloses it, in its block or clause; a break or continue resumes after
+  the statement it leaves, and a return, goto or fallthrough ends the search. The call and arguments
+  of a defer or go statement count, but the function literals in it are not searched for digests,
+  and neither are the else branch of an if whose then branch holds the loop, another clause of the
+  switch or select that holds it, or earlier statements of an enclosing loop that run again on its
+  next iteration. Resets are searched more widely than digests: in the function literals of defer
+  and go statements, and anywhere in an enclosing loop that the search leaves, other than the map
+  range itself, because that loop may run its body again before the digest. An assignment of
+  append(y[:0], ...) counts as a reset of the []byte it assigns and as a write to it for any y, not
+  only for that []byte itself. A write that copies another sink the loop writes without a reset for
+  each entry, as in x = append(x[:0], acc...) after acc = append(acc, k...), counts as building x in
+  iteration order. Flows through other functions, fields, channels or later copies are not followed.
 - A map range is a range over a value whose type is a map, or over maps.All, maps.Keys or
   maps.Values of one. A range over a type parameter whose type set holds only maps is not
   recognized.

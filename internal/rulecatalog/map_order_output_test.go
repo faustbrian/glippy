@@ -669,6 +669,148 @@ func reached(m map[string]string, values []string, done chan struct{}, key ed255
 	}
 	return ed25519.Sign(key, escaped.Bytes())
 }
+
+func revisited(m map[string]string, values []string, key ed25519.PrivateKey) []byte {
+	var cycled bytes.Buffer
+	for _, v := range values {
+		if v == "" {
+			for k := range m {
+				cycled.WriteString(k)
+			}
+		} else {
+			cycled.Reset()
+		}
+	}
+	_ = sha256.Sum256(cycled.Bytes())
+	var waited bytes.Buffer
+	for k := range m {
+		waited.WriteString(k)
+	}
+	finished := make(chan struct{})
+	go func() {
+		waited.Reset()
+		close(finished)
+	}()
+	<-finished
+	_ = sha256.Sum256(waited.Bytes())
+	var fell bytes.Buffer
+	switch len(values) {
+	case 3:
+		for k := range m {
+			fell.WriteString(k)
+		}
+		fallthrough
+	case 4:
+		_ = sha256.Sum256(fell.Bytes())
+	}
+	var broken bytes.Buffer
+	for {
+		for k := range m {
+			broken.WriteString(k)
+		}
+		break
+	}
+	_ = sha256.Sum256(broken.Bytes())
+	var left bytes.Buffer
+rounds:
+	for range values {
+		switch len(values) {
+		case 0:
+			for k := range m {
+				left.WriteString(k)
+			}
+			break rounds
+		}
+	}
+	_ = sha256.Sum256(left.Bytes())
+	var ended bytes.Buffer
+	switch len(values) {
+	case 5:
+		for k := range m {
+			ended.WriteString(k)
+		}
+		break
+	}
+	_ = sha256.Sum256(ended.Bytes())
+	var again bytes.Buffer
+	for range values {
+		for k := range m {
+			again.WriteString(k)
+		}
+		continue
+	}
+	_ = sha256.Sum256(again.Bytes())
+	var resumed bytes.Buffer
+passes:
+	for range values {
+		for range values {
+			for k := range m {
+				resumed.WriteString(k)
+			}
+			continue passes
+		}
+	}
+	_ = sha256.Sum256(resumed.Bytes())
+	var logged bytes.Buffer
+	for k := range m {
+		logged.WriteString(k)
+	}
+	defer io.WriteString(os.Stdout, string(ed25519.Sign(key, logged.Bytes())))
+	var each bytes.Buffer
+	for range values {
+		for k := range m {
+			each.Reset()
+			each.WriteString(k)
+		}
+	}
+	_ = sha256.Sum256(each.Bytes())
+	var skipped bytes.Buffer
+	for _, v := range values {
+		if v == "" {
+			for k := range m {
+				skipped.WriteString(k)
+			}
+			continue
+		}
+		skipped.Reset()
+	}
+	_ = sha256.Sum256(skipped.Bytes())
+	var relabeled bytes.Buffer
+outer:
+	for range values {
+		for range values {
+			for k := range m {
+				relabeled.WriteString(k)
+			}
+			continue outer
+		}
+		relabeled.Reset()
+	}
+	_ = sha256.Sum256(relabeled.Bytes())
+	var current, best []byte
+	top := ""
+	for k := range m {
+		current = append(current[:0], k...)
+		if k > top {
+			top = k
+			best = append(best[:0], current...)
+		}
+	}
+	_ = sha256.Sum256(best)
+	var gone bytes.Buffer
+	for k := range m {
+		gone.WriteString(k)
+	}
+	goto finish
+	_ = sha256.Sum256(gone.Bytes())
+finish:
+	var acc, copied []byte
+	for k := range m {
+		acc = append(acc, k...)
+		copied = append(copied[:0], acc...)
+	}
+	return ed25519.Sign(key, copied)
+}
 `
 
 func TestMapOrderHashReportsEntriesThatReachDigestsInMapOrder(t *testing.T) {
@@ -720,6 +862,14 @@ func TestMapOrderHashReportsEntriesThatReachDigestsInMapOrder(t *testing.T) {
 		{"m", last("reused", "sha256.Sum256")},
 		{"m", built("shifted", "sha256.Sum256")},
 		{"m", built("escaped", "ed25519.Sign")},
+		{"m", built("broken", "sha256.Sum256")},
+		{"m", built("left", "sha256.Sum256")},
+		{"m", built("ended", "sha256.Sum256")},
+		{"m", built("again", "sha256.Sum256")},
+		{"m", built("resumed", "sha256.Sum256")},
+		{"m", built("logged", "ed25519.Sign")},
+		{"m", last("each", "sha256.Sum256")},
+		{"m", built("copied", "ed25519.Sign")},
 	}
 	diagnostics := result.Files[0].Diagnostics
 	if len(diagnostics) != len(want) {

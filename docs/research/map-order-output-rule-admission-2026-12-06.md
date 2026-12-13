@@ -106,8 +106,9 @@ as by appending them to a slice, are a missed case. A digest after the loop
 of a buffer reset per entry is reported since 2026-12-13, as the section of
 that date describes. The buffer flow is followed only within one function.
 Since 2026-12-13 a digest is followed only where control can reach it
-after the loop, and digests in `defer` and `go` statements are not
-followed, as the section on reachable digests describes.
+after the loop, not in the function literals of `defer` and `go`
+statements, while resets are searched more widely, as the section on
+reachable digests describes.
 
 ## Frequency And Classification
 
@@ -296,39 +297,95 @@ The search for a digest after the loop used source position, so it
 reported calls that cannot see the buffer as the loop left it. It now
 follows the statements that can run once the loop completes: those after
 it in its block or clause, then those after each enclosing statement in
-its block or clause, up to the end of the function. A `return` or a
-branch statement such as `break`, `continue`, `goto` or `fallthrough`
-ends the search there, after the statement's own calls are checked, so
-`return ed25519.Sign(key, buf.Bytes())` is still a digest. The search
-is conservative and leaves out:
+its block or clause, up to the end of the function. A `break` resumes
+after the statement it leaves, and a labeled `break` after its labeled
+statement. A `continue` resumes after the loop it continues, once that
+loop has been searched for resets as described below. A `return`,
+`goto` or `fallthrough` ends the search, after the statement's own calls
+are checked, so `return ed25519.Sign(key, buf.Bytes())` is still a
+digest. Only a branch statement directly in a searched block or clause
+counts; a `break` nested in an `if` after the loop does not end the
+search, so a digest after that `if` is still followed.
 
-- calls in a `defer` or `go` statement, including their function
-  literals, because they run later and may see the buffer after a
-  `Reset`;
+The search for digests is conservative and leaves out:
+
+- the function literals in a `defer` or `go` statement, because they
+  run later and may see the buffer after a `Reset`. The call and its
+  arguments are evaluated at once, so they are searched, and
+  `defer log(sha256.Sum256(buf.Bytes()))` is still a digest;
 - the `else` branch of an `if` whose `then` branch holds the loop;
 - the other clauses of the `switch`, type switch or `select` that holds
   the loop, including the clause a `fallthrough` would reach;
 - statements of an enclosing loop that come before the map range and run
   again on the next iteration.
 
+### Resets are searched more widely than digests
+
+A reset that can run before the digest must end the search even where
+the digest search does not look. Resets are therefore also searched in:
+
+- the function literals of `defer` and `go` statements, so a goroutine
+  that resets the buffer while the function waits for it counts;
+- the whole body of each enclosing loop that the search leaves, other
+  than the map range itself, including its `else` branches, its other
+  clauses and the statements before the map range, because the loop
+  may run its body again before control reaches a digest after it.
+
+The map range's own resets are left out, because a buffer reset for
+each entry inside an enclosing loop still holds the last entry when the
+digest runs.
+
+### Copies of a buffer built across entries
+
+`x = append(x[:0], acc...)` after `acc = append(acc, k...)` resets `x`
+for each entry, but copies into it a sink built across entries, so `x`
+holds every entry so far in map order. A write that mentions another
+sink that the loop writes without a reset for each entry is now treated
+as building its own sink in iteration order, whatever its resets. A
+copy of a sink that is itself reset for each entry, such as the current
+entry copied into the best one under a condition, is not.
+
+`append(y[:0], ...)` counts as a reset and a write of the `[]byte` it is
+assigned to for any `y`, not only when `y` is that `[]byte`, as any
+assignment of a value that does not mention it does.
+
+### Missed cases and fixtures
+
 These are missed cases where control can in fact reach the digest with
-the buffer unchanged: a deferred digest with no `Reset` before the
-function returns, a `fallthrough` into a digesting clause, and a digest
-earlier in an enclosing loop's body. A `break` or `continue` nested in
-an `if` after the loop does not end the search, so a digest after that
-`if` is still followed.
+the buffer unchanged: a digest in a deferred function literal with no
+`Reset` before the function returns, a `fallthrough` into a digesting
+clause, a digest after a `goto`, and a digest earlier in an enclosing
+loop's body. A reset in an enclosing loop that cannot in fact run again
+before the digest also hides a report.
 
 Fixtures. Near misses: the pick-the-best `[]byte` loop with
 `append(chosen[:0], data...)`; a digest in a deferred closure and in a
 goroutine before the buffer is reset and rebuilt in sorted order; a
 digest in the `else` branch of the `if` that holds the loop, in another
-`case` of its `switch` and in the `default` clause of its `select`; and
-a digest after an `if` whose branch holds the loop and then returns.
-Positives: an unconditional `x = append(x[:0], k...)` digested after the
-loop, an `x = append(x[:0], x[1:]...)` that keeps its contents, and a
-loop inside an `if` signed by the `return` after it. Each change was
-reverted or narrowed in turn, and the fixtures failed every time:
-treating `append(x[:0], ...)` as a build, following `defer` or `go`,
+`case` of its `switch` and in the `default` clause of its `select`; a
+digest after an `if` whose branch holds the loop and then returns; a
+reset in the `else` branch of an enclosing loop; a reset in a goroutine
+the function waits for; a reset after an enclosing `if` whose branch
+holds the loop and then continues, unlabeled and labeled; a digest
+after a `goto`; a `fallthrough` into a digesting `case`; and the current
+entry copied into the best one under a condition. Positives: an
+unconditional `x = append(x[:0], k...)` digested after the loop, an
+`x = append(x[:0], x[1:]...)` that keeps its contents, a loop inside an
+`if` signed by the `return` after it, a `break` out of an enclosing
+`for` and out of a `switch` case, a labeled `break` out of an enclosing
+loop, a `continue` and a labeled `continue` with no reset in the loop, a
+digest in a `defer` call's argument, a buffer reset for each entry
+inside an enclosing loop, and `x = append(x[:0], acc...)` copying a
+buffer built across entries.
+
+Each change was reverted or narrowed in turn, and the fixtures failed
+every time: treating `append(x[:0], ...)` as a build, treating
+`append(x[:0], x[1:]...)` as a reset, dropping the `x[:0]` reset,
 scanning later `switch` cases or `select` clauses, continuing past a
-`return`, treating `append(x[:0], x[1:]...)` as a reset, and dropping
-the `x[:0]` reset.
+`return` or a `goto`, stopping at a `break` or `continue`, ignoring a
+`break` out of a `switch`, skipping the enclosing loop's reset search,
+including in it the map range's own resets, skipping it for a
+`continue` or a labeled `continue`, not searching `defer` and `go`
+literals for resets, searching them for digests, not searching `defer`
+arguments, and ignoring copies of a built sink or counting copies of a
+sink reset for each entry.
