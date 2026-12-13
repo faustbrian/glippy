@@ -862,31 +862,34 @@ sum := sha256.Sum256(buf.Bytes())
 A literal called directly after the loop, as in `func() { tags = nil }()`,
 was already searched, since the search walked into every literal after
 the loop. That also counted a literal that was only written there and
-never called, so the search now enters a literal only where it is
-called: written in place and called, held by a variable that is called,
-or called in a defer or go statement, whose literals are searched for
-resets as before. A literal held by a variable was defined before the
-loop and never reached; where the search after the loop meets a call of
-a variable that the loop's function declares with a function literal,
-by `:=` or `var`, and never assigns again or takes the address of, it
-now searches that literal's body for resets at the call, once per
-literal however often it is called. The literal is written in the
-variable's own declaration, so it cannot name the variable and call
-itself, and the search cannot recurse; a parameter, named result or
-variable assigned again, which can hold a literal that calls it, is not
-followed. A literal that is not called after the loop does not count,
-wherever it is written, and neither does one only passed to another
-function, which the search does not follow.
+never called, so the search now enters a literal only where it can run:
+written in place and called, passed to another function, which may
+call it, held by a variable that is called, or called in a defer or go
+statement. A literal called in place, passed on or held by a called
+variable is searched for digests as well as resets, as code written
+there would be; a deferred or started one is searched for resets only,
+as before. A literal held by a variable was defined before the loop and
+never reached; where the search after the loop meets a call of a
+variable that the loop's function declares with a function literal, by
+`:=` or `var`, and never assigns again or takes the address of, it now
+searches that literal's body at the call, once per literal and mode
+however often it is called. The literal is written in the variable's
+own declaration, so it cannot name the variable and call itself, and
+the search cannot recurse; a parameter, named result or variable
+assigned again, which can hold a literal that calls it, is not
+followed. A literal that is written but never called or passed on, before
+or after the loop, does not count.
 
 ### Fixtures
 
 Near misses: a loop writing `other.Buf`, a local literal resetting the
 buffer and called after the loop, the same declared with `var`, a
-deferred call of one, and a literal called directly that assigns
-`nil`. Positives: a field of a local `other.Holder`, a literal
+deferred call of one, a literal called directly that assigns `nil`,
+and a literal passed to another function that resets the buffer. Positives: a field of a local `other.Holder`, a literal
 that resets the buffer but is never called after the loop, a variable
 holding such a literal and then reassigned, a called literal that only
-reads the buffer, called twice, a called literal that resets another
+reads the buffer, called twice, a literal called in place that digests
+the buffer, a called variable's literal that digests it, a called literal that resets another
 buffer, a literal written after the loop that resets the buffer but is
 never called, a
 literal whose variable a pointer assigns again, a literal assigned to
@@ -896,5 +899,4 @@ held by a parameter and by a named result, which the search must not
 follow forever.
 Without the change, `other.Buf` and the buffer reset by `normalize()`
 are reported.
-||||||| 3445bb49
 

@@ -130,6 +130,28 @@ func literals(m map[string]string) {
 	_ = sha256.Sum256(repeated.Bytes())
 }
 
+func run(f func()) { f() }
+
+func calledDigests(m map[string]string) {
+	var inPlace bytes.Buffer
+	for k := range m {
+		inPlace.WriteString(k)
+	}
+	func() { _ = sha256.Sum256(inPlace.Bytes()) }()
+	var held bytes.Buffer
+	digest := func() { _ = sha256.Sum256(held.Bytes()) }
+	for k := range m {
+		held.WriteString(k)
+	}
+	digest()
+	var passed bytes.Buffer
+	for k := range m {
+		passed.WriteString(k)
+	}
+	run(func() { passed.Reset() })
+	_ = sha256.Sum256(passed.Bytes())
+}
+
 func blankLiteral(m map[string]string) {
 	var blank bytes.Buffer
 	_ = func() { blank.Reset() }
@@ -217,6 +239,8 @@ func TestMapOrderHashFollowsLiteralsAndOtherPackages(t *testing.T) {
 		built("late"),
 		built("pointed"),
 		built("repeated"),
+		built("inPlace"),
+		built("held"),
 		built("blank"),
 		built("buf"),
 		built("buf"),
