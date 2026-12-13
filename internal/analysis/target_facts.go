@@ -4,10 +4,10 @@ import (
 	"bytes"
 	"context"
 	"crypto/sha256"
-	"os"
-	"reflect"
 	"fmt"
 	"maps"
+	"os"
+	"reflect"
 	"slices"
 
 	"github.com/faustbrian/glippy/internal/cache"
@@ -115,8 +115,14 @@ func sameTargetLoad(left, right PackageLoadOptions) bool {
 }
 
 // sourcesUnchanged reports whether every source the facts were derived
-// from still has the contents they were derived from.
+// from still has the contents they were derived from, and no Go file was
+// added to or removed from their directories.
 func (t *TargetFacts) sourcesUnchanged() bool {
+	for directory, names := range t.effects.variants.directories {
+		if !slices.Equal(goFilesIn(directory), names) {
+			return false
+		}
+	}
 	for path, digest := range t.effects.variants.sources {
 		contents, err := os.ReadFile(path)
 		if err != nil || sha256.Sum256(contents) != digest {
