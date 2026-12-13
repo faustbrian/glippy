@@ -19005,26 +19005,34 @@ None.
   path, such as s.log, not only their root variable. It is reported when a call that can run after
   the loop completes, in the same function and before any Reset or Truncate(0) of the buffer,
   assignment to it of a value not built from it, or expression that passes on a pointer to it or to
-  a value that holds it, such as canonicalize(&buf), a *bytes.Buffer variable passed as an argument
-  or a pointer to the struct whose field it is, other than as the writer of fmt.Fprint, Fprintf,
-  Fprintln, io.WriteString or binary.Write, passes an expression that mentions it to a Sum function
-  of crypto/md5, crypto/sha1, crypto/sha256, crypto/sha512 or crypto/sha3, to Write on a hash, or to
-  ed25519.Sign, rsa.SignPKCS1v15, rsa.SignPSS, ecdsa.Sign or ecdsa.SignASN1. Such a call is one in a
-  statement that follows the loop, or a statement that encloses it, in its block or clause; a break
-  or continue resumes after the statement it leaves, and a return, goto or fallthrough ends the
-  search. The arguments of a defer or go statement, which are evaluated at once, count, but the
-  deferred or started call itself and the function literals in it are not searched for digests, and
-  neither are the else branch of an if whose then branch holds the loop, another clause of the
-  switch or select that holds it, or earlier statements of an enclosing loop that run again on its
-  next iteration. Resets are searched more widely than digests: in the function literals of defer
-  and go statements, and anywhere in an enclosing loop that the search leaves, other than the map
-  range itself, because that loop may run its body again before the digest. An assignment of
-  append(y[:0], ...) counts as a reset of the []byte it assigns and as a write to it for any y, not
-  only for that []byte itself. A write that copies another sink the loop writes without a reset for
-  each entry, as in x = append(x[:0], acc...) after acc = append(acc, k...), counts as building x in
-  iteration order. A function that has a goto back to a label before the loop is not reported,
-  because the goto can rerun a reset the search does not follow. A method call on the buffer or on a
-  value that holds it, such as h.rebuild() for the sink h.log, is not treated as a reset. Flows
+  a value that holds it, or a value that reaches it through a pointer field, such as
+  canonicalize(&buf), a *bytes.Buffer variable passed as an argument, a pointer to the struct whose
+  field it is or that struct by value when the field is a pointer, other than as the writer of
+  fmt.Fprint, Fprintf, Fprintln, io.WriteString or binary.Write, passes an expression that mentions
+  it to a Sum function of crypto/md5, crypto/sha1, crypto/sha256, crypto/sha512 or crypto/sha3, to
+  Write on a hash, or to ed25519.Sign, rsa.SignPKCS1v15, rsa.SignPSS, ecdsa.Sign or ecdsa.SignASN1.
+  Such a call is one in a statement that follows the loop, or a statement that encloses it, in its
+  block or clause; a break or continue resumes after the statement it leaves, and a return, goto or
+  fallthrough ends the search. The arguments of a defer or go statement, which are evaluated at
+  once, count, but the deferred or started call itself and the function literals in it are not
+  searched for digests, and neither are the else branch of an if whose then branch holds the loop,
+  another clause of the switch or select that holds it, or earlier statements of an enclosing loop
+  that run again on its next iteration. Resets are searched more widely than digests: in the
+  function literals of defer and go statements, and anywhere in an enclosing loop that the search
+  leaves, other than the map range itself, because that loop may run its body again before the
+  digest. An assignment of append(y[:0], ...) counts as a reset of the []byte it assigns and as a
+  write to it for any y, not only for that []byte itself. A write that copies another sink the loop
+  writes without a reset for each entry, as in x = append(x[:0], acc...) after acc = append(acc,
+  k...), counts as building x in iteration order. A function that has a goto back to a label before
+  the loop, or that takes the address of the buffer or of a value that holds it anywhere other than
+  as the writer of those write functions, as in w := &buf before the loop, is not reported, because
+  the goto can rerun a reset the search does not follow and the pointer can reset it under another
+  name. When a goto jumps back to a label after the loop and the span from the label to the goto
+  holds the digest, the whole span is searched for resets, because the goto can run them before the
+  digest runs again. A call that takes the buffer by value, a []byte or buf.Bytes() is not treated
+  as a reset, although it can rewrite or reorder the contents in place through the shared backing
+  array, as slices.Sort(b) does, so such a digest is still reported. A method call on the buffer or
+  on a value that holds it, such as h.rebuild() for the sink h.log, is not treated as a reset. Flows
   through other functions, fields, channels or later copies are not followed.
 - A map range is a range over a value whose type is a map, or over maps.All, maps.Keys or
   maps.Values of one. A range over a type parameter whose type set holds only maps is not

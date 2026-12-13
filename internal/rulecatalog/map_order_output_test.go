@@ -149,6 +149,11 @@ func nearMisses(m map[string]string, w io.Writer, h hash.Hash, values []string) 
 		_ = bytesOnly.Len()
 		_ = k
 	}
+	var truncated bytes.Buffer
+	for k := range m {
+		truncated.Truncate(0)
+		truncated.WriteString(k)
+	}
 }
 `
 
@@ -986,6 +991,7 @@ begin:
 	io.WriteString(&trailer, "end")
 	_ = sha256.Sum256(trailer.Bytes())
 	var later bytes.Buffer
+	later.Reset()
 	for k := range m {
 		later.WriteString(k)
 	}
@@ -996,6 +1002,106 @@ tail:
 	if n < 2 {
 		goto tail
 	}
+}
+
+type logged struct{ log *bytes.Buffer }
+
+func finalize(logged) {}
+
+func keep(holder) {}
+
+func handed(m map[string]string, s logged, hv holder) {
+	for k := range m {
+		s.log.WriteString(k)
+	}
+	finalize(s)
+	_ = sha256.Sum256(s.log.Bytes())
+	for k := range m {
+		hv.log.WriteString(k)
+	}
+	keep(hv)
+	_ = sha256.Sum256(hv.log.Bytes())
+	var early bytes.Buffer
+	w := &early
+	for k := range m {
+		early.WriteString(k)
+	}
+	canonicalize(w)
+	_ = sha256.Sum256(early.Bytes())
+	var headed bytes.Buffer
+	io.WriteString(&headed, "begin")
+	for k := range m {
+		headed.WriteString(k)
+	}
+	_ = sha256.Sum256(headed.Bytes())
+	var lastOne bytes.Buffer
+	for k := range m {
+		lastOne.Truncate(0)
+		lastOne.WriteString(k)
+	}
+	_ = sha256.Sum256(lastOne.Bytes())
+	pt := new(bytes.Buffer)
+	for k := range m {
+		pt.WriteString(k)
+	}
+	pt.Truncate(0)
+	_ = sha256.Sum256(pt.Bytes())
+	pw := new(bytes.Buffer)
+	for k := range m {
+		pw.WriteString(k)
+	}
+	_ = sha256.Sum256(canonicalized(pw))
+}
+
+func cycled(m map[string]string) {
+	var cyc bytes.Buffer
+	for k := range m {
+		cyc.WriteString(k)
+	}
+	done := false
+again:
+	if done {
+		_ = sha256.Sum256(cyc.Bytes())
+	}
+	if !done {
+		cyc.Reset()
+		for _, k := range slices.Sorted(maps.Keys(m)) {
+			cyc.WriteString(k)
+		}
+		done = true
+		goto again
+	}
+}
+
+func spun(m map[string]string) {
+	var after bytes.Buffer
+	for k := range m {
+		after.WriteString(k)
+	}
+	_ = sha256.Sum256(after.Bytes())
+	n := 0
+spin:
+	after.Reset()
+	n++
+	if n < 2 {
+		goto spin
+	}
+}
+
+func branched(m map[string]string) {
+	var branched bytes.Buffer
+	if len(m) > 0 {
+		for k := range m {
+			branched.WriteString(k)
+		}
+	} else {
+	rewind:
+		branched.Reset()
+		if len(m) < 0 {
+			goto rewind
+		}
+	}
+	_ = sha256.Sum256(branched.Bytes())
 }
 `
 
@@ -1064,6 +1170,11 @@ func TestMapOrderHashReportsEntriesThatReachDigestsInMapOrder(t *testing.T) {
 		{"m", built("sized", "sha256.Sum256")},
 		{"m", built("trailer", "sha256.Sum256")},
 		{"m", built("later", "sha256.Sum256")},
+		{"m", built("hv.log", "sha256.Sum256")},
+		{"m", built("headed", "sha256.Sum256")},
+		{"m", last("lastOne", "sha256.Sum256")},
+		{"m", built("after", "sha256.Sum256")},
+		{"m", built("branched", "sha256.Sum256")},
 	}
 	diagnostics := result.Files[0].Diagnostics
 	if len(diagnostics) != len(want) {
