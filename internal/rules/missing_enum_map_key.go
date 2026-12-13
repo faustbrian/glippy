@@ -6,15 +6,13 @@ import (
 	"go/types"
 )
 
-type missingEnumMapKeyRule struct{}
-
-// NewMissingEnumMapKeyRule constructs the enum-keyed map literal
+// NewMissingEnumMapKeyRule describes the enum-keyed map literal
 // exhaustiveness restriction rule.
-func NewMissingEnumMapKeyRule() Rule {
-	return missingEnumMapKeyRule{}
+func NewMissingEnumMapKeyRule() EnumRule {
+	return newEnumRule(missingEnumMapKeyMetadata(), checkMissingEnumMapKeys)
 }
 
-func (missingEnumMapKeyRule) Metadata() Metadata {
+func missingEnumMapKeyMetadata() Metadata {
 	return Metadata{
 		ID: "missing-enum-map-key",
 		Summary: "detects map literals keyed by an enum that omit some members",
@@ -30,7 +28,7 @@ func (missingEnumMapKeyRule) Metadata() Metadata {
 		KnownLimitations: []string{
 			"Empty map literals and nested literals whose map type is elided are not checked, as upstream.",
 			"Only constant identifiers and package-qualified constants used as keys count.",
-			"Members of an enum declared in another package come from its type information, so an //exhaustive:ignore on that package's declarations is not visible; use ignore-enum-types or ignore-enum-members instead.",
+			"An //exhaustive:ignore on a type or constant declared in another package counts only as the doc comment of that declaration in a file the build compiles; a trailing or detached comment does not, as upstream.",
 			"Directive errors on type and const declarations are reported by missing-enum-switch-case only.",
 			"Generated files and packages with type errors are excluded.",
 		},
@@ -44,28 +42,15 @@ func (missingEnumMapKeyRule) Metadata() Metadata {
 	}
 }
 
-func (missingEnumMapKeyRule) RunTypes(ctx *TypesContext, node ast.Node) ([]Finding, error) {
-	file, ok := node.(*ast.File)
-	if !ok || ctx == nil || ctx.Info() == nil || ctx.Syntax() != file {
-		return nil, fmt.Errorf("missing-enum-map-key requires a typed file")
-	}
-	ignoreTypes, ignoreMembers, err := enumIgnorePatterns(ctx)
-	if err != nil {
-		return nil, err
-	}
+func checkMissingEnumMapKeys(
+	ctx *enumPass,
+	file *ast.File,
+	options enumOptions,
+	reportRange enumReport,
+) {
 	comments := ast.NewCommentMap(ctx.fileSet, file, file.Comments)
-	var findings []Finding
-	var walkErr error
 	report := func(literal *ast.CompositeLit, key string, message string) {
-		range_, err := ctx.Range(literal.Type)
-		if err != nil {
-			walkErr = err
-			return
-		}
-		findings = append(
-			findings,
-			Finding{MessageKey: key, Message: message, Range: range_},
-		)
+		reportRange(literal.Type.Pos(), literal.Type.End(), key, message)
 	}
 	var stack []ast.Node
 	ast.Inspect(
@@ -74,9 +59,6 @@ func (missingEnumMapKeyRule) RunTypes(ctx *TypesContext, node ast.Node) ([]Findi
 			if current == nil {
 				stack = stack[:len(stack) - 1]
 				return true
-			}
-			if walkErr != nil {
-				return false
 			}
 			stack = append(stack, current)
 			literal, isLiteral := current.(*ast.CompositeLit)
@@ -119,14 +101,19 @@ func (missingEnumMapKeyRule) RunTypes(ctx *TypesContext, node ast.Node) ([]Findi
 					invalidEnumDirectiveMessage(err),
 				)
 			}
-			if directives & enumIgnore != 0 || walkErr != nil {
-				return walkErr == nil
+			if directives & enumIgnore != 0 {
+				return true
 			}
 			entries, ok := composingEnumTypes(ctx, mapType.Key())
 			if !ok || len(entries) == 0 {
 				return true
 			}
-			checklist := newEnumChecklist(ctx, entries, ignoreTypes, ignoreMembers)
+			checklist := newEnumChecklist(
+				ctx,
+				entries,
+				options.ignoreTypes,
+				options.ignoreMembers,
+			)
 			for _, element := range literal.Elts {
 				if pair, isPair := element.(*ast.KeyValueExpr); isPair {
 					if value, ok := enumConstantValue(ctx.Info(), pair.Key);
@@ -146,11 +133,7 @@ func (missingEnumMapKeyRule) RunTypes(ctx *TypesContext, node ast.Node) ([]Findi
 					),
 				)
 			}
-			return walkErr == nil
+			return true
 		},
 	)
-	if walkErr != nil {
-		return nil, walkErr
-	}
-	return findings, nil
 }

@@ -359,3 +359,48 @@ Zero findings show no defect, so the bar is unmet, and the strict
 default of `default-signifies-exhaustive`, which reports deliberate
 default clauses, remains a project policy choice. The rule stays in
 `restriction`.
+
+## Imported Ignore Directives, 2026-12-13
+
+DEVELOP-6723 closes the semantic boundary that "Adapter Or Native"
+recorded: an `//exhaustive:ignore` doc comment on a type or constant
+declaration now applies to switches and map literals in every package
+that imports it, as upstream's facts make it do.
+
+Native types-tier rules receive no facts; the effect facts that
+`OwnedHTTPResponseResult` reads exist only for control-flow and SSA
+rules, and moving a restriction rule there would load SSA for its
+dependencies. The typed adapter does carry go/analysis package facts
+in the types tier, as `missing-sum-type-case` shows, so both enum rules
+now run as Glippy-owned analyzers through `AdaptAnalyzer` with a run
+binding for their options. Each package exports one package fact
+listing the package-scope type and constant names its
+`//exhaustive:ignore` doc comments exclude. A dependency fact filter
+with identity `exhaustive-ignore-directive-v1` admits only packages
+whose compiled sources contain the directive, so the fact waves load
+syntax for those packages alone rather than for every package that
+declares a constant, the cost that ruled out upstream's object facts.
+The fact holds exported string fields, so it round-trips through the
+dependency fact cache; a test reads it back from that cache with a
+different root selected.
+
+The tier stays `types` in `testdata/contracts/v1/rules.txt`. The
+declared scope widens from `package` to `closure`, because findings
+now depend on what imported packages declare. The rule-option error
+now names the rule the way every adapted rule's does.
+
+Fixtures cover the three near misses: a trailing or detached comment is
+not a doc comment and ignores nothing, an ignore on one type of a
+grouped declaration leaves its neighbor checked, and a directive in a
+file the build excludes is not read. A function-local declaration with
+the same name as an exported one is not exported in the fact. The
+`ignore-enum-types` and `ignore-enum-members` options remain for enums
+whose packages cannot be edited.
+
+A read-only run of both rules over 248 Golib modules and nine private
+application modules gives the same 1,235 findings before and after the
+change. The run took 116 s against 48 s before, and two timed runs of
+both rules on go-identity took 0.55 s against 0.26 s: the adapter loads
+facts for every package whose compiled files hold the directive and
+runs the analyzers through the shared fact pass. Both rules are opt-in
+restriction rules, so only configurations that select them pay it.

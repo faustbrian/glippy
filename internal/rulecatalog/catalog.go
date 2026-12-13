@@ -221,8 +221,6 @@ func NewRegistry() (*rules.Registry, error) {
 		rules.NewManualSlideLoopRule(),
 		rules.NewManualTrimRule(),
 		rules.NewMismatchedBitWidthRule(),
-		rules.NewMissingEnumMapKeyRule(),
-		rules.NewMissingEnumSwitchCaseRule(),
 		rules.NewMixedReceiverTypeRule(),
 		rules.NewMisalignedAtomicFieldRule(),
 		rules.NewModuloByOneRule(),
@@ -612,6 +610,8 @@ func standardAnalyzerRules() ([]rules.Rule, error) {
 		modernizeRule,
 		goFixInlineRule,
 		missingSumTypeCaseRule,
+		missingEnumMapKeyRule,
+		missingEnumSwitchCaseRule,
 	}
 	result := make([]rules.Rule, 0, len(constructors))
 	for _, construct := range constructors {

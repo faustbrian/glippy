@@ -19593,9 +19593,9 @@ None.
 
 - Empty map literals and nested literals whose map type is elided are not checked, as upstream.
 - Only constant identifiers and package-qualified constants used as keys count.
-- Members of an enum declared in another package come from its type information, so an
-  //exhaustive:ignore on that package's declarations is not visible; use ignore-enum-types or
-  ignore-enum-members instead.
+- An //exhaustive:ignore on a type or constant declared in another package counts only as the doc
+  comment of that declaration in a file the build compiles; a trailing or detached comment does not,
+  as upstream.
 - Directive errors on type and const declarations are reported by missing-enum-switch-case only.
 - Generated files and packages with type errors are excluded.
 
@@ -19667,9 +19667,9 @@ None.
 
 - Only constant identifiers and package-qualified constants in case clauses count; literals and
   calls do not, as upstream.
-- Members of an enum declared in another package come from its type information, so an
-  //exhaustive:ignore on that package's declarations is not visible; use ignore-enum-types or
-  ignore-enum-members instead.
+- An //exhaustive:ignore on a type or constant declared in another package counts only as the doc
+  comment of that declaration in a file the build compiles; a trailing or detached comment does not,
+  as upstream.
 - Unexported members are required only for enums declared in the switch's own package.
 - The three modes apply to this rule only; missing-enum-map-key has no explicit-exhaustive-map or
   package-scope-only option.
