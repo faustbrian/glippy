@@ -2063,11 +2063,26 @@ func freshLayersMatchColdLoad(
 		}
 	}
 	closure, err := localEffectClosure(roots, effectModulePrefixes(roots), seen)
+
 	if err != nil {
 		return false
 	}
+	inClosure := make(map[string]bool, len(closure))
 	for _, path := range closure {
 		if !freshPaths[path] {
+			return false
+		}
+		inClosure[path] = true
+	}
+	// Nor does a cold load solve a local package the roots reach only
+	// through a third-party one, such as a vendored package importing the
+	// main module, which the session refreshes anyway.
+	prefixes := effectModulePrefixes(roots)
+	for id, pkg := range freshByID {
+		if pkg != nil &&
+			!isRoot[id] &&
+			effectPathWithinModules(pkg.PkgPath, prefixes) &&
+			!inClosure[pkg.PkgPath] {
 			return false
 		}
 	}

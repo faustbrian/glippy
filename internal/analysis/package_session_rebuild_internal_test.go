@@ -228,4 +228,13 @@ func TestFreshLayersMatchColdLoad(t *testing.T) {
 	) {
 		t.Error("a refreshed layer does not match a cold load")
 	}
+	// A fresh local package outside the roots' local closure is not a layer
+	// a cold load solves.
+	stray := &packages.Package{ID: "example.com/m/stray", PkgPath: "example.com/m/stray"}
+	if freshLayersMatchColdLoad(
+		[]*packages.Package{importer},
+		map[string]*packages.Package{nested.ID: nested, stray.ID: stray},
+	) {
+		t.Error("a fresh package outside the closure matches a cold load")
+	}
 }
