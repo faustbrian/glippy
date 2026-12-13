@@ -24,6 +24,12 @@ var (
 	later bytes.Buffer
 	held state
 	plain bytes.Buffer
+	cleared bytes.Buffer
+	replaced bytes.Buffer
+	whole state
+	grown bytes.Buffer
+	appended []byte
+	early bytes.Buffer
 )
 
 var w = &shared
@@ -45,6 +51,31 @@ func build(m map[string]string) {
 		plain.WriteString(k)
 	}
 	_ = sha256.Sum256(plain.Bytes())
+	for k := range m {
+		cleared.WriteString(k)
+	}
+	_ = sha256.Sum256(cleared.Bytes())
+	for k := range m {
+		replaced.WriteString(k)
+	}
+	_ = sha256.Sum256(replaced.Bytes())
+	for k := range m {
+		whole.log.WriteString(k)
+	}
+	_ = sha256.Sum256(whole.log.Bytes())
+	for k := range m {
+		grown.WriteString(k)
+	}
+	_ = sha256.Sum256(grown.Bytes())
+	for k := range m {
+		appended = append(appended, k...)
+	}
+	_ = sha256.Sum256(appended)
+	early.Reset()
+	for k := range m {
+		early.WriteString(k)
+	}
+	_ = sha256.Sum256(early.Bytes())
 	var local bytes.Buffer
 	for k := range m {
 		local.WriteString(k)
@@ -68,6 +99,20 @@ func keep() {
 	fmt.Fprint(&plain, "header")
 	var local bytes.Buffer
 	_ = &local
+}
+
+func normalize() {
+	cleared.Reset()
+}
+
+func replace() {
+	replaced = bytes.Buffer{}
+	whole = state{}
+}
+
+func refill() {
+	grown.WriteString("tail")
+	appended = append(appended, 0)
 }
 `
 
@@ -115,7 +160,16 @@ func TestMapOrderHashSkipsPackageSinksAliasedElsewhere(t *testing.T) {
 			name +
 			" in iteration order, and sha256.Sum256 then digests it, so the result differs between runs"
 	}
-	want := map[string][]string{"other.go": nil, "sample.go": {built("plain"), built("local")}}
+	want := map[string][]string{
+		"other.go": nil,
+		"sample.go": {
+			built("plain"),
+			built("grown"),
+			built("appended"),
+			built("early"),
+			built("local"),
+		},
+	}
 	for _, file := range result.Files {
 		name := filepath.Base(file.Path)
 		var got []string

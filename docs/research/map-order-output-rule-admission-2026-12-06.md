@@ -580,22 +580,54 @@ every function, with the same writer exemption as before:
 reported. A local variable can only be aliased in its own function, so
 for a local sink only the outermost function is searched, as before.
 
-This is still incomplete. A package-level buffer that a function called
-after the loop resets or rewrites by name, as in `buf.Reset()` inside
-`normalize`, needs no address and is still reported. A variable of
-another package can be aliased in that package, which is not searched.
+A package-level buffer can also be reset by name, with no address at
+all:
+
+```go
+func normalize() {
+	buf.Reset()
+	writeSorted(&buf, m)
+}
+```
+
+Every top-level declaration of the package that mentions the sink's
+root is therefore also searched for a `Reset` or `Truncate(0)` of the
+sink, or an assignment to the sink, or to a value that holds it such as
+`whole = state{}` for the sink `whole.log`, of a value not built from
+it. A function that only appends, as in `buf.WriteString(...)` or
+`x = append(x, ...)`, is not a reset. The outermost function that holds
+the loop is skipped, because the search after the loop already follows
+its resets in order, so a `Reset` before the loop does not hide the
+report. Whether the loop's function calls the resetting function is not
+checked: any reset elsewhere drops the candidate, which trades a
+possible missed report for no false one.
+
+The declarations that mention each package-level variable are indexed
+once per package and shared by every candidate in it, so the package is
+walked once rather than once per candidate. A variable of another
+package can be aliased or reset in that package, which is not searched.
 
 ### Fixtures
 
 Near misses: a package-level `var w = &shared`, `pointer = &later` in a
-function in another file, and `_ = &held` in another file for the sink
-`held.log`. Positives: a package-level buffer whose address is taken
-only as the writer of `fmt.Fprint` in another file, and a local buffer
-whose name another function's local `&local` shares.
+function in another file, `_ = &held` in another file for the sink
+`held.log`, `cleared.Reset()` in another function, an assignment of
+`bytes.Buffer{}` to `replaced` in another function, and an assignment of
+`state{}` to `whole` there for the sink `whole.log`. Positives: a
+package-level buffer whose address is taken only as the writer of
+`fmt.Fprint` in another file, a buffer and a `[]byte` that another
+function only appends to, a package-level buffer reset before the loop
+in the loop's own function, and a local buffer whose name another
+function's local `&local` shares.
 
 Each guard was reverted or narrowed in turn, and the fixtures failed
-every time: not searching the package, searching only the current file,
-only the first file, or all but the first or last file. Dropping the
-check that the root is package-level does not fail a fixture and is
-equivalent: an address of another function's local is a different
-variable and never matches, so the check only saves the search.
+every time: not searching the package, searching only the first file or
+all but the first, not searching for addresses or for resets, dropping
+`Reset`, dropping assignments, accepting only assignments to the sink
+itself, counting assignments built from the sink, searching the loop's
+own function for resets, indexing objects that are not variables, and
+indexing only one variable per declaration. Two guards only save work
+and do not fail a fixture: indexing only package-level variables, since
+a local appears only in its own function, which the search already
+covers, and listing each declaration once per variable, since a repeat
+only repeats the same search.
