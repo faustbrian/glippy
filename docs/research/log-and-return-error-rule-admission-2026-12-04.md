@@ -253,10 +253,7 @@ A deferred call that clears a named result while a different variable
 is logged and returned is still reported. That false positive is a
 separate follow-up.
 
-A read-only run of `log-and-return-error` with two other rules over 248
-Golib modules and nine private application modules found 33 findings
-before the change and 33 after, with no differences. That run used the
-first version of this change, which dropped every out-of-sight
-same-list candidate. The refined version drops a subset of those, so
-its findings lie between the two equal sets and the expected result is
-unchanged; a rerun on the final head confirms it.
+A read-only run of `log-and-return-error`,
+`malformed-deprecation-notice`, and `persisted-iota-enum` over 248
+Golib modules and nine private application modules at `e6c39b73` found
+33 findings, the same as main, with no differences.
