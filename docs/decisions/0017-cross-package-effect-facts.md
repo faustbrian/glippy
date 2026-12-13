@@ -385,8 +385,8 @@ variable declared in a variant file are Unknown, and a variant file's
 writes into any collection variable's elements are left out. The
 classification is the one the function facts use, and a variable keeps
 its state otherwise. Unknown reads as no state, so the guard only
-removes reports. The active schema becomes 40 and the cache component
-`native-effects-v40`.
+removes reports. The active schema becomes 39 and the cache component
+`native-effects-v39`.
 
 ## Alternatives
 
