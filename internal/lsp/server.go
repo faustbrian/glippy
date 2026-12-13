@@ -978,7 +978,11 @@ func (s *server) completeAnalysis(completion analysisCompletion) error {
 		// current; the cycle ends with the other part.
 		if completion.err != nil {
 			if !errors.Is(completion.err, context.Canceled) {
+				// The cycle fails; the other part need not finish.
 				s.analysisPartErr = completion.err
+				if s.analysisCancel != nil {
+					s.analysisCancel()
+				}
 			}
 			return nil
 		}

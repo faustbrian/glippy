@@ -2552,6 +2552,25 @@ type slowModuleBackend struct {
 	moduleStarted chan struct{}
 	started sync.Once
 	release chan struct{}
+	mu sync.Mutex
+	goAnalyses int
+	changes []lsp.WorkspaceFileChanges
+}
+
+func (b *slowModuleBackend) WorkspaceFilesChanged(
+	_ context.Context,
+	changes lsp.WorkspaceFileChanges,
+) error {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	b.changes = append(b.changes, changes)
+	return nil
+}
+
+func (b *slowModuleBackend) counts() (int, int) {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	return b.goAnalyses, len(b.changes)
 }
 
 func (b *slowModuleBackend) AnalyzeWorkspace(
@@ -2561,8 +2580,16 @@ func (b *slowModuleBackend) AnalyzeWorkspace(
 	results := make([]lsp.WorkspaceAnalysis, len(documents))
 	for index, document := range documents {
 		load := source.Load
-		if filepath.Base(document.Path) == "go.mod" {
-			b.started.Do(func() { close(b.moduleStarted) })
+		if filepath.Base(document.Path) != "go.mod" {
+			b.mu.Lock()
+			b.goAnalyses++
+			b.mu.Unlock()
+		} else {
+			b.started.Do(
+				func() {
+					close(b.moduleStarted)
+				},
+			)
 			select {
 			case <-b.release:
 			case <-ctx.Done():
@@ -2654,5 +2681,150 @@ func TestServePublishesGoDiagnosticsBeforeASlowGoModAnalysis(t *testing.T) {
 	}
 	if err := <-serveDone; err != nil {
 		t.Fatal(err)
+	}
+}
+
+// startSlowModuleSession opens a go.mod and a Go document and waits until
+// the Go document's diagnostics publish while the go.mod analysis blocks.
+func startSlowModuleSession(
+	t *testing.T,
+) (*slowModuleBackend, *io.PipeWriter, *waitBuffer, chan error, context.Context) {
+	t.Helper()
+	backend := &slowModuleBackend{
+		moduleStarted: make(chan struct{}),
+		release: make(chan struct{}),
+	}
+	reader, writer := io.Pipe()
+	t.Cleanup(
+		func() {
+			reader.Close()
+		},
+	)
+	output := newWaitBuffer()
+	serveDone := make(chan error, 1)
+	ctx, cancel := context.WithTimeout(context.Background(), 5 * time.Second)
+	t.Cleanup(cancel)
+	go func() {
+		serveDone <- lsp.Serve(ctx, reader, output, backend)
+	}()
+	open := func(uri, text string) map[string]any {
+		return map[string]any{
+			"jsonrpc": "2.0",
+			"method": "textDocument/didOpen",
+			"params": map[string]any{
+				"textDocument": map[string]any{
+					"uri": uri,
+					"version": 1,
+					"text": text,
+				},
+			},
+		}
+	}
+	writeLSPMessages(
+		t,
+		writer,
+		map[string]any{"jsonrpc": "2.0", "id": 1, "method": "initialize"},
+		open("file:///project/go.mod", "module example.com/project\n"),
+		open("file:///project/source.go", "package sample\n"),
+	)
+	select {
+	case <-backend.moduleStarted:
+	case <-ctx.Done():
+		t.Fatal("the go.mod analysis did not start")
+	}
+	if !output.waitContains(ctx, []byte(`"uri":"file:///project/source.go"`)) {
+		t.Fatalf("Go diagnostics did not publish: %s", output.bytes())
+	}
+	return backend, writer, output, serveDone, ctx
+}
+
+// TestServeAppliesAWatchedChangeBetweenAnalysisParts changes a watched file
+// after the Go part published but before the go.mod part finished. The
+// server tells the backend once and analyzes once more.
+func TestServeAppliesAWatchedChangeBetweenAnalysisParts(t *testing.T) {
+	t.Parallel()
+
+	backend, writer, output, serveDone, ctx := startSlowModuleSession(t)
+	writeLSPMessages(
+		t,
+		writer,
+		map[string]any{
+			"jsonrpc": "2.0",
+			"method": "workspace/didChangeWatchedFiles",
+			"params": map[string]any{
+				"changes": []any{
+					map[string]any{
+						"uri": "file:///project/helper.go",
+						"type": 2,
+					},
+				},
+			},
+		},
+	)
+	for {
+		analyses, changes := backend.counts()
+		if analyses == 2 && changes == 1 {
+			break
+		}
+		if analyses > 2 || changes > 1 {
+			t.Fatalf(
+				"Go analyses %d and file changes %d, want 2 and 1",
+				analyses,
+				changes,
+			)
+		}
+		select {
+		case <-ctx.Done():
+			t.Fatalf(
+				"Go analyses %d and file changes %d, want 2 and 1",
+				analyses,
+				changes,
+			)
+		case <-time.After(10 * time.Millisecond):
+		}
+	}
+	close(backend.release)
+	if !output.waitContains(ctx, []byte(`"uri":"file:///project/go.mod"`)) {
+		t.Fatalf("go.mod diagnostics did not publish: %s", output.bytes())
+	}
+	writeLSPMessages(
+		t,
+		writer,
+		map[string]any{"jsonrpc": "2.0", "id": 2, "method": "shutdown"},
+		map[string]any{"jsonrpc": "2.0", "method": "exit"},
+	)
+	if err := writer.Close(); err != nil {
+		t.Fatal(err)
+	}
+	if err := <-serveDone; err != nil {
+		t.Fatal(err)
+	}
+	if analyses, changes := backend.counts(); analyses != 2 || changes != 1 {
+		t.Fatalf("Go analyses %d and file changes %d, want 2 and 1", analyses, changes)
+	}
+}
+
+// TestServeExitsBetweenAnalysisParts shuts down and exits while the go.mod
+// part still runs; the session ends cleanly.
+func TestServeExitsBetweenAnalysisParts(t *testing.T) {
+	t.Parallel()
+
+	_, writer, _, serveDone, ctx := startSlowModuleSession(t)
+	writeLSPMessages(
+		t,
+		writer,
+		map[string]any{"jsonrpc": "2.0", "id": 2, "method": "shutdown"},
+		map[string]any{"jsonrpc": "2.0", "method": "exit"},
+	)
+	if err := writer.Close(); err != nil {
+		t.Fatal(err)
+	}
+	select {
+	case err := <-serveDone:
+		if err != nil {
+			t.Fatalf("Serve() = %v", err)
+		}
+	case <-ctx.Done():
+		t.Fatal("Serve() did not return after exit")
 	}
 }
