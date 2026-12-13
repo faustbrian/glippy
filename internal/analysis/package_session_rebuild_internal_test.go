@@ -336,6 +336,81 @@ func TestPackageSessionRebuildSolvesNilabilityInOneProgram(t *testing.T) {
 	}
 }
 
+// TestPackageSessionDropsRemovedTestVariantWrites has dep's external test
+// set dep.Default, which dep's in-package test variant declares, and an
+// edit to the test remove the write but keep the import. The session must
+// then load its facts again, since the variant's summaries read Default
+// as Unknown only while the write exists, so its foreign writes equal a
+// cold load's of the edited tree (DEVELOP-7439).
+func TestPackageSessionDropsRemovedTestVariantWrites(t *testing.T) {
+	t.Parallel()
+
+	root := t.TempDir()
+	external := filepath.Join(root, "dep", "dep_test.go")
+	header := "package dep_test\n\nimport \"example.com/m/dep\"\n\n"
+	original := header + "func use() {\n\tdep.Default = &dep.T{}\n\t_ = dep.Get().F\n}\n"
+	for path, contents := range
+		map[string]string{
+			filepath.Join(root, "go.mod"): "module example.com/m\n\ngo 1.26.0\n",
+			filepath.Join(
+				root,
+				"dep",
+				"dep.go",
+			): "package dep\n\ntype T struct{ F int }\n\n" +
+				"var Default *T\n\nfunc Get() *T { return Default }\n",
+			filepath.Join(root, "dep", "internal_test.go"): "package dep\n",
+			external: original,
+		} {
+		if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		writePackageSessionFixture(t, path, contents)
+	}
+	options := PackageLoadOptions{
+		Dir: root,
+		Patterns: []string{"file=" + external},
+		Requirement: rules.RequireControlFlow,
+		Tests: true,
+		LoadEffectFacts: true,
+		LoadNilabilityFacts: true,
+		ModuleMode: ModuleReadonly,
+		// An editor sends the open document as an overlay.
+		Overlay: map[string][]byte{external: []byte(original)},
+	}
+	session := NewPackageSession()
+	loaded, err := session.load(context.Background(), "1.26", options)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(loaded.effectFacts.foreignWrittenGlobals) == 0 {
+		t.Fatal("the external test's write into dep.Default was not noted")
+	}
+	edited := header + "func use() {\n\t_ = dep.Get().F\n}\n"
+	options.Overlay = map[string][]byte{external: []byte(edited)}
+	reloaded, err := session.load(context.Background(), "1.26", options)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if statistics := session.Statistics(); statistics.IncrementalLoads != 1 {
+		t.Fatalf("session statistics = %#v, want an incremental reload", statistics)
+	}
+	cold, err := LoadPackages(context.Background(), options)
+	if err != nil {
+		t.Fatal(err)
+	}
+	got, want := reloaded.effectFacts, cold.effectFacts
+	if !maps.Equal(got.foreignWrittenGlobals, want.foreignWrittenGlobals) {
+		t.Errorf(
+			"foreign writes = %q, a cold load's %q",
+			slices.Sorted(maps.Keys(got.foreignWrittenGlobals)),
+			slices.Sorted(maps.Keys(want.foreignWrittenGlobals)),
+		)
+	}
+	if got.digest() != want.digest() {
+		t.Errorf("effect facts digest differs from a cold load's")
+	}
+}
+
 // TestPackageSessionRechecksFieldDeclarationsOnARootEdit edits a root so a
 // type becomes a copy of another whose field a contract declares
 // differently. A cold run rejects the contract; the session reusing its
