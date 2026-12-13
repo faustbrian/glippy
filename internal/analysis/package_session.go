@@ -1467,6 +1467,8 @@ func (entry packageSessionEntry) reload(
 	// are loaded again as a cold run loads them (DEVELOP-7380).
 	fullEffects := len(dependencyImports) > 0 || len(missingSet) > 0
 	if options.LoadEffectFacts && (len(changedDependencies) > 0 || fullEffects) {
+		// A rebuild solves only what a cold load's layers would hold.
+		fullEffects = fullEffects || !freshLayersMatchColdLoad(packages_, freshByID)
 		var effectErr error
 		if fullEffects {
 			effectFacts, effectErr = loadNativeEffectFacts(
@@ -2009,6 +2011,30 @@ func reloadPackageSessionDependencies(
 		}
 	}
 	return freshByID, true, nil
+}
+
+// freshLayersMatchColdLoad reports whether the fresh local packages a
+// session rebuild solves are the layers a cold load would load. A cold load
+// loads its layers without tests, so a local package recompiled for a
+// root's test, such as a helper an external test imports that imports the
+// root, is a layer only as its ordinary package; the session then loads the
+// facts as a cold load does instead.
+func freshLayersMatchColdLoad(
+	roots []*packages.Package,
+	freshByID map[string]*packages.Package,
+) bool {
+	isRoot := make(map[string]bool, len(roots))
+	for _, root := range roots {
+		if root != nil {
+			isRoot[root.ID] = true
+		}
+	}
+	for id, pkg := range freshByID {
+		if pkg != nil && !isRoot[id] && pkg.ForTest != "" {
+			return false
+		}
+	}
+	return true
 }
 
 func rebuildPackageSessionEffectFacts(
