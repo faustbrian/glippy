@@ -1151,6 +1151,23 @@ import (
 )
 
 func closeLocal(response *http.Response) { defer response.Body.Close() }
+type checked struct{ base *http.Transport }
+func (t checked) RoundTrip(request *http.Request) (*http.Response, error) {
+	response, err := t.base.RoundTrip(request)
+	if err != nil { return nil, err }
+	if response.StatusCode == http.StatusOK { return response, nil }
+	response.Body.Close()
+	return &http.Response{StatusCode: http.StatusBadGateway, Body: http.NoBody}, nil
+}
+type retry struct{ base *http.Transport }
+func (t retry) RoundTrip(request *http.Request) (*http.Response, error) {
+	for attempt := 0; ; attempt++ {
+		response, err := t.base.RoundTrip(request)
+		if err != nil { return nil, err }
+		if response.StatusCode < 500 || attempt == 2 { return response, nil }
+		response.Body.Close()
+	}
+}
 func readLocal(response *http.Response) { io.ReadAll(response.Body) }
 func dereferenced() (http.Response, error) {
 	response, err := http.Get("https://example.com")
@@ -1229,6 +1246,11 @@ func dereferenced() (http.Response, error) {
 			{"", "remote.CloseGeneric(response, 0)", false},
 			{"", "remote.Box[int]{}.Done(response)", false},
 			{"", "http.Post(\"u\", \"t\", response.Body)", false},
+			{
+				"",
+				"(*http.Client).Post(http.DefaultClient, \"u\", \"t\", response.Body)",
+				false,
+			},
 			{"", "clone := *response; _ = &clone", false},
 			{"", "var clone = *response; _ = clone", false},
 			{"", "_ = []http.Response{*response}", false},

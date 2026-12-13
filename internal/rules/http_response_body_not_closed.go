@@ -593,14 +593,15 @@ func HTTPResponseParameter(
 // has Close when it sends the request, so the body passes to the request.
 func HTTPRequestBodySink(info *types.Info, call *ast.CallExpr, index int) bool {
 	function, _ := typeutil.Callee(info, call).(*types.Func)
-	if function == nil || function.Pkg() == nil || function.Pkg().Path() != netHTTPPackagePath {
+	parameter, valid := StaticCallParameter(info, call, function, index)
+	if !valid || function.Pkg() == nil || function.Pkg().Path() != netHTTPPackagePath {
 		return false
 	}
 	switch function.Name() {
 	case "Post", "NewRequest":
-		return index == 2
+		return parameter == 2
 	case "NewRequestWithContext":
-		return index == 3
+		return parameter == 3
 	}
 	return false
 }
