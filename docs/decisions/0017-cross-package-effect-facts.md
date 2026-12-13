@@ -304,6 +304,30 @@ map, channel, integer or function, is ambiguous.
 parameter by its element type, because its strict body summary does not
 follow elements and a general borrow is weaker than its allowlist.
 
+On 2026-12-13 the build-variant guard covers the no-return, testing-
+skip, testing-failure, parameter, receiver, owned HTTP response and HTTP
+body facts; the active schema becomes 36 and the cache component
+`native-effects-v36`. A function defined in a build-constrained,
+GOOS/GOARCH-suffixed or cgo file exports none of them. Its no-return,
+testing-skip and testing-failure facts still apply in its own package
+when it is unexported and every static reference to it there is in a
+file with the same //go:build lines, file-name suffix and cgo status; an
+exported name, which an importer can always reference, or any other
+reference withholds them from every caller, because SSA's no-return
+predicate sees only the callee. The answer depends on the defining
+package alone, as its cache key does. So a shared caller of a
+`foo_windows.go` helper that calls `os.Exit` no longer becomes a no-
+return function, while a caller in `foo_windows.go` of an unexported one
+still does. A cgo file is placed by the //line directive of its compiled
+form; cgo's own `_cgo_gotypes.go` has none. No-op Close, writer-borrow
+and cleanup-managed facts only hide reports and stay. Nilability
+summaries are not yet guarded. Withholding mostly removes reports, but
+past a withheld helper that never returns, `nilness`, the nilability
+rules and path rules such as `resource-not-closed` can report a path the
+helper ended, and `http-response-body-not-closed` may report a value
+passed to a helper in a build-variant file that closes it. Declared
+contracts and library models still apply.
+
 ## Alternatives
 
 - Load the complete dependency syntax closure with `packages.NeedDeps`:

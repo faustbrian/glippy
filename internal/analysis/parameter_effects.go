@@ -19,6 +19,12 @@ type parameterEffectDefinition struct {
 	signature *types.Signature
 	closeMethod bool
 	noOpClose bool
+	// variant marks a definition in a build-variant or cgo file. It
+	// exports only its no-op Close fact, which can only hide a report.
+	variant bool
+	// withheld marks a variant definition referenced from another
+	// variant, whose summaries no caller reads.
+	withheld bool
 	summaries map[int]rules.ParameterEffectSummary
 	started map[int]bool
 	receiver rules.ParameterEffectSummary
@@ -52,6 +58,7 @@ func newParameterEffectAnalysis(
 		noReturns: noReturns,
 		rebound: make(map[types.Object]bool),
 	}
+	variants := buildVariantUses(packages_)
 	for _, pkg := range packages_ {
 		if ctx.Err() != nil {
 			break
@@ -74,6 +81,8 @@ func newParameterEffectAnalysis(
 					continue
 				}
 				definition := &parameterEffectDefinition{
+					variant: variants[object] != buildInvariant,
+					withheld: variants[object] == variantWithheld,
 					function: function,
 					body: function.Body,
 					info: pkg.TypesInfo,
@@ -186,7 +195,7 @@ func (a *parameterEffectAnalysis) buildAll() {
 		if a.ctx.Err() != nil {
 			return
 		}
-		if definition == nil || definition.signature == nil {
+		if definition == nil || definition.signature == nil || definition.withheld {
 			continue
 		}
 		if definition.signature.Recv() != nil {
@@ -207,7 +216,7 @@ func (a *parameterEffectAnalysis) receiverSummary(
 	if a == nil || function == nil {
 		return rules.ParameterEffectSummary{}
 	}
-	if definition := a.definitions[function]; definition != nil {
+	if definition := a.definitions[function]; definition != nil && !definition.withheld {
 		return a.buildReceiver(definition)
 	}
 	return a.effects.ReceiverEffect(function)
@@ -250,7 +259,7 @@ func (a *parameterEffectAnalysis) summary(
 	if a == nil || function == nil || index < 0 {
 		return rules.ParameterEffectSummary{}
 	}
-	if definition := a.definitions[function]; definition != nil {
+	if definition := a.definitions[function]; definition != nil && !definition.withheld {
 		return a.build(definition, index)
 	}
 	return a.effects.ParameterEffect(function, index)
