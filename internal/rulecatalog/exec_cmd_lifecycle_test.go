@@ -840,3 +840,258 @@ func retry() error {
 		t.Fatalf("exec-cmd-reused minimum Go version = %q", version)
 	}
 }
+
+func TestExecCmdReusedSkipsOverwrittenCommands(t *testing.T) {
+	t.Parallel()
+
+	input := `package sample
+
+import (
+	"errors"
+	"os/exec"
+)
+
+func reset(command *exec.Cmd) { *command = *exec.Command("deploy") }
+
+func resetting(command *exec.Cmd) error {
+	reset(command)
+	return nil
+}
+
+func alias() error {
+	command := exec.Command("deploy")
+	copied := command
+	_ = command.Run()
+	*copied = *exec.Command("deploy")
+	return command.Run()
+}
+
+func addressOfCopy() error {
+	command := exec.Command("deploy")
+	copied := command
+	pointer := &copied
+	_ = command.Run()
+	**pointer = *exec.Command("deploy")
+	return command.Run()
+}
+
+func pointerParameter(command, other *exec.Cmd) error {
+	_ = command.Run()
+	*other = *exec.Command("deploy")
+	return command.Run()
+}
+
+func helperParameter(command *exec.Cmd) error {
+	_ = command.Run()
+	reset(command)
+	return command.Run()
+}
+
+func helperLocal() error {
+	command := exec.Command("deploy")
+	_ = command.Run()
+	reset(command)
+	return command.Run()
+}
+
+type pair struct {
+	name string
+	command exec.Cmd
+}
+
+func structOverwrite(command *exec.Cmd, holder *pair) error {
+	_ = command.Run()
+	*holder = pair{}
+	return command.Run()
+}
+
+func arrayOverwrite(command *exec.Cmd, commands *[1]exec.Cmd) error {
+	_ = command.Run()
+	*commands = [1]exec.Cmd{}
+	return command.Run()
+}
+
+func genericOverwrite[T any](command *exec.Cmd, target *T, value T) error {
+	_ = command.Run()
+	*target = value
+	return command.Run()
+}
+
+func rangeOverwrite(command *exec.Cmd, holder *pair) error {
+	_ = command.Run()
+	for _, *holder = range []pair{{}} {
+	}
+	return command.Run()
+}
+
+func channelRange(command *exec.Cmd, done chan struct{}) error {
+	_ = command.Run()
+	for range done {
+	}
+	return command.Run()
+}
+
+func selected(command *exec.Cmd, done chan struct{}) error {
+	_ = command.Run()
+	select {
+	case <-done:
+	}
+	return command.Run()
+}
+
+func firstNodeResets(command *exec.Cmd) error {
+	_ = []error{command.Run(), resetting(command)}
+	return command.Run()
+}
+
+func secondNodeResets(command *exec.Cmd) error {
+	_ = command.Run()
+	return errors.Join(resetting(command), command.Run())
+}
+
+func typeSwitch(command *exec.Cmd, value any) error {
+	_ = command.Run()
+	switch typed := value.(type) {
+	case string:
+		_ = typed
+		reset(command)
+	default:
+		reset(command)
+	}
+	return command.Run()
+}
+
+func closures() error {
+	var command exec.Cmd
+	refresh := func() { command = *exec.Command("deploy") }
+	run := func() error {
+		_ = command.Run()
+		refresh()
+		return command.Run()
+	}
+	return run()
+}
+
+func firstNodeAssigns() error {
+	command := exec.Command("first")
+	var err error
+	command, err = exec.Command("second"), command.Run()
+	if err != nil {
+		return err
+	}
+	return command.Run()
+}
+`
+	result := runExecRule(t, "exec-cmd-reused", "1.26", input)
+	if len(result.Files) != 1 || len(result.Files[0].Diagnostics) != 0 {
+		t.Fatalf("exec-cmd-reused on overwritten commands = %#v", result)
+	}
+}
+
+func TestExecCmdReusedKeepsHarmlessForms(t *testing.T) {
+	t.Parallel()
+
+	input := `package sample
+
+import (
+	"fmt"
+	"os/exec"
+	"time"
+)
+
+func retryParameter(command *exec.Cmd) error {
+	for attempt := 0; attempt < 3; attempt++ {
+		if command.Run() == nil {
+			return nil
+		}
+	}
+	return nil
+}
+
+func harmlessBetween(command *exec.Cmd, names []string) error {
+	_, _ = command.Output()
+	command.Dir = names[0]
+	count := 0
+	for _, name := range names {
+		count += len(name)
+	}
+	var label string
+	for _, label = range names {
+	}
+	var point struct{ x int }
+	point = struct{ x int }{count + len(label)}
+	other := exec.Command("other")
+	_, _ = other, point
+	return command.Run()
+}
+
+func aliasUnchanged() error {
+	command := exec.Command("deploy")
+	copied := command
+	_, _ = command.Output()
+	copied.Dir = "/"
+	return command.Run()
+}
+
+func loggedRetry() error {
+	command := exec.Command("deploy")
+	_, _ = command.Output()
+	fmt.Println("retrying")
+	return command.Run()
+}
+
+func typeSwitchKept(command *exec.Cmd, value any) error {
+	_, _ = command.Output()
+	switch typed := value.(type) {
+	case string:
+		_ = typed
+	}
+	copied := *command
+	_ = copied
+	return command.Run()
+}
+
+func sleepingRetry(command *exec.Cmd) error {
+	for attempt := 0; attempt < 3; attempt++ {
+		if command.Start() == nil {
+			return nil
+		}
+		time.Sleep(time.Second)
+	}
+	return nil
+}
+
+func closureKept() error {
+	var command exec.Cmd
+	run := func() error {
+		_, _ = command.Output()
+		return command.Run()
+	}
+	return run()
+}
+
+func valueCommand(command exec.Cmd) error {
+	_, _ = command.Output()
+	fmt.Println("retrying")
+	return command.Run()
+}
+`
+	result := runExecRule(t, "exec-cmd-reused", "1.26", input)
+	assertRuleRanges(
+		t,
+		input,
+		result,
+		"exec-cmd-reused",
+		"cmd-reused",
+		[]string{
+			"command.Run()",
+			"command.Run()",
+			"command.Run()",
+			"command.Run()",
+			"command.Run()",
+			"command.Start()",
+			"command.Run()",
+			"command.Run()",
+		},
+	)
+}
