@@ -164,6 +164,7 @@ import (
 	"example.com/far"
 	named "example.com/far"
 	"example.com/empty"
+	"example.com/ghost"
 	"unsafe"
 )
 
@@ -181,6 +182,7 @@ const (
 	ModeC Mode = named.Base + 1
 	ModeD Mode = Mode(unsafe.Sizeof(Holder{}))
 	ModeE Mode = len(table)
+	ModeG Mode = Mode(^uint(0) >> 31)
 	modeF Mode = 9
 	HiddenA Hidden = 0
 )
@@ -205,6 +207,32 @@ func partialDepPackage() *types.Package {
 	mode := dep.Scope().Lookup("Mode").Type()
 	dep.Scope().Insert(types.NewConst(token.NoPos, dep, "ModeA", mode, constant.MakeInt64(0)))
 	return dep
+}
+
+// partialContext gives enumImportContext's context a 386 target and an
+// import resolver that binds every import of partialDep but ghost, and
+// far only when bindFar is set.
+func partialContext(
+	t *testing.T,
+	lookup func(string) ([]ImportSource, bool, error),
+	bindFar bool,
+) *TypesContext {
+	t.Helper()
+	names := map[string]string{"example.com/empty": "empty", "unsafe": "unsafe"}
+	if bindFar {
+		names["example.com/far"] = "far"
+	}
+	ctx, _, _ := enumImportContext(t, lookup)
+	return ctx.WithImportResolution(
+		func(from, path string) (ImportedPackage, bool) {
+			name, bound := names[path]
+			return ImportedPackage{
+				Path: path,
+				Name: name,
+			}, bound && from == "example.com/dep"
+		},
+		types.SizesFor("gc", "386"),
+	)
 }
 
 // partialSources lists dep, far and an empty package, replacing any
@@ -235,13 +263,14 @@ func partialSources(
 // TestImportedEnumMembersOfAPartialScopeComeFromSource derives the members
 // of an enum whose package the analyzed package reaches only through
 // export data from the package's sources: ModeA keeps the scope's value,
-// constants of imported packages resolve, and members whose values need
-// left-out declarations, unexported members and types the scope lacks
-// drop out.
+// constants of imported packages resolve as the load binds them, sizes
+// are the target's, an unbound import nothing uses is dropped, and
+// members whose values need left-out declarations, unexported members and
+// types the scope lacks drop out.
 func TestImportedEnumMembersOfAPartialScopeComeFromSource(t *testing.T) {
 	t.Parallel()
 
-	ctx, _, _ := enumImportContext(t, partialSources(nil, nil))
+	ctx := partialContext(t, partialSources(nil, nil), true)
 	dep := partialDepPackage()
 	members, found := enumMembersOf(ctx, dep.Scope().Lookup("Mode").(*types.TypeName))
 	var got []string
@@ -249,7 +278,7 @@ func TestImportedEnumMembersOfAPartialScopeComeFromSource(t *testing.T) {
 		got = append(got, member.name + "=" + member.value)
 	}
 	slices.Sort(got)
-	if want := []string{"ModeA=0", "ModeB=2", "ModeC=3"};
+	if want := []string{"ModeA=0", "ModeB=2", "ModeC=3", "ModeG=1"};
 		!found || !slices.Equal(got, want) || importedEnumError(ctx) != nil {
 		t.Fatalf("Mode = %q, %t, %v; want %q", got, found, importedEnumError(ctx), want)
 	}
@@ -273,8 +302,8 @@ func TestImportedEnumMembersOfAPartialScopeComeFromSource(t *testing.T) {
 		t.Fatalf("Shape is an enum after %d reads", reads)
 	}
 	checker := importedEnumSetsOf(ctx).sources
-	first, err := checker.Import("example.com/far")
-	second, _ := checker.Import("example.com/far")
+	first, err := checker.check("example.com/far")
+	second, _ := checker.check("example.com/far")
 	if err != nil || first == nil || first != second {
 		t.Fatalf("far imports = %v, %v, %v", first, second, err)
 	}
@@ -283,7 +312,8 @@ func TestImportedEnumMembersOfAPartialScopeComeFromSource(t *testing.T) {
 // TestImportedEnumMembersFailWhenAPartialScopeSourceCannotBeRead records
 // an error, which fails both rules, when the sources of a partially known
 // enum's package, or of a package its constants use, are not listed,
-// cannot be read or do not parse.
+// cannot be read or do not parse, or when the load binds no package to an
+// import its constants use.
 func TestImportedEnumMembersFailWhenAPartialScopeSourceCannotBeRead(t *testing.T) {
 	t.Parallel()
 
@@ -322,8 +352,32 @@ func TestImportedEnumMembersFailWhenAPartialScopeSourceCannotBeRead(t *testing.T
 				map[string][]ImportSource{"example.com/far": broken},
 				nil,
 			),
+			"import \"example.com/far\" of example.com/dep is not listed": partialSources(
+				map[string][]ImportSource{
+					"example.com/dep": {
+						{
+							Path: "dep.go",
+							Contents: []byte(
+								strings.
+									NewReplacer(
+										"\tnamed \"example.com/far\"\n",
+										"",
+										"\tModeC Mode = named.Base + 1\n",
+										"",
+									).
+									Replace(partialDep),
+							),
+						},
+					},
+				},
+				nil,
+			),
 		} {
-		ctx, _, _ := enumImportContext(t, lookup)
+		ctx := partialContext(
+			t,
+			lookup,
+			message != "import \"example.com/far\" of example.com/dep is not listed",
+		)
 		mode := partialDepPackage().Scope().Lookup("Mode").(*types.TypeName)
 		enumMembersOf(ctx, mode)
 		if err := importedEnumError(ctx);

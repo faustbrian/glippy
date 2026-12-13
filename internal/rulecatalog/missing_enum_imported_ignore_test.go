@@ -408,6 +408,8 @@ type enumRun struct {
 	statistics *analysis.Statistics
 	tests bool
 	helps *[]string
+	// goarch, when set, loads the module for linux on that architecture.
+	goarch string
 }
 
 // runEnumRuleIn analyzes the pattern in a written module and renders each
@@ -434,6 +436,11 @@ func runEnumRuleIn(
 		loadOptions.Env = append(os.Environ(), "CGO_ENABLED=0", "GOENV=off")
 		loadOptions.GOOS = runtime.GOOS
 		loadOptions.GOARCH = runtime.GOARCH
+	}
+	if settings.goarch != "" {
+		loadOptions.Env = append(os.Environ(), "CGO_ENABLED=0")
+		loadOptions.GOOS = "linux"
+		loadOptions.GOARCH = settings.goarch
 	}
 	result, err := runFixturePackages(
 		context.Background(),

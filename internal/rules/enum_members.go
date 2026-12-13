@@ -366,7 +366,7 @@ func sourceEnumConstants(
 		}
 	}
 	checker := sets.sources
-	checked, err := checker.Import(imported.Path())
+	checked, err := checker.check(imported.Path())
 	if err == nil {
 		err = checker.err
 	}
@@ -399,10 +399,11 @@ func sourceEnumConstants(
 // enumSourceChecker type-checks packages of the analyzed package's import
 // closure from their compiled sources, keeping only what constants need:
 // const declarations, type declarations that name another type, and the
-// imports those use. Each import is checked the same way, so a constant
-// derived from another package's constant has the same value whichever
-// packages the run selects. Type errors in what is left out are ignored;
-// a constant that depends on it has no value.
+// imports those use. Each import is checked the same way, with the
+// analysis target's sizes, so a constant derived from another package's
+// constant or from a type's size has the same value whichever packages
+// the run selects. Type errors in what is left out are ignored; a constant
+// that depends on it has no value.
 type enumSourceChecker struct {
 	ctx *TypesContext
 	fileSet *token.FileSet
@@ -410,49 +411,57 @@ type enumSourceChecker struct {
 	err error
 }
 
-// Import implements types.Importer; it records the first error reading
-// a package's sources, which go/types would otherwise drop.
-func (c *enumSourceChecker) Import(path string) (*types.Package, error) {
+// fail records the first error reading a package's sources, which
+// go/types would otherwise drop, and returns it.
+func (c *enumSourceChecker) fail(err error) error {
+	if c.err == nil {
+		c.err = err
+	}
+	return err
+}
+
+// check type-checks the package with the given package path once.
+func (c *enumSourceChecker) check(path string) (*types.Package, error) {
 	if checked, found := c.checked[path]; found {
 		return checked, nil
 	}
-	files, err := c.parse(path, 0)
+	files, err := c.parse(path)
 	if err != nil {
-		if c.err == nil {
-			c.err = err
-		}
-		return nil, err
+		return nil, c.fail(err)
 	}
-	imports := make(map[string]bool)
 	for _, file := range files {
 		keepEnumDeclarations(file)
-		for _, spec := range file.Imports {
-			if importPath := strings.Trim(spec.Path.Value, `"`);
-				spec.Name == nil && importPath != "unsafe" {
-				imports[importPath] = true
-			}
-		}
+		c.pruneImports(path, file)
 	}
-	names := make(map[string]string)
-	for importPath := range imports {
-		if names[importPath], err = c.packageName(importPath); err != nil {
-			if c.err == nil {
-				c.err = err
-			}
-			return nil, err
-		}
+	config := types.Config{
+		Importer: enumImporter{checker: c, from: path},
+		Sizes: c.ctx.Sizes(),
+		Error: func(error) {},
 	}
-	for _, file := range files {
-		pruneEnumImports(file, names)
-	}
-	config := types.Config{Importer: c, Error: func(error) {}}
 	checked, _ := config.Check(path, c.fileSet, files, nil)
 	c.checked[path] = checked
 	return checked, nil
 }
 
-// parse parses a package's compiled sources with the given mode.
-func (c *enumSourceChecker) parse(path string, mode parser.Mode) ([]*ast.File, error) {
+// enumImporter resolves the imports of one package's source as the load
+// binds them, so a vendored import finds its vendor/ package.
+type enumImporter struct {
+	checker *enumSourceChecker
+	from string
+}
+
+func (i enumImporter) Import(path string) (*types.Package, error) {
+	imported, bound := i.checker.ctx.ResolveImport(i.from, path)
+	if !bound {
+		return nil, i.checker.fail(
+			fmt.Errorf("import %q of %s is not listed", path, i.from),
+		)
+	}
+	return i.checker.check(imported.Path)
+}
+
+// parse parses a package's compiled sources.
+func (c *enumSourceChecker) parse(path string) ([]*ast.File, error) {
 	sources, listed, err := c.ctx.ImportSources(path)
 	if err != nil {
 		return nil, fmt.Errorf("read enum constants of %s: %w", path, err)
@@ -466,7 +475,7 @@ func (c *enumSourceChecker) parse(path string, mode parser.Mode) ([]*ast.File, e
 			c.fileSet,
 			source.Path,
 			source.Contents,
-			mode | parser.SkipObjectResolution,
+			parser.SkipObjectResolution,
 		)
 		if err != nil {
 			return nil, fmt.Errorf("parse enum constants of %s: %w", path, err)
@@ -474,17 +483,6 @@ func (c *enumSourceChecker) parse(path string, mode parser.Mode) ([]*ast.File, e
 		files = append(files, file)
 	}
 	return files, nil
-}
-
-// packageName returns the name a package's package clause declares, which
-// an import without a name binds and which need not match its path. A
-// package with no compiled files has no name, so no use keeps its import.
-func (c *enumSourceChecker) packageName(path string) (string, error) {
-	files, err := c.parse(path, parser.PackageClauseOnly)
-	if err != nil || len(files) == 0 {
-		return "", err
-	}
-	return files[0].Name.Name, nil
 }
 
 // keepEnumDeclarations leaves a file's imports, const declarations and the
@@ -512,11 +510,13 @@ func keepEnumDeclarations(file *ast.File) {
 	file.Decls = kept
 }
 
-// pruneEnumImports drops the imports that no kept declaration names, so
-// only the packages constants use are checked. A dot import is kept. It
-// drops unsafe too: unsafe.Sizeof of a left-out type would give a wrong
-// size rather than no value.
-func pruneEnumImports(file *ast.File, names map[string]string) {
+// pruneImports keeps only the imports of a file of the package from whose
+// names its kept declarations qualify, so only the packages constants use
+// are checked, and a dot import. An import the load does not bind is
+// kept, and fails the check, only while a used qualifier has no import.
+// Unsafe is dropped: unsafe.Sizeof of a left-out type would give a wrong
+// size rather than no value. Declarations left with no specs are dropped.
+func (c *enumSourceChecker) pruneImports(from string, file *ast.File) {
 	used := make(map[string]bool)
 	ast.Inspect(
 		file,
@@ -529,25 +529,46 @@ func pruneEnumImports(file *ast.File, names map[string]string) {
 			return true
 		},
 	)
+	names := make(map[*ast.ImportSpec]string)
+	bound := make(map[string]bool)
+	for _, spec := range file.Imports {
+		name := ""
+		if spec.Name != nil {
+			name = spec.Name.Name
+		} else if imported, found := c.ctx.ResolveImport(
+			from,
+			strings.Trim(spec.Path.Value, `"`),
+		);
+			found {
+			name = imported.Name
+		}
+		names[spec], bound[name] = name, true
+	}
+	unbound := false
+	for qualifier := range used {
+		unbound = unbound || !bound[qualifier]
+	}
+	kept := file.Decls[:0]
 	for _, declaration := range file.Decls {
 		general := declaration.(*ast.GenDecl)
-		if general.Tok != token.IMPORT {
-			continue
-		}
-		specs := general.Specs[:0]
-		for _, spec := range general.Specs {
-			spec := spec.(*ast.ImportSpec)
-			path := strings.Trim(spec.Path.Value, `"`)
-			name := names[path]
-			if spec.Name != nil {
-				name = spec.Name.Name
+		if general.Tok == token.IMPORT {
+			specs := general.Specs[:0]
+			for _, spec := range general.Specs {
+				spec := spec.(*ast.ImportSpec)
+				name := names[spec]
+				if spec.Path.Value != `"unsafe"` &&
+					(name == "." || used[name] || name == "" && unbound) {
+					specs = append(specs, spec)
+				}
 			}
-			if path != "unsafe" && (name == "." || used[name]) {
-				specs = append(specs, spec)
-			}
+			general.Specs = specs
 		}
-		general.Specs = specs
+		// An emptied declaration without parentheses has no end.
+		if len(general.Specs) > 0 {
+			kept = append(kept, general)
+		}
 	}
+	file.Decls = kept
 }
 
 func importedEnumSetsOf(ctx *TypesContext) *importedEnumSets {

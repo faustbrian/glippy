@@ -107,3 +107,85 @@ func TestMissingEnumRulesFindTheSameMembersForEverySelection(t *testing.T) {
 		}
 	}
 }
+
+// TestMissingEnumRulesResolveVendoredStandardLibraryImports checks
+// net/http's ConnState through mid's export data: net/http's sources
+// import golang.org/x/net packages that the load lists under vendor/.
+func TestMissingEnumRulesResolveVendoredStandardLibraryImports(t *testing.T) {
+	t.Parallel()
+
+	root := writeEnumModule(
+		t,
+		map[string]string{
+			"go.mod": "module example.com/enum\n\ngo 1.25.0\n",
+			"mid/mid.go": "package mid\n\nimport \"net/http\"\n\ntype State = http.ConnState\n\nconst New = http.StateNew\n\nfunc Get() http.ConnState { return http.StateIdle }\n",
+			"use/use.go": "package use\n\nimport \"example.com/enum/mid\"\n\nfunc check() {\n\tswitch mid.Get() {\n\tcase mid.New:\n\t}\n}\n\nvar table = map[mid.State]int{mid.New: 1}\n",
+		},
+	)
+	members := "http.StateActive, http.StateIdle, http.StateHijacked, http.StateClosed"
+	assertEnumSelections(
+		t,
+		root,
+		enumRun{},
+		map[string][]string{
+			"missing-enum-switch-case": {
+				"use/use.go:6: missing-cases: missing cases in switch of type http.ConnState: " +
+					members,
+			},
+			"missing-enum-map-key": {
+				"use/use.go:11: missing-keys: missing keys in map of key type http.ConnState: " +
+					members,
+			},
+		},
+	)
+}
+
+// TestMissingEnumRulesUseTheTargetSizes loads for 386, where ^Flags(0) of
+// an unsigned type is 32 bits wide: mid.MidAll, read from export data,
+// must cover deep.All derived from source, so only deep.Some is missing.
+func TestMissingEnumRulesUseTheTargetSizes(t *testing.T) {
+	t.Parallel()
+
+	root := writeEnumModule(
+		t,
+		map[string]string{
+			"go.mod": "module example.com/enum\n\ngo 1.25.0\n",
+			"deep/deep.go": "package deep\n\ntype Flags uint\n\nconst (\n\tNone Flags = 0\n\tSome Flags = 1\n\tAll Flags = ^Flags(0)\n)\n",
+			"mid/mid.go": "package mid\n\nimport \"example.com/enum/deep\"\n\ntype Flags = deep.Flags\n\nconst (\n\tMidNone = deep.None\n\tMidAll = deep.All\n)\n\nfunc Get() deep.Flags { return 0 }\n",
+			"use/use.go": "package use\n\nimport \"example.com/enum/mid\"\n\nfunc check() {\n\tswitch mid.Get() {\n\tcase mid.MidNone, mid.MidAll:\n\t}\n}\n\nvar table = map[mid.Flags]int{mid.MidNone: 1, mid.MidAll: 2}\n",
+		},
+	)
+	assertEnumSelections(
+		t,
+		root,
+		enumRun{goarch: "386"},
+		map[string][]string{
+			"missing-enum-switch-case": {
+				"use/use.go:6: missing-cases: missing cases in switch of type deep.Flags: deep.Some",
+			},
+			"missing-enum-map-key": {
+				"use/use.go:11: missing-keys: missing keys in map of key type deep.Flags: deep.Some",
+			},
+		},
+	)
+}
+
+// assertEnumSelections runs each rule on ./use and on ./... and expects
+// the same findings from both.
+func assertEnumSelections(t *testing.T, root string, settings enumRun, wants map[string][]string) {
+	t.Helper()
+	for rule, want := range wants {
+		for _, pattern := range []string{"./use", "./..."} {
+			got := runEnumRuleIn(t, root, rule, pattern, settings)
+			if !reflect.DeepEqual(got, want) {
+				t.Errorf(
+					"%s %s diagnostics = %q, want %q",
+					rule,
+					pattern,
+					got,
+					want,
+				)
+			}
+		}
+	}
+}

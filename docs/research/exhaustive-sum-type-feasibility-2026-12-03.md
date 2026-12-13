@@ -426,16 +426,19 @@ export data carried, usually none, so `missing-enum-switch-case` and
 skipped it otherwise.
 
 The rules now tell the two cases apart by `Complete` on the imported
-`*types.Package`: export data marks complete only the package it is
-read for, and a package type-checked from source is complete too. A
-complete scope still gives the members. For an incomplete one, the
-rules read the package's compiled sources through `ImportSources`,
-which lists only the files the build compiles, and type-check a reduced
-copy with go/types: its const declarations, the type declarations whose
-type is another named type, such as `type T int` or `type A = T`, and
-the imports those use, each checked the same way from its own sources.
-An import's name comes from its package clause, so a path whose last
-element differs from the package name still resolves. Members are the
+`*types.Package`: export data marks complete only the package it is read
+for, and a package type-checked from source is complete too. A complete
+scope still gives the members. For an incomplete one, the rules read the
+package's compiled sources through `ImportSources`, which lists only the
+files the build compiles, and type-check a reduced copy with go/types:
+its const declarations, the type declarations whose type is another
+named type, such as `type T int` or `type A = T`, and the imports those
+use, each checked the same way from its own sources with the analysis
+target's type sizes. Each import path resolves, with its package name,
+through the importing package's imports as the load lists them, so a
+standard-library import of a vendored package finds its `vendor/`
+package. An import the load does not bind fails the run only while a
+qualifier the kept declarations use has no import. Members are the
 exported constants of each enum type the partial scope holds; a member
 the partial scope also holds takes its value from there, so it compares
 equal to case values read from export data, and the
