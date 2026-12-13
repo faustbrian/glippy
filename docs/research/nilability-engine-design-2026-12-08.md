@@ -122,7 +122,8 @@ least upper bound:
   forwarded from a store, field or element elsewhere is looked up plainly.
   An edge whose constant flag contradicts an observed value is skipped.
   Each operand keeps its own guards, so this needs no guard `Phi`; it
-  decides only when it shows the value is not nilable. It looks through at
+  decides when it shows the value is not nilable or may be nil, but not
+  when it is nil only with an error (see 2026-12-13). It looks through at
   most three `Phis` of at most 16 edges, and each use has a budget of 256,
   one per observed bool scanned and per edge whose facts are copied; past
   any of these the plain join answers. So
@@ -926,3 +927,17 @@ least as many as NilAway.
   metadata key. Whether DEVELOP-6886 adopts it for every fact rule or only for
   this engine is that ticket's decision; this note only requires it for the
   nilability facts.
+
+## 2026-12-13: Nilable Correlated Joins
+
+DEVELOP-7202 drops the miss origin of a comma-ok read inside `if ok`,
+but an ok checked only after a merge that includes the read kept it:
+in `v, ok := <-c; x := v; if cond { x = &T{} }; if ok { _ = *x }` the
+correlated join applied the passed ok to the read's edge, yet it was
+used only when it showed the value not nilable, so the plain join with
+the closed-channel origin answered (DEVELOP-7417). A correlated join
+that may be nil now answers too, so the merged value keeps only what
+was written into the collection; a nil on the other edge still
+reports. A join that is nil only with an error still yields to the
+plain state, so no finding changes its kind; an ok of another read, or
+one reassigned before the check, does not reach the read's edge.

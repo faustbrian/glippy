@@ -3210,7 +3210,11 @@ func (f *flow) lookupAt(value ssa.Value, use ssa.Instruction, current *facts) Va
 
 // correlatedLookup is lookup that, for a Phi still nilable where current
 // holds, tries the correlated join. The Phi must be defined before the
-// point where current holds on every path to it.
+// point where current holds on every path to it. A correlated join that
+// is not nilable answers, and so does one that may be nil, since its
+// edges' facts can drop origins, such as the miss of a read whose ok
+// passed after the merge (DEVELOP-7417). One that is nil only with an
+// error keeps the plain state, so no finding changes its kind.
 func (f *flow) correlatedLookup(value ssa.Value, current *facts) Value {
 	result := f.lookup(value, current)
 	phi, isPhi := value.(*ssa.Phi)
@@ -3222,7 +3226,8 @@ func (f *flow) correlatedLookup(value ssa.Value, current *facts) Value {
 		return result
 	}
 	if joined, correlated := f.correlatedJoin(phi, current); correlated {
-		if state := current.apply(value, joined); !state.Nilable() {
+		if state := current.apply(value, joined);
+			!state.Nilable() || state.State == MayNil {
 			return state
 		}
 	}
