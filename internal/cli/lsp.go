@@ -2,6 +2,7 @@ package cli
 
 import (
 	"bytes"
+	"cmp"
 	"context"
 	"crypto/sha256"
 	"errors"
@@ -1149,17 +1150,22 @@ func (b *lspBackend) analyzeModuleFileDocument(
 	document lsp.Document,
 ) (lsp.Analysis, error) {
 	// Like glippy check, the task resolves the source Go version from the go.mod
-	// on disk, not from the buffer.
-	task, selected, err := b.task(document.Path)
+	// on disk, not from the buffer. A checked go.mod gets the rules,
+	// configuration and baseline of the check that reaches it.
+	checkTask, checked, err := b.checkedModuleFile(ctx, document.Path)
 	if err != nil {
 		return lsp.Analysis{}, err
 	}
-	checked, err := b.checkedModuleFile(ctx, document.Path)
+	var task lintTask
+	var selected []rules.Selection
+	if checked {
+		task = lintTask{root: checkTask.root, options: checkTask.options}
+		selected, err = b.selectedRules(task.options)
+	} else {
+		task, _, err = b.task(document.Path)
+	}
 	if err != nil {
 		return lsp.Analysis{}, err
-	}
-	if !checked {
-		selected = nil
 	}
 	packageResult, file, err := analysis.RunModuleFile(
 		ctx,
@@ -1189,11 +1195,17 @@ func (b *lspBackend) analyzeModuleFileDocument(
 }
 
 // checkedModuleFile reports whether glippy check ./... from a workspace folder
-// checks the go.mod at path: a folder that contains it or lies in its
-// directory. Without workspace folders, and when a folder's check cannot run,
-// check runs from the go.mod's directory, whose project root the editor uses
-// for every document there. A go.mod whose check cannot run is not checked.
-func (b *lspBackend) checkedModuleFile(ctx context.Context, path string) (bool, error) {
+// checks the go.mod at path, and the task of the check that does: a folder
+// that contains it or lies in its directory. When several folders' checks
+// reach it, the folder with the most path elements wins, then the first by
+// path, so a folder inside another one wins over it. When no folder's check
+// reaches it because a check cannot run, or without workspace folders, check
+// runs from the go.mod's directory, whose project root the editor uses for every document there. A
+// go.mod whose check cannot run is not checked.
+func (b *lspBackend) checkedModuleFile(
+	ctx context.Context,
+	path string,
+) (lintPackageTask, bool, error) {
 	b.workspaceFoldersMu.Lock()
 	folders := slices.Clone(b.workspaceFolders)
 	b.workspaceFoldersMu.Unlock()
@@ -1207,25 +1219,55 @@ func (b *lspBackend) checkedModuleFile(ctx context.Context, path string) (bool, 
 			directories = append(directories, folder)
 		}
 	}
+	// The innermost folder decides, whatever order the client lists them in.
+	slices.SortFunc(
+		directories,
+		func(left, right string) int {
+			separator := string(filepath.Separator)
+			depth := func(directory string) int {
+				return strings.Count(
+					strings.TrimSuffix(directory, separator),
+					separator,
+				)
+			}
+			return cmp.Or(
+				cmp.Compare(depth(right), depth(left)),
+				strings.Compare(left, right),
+			)
+		},
+	)
 	failed := false
 	for _, directory := range directories {
-		moduleFiles, err := b.checkedModuleFiles(ctx, directory)
+		moduleFiles, task, err := b.checkedModuleFiles(ctx, directory)
 		failed = failed || err != nil
 		if slices.Contains(moduleFiles, path) {
-			return true, nil
+			return task, true, nil
 		}
 	}
 	if failed && len(folders) > 0 {
-		moduleFiles, _ := b.checkedModuleFiles(ctx, filepath.Dir(path))
-		return slices.Contains(moduleFiles, path), ctx.Err()
+		moduleFiles, task, _ := b.checkedModuleFiles(ctx, filepath.Dir(path))
+		return task, slices.Contains(moduleFiles, path), ctx.Err()
 	}
-	return false, ctx.Err()
+	return lintPackageTask{}, false, ctx.Err()
+}
+
+// selectedRules resolves the rules that a task's options select.
+func (b *lspBackend) selectedRules(options lintTaskOptions) ([]rules.Selection, error) {
+	resolution, err := options.analysis.RuleResolution()
+	if err != nil {
+		return nil, err
+	}
+	return b.registry.ResolveOptions(resolution)
 }
 
 // checkedModuleFiles returns the go.mod files that glippy check ./... from
-// directory checks. The set is kept per build selection until one of its
-// go.mod or go.work files changes or the editor reports a file change.
-func (b *lspBackend) checkedModuleFiles(ctx context.Context, directory string) ([]string, error) {
+// directory checks, and that check's task. The set is kept per build
+// selection until one of its go.mod or go.work files changes or the editor
+// reports a file change.
+func (b *lspBackend) checkedModuleFiles(
+	ctx context.Context,
+	directory string,
+) ([]string, lintPackageTask, error) {
 	plans, _, err := prepareLintInputPlans(
 		ctx,
 		lintInvocation{
@@ -1235,11 +1277,11 @@ func (b *lspBackend) checkedModuleFiles(ctx context.Context, directory string) (
 		b.registry,
 	)
 	if err != nil {
-		return nil, err
+		return nil, lintPackageTask{}, err
 	}
 	task, typed, _, err := prepareLintPackageTask(plans)
 	if err != nil || !typed {
-		return nil, err
+		return nil, lintPackageTask{}, err
 	}
 	options := packageLoadOptions(task, nil)
 	key := fmt.Sprintf(
@@ -1261,7 +1303,7 @@ func (b *lspBackend) checkedModuleFiles(ctx context.Context, directory string) (
 		lspWorkspaceFilesystemCurrent(
 			lspWorkspacePackageEntry{filesystemFiles: cached.controlFiles},
 		) {
-		return cached.moduleFiles, nil
+		return cached.moduleFiles, task, nil
 	}
 	discover := analysis.DiscoverMainModuleFiles
 	if b.runMainModuleDiscovery != nil {
@@ -1269,7 +1311,7 @@ func (b *lspBackend) checkedModuleFiles(ctx context.Context, directory string) (
 	}
 	moduleFiles, err := discover(ctx, options)
 	if err != nil {
-		return nil, err
+		return nil, lintPackageTask{}, err
 	}
 	controlFiles := make(map[string]lspWorkspaceFileSnapshot)
 	paths := append(lspWorkspaceControlFiles(task), filepath.Join(task.root, "go.mod"))
@@ -1284,7 +1326,7 @@ func (b *lspBackend) checkedModuleFiles(ctx context.Context, directory string) (
 		}
 		b.moduleFileSetsMu.Unlock()
 	}
-	return moduleFiles, nil
+	return moduleFiles, task, nil
 }
 
 func editorWorkspaceOverlay(
@@ -1536,11 +1578,7 @@ func (b *lspBackend) task(path string) (lintTask, []rules.Selection, error) {
 	if err != nil {
 		return lintTask{}, nil, err
 	}
-	resolution, err := options.analysis.RuleResolution()
-	if err != nil {
-		return lintTask{}, nil, err
-	}
-	selected, err := b.registry.ResolveOptions(resolution)
+	selected, err := b.selectedRules(options)
 	if err != nil {
 		return lintTask{}, nil, err
 	}

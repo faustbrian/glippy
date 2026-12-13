@@ -65,6 +65,10 @@ type nativeEffectFacts struct {
 	// or takes the address of, as main setting a library's default; their
 	// recorded state does not apply (DEVELOP-7150).
 	foreignWrittenGlobals map[string]bool
+	// rootGlobalWrites lists, sorted, the identities of other packages'
+	// variables that the roots wrote when the summaries were solved, so a
+	// session can tell when a root's edit changes them (DEVELOP-7387).
+	rootGlobalWrites []string
 	// contracts and models are the declarations that take precedence over
 	// inferred nilability summaries.
 	contracts contracts.Resolved
@@ -218,6 +222,7 @@ func cloneNativeEffectFacts(facts *nativeEffectFacts) *nativeEffectFacts {
 	for identity := range facts.foreignWrittenGlobals {
 		result.foreignWrittenGlobals[identity] = true
 	}
+	result.rootGlobalWrites = slices.Clone(facts.rootGlobalWrites)
 	for types_, forTest := range facts.testVariants {
 		result.testVariants[types_] = forTest
 	}
@@ -1536,6 +1541,7 @@ func loadNativeEffectFacts(
 		goVersion,
 		roots,
 		rootSources,
+		prefixes,
 		layers,
 		facts,
 	);
@@ -1555,6 +1561,7 @@ func solveNativeEffectLayers(
 	goVersion string,
 	roots []*packages.Package,
 	rootSources PackageSourceSet,
+	prefixes []string,
 	layers [][]*packages.Package,
 	facts *nativeEffectFacts,
 ) error {
@@ -1611,15 +1618,11 @@ func solveNativeEffectLayers(
 		facts.layerNilability = make(map[string]bool)
 	}
 	if options.LoadNilabilityFacts {
-		// Every loaded writer of another package's variable is known
-		// before any reader is solved, whatever layer it is in
-		// (DEVELOP-7150).
-		scanned := slices.Clone(roots)
+		var loaded []*packages.Package
 		for _, layer := range layers {
-			scanned = append(scanned, layer...)
+			loaded = append(loaded, layer...)
 		}
-		facts.noteTestVariants(scanned)
-		facts.noteForeignGlobalWrites(scanned)
+		facts.noteNilabilityWriters(roots, loaded, prefixes)
 	}
 	for _, group := range groups {
 		var nilabilityGroup []*packages.Package
