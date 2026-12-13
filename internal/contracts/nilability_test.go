@@ -5,8 +5,10 @@ import (
 	"go/token"
 	"go/types"
 	"reflect"
+	"runtime"
 	"strings"
 	"testing"
+	"weak"
 )
 
 const nilabilityContract = `version = 1
@@ -1132,5 +1134,179 @@ func TestNilabilityCapableReadsConstraintTypeSets(t *testing.T) {
 		if got := nilabilityCapable(parameter(test.constraint)); got != test.want {
 			t.Errorf("%s: nilabilityCapable() = %t, want %t", test.name, got, test.want)
 		}
+	}
+}
+
+// TestFieldDeclarations checks that contracts declare struct fields
+// nilable or non-nil (DEVELOP-7093): they parse, join the canonical
+// identity, reject bad entries, and resolve to the loaded field.
+func TestFieldDeclarations(t *testing.T) {
+	t.Parallel()
+
+	const contract = `version = 1
+
+[[fields]]
+symbol = "example.com/project/config.Config.Next"
+state = "nilable"
+
+[[fields]]
+symbol = "example.com/project/config.Config.Name"
+state = "non-nil"
+`
+	set, err := ParseFiles([]File{{Path: "c.toml", Bytes: []byte(contract)}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	empty, err := ParseFiles([]File{{Path: "c.toml", Bytes: []byte("version = 1\n")}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if bytes.Equal(set.CanonicalBytes(), empty.CanonicalBytes()) {
+		t.Error("field declarations do not change the canonical identity")
+	}
+	for name, input := range
+		map[string]string{
+			"bad state": "version = 1\n[[fields]]\nsymbol = \"example.com/p.T.f\"\nstate = \"maybe\"\n",
+			"bad symbol": "version = 1\n[[fields]]\nsymbol = \"\"\nstate = \"nilable\"\n",
+			"duplicate": "version = 1\n[[fields]]\nsymbol = \"example.com/p.T.f\"\nstate = \"nilable\"\n[[fields]]\nsymbol = \"example.com/p.T.f\"\nstate = \"non-nil\"\n",
+		} {
+		if _, err := ParseFiles([]File{{Path: "c.toml", Bytes: []byte(input)}});
+			err == nil {
+			t.Errorf("%s: parsed without an error", name)
+		}
+	}
+
+	pkg := types.NewPackage("example.com/project/config", "config")
+	pointer := types.NewPointer(types.Typ[types.Int])
+	next := types.NewField(token.NoPos, pkg, "Next", pointer, false)
+	name := types.NewField(token.NoPos, pkg, "Name", pointer, false)
+	other := types.NewField(token.NoPos, pkg, "Other", pointer, false)
+	structure := types.NewStruct([]*types.Var{next, name, other}, nil)
+	typeName := types.NewTypeName(token.NoPos, pkg, "Config", nil)
+	types.NewNamed(typeName, structure, nil)
+	pkg.Scope().Insert(typeName)
+	resolved, err := Resolve(set, []*types.Package{pkg})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for field, want := range map[*types.Var]FieldState{next: FieldNilable, name: FieldNonNil} {
+		if got, found := resolved.Field(field); !found || got != want {
+			t.Errorf("Field(%s) = %v, %t, want %v", field.Name(), got, found, want)
+		}
+	}
+	if _, found := resolved.Field(other); found {
+		t.Error("an undeclared field resolved")
+	}
+	missing, err := ParseFiles(
+		[]File{
+			{
+				Path: "c.toml",
+				Bytes: []byte(
+					"version = 1\n[[fields]]\nsymbol = \"example.com/project/config.Config.Gone\"\nstate = \"nilable\"\n",
+				),
+			},
+		},
+	)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := Resolve(missing, []*types.Package{pkg}); err == nil {
+		t.Error("a field missing from its loaded package resolved")
+	}
+	// A field that cannot be nil, and one field declared both ways through
+	// a defined type sharing its struct, are rejected.
+	counter := types.NewField(token.NoPos, pkg, "Count", types.Typ[types.Int], false)
+	other2 := types.NewTypeName(token.NoPos, pkg, "Counted", nil)
+	types.NewNamed(other2, types.NewStruct([]*types.Var{counter}, nil), nil)
+	pkg.Scope().Insert(other2)
+	alias := types.NewTypeName(token.NoPos, pkg, "Alias", nil)
+	types.NewNamed(alias, structure, nil)
+	pkg.Scope().Insert(alias)
+	for name, input := range
+		map[string]string{
+			"not nil-capable": "version = 1\n[[fields]]\nsymbol = \"example.com/project/config.Counted.Count\"\nstate = \"nilable\"\n",
+			"conflicting": "version = 1\n[[fields]]\nsymbol = \"example.com/project/config.Config.Next\"\nstate = \"nilable\"\n[[fields]]\nsymbol = \"example.com/project/config.Alias.Next\"\nstate = \"non-nil\"\n",
+		} {
+		set, err := ParseFiles([]File{{Path: "c.toml", Bytes: []byte(input)}})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := Resolve(set, []*types.Package{pkg}); err == nil {
+			t.Errorf("%s: resolved without an error", name)
+		}
+	}
+	// A field from another type-check of the package finds its declaration.
+	copyPkg := types.NewPackage("example.com/project/config", "config")
+	copyNext := types.NewField(token.NoPos, copyPkg, "Next", pointer, false)
+	copyName := types.NewTypeName(token.NoPos, copyPkg, "Config", nil)
+	copyStruct := types.NewStruct([]*types.Var{copyNext}, nil)
+	types.NewNamed(copyName, copyStruct, nil)
+	copyPkg.Scope().Insert(copyName)
+	// A test copy may add a defined type sharing the struct, named so it
+	// comes first; the field still finds Config's declaration.
+	added := types.NewTypeName(token.NoPos, copyPkg, "AAdded", nil)
+	types.NewNamed(added, copyStruct, nil)
+	copyPkg.Scope().Insert(added)
+	if got, found := resolved.Field(copyNext); !found || got != FieldNilable {
+		t.Errorf("Field(copy of Next) = %v, %t, want nilable", got, found)
+	}
+}
+
+// TestFieldLookupKeepsNoPackage checks that Resolved remembers nothing
+// about the packages it is asked about, so a lookup through facts cloned
+// across editor reloads keeps no earlier package copy alive, and that a
+// struct type only one copy of a package declares, as a test copy's,
+// resolves (DEVELOP-7093).
+func TestFieldLookupKeepsNoPackage(t *testing.T) {
+	const contract = "version = 1\n[[fields]]\nsymbol = \"example.com/p.Config.Next\"\nstate = \"nilable\"\n" +
+		"[[fields]]\nsymbol = \"example.com/p.TestOnly.Next\"\nstate = \"nilable\"\n"
+	set, err := ParseFiles([]File{{Path: "c.toml", Bytes: []byte(contract)}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	build := func(names ...string) (*types.Package, []*types.Var) {
+		pkg := types.NewPackage("example.com/p", "p")
+		var fields []*types.Var
+		for _, name := range names {
+			field := types.NewField(
+				token.NoPos,
+				pkg,
+				"Next",
+				types.NewPointer(types.Typ[types.Int]),
+				false,
+			)
+			typeName := types.NewTypeName(token.NoPos, pkg, name, nil)
+			types.NewNamed(typeName, types.NewStruct([]*types.Var{field}, nil), nil)
+			pkg.Scope().Insert(typeName)
+			fields = append(fields, field)
+		}
+		return pkg, fields
+	}
+	ordinary, _ := build("Config")
+	testCopy, _ := build("Config", "TestOnly")
+	resolved, err := Resolve(set, []*types.Package{ordinary, testCopy})
+	if err != nil {
+		t.Fatalf("a test-only struct type did not resolve: %v", err)
+	}
+	var edited weak.Pointer[types.Package]
+	func() {
+		pkg, fields := build("Config")
+		edited = weak.Make(pkg)
+		if _, found := resolved.Field(fields[0]); !found {
+			t.Error("the edited copy's field found no declaration")
+		}
+	}()
+	released := false
+	for range 20 {
+		runtime.GC()
+		if edited.Value() == nil {
+			released = true
+			break
+		}
+	}
+	// resolved stays alive past the collections, as cloned facts are.
+	runtime.KeepAlive(resolved)
+	if !released {
+		t.Error("a looked-up package copy stayed reachable from Resolved")
 	}
 }

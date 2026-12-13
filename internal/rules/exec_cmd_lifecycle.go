@@ -29,14 +29,15 @@ func (execStartNotWaitedRule) Metadata() Metadata {
 	return Metadata{
 		ID: "exec-start-not-waited",
 		Summary: "detects os/exec commands started but not waited for",
-		Documentation: "After a successful Cmd.Start, the os/exec documentation requires Cmd.Wait to release the command's resources. Until Wait runs, the exited child stays a zombie in the process table and the pipes and copying goroutines that Start created stay open. This rule follows an exec.Cmd created in the function with exec.Command, exec.CommandContext or an exec.Cmd literal, and reports its Start call when a normally returning path after a successful Start reaches neither Cmd.Wait, Cmd.Process.Wait nor Cmd.Process.Release. A Cmd that leaves the function, by being returned, stored, passed to a call, sent, captured by a function literal or having its Process handed on, belongs to its new owner and is not followed.",
+		Documentation: "After a successful Cmd.Start, the os/exec documentation requires Cmd.Wait to release the command's resources. Until Wait runs, the exited child stays a zombie in the process table and the pipes and copying goroutines that Start created stay open. This rule follows an exec.Cmd created in the function with exec.Command, exec.CommandContext, an exec.Cmd literal or a same-package helper whose every return statement hands back a new command from exec.Command or exec.CommandContext unchanged, and reports its Start call when a normally returning path after a successful Start reaches neither Cmd.Wait, Cmd.Process.Wait nor Cmd.Process.Release. A Cmd that leaves the function, by being returned, stored, passed to a call, sent, captured by a function literal or having its Process handed on, belongs to its new owner and is not followed.",
 		DefaultSeverity: SeverityWarn,
 		Presets: []Preset{PresetRestriction},
 		MinimumGoVersion: "1.25",
 		Requirement: RequireControlFlow,
 		Categories: []Category{CategoryCorrectness},
 		KnownLimitations: []string{
-			"Only a Cmd declared in the function and assigned only from exec.Command, exec.CommandContext or an exec.Cmd literal is followed; one received as a parameter, built by a helper, taken from a range loop or held in a field or container is not.",
+			"Only a Cmd declared in the function and assigned only from exec.Command, exec.CommandContext, an exec.Cmd literal or a same-package helper is followed; one received as a parameter, taken from a range loop or held in a field or container is not.",
+			"A helper counts only when it has one unnamed *exec.Cmd result and every return statement yields an exec.Command or exec.CommandContext call, or a local defined in the helper with such a call and used for nothing but being returned, and an earlier return of anything else rejects the helper; a helper in another package, one that changes or hands on the command before returning it, returns it with an error, through a named result or from another helper, or may return another command, nil, a field, a package variable, a parameter or a type switch variable is not followed, so recursion is not followed either.",
 			"Any use of the Cmd other than calling its methods, reading its fields, reading through cmd.Process, or comparing it with nil counts as a hand-off, so the whole function is skipped.",
 			"A path on which Start failed is recognized only through an err != nil or err == nil comparison of its unchanged error, or of the Start call itself.",
 			"main.main is excluded, because the process exits when it returns.",
@@ -108,7 +109,7 @@ func (execStartNotWaitedRule) RunControlFlow(ctx *ControlFlowContext) ([]Finding
 	body := ctx.Body()
 	findings := make([]Finding, 0)
 	for _, start := range execMethodNodes(ctx.Graph(), info, "Start") {
-		if !execLocallyConstructed(info, body, start.object) ||
+		if !execLocallyConstructed(info, ctx.PackageSyntax(), body, start.object) ||
 			execCmdEscapes(info, body, start.object) ||
 			execDeferredCompletion(info, body, start.object) {
 			continue
@@ -409,8 +410,14 @@ func execNodeAssigns(info *types.Info, node ast.Node, object types.Object) bool 
 
 // execLocallyConstructed reports whether object is declared in body and
 // every value assigned to it there is a new Cmd from exec.Command,
-// exec.CommandContext or an exec.Cmd literal.
-func execLocallyConstructed(info *types.Info, body *ast.BlockStmt, object types.Object) bool {
+// exec.CommandContext, an exec.Cmd literal or a helper in syntax that
+// returns one of the first two unchanged.
+func execLocallyConstructed(
+	info *types.Info,
+	syntax *PackageSyntax,
+	body *ast.BlockStmt,
+	object types.Object,
+) bool {
 	if object.Pos() < body.Pos() || object.Pos() >= body.End() {
 		return false
 	}
@@ -423,7 +430,7 @@ func execLocallyConstructed(info *types.Info, body *ast.BlockStmt, object types.
 			if len(values) == 0 {
 				continue
 			}
-			if len(values) != len(targets) || !execNewCmd(info, values[index]) {
+			if len(values) != len(targets) || !execNewCmd(info, syntax, values[index]) {
 				constructed = false
 			}
 		}
@@ -454,8 +461,9 @@ func execLocallyConstructed(info *types.Info, body *ast.BlockStmt, object types.
 	return constructed
 }
 
-// execNewCmd reports whether expression builds a new Cmd.
-func execNewCmd(info *types.Info, expression ast.Expr) bool {
+// execNewCmd reports whether expression builds a new Cmd, directly or
+// through a helper in syntax.
+func execNewCmd(info *types.Info, syntax *PackageSyntax, expression ast.Expr) bool {
 	expression = ast.Unparen(expression)
 	if unary, ok := expression.(*ast.UnaryExpr); ok && unary.Op == token.AND {
 		expression = ast.Unparen(unary.X)
@@ -467,11 +475,7 @@ func execNewCmd(info *types.Info, expression ast.Expr) bool {
 	if call == nil {
 		return false
 	}
-	function := execCalledFunction(info, call)
-	return function != nil &&
-		function.Pkg() != nil &&
-		function.Pkg().Path() == "os/exec" &&
-		(function.Name() == "Command" || function.Name() == "CommandContext")
+	return execCommandConstructor(info, call) || execHelperCommandCall(info, syntax, call)
 }
 
 // execCalledFunction returns the package-level function or method that call
