@@ -216,7 +216,7 @@ func checkRecompiledPackage(
 		goVersion = "go" + node.Module.GoVersion
 	}
 	configuration := types.Config{
-		Importer: recompiledImporter{node: node, checked: checkedTypes},
+		Importer: &recompiledImporter{node: node, checked: checkedTypes},
 		Sizes: node.TypesSizes,
 		GoVersion: goVersion,
 	}
@@ -245,16 +245,21 @@ func checkRecompiledPackage(
 type recompiledImporter struct {
 	node *packages.Package
 	checked map[string]*types.Package
+	// reached is the view, built on the first incomplete import.
+	reached map[string]*types.Package
 }
 
-func (i recompiledImporter) Import(path string) (*types.Package, error) {
+func (i *recompiledImporter) Import(path string) (*types.Package, error) {
 	imported := i.node.Imports[path]
 	if imported != nil {
 		if checked := i.checked[imported.ID]; checked != nil {
 			return checked, nil
 		}
 		if imported.Types != nil && !imported.Types.Complete() {
-			if err := completeFromExportData(imported, i.view()); err != nil {
+			if i.reached == nil {
+				i.reached = i.view()
+			}
+			if err := completeFromExportData(imported, i.reached); err != nil {
 				return nil, err
 			}
 		}
@@ -267,7 +272,7 @@ func (i recompiledImporter) Import(path string) (*types.Package, error) {
 
 // view returns, by path, the types of every package the recompiled package
 // reaches, those checked here first, as its own type check sees them.
-func (i recompiledImporter) view() map[string]*types.Package {
+func (i *recompiledImporter) view() map[string]*types.Package {
 	view := make(map[string]*types.Package)
 	packages.Visit(
 		[]*packages.Package{i.node},
