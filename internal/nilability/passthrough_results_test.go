@@ -772,6 +772,27 @@ func reportedElementWritten() int {
 	}
 	return 0
 }
+func elementNilOnBoth() ([]*int, bool) {
+	s := make([]*int, 1)
+	s[0] = nil
+	if dummy {
+		return s, true
+	}
+	return s, false
+}
+var calls int
+func unrelated() { calls++ }
+func elementNilOnBothAcrossCall() ([]*int, bool) {
+	s, ok := elementNilOnBoth()
+	unrelated()
+	return s, ok
+}
+func reportedElementAcrossCall() int {
+	if s, ok := elementNilOnBothAcrossCall(); ok {
+		return *s[0]
+	}
+	return 0
+}
 func nilOnTrueOrError() (*int, error, bool) {
 	if dummy {
 		return nil, nil, true
@@ -830,6 +851,13 @@ func reportedErrorPassed() int {
 	if entry, found := elementOf("elementWritten"); found && entry.Inverted != 0 {
 		t.Errorf("elementWritten elements = %+v, want no inverted guard", entry)
 	}
+	// An unrelated call after the call does not hide that the callee's
+	// elements may be nil whatever ok is.
+	for _, name := range []string{"elementNilOnBoth", "elementNilOnBothAcrossCall"} {
+		if entry, found := elementOf(name); !found || entry.State != ResultMayNil {
+			t.Errorf("%s elements = %+v (found %v), want may-nil", name, entry, found)
+		}
+	}
 	// The error guard has passed at the return, so only ok's remains.
 	for _, name := range []string{"errorPassed"} {
 		if result := summaryOf(t, solved, pkg, name).Results[0];
@@ -848,7 +876,12 @@ func reportedErrorPassed() int {
 			t.Errorf("%s: %v, want none", name, sinkLabels(sinks))
 		}
 	}
-	for _, name := range []string{"reportedElementWritten", "reportedErrorPassed"} {
+	for _, name := range
+		[]string{
+			"reportedElementWritten",
+			"reportedElementAcrossCall",
+			"reportedErrorPassed",
+		} {
 		if sinks := Analyze(pkg.Func(name), solved).Sinks(); len(sinks) != 1 {
 			t.Errorf("%s: %v, want one finding", name, sinkLabels(sinks))
 		}

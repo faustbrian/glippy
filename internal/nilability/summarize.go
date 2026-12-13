@@ -252,10 +252,10 @@ func (f *flow) stateContribution(
 		// Only a bool guard: a nil beside an error the function cannot
 		// see keeps the convention that the error is non-nil, as a callee
 		// returning nil, errors.Join(cause, ...) for a non-nil cause has.
-		definition, passthrough := Value{}, false
+		definition, written, passthrough := Value{}, false, false
 		if isBoolean(ret.Results[guard].Type()) &&
 			sameCallResults(ret.Results[index], ret.Results[guard]) {
-			definition, passthrough = f.passthroughDefinition(ret, index, path)
+			definition, written, passthrough = f.passthroughDefinition(ret, index, path)
 		}
 		// A guard the return's facts passed, as an error checked before
 		// it, no longer makes the value nil here.
@@ -272,8 +272,10 @@ func (f *flow) stateContribution(
 		// One nil only where ok is true keeps that polarity: the guard's
 		// failing alone would make the inverted guard plain, so
 		// extendedGuards maps the definition's guards instead
-		// (DEVELOP-7318, DEVELOP-7416).
-		if passthrough && f.invertedOn(definition, ret.Results[guard]) {
+		// (DEVELOP-7318, DEVELOP-7416). Not where its elements may have
+		// been written since the call: a nil written there is nil
+		// whatever ok is.
+		if passthrough && !written && f.invertedOn(definition, ret.Results[guard]) {
 			guarded = definition
 			continue
 		}
@@ -495,17 +497,22 @@ func (f *flow) guardKnownFailing(guard ssa.Value, current *facts) bool {
 // without the arguments that are only this function's parameters. A
 // result nil only where such a parameter is keeps its guard and that
 // parameter instead, as a recursive passthrough of a guarded result
-// does. It reports false where the definition does not decide, as for a
-// field written after the call.
-func (f *flow) passthroughDefinition(ret *ssa.Return, index int, path FieldPath) (Value, bool) {
+// does. It reports whether the elements, for the element path, may have
+// been written since the call, and false where the definition does not
+// decide, as for a field written after the call.
+func (f *flow) passthroughDefinition(
+	ret *ssa.Return,
+	index int,
+	path FieldPath,
+) (definition Value, elementsWritten, decides bool) {
 	root := stripConversions(ret.Results[index])
 	call, result, isCall := callRoot(root)
 	if !isCall {
-		return Value{}, false
+		return Value{}, false, false
 	}
 	callee, known := f.resolver.Resolve(&call.Call)
 	if !known {
-		return Value{}, false
+		return Value{}, false, false
 	}
 	var entry Result
 	switch {
@@ -514,30 +521,28 @@ func (f *flow) passthroughDefinition(ret *ssa.Return, index int, path FieldPath)
 	case path.Len > 0 && result < len(callee.Summary.Shapes):
 		found := false
 		entry, found = callee.Summary.Shapes[result].entry(path)
-		// A field or element written after the call holds what was
-		// written.
-		if !found ||
-			path == elementPath && f.resultElementsWritten(call, root, ret) ||
-			path != elementPath && f.resultPathWritten(call, root, path, ret) {
-			return Value{}, false
+		// A field written after the call holds what was written.
+		if !found || path != elementPath && f.resultPathWritten(call, root, path, ret) {
+			return Value{}, false, false
 		}
+		elementsWritten = path == elementPath && f.resultElementsWritten(call, root, ret)
 	default:
-		return Value{}, false
+		return Value{}, false, false
 	}
-	definition := &facts{}
+	empty := &facts{}
 	for _, param := range paramIndexes(entry.Params) {
-		argument := f.argumentState(call, param, definition)
+		argument := f.argumentState(call, param, empty)
 		if _, _, only := onlyParameterOrigins(argument); !only {
 			continue
 		}
 		// Nil only where every argument is, so only where this one is.
 		if entry.AllParams {
-			return Value{}, false
+			return Value{}, false, false
 		}
 		bit, _ := paramBit(param)
 		entry.Params &^= bit
 	}
-	return f.instantiate(call, entry, Origin{Kind: CalleeResult}, definition), true
+	return f.instantiate(call, entry, Origin{Kind: CalleeResult}, empty), elementsWritten, true
 }
 
 // resultElementsWritten reports whether something between a call and at
@@ -577,7 +582,7 @@ func (f *flow) resultElementsWritten(call *ssa.Call, root ssa.Value, at ssa.Inst
 }
 
 // withoutPassedGuards returns a nil-with-error value without the guards
-// that current knows passed, NonNil when none is left.
+// that current knows passed, Unknown when none is left.
 func withoutPassedGuards(value Value, current *facts) Value {
 	if value.State != NilWithError {
 		return value
@@ -590,7 +595,8 @@ func withoutPassedGuards(value Value, current *facts) Value {
 		},
 	)
 	if len(value.Guards) == 0 {
-		value.State = NonNil
+		// Unknown, as applyGuards gives a value whose guards all passed.
+		return Value{State: Unknown, deepParams: value.deepParams}
 	}
 	return value
 }
