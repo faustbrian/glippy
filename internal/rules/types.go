@@ -171,7 +171,10 @@ type Example struct {
 }
 
 // TargetMatrixMerge says how an analysis target matrix combines one rule's
-// findings from its targets. The zero value reports the union.
+// findings from its targets. The zero value reports the union, except for
+// control-flow and SSA rules, which see effect facts that hold on their
+// target alone and so intersect unless UnionSafe says why they need not
+// (see Metadata.EffectiveTargetMatrix).
 type TargetMatrixMerge struct {
 	// Intersect keeps a finding only when every target that compiled its file
 	// reported it. Dead-code and reachability rules need this, because code
@@ -182,6 +185,36 @@ type TargetMatrixMerge struct {
 	// finding is kept only when every target that compiled its package
 	// reported it. It requires Intersect.
 	PackageMessageKeys []string
+	// UnionSafe gives the reason a control-flow or SSA rule's findings, or
+	// those under UnionMessageKeys, stay correct advice on every target
+	// when one target's facts alone produce them, so they merge by union.
+	UnionSafe string
+	// UnionMessageKeys limit UnionSafe to findings under these keys; the
+	// rule's other findings intersect. It requires UnionSafe.
+	UnionMessageKeys []string
+}
+
+// EffectiveTargetMatrix returns how a target matrix merges the rule's
+// findings. A control-flow or SSA rule reads facts that hold on its target
+// alone, such as a build-variant helper that never returns, so its
+// findings intersect unless TargetMatrix.UnionSafe says otherwise: a rule
+// left unclassified loses a finding rather than advising a change another
+// target needs.
+func (m Metadata) EffectiveTargetMatrix() TargetMatrixMerge {
+	merge := m.TargetMatrix
+	if m.Requirement >= RequireControlFlow &&
+		(merge.UnionSafe == "" || len(merge.UnionMessageKeys) != 0) {
+		merge.Intersect = true
+	}
+	return merge
+}
+
+// UnionMerged reports whether a finding under messageKey merges by union.
+func (m TargetMatrixMerge) UnionMerged(messageKey string) bool {
+	if len(m.UnionMessageKeys) != 0 {
+		return slices.Contains(m.UnionMessageKeys, messageKey)
+	}
+	return !m.Intersect
 }
 
 // Metadata is the canonical rule documentation and scheduling contract.
@@ -384,8 +417,38 @@ type TypesContext struct {
 	// the package.
 	declarationFileSet func(*types.Package) (*token.FileSet, bool)
 	sizes types.Sizes
+	// loadScope holds what every analyzed package of the load shares.
+	loadScope *LoadScope
+	// identifyImport returns the identity of the package the load lists
+	// under a path in the analyzed package's import closure.
+	identifyImport func(path string) (any, bool)
 	memoLock sync.Mutex
 	memo map[string]any
+}
+
+// LoadScope holds values that every analyzed package of one load shares,
+// such as the reduced type check of an imported package's sources. A run
+// makes one per load, so nothing in it outlives the load.
+type LoadScope struct {
+	lock sync.Mutex
+	memo map[any]any
+}
+
+// NewLoadScope returns an empty scope for one load.
+func NewLoadScope() *LoadScope {
+	return &LoadScope{memo: make(map[any]any)}
+}
+
+// memoized returns the value stored under key, building it once.
+func (s *LoadScope) memoized(key any, build func() any) any {
+	s.lock.Lock()
+	defer s.lock.Unlock()
+	if value, found := s.memo[key]; found {
+		return value
+	}
+	value := build()
+	s.memo[key] = value
+	return value
 }
 
 // PackageSyntax is one immutable package-level syntax view shared by every
@@ -1234,6 +1297,12 @@ func (n *NilabilityPackages) Package(pkg *ssa.Package) *nilability.Package {
 			known {
 			config.DependencyGlobal = globals.DependencyGlobalState
 		}
+		if writers, known := n.effects.(interface {
+			WrittenElsewhere(*types.Var) bool
+		});
+			known {
+			config.WrittenElsewhere = writers.WrittenElsewhere
+		}
 		if fields, known := n.effects.(interface {
 			NilabilityField(*types.Var) (nilability.State, bool)
 		});
@@ -1917,6 +1986,8 @@ func (c *TypesContext) WithModulePath(path string) *TypesContext {
 		resolveImport: c.resolveImport,
 		declarationFileSet: c.declarationFileSet,
 		sizes: c.sizes,
+		loadScope: c.loadScope,
+		identifyImport: c.identifyImport,
 	}
 }
 
@@ -1942,6 +2013,8 @@ func (c *TypesContext) WithImportPaths(lookup func(path string) ([]string, bool)
 		resolveImport: c.resolveImport,
 		declarationFileSet: c.declarationFileSet,
 		sizes: c.sizes,
+		loadScope: c.loadScope,
+		identifyImport: c.identifyImport,
 	}
 }
 
@@ -1985,6 +2058,25 @@ func (c *TypesContext) WithImportResolution(
 	copied := c.WithImportPaths(c.importPaths)
 	copied.resolveImport = resolve
 	copied.sizes = sizes
+	return copied
+}
+
+// WithLoadScope returns a copy of the context that shares scope with the
+// load's other analyzed packages and identifies, through identify, the
+// package the load lists under a path in the analyzed package's import
+// closure. Two paths share a value in scope only when identify gives the
+// same identity, so a test variant, which the load lists under its
+// package's path, does not share the package's value.
+func (c *TypesContext) WithLoadScope(
+	scope *LoadScope,
+	identify func(path string) (any, bool),
+) *TypesContext {
+	if c == nil {
+		return nil
+	}
+	copied := c.WithImportPaths(c.importPaths)
+	copied.loadScope = scope
+	copied.identifyImport = identify
 	return copied
 }
 

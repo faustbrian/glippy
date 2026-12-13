@@ -61,11 +61,10 @@ type PackageLoadOptions struct {
 	// LoadNilabilityFacts also derives nilability summaries for the
 	// selected-module dependencies. It requires LoadEffectFacts.
 	LoadNilabilityFacts bool
-	// CollectVariantFacts also records the effect facts of the functions
-	// that build-variant files define, which the load's own facts
-	// withhold, for a target matrix to intersect. It requires
-	// LoadEffectFacts.
-	CollectVariantFacts bool
+	// ConfiguredTarget marks a load for one target of a configured
+	// [[analysis.targets]] matrix, whose findings are tagged with the
+	// target, so its effect facts keep build-variant functions' facts.
+	ConfiguredTarget bool
 	BuildTags []string
 	ModuleMode ModuleMode
 	Env []string
@@ -91,9 +90,6 @@ type PackageLoadOptions struct {
 	// follow, taken from the whole run's listing. A load of only some roots
 	// must follow the same modules a load of every root does.
 	effectPrefixes []string
-	// effectFacts, when set, are the facts an earlier load of the same
-	// target derived, which the load reads instead of deriving them.
-	effectFacts *nativeEffectFacts
 }
 
 // PackageDiagnostic is one canonical package-loading or type-checking error.
@@ -354,20 +350,6 @@ func LoadPackages(ctx context.Context, options PackageLoadOptions) (PackageLoadR
 	if options.LoadNilabilityFacts && !options.LoadEffectFacts {
 		return PackageLoadResult{}, fmt.Errorf("nilability facts require effect facts")
 	}
-	// A session leaves the roots to the tiers, so their variant functions
-	// would be missing from the record without a trace.
-	// A record describes only the full load that derived it; facts read
-	// from an earlier load derive none.
-	if options.CollectVariantFacts && options.effectFacts != nil {
-		return PackageLoadResult{}, fmt.Errorf(
-			"variant facts require freshly derived effect facts",
-		)
-	}
-	if options.CollectVariantFacts && (!options.LoadEffectFacts || !options.rootEffectLayer) {
-		return PackageLoadResult{}, fmt.Errorf(
-			"variant facts require the roots' effect facts",
-		)
-	}
 	patterns, limits, buildFlags, err := preparePackageLoadRequest(options)
 	if err != nil {
 		return PackageLoadResult{}, err
@@ -430,9 +412,7 @@ func LoadPackages(ctx context.Context, options PackageLoadOptions) (PackageLoadR
 	diagnostics = append(diagnostics, cgoDiagnostics...)
 	orderPackageDiagnostics(diagnostics)
 	var effects *nativeEffectFacts
-	if options.LoadEffectFacts && options.effectFacts != nil {
-		effects = options.effectFacts
-	} else if options.LoadEffectFacts {
+	if options.LoadEffectFacts {
 		effects, err = loadNativeEffectFacts(ctx, options, ordered, sources)
 		if err != nil {
 			return PackageLoadResult{}, err
@@ -454,15 +434,6 @@ func LoadPackages(ctx context.Context, options PackageLoadOptions) (PackageLoadR
 		builds: newPackageBuildMemo(),
 		overlay: cloneOverlay(options.Overlay),
 	}, nil
-}
-
-// VariantFacts returns the variant facts the load collected, or nil when
-// it did not collect them.
-func (r PackageLoadResult) VariantFacts() *VariantFacts {
-	if r.effectFacts == nil {
-		return nil
-	}
-	return r.effectFacts.variants
 }
 
 // loadsEveryTestVariant reports whether a load includes the in-package and

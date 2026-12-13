@@ -56,6 +56,7 @@ func addNilabilityFacts(
 					Dependency: facts.Nilability,
 					Declared: facts.NilabilityDeclared,
 					DependencyGlobal: facts.DependencyGlobalState,
+					WrittenElsewhere: facts.WrittenElsewhere,
 					DeclaredField: facts.NilabilityField,
 					BuildVariant: facts.BuildVariant,
 				},
@@ -93,8 +94,10 @@ func rootGlobalWrites(roots []*packages.Package, prefixes []string) []string {
 }
 
 // localGlobalIdentities keys, sorted and once each, the variables of the
-// local packages within prefixes, which the layers solve. Test variants'
-// variables are left out.
+// local packages within prefixes. A test variant's variables are kept,
+// keyed by the variant: the variant's own summaries read them as Unknown
+// only while a write exists, so a session that adds or removes such a
+// write must load its facts again (DEVELOP-7439).
 func (f *nativeEffectFacts) localGlobalIdentities(
 	variables []*types.Var,
 	prefixes []string,
@@ -102,10 +105,7 @@ func (f *nativeEffectFacts) localGlobalIdentities(
 	encoder := new(objectpath.Encoder)
 	identities := make([]string, 0, len(variables))
 	for _, variable := range variables {
-		// A test variant's variables are solved only inside that test
-		// build, never by the layers.
-		if !effectPathWithinModules(variable.Pkg().Path(), prefixes) ||
-			f.variantPrefix(variable.Pkg()) != "" {
+		if !effectPathWithinModules(variable.Pkg().Path(), prefixes) {
 			continue
 		}
 		if identity, named := f.variantIdentity(variable, encoder); named {
@@ -333,6 +333,21 @@ func (f *nativeEffectFacts) DependencyGlobalState(variable *types.Var) (nilabili
 	return nilability.Unknown, false
 }
 
+// WrittenElsewhere reports whether a loaded package stores into a package
+// variable, or takes its address, from outside the package that declares
+// it, as noteForeignGlobalWrites records. The declaring package's own
+// summaries then read it as Unknown, as its readers in other packages do
+// (DEVELOP-7439).
+func (f *nativeEffectFacts) WrittenElsewhere(variable *types.Var) bool {
+	if f == nil || variable == nil || variable.Pkg() == nil {
+		return false
+	}
+	f.nilabilityMutex.Lock()
+	defer f.nilabilityMutex.Unlock()
+	identity, named := f.variantIdentity(variable, new(objectpath.Encoder))
+	return named && f.foreignWrittenGlobals[identity]
+}
+
 // buildNilabilityWave builds the SSA packages of one wave in dependency
 // order, with their imports created from export data. Like the rule tier's
 // SSA, calls to functions known never to return end their blocks, so a
@@ -529,7 +544,7 @@ func recordedNoReturn(facts *nativeEffectFacts) func(*types.Func) bool {
 // noteBuildVariants classifies the functions packages_ define in
 // build-variant or cgo files. A function withheld in any run stays so.
 func (f *nativeEffectFacts) noteBuildVariants(packages_ []*packages.Package) {
-	for function, use := range buildVariantUses(packages_) {
+	for function, use := range f.variantUses(packages_) {
 		f.buildVariants[function] = max(f.buildVariants[function], use)
 	}
 }
