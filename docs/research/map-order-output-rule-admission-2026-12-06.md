@@ -100,9 +100,9 @@ a log line, may not care about order; that is why it is opt-in. For
 but per-entry hashing does not, and the rule skips the per-entry shapes it
 can see: a `Reset` of the hash in the loop, or one hash per entry. Per-entry
 digests of reset hashes combined afterwards in an order-dependent way, such
-as by appending them to a slice, are a missed case, and so is a digest after
-the loop of a buffer reset per entry, which sees only the last entry. The buffer flow is
-followed only within one function.
+as by appending them to a slice, are a missed case. A digest after the loop
+of a buffer reset per entry is reported since 2026-12-13, as the section of
+that date describes. The buffer flow is followed only within one function.
 
 ## Frequency And Classification
 
@@ -146,3 +146,108 @@ and `pedantic` profiles now include it. `map-order-output` is a new rule in
 the `restriction` preset, which no profile enables. Neither changes the
 `default` preset or the `default` or `recommended` profiles, so this is a
 minor change.
+
+## 2026-12-13: Last-Entry Digests And JSON Map Keys
+
+DEVELOP-6723 item C14 listed two missed cases for the map-order rules.
+
+### Digest after a loop that resets its buffer per entry
+
+`map-order-hash` now reports a buffer that the loop resets for each
+entry when the function digests or signs it after the loop:
+
+```go
+var buf bytes.Buffer
+for k, v := range m {
+	buf.Reset()
+	buf.WriteString(k)
+	buf.WriteString(v)
+}
+sum := sha256.Sum256(buf.Bytes())
+```
+
+After the loop the buffer holds only the entry written last, and which
+entry that is depends on the iteration order. The message says so: "this
+map range resets buf for each entry, so after the loop it holds only the
+last entry in iteration order, and sha256.Sum256 then digests it". The
+reset is a `Reset` of a builder or buffer, or an assignment to a
+`[]byte` of a value not built from it, such as `line = line[:0]`.
+
+It is reported only when what the buffer holds after the loop is
+decided by the entry the loop reached last. Each of these conditions
+removes a deterministic shape:
+
+- The last reset must be a statement of the loop body itself, not one
+  inside an `if`, `switch` or inner block. A reset under a condition
+  picks a chosen entry: a loop that runs `best.Reset()` and
+  `best.Write(data)` only under `if version > latest` keeps the entry
+  with the highest key whatever the order.
+- No `continue` aimed at this loop may come before that reset, and no
+  labeled `continue` may appear anywhere in the body. A guard such as
+  `if version <= top { continue }` before an unconditional reset picks
+  the same chosen entry, and a labeled `continue` to an outer loop
+  leaves the map loop at a chosen entry. A `continue` after the reset
+  still counts as a positive, because an entry that skips its write
+  leaves the buffer empty only when it comes last.
+- A write to the buffer must follow the last reset in the body. A loop
+  that writes and then resets leaves the buffer empty.
+- That write must mention the range's key or value, or a variable that
+  the loop defines from them with `:=`, `var` or a nested `range`. A
+  write of the same text for every entry, such as a local `sep := ","`,
+  gives the same buffer whichever entry is last. A key or value assigned
+  with `=` to an outer variable counts.
+- The body must not leave the loop early: no `goto`, no labeled `break`,
+  and no unlabeled `break` outside a nested loop, `switch` or `select`.
+  A loop that breaks at a chosen entry, such as
+  `if k == "id" { break }`, leaves that entry in the buffer. The rule
+  cannot tell a chosen entry from the first one reached, so it skips any
+  early exit. A `return` in the loop does not count, because the digest
+  after the loop runs only when the loop finished.
+
+These conditions accept some missed cases: a reset under a condition
+that holds for every entry, a `continue` guard that never fires, and a
+write of a value derived from the entry through an assignment rather
+than a definition are not reported.
+
+The existing rules still apply: the digest must come after the loop with
+no intervening `Reset` or replacing assignment, and a digest taken
+inside the loop, once per entry, is not reported.
+
+Fixtures. Positives: a `bytes.Buffer`; a `strings.Builder` written from
+a `var` defined from the key; a `[]byte` reset with `x[:0]`, with `nil`
+and with `make`; a range over `maps.Keys` whose write uses a variable
+defined in the loop beside nested loops, switches, a type switch, a
+select and a function literal that all break; runes from a nested range
+over the key; a key assigned to an outer variable; and a `continue`
+after the reset, with a `continue` in an inner loop before it. Near
+misses: a digest inside the loop, a reset after the write, a range over
+a slice, a conditional `break`, a labeled `break` from an inner loop, a
+`goto` out of the loop, a `Reset` and a replacing assignment between the
+loop and the digest, a constant write, a write of a variable declared
+before the loop, the pick-the-best reset inside an `if`, a `continue`
+guard before the reset, a `continue` from a `switch` before the reset, a
+labeled `continue` to an outer loop, and a local constant separator.
+Each condition was removed or widened in turn and the fixtures failed
+every time.
+
+### JSON map keys
+
+No map-order record or roadmap entry describes a JSON map key case. The
+only recorded JSON map key limitation from DEVELOP-6607 is in the
+[persisted-iota-enum](persisted-iota-enum-rule-admission-2026-12-06.md)
+record, the other rule that ticket shipped: `encoding/json` writes an
+integer map key as its number. That item is closed there; see its
+2026-12-13 section.
+
+For the map-order rules there is nothing to add, for these reasons:
+
+- `json.Marshal` and `json.Encoder.Encode` of a map sort its keys, so
+  marshalling a whole map is deterministic, and reporting it would
+  report correct code.
+- A `json.Encoder` fed one value per entry in map order is already
+  reported by `map-order-output`, which has fixtures for `Encode` on
+  `encoding/json`, `encoding/gob` and `encoding/xml` encoders.
+- JSON object keys written by hand in map order to a builder or buffer,
+  as in `fmt.Fprintf(&b, "%q:%q,", k, v)`, are writes to that builder or
+  buffer and are already reported by `map-order-output`, and by
+  `map-order-hash` when the result is digested.

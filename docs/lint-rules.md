@@ -3090,7 +3090,7 @@ reports a stale contract.
 - Node interests: none
 - Dependency syntax: not required
 - Effect facts: not required
-- Generated files: excluded
+- Generated files: included
 - Type-error packages: excluded
 - Target matrix: union
 - Categories: `correctness`
@@ -3115,21 +3115,23 @@ None.
   toml, db, bson and msgpack the struct's own exported fields with a tag for the key are recorded,
   and a field tagged ",inline" contributes its struct's fields by path instead of a key of its own.
   Custom marshalers, and xml's attribute and nesting rules, are not modeled.
-- A recorded type that becomes generic is reported as no longer a non-generic struct, even when its
-  instantiations keep the encoded shape.
+- A recorded type that becomes generic is compared by encoded name, which every instantiation
+  shares; in a generic type only, the type and options of a field whose type holds a type parameter
+  anywhere, and fields under a key where a type parameter is inlined, are not compared, and
+  wire-contract-out-of-date reports that the type is now generic and the contract records only
+  non-generic types.
 - A type with another declaration in a file the build selection excludes is defined per target, so
-  its fields are not compared; the persistent result cache keys those excluded files by path, so
-  editing one alone does not invalidate a cached result.
+  its fields are not compared.
 - A field's type is compared by name with package paths, after resolving an alias at the top level
-  and writing interface{} as any; a named type nested inside it, such as the element of []pkg.Item,
-  is compared by name only, so a change inside that type, or moving it to another package, is not
-  seen or is reported as a type change.
+  and writing interface{} as any. A named type nested inside it, such as the element of []pkg.Item,
+  has its own shape compared only when the contract records it too, so mark such types
+  //glippy:wire; moving one to another package is reported as a type change.
 - A contract type is compared only when its package is loaded and type-checks; a type the contract
   lists in a package outside the load is not checked, and a type declared only in a file the build
   selection excludes is not reported as removed. glippy wire records the union of every analysis
-  target. Types in generated files are compared, but findings are reported only in the files the
-  lint run targets; a field declared outside the type's own declaration, as in type Order api.Order,
-  is reported at the type's name.
+  target. Types in generated files are compared and reported there, and findings go only to the
+  files the lint run targets; a field declared outside the type's own declaration, as in type Order
+  api.Order, is reported at the type's name.
 - Generic types and types declared inside functions are not recorded.
 - No fix is offered: whether to restore the old shape or accept the change by regenerating the
   contract with glippy wire is a decision.
@@ -3180,7 +3182,7 @@ contract.
 - Node interests: none
 - Dependency syntax: not required
 - Effect facts: not required
-- Generated files: excluded
+- Generated files: included
 - Type-error packages: excluded
 - Target matrix: union
 - Categories: `correctness`, `suspicious`
@@ -3205,21 +3207,23 @@ None.
   toml, db, bson and msgpack the struct's own exported fields with a tag for the key are recorded,
   and a field tagged ",inline" contributes its struct's fields by path instead of a key of its own.
   Custom marshalers, and xml's attribute and nesting rules, are not modeled.
-- A recorded type that becomes generic is reported as no longer a non-generic struct, even when its
-  instantiations keep the encoded shape.
+- A recorded type that becomes generic is compared by encoded name, which every instantiation
+  shares; in a generic type only, the type and options of a field whose type holds a type parameter
+  anywhere, and fields under a key where a type parameter is inlined, are not compared, and
+  wire-contract-out-of-date reports that the type is now generic and the contract records only
+  non-generic types.
 - A type with another declaration in a file the build selection excludes is defined per target, so
-  its fields are not compared; the persistent result cache keys those excluded files by path, so
-  editing one alone does not invalidate a cached result.
+  its fields are not compared.
 - A field's type is compared by name with package paths, after resolving an alias at the top level
-  and writing interface{} as any; a named type nested inside it, such as the element of []pkg.Item,
-  is compared by name only, so a change inside that type, or moving it to another package, is not
-  seen or is reported as a type change.
+  and writing interface{} as any. A named type nested inside it, such as the element of []pkg.Item,
+  has its own shape compared only when the contract records it too, so mark such types
+  //glippy:wire; moving one to another package is reported as a type change.
 - A contract type is compared only when its package is loaded and type-checks; a type the contract
   lists in a package outside the load is not checked, and a type declared only in a file the build
   selection excludes is not reported as removed. glippy wire records the union of every analysis
-  target. Types in generated files are compared, but findings are reported only in the files the
-  lint run targets; a field declared outside the type's own declaration, as in type Order api.Order,
-  is reported at the type's name.
+  target. Types in generated files are compared and reported there, and findings go only to the
+  files the lint run targets; a field declared outside the type's own declaration, as in type Order
+  api.Order, is reported at the type's name.
 - Generic types and types declared inside functions are not recorded.
 - No fix is offered: whether to restore the old shape or accept the change by regenerating the
   contract with glippy wire is a decision.
@@ -17754,7 +17758,7 @@ func (s *store) audit() {
 
 ## log-and-return-error
 
-detects errors that are logged and then returned from the same block
+detects errors that are logged and then returned
 
 Why it matters: logging and returning the same error logs one failure several times at different
 layers.
@@ -17762,8 +17766,11 @@ layers.
 An error should be handled once. Logging an error and then returning it, wrapped or not, hands the
 same failure to a caller that will usually log it again, so one fault produces several log entries
 at different layers and the logs no longer say where it was handled. Either handle the error where
-it is logged, or return it with context and let the caller decide. The Uber and Google style guides,
-Dave Cheney, Ardan Labs, and 100 Go Mistakes #52 all give this guidance.
+it is logged, or return it with context and let the caller decide. The rule reports a logging call
+followed by a return of the error in the same block, and a logging call inside an if, switch,
+select, or nested block when every path from it leaves that statement and reaches a later return of
+the error in the enclosing block. The Uber and Google style guides, Dave Cheney, Ardan Labs, and 100
+Go Mistakes #52 all give this guidance.
 
 - Default severity: `warn`
 - Presets: `suspicious`
@@ -17787,8 +17794,20 @@ None.
 
 ### Known limitations
 
-- Only a logging call statement followed by a return statement in the same block is reported; a
-  return after the block, a bare return of named results, or a log call in a helper is not followed.
+- A logging call is followed to a return in the same block, or out of if, switch, select, and nested
+  blocks to a return in an enclosing block; a log inside a loop or a labeled statement is not
+  followed out of it, a bare return of named results is not followed, and a log call in a helper is
+  not recognized.
+- A log in a branch is reported only when no path from it to the later return contains a return,
+  break, continue, goto, or fallthrough statement, a call to panic or a selector call named Exit,
+  Fatal*, Panic*, FailNow, Skip*, or Goexit, a loop without a condition, an empty select, or a write
+  to the variable outside function literals; any of these suppresses the report even when it cannot
+  change the outcome.
+- A log in a branch is never followed for a variable that may change out of sight: a package-level
+  variable, a variable whose address is taken anywhere in the file, or a variable that a function
+  literal in the file assigns.
+- Logs in the init statement or condition of an if or switch, and logs in defer or go statements,
+  are not followed out of a branch.
 - Logging calls are the log and log/slog functions, the log.Logger and slog.Logger methods, and
   leveled methods such as Error, Errorf, Errorln, Errorw, Warn, Info, Debug, and Trace on types or
   interfaces named Logger, SugaredLogger, or Entry, including an error passed earlier in the chain
@@ -18880,8 +18899,10 @@ ed25519.Sign, produces a different digest or signature on every run for the same
 signature never matches, a content address changes, and a cache keyed by it misses. Collect and sort
 the keys first, for example with slices.Sorted(maps.Keys(m)), and range over them. Hashing each
 entry on its own, with a Reset of the hash in the loop or a hash per entry, does not depend on the
-order and is not reported; reading Sum without Reset digests everything written so far, so it is.
-map-order-output reports builders, buffers and encoders written in map order.
+order and is not reported; reading Sum without Reset digests everything written so far, so it is. A
+buffer reset for each entry and digested after the loop holds only the last entry, which depends on
+the order, so it is reported too. map-order-output reports builders, buffers and encoders written in
+map order.
 
 - Default severity: `warn`
 - Presets: `suspicious`
@@ -18917,14 +18938,19 @@ None.
   []byte variable that the loop assigns from its own contents, as in x = append(x, ...), x =
   strconv.AppendInt(x, ...) or x, err = encode(x), declared outside the loop and not reset in it: a
   Reset of the buffer, or an assignment of x[:0] or of a value that does not mention the []byte,
-  such as nil, a fresh literal or make, builds each entry on its own. A digest after the loop of a
-  buffer reset per entry sees only the last entry, which depends on the order, and is a missed case.
-  Sinks are identified by their full path, such as s.log, not only their root variable. It is
-  reported when a call after the loop in the same function, before any Reset of the buffer or
-  assignment to it of a value not built from it, passes an expression that mentions it to a Sum
-  function of crypto/md5, crypto/sha1, crypto/sha256, crypto/sha512 or crypto/sha3, to Write on a
-  hash, or to ed25519.Sign, rsa.SignPKCS1v15, rsa.SignPSS, ecdsa.Sign or ecdsa.SignASN1. Flows
-  through other functions, fields, channels or later copies are not followed.
+  such as nil, a fresh literal or make, builds each entry on its own. Such a buffer digested after
+  the loop holds only the last entry, and is reported only when the last reset is a statement of the
+  loop body itself rather than inside a condition, a write that mentions the range's key or value,
+  or a variable the loop defines from them, follows that reset, and the body has no goto, no labeled
+  break or continue, no break that ends the range itself and no continue to it before the reset: a
+  reset under a condition or after a continue guard picks a chosen entry, such as the highest key,
+  and breaking at a chosen entry would be deterministic too. Sinks are identified by their full
+  path, such as s.log, not only their root variable. It is reported when a call after the loop in
+  the same function, before any Reset of the buffer or assignment to it of a value not built from
+  it, passes an expression that mentions it to a Sum function of crypto/md5, crypto/sha1,
+  crypto/sha256, crypto/sha512 or crypto/sha3, to Write on a hash, or to ed25519.Sign,
+  rsa.SignPKCS1v15, rsa.SignPSS, ecdsa.Sign or ecdsa.SignASN1. Flows through other functions,
+  fields, channels or later copies are not followed.
 - A map range is a range over a value whose type is a map, or over maps.All, maps.Keys or
   maps.Values of one. A range over a type parameter whose type set holds only maps is not
   recognized.
@@ -24392,10 +24418,13 @@ None.
 
 - Only struct tags count as evidence that a value is stored or sent: values passed to database/sql,
   encoders or caches directly, and untagged fields of encoded structs, are not seen.
-- The field's type counts after removing pointers, slices, arrays and map values. Map keys are not
-  followed, although encoding/json writes an integer map key as its number unless the key type has
-  MarshalText, so a map keyed by an iota enum is a missed case; types nested inside other named
-  types are not followed either.
+- The field's type counts after removing pointers, slices, arrays and map values. Map keys count
+  only under a json tag, where encoding/json writes an integer key as its number; a key type with
+  MarshalText, AppendText, MarshalJSON or MarshalJSONTo on the type or its pointer is not reported,
+  because encoding/json/v2 writes it as text. The v1 API ignores MarshalJSON, MarshalJSONTo and a
+  pointer MarshalText on keys and still writes those as numbers, which is a missed case. Keys under
+  the other tags, whose encoders treat them differently, and types nested inside other named types
+  are not followed.
 - The enum type must be declared in the field's own module, and its declaring package must be in the
   load with its syntax; enums from other modules are not checked.
 - A type is an iota enum when at least two of its constants are declared in its own package and at
@@ -39548,7 +39577,7 @@ changed-wire-tag and changed-wire-type report breaking differences.
 - Node interests: none
 - Dependency syntax: not required
 - Effect facts: not required
-- Generated files: excluded
+- Generated files: included
 - Type-error packages: excluded
 - Target matrix: union
 - Categories: `maintainability`
@@ -39576,21 +39605,23 @@ None.
   toml, db, bson and msgpack the struct's own exported fields with a tag for the key are recorded,
   and a field tagged ",inline" contributes its struct's fields by path instead of a key of its own.
   Custom marshalers, and xml's attribute and nesting rules, are not modeled.
-- A recorded type that becomes generic is reported as no longer a non-generic struct, even when its
-  instantiations keep the encoded shape.
+- A recorded type that becomes generic is compared by encoded name, which every instantiation
+  shares; in a generic type only, the type and options of a field whose type holds a type parameter
+  anywhere, and fields under a key where a type parameter is inlined, are not compared, and
+  wire-contract-out-of-date reports that the type is now generic and the contract records only
+  non-generic types.
 - A type with another declaration in a file the build selection excludes is defined per target, so
-  its fields are not compared; the persistent result cache keys those excluded files by path, so
-  editing one alone does not invalidate a cached result.
+  its fields are not compared.
 - A field's type is compared by name with package paths, after resolving an alias at the top level
-  and writing interface{} as any; a named type nested inside it, such as the element of []pkg.Item,
-  is compared by name only, so a change inside that type, or moving it to another package, is not
-  seen or is reported as a type change.
+  and writing interface{} as any. A named type nested inside it, such as the element of []pkg.Item,
+  has its own shape compared only when the contract records it too, so mark such types
+  //glippy:wire; moving one to another package is reported as a type change.
 - A contract type is compared only when its package is loaded and type-checks; a type the contract
   lists in a package outside the load is not checked, and a type declared only in a file the build
   selection excludes is not reported as removed. glippy wire records the union of every analysis
-  target. Types in generated files are compared, but findings are reported only in the files the
-  lint run targets; a field declared outside the type's own declaration, as in type Order api.Order,
-  is reported at the type's name.
+  target. Types in generated files are compared and reported there, and findings go only to the
+  files the lint run targets; a field declared outside the type's own declaration, as in type Order
+  api.Order, is reported at the type's name.
 - Generic types and types declared inside functions are not recorded.
 - No fix is offered: whether to restore the old shape or accept the change by regenerating the
   contract with glippy wire is a decision.

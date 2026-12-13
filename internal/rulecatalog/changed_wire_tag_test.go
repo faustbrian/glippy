@@ -6,6 +6,7 @@ import (
 	"go/parser"
 	"go/token"
 	"go/types"
+	"os"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -97,6 +98,15 @@ type Order struct {
 	Plain string
 	Untagged string
 	hidden string
+	Loose any ` +
+	"`json:\"loose\"`" +
+	`
+	Attrs map[string]any ` +
+	"`json:\"attrs\"`" +
+	`
+	Extra map[string]any ` +
+	"`yaml:\",inline\"`" +
+	`
 }
 
 // Bare lost its last tag.
@@ -128,6 +138,73 @@ type Generic[T any] struct {
 	`
 }
 
+// Invoice nests Line, which the contract records, so a change inside
+// Line is reported there; Meta is not recorded, so its shape is not.
+//
+//glippy:wire
+type Invoice struct {
+	Lines []Line ` +
+	"`json:\"lines\"`" +
+	`
+	Meta Meta ` +
+	"`json:\"meta\"`" +
+	`
+}
+
+//glippy:wire
+type Line struct {
+	SKU string ` +
+	"`json:\"sku\"`" +
+	`
+}
+
+// Envelope became generic. Every instantiation encodes the same names, so
+// those are compared, but not the types and options of fields that hold T.
+//
+//glippy:wire
+type Envelope[T any] struct {
+	Box[T]
+	ID string ` +
+	"`json:\"ident\"`" +
+	`
+	Kind string ` +
+	"`json:\"kind\"`" +
+	`
+	Data T ` +
+	"`json:\"data,string\"`" +
+	`
+	List []T ` +
+	"`json:\"list\"`" +
+	`
+	Index map[string]T ` +
+	"`json:\"index\"`" +
+	`
+	Fixed Box[int] ` +
+	"`json:\"fixed\"`" +
+	`
+	Wrapped Box[T] ` +
+	"`json:\"wrapped\"`" +
+	`
+	Note struct{ V T } ` +
+	"`json:\"note\"`" +
+	`
+	Meta map[string]any ` +
+	"`json:\"meta\"`" +
+	`
+	Pair struct{ N int } ` +
+	"`json:\"pair\"`" +
+	`
+	Hook func(int) T ` +
+	"`json:\"hook\"`" +
+	`
+	Getter interface{ Get() T } ` +
+	"`json:\"getter\"`" +
+	`
+	Extra T ` +
+	"`yaml:\",inline\"`" +
+	`
+}
+
 //glippy:wire
 type private struct {
 	Value int ` +
@@ -154,6 +231,9 @@ package wire
 type Generated struct {
 	Name string ` +
 	"`json:\"name\"`" +
+	`
+	Count int64 ` +
+	"`json:\"count\"`" +
 	`
 }
 `
@@ -182,6 +262,10 @@ fields = [
   { field = "Plain", key = "json", name = "Plain", type = "string" },
   { field = "Plain", key = "xml", name = "plain", type = "string" },
   { field = "Untagged", key = "json", name = "untagged", type = "string" },
+  { field = "Loose", key = "json", name = "loose", type = "string" },
+  { field = "Attrs", key = "json", name = "attrs", options = ["omitempty"], type = "map[string]any" },
+  { field = "Extra", key = "json", name = "Extra", type = "map[string]any" },
+  { field = "Label", key = "yaml", name = "label", type = "string" },
 ]
 
 [[wire-types]]
@@ -201,12 +285,50 @@ symbol = "example.com/wire.Generic"
 fields = []
 
 [[wire-types]]
+symbol = "example.com/wire.Envelope"
+fields = [
+  { field = "Box.V", key = "json", name = "v", type = "string" },
+  { field = "ID", key = "json", name = "id", type = "string" },
+  { field = "Kind", key = "json", name = "kind", type = "int" },
+  { field = "Data", key = "json", name = "data", options = ["omitempty"], type = "string" },
+  { field = "List", key = "json", name = "list", type = "[]string" },
+  { field = "Index", key = "json", name = "index", type = "map[string]int" },
+  { field = "Fixed", key = "json", name = "fixed", type = "example.com/wire.Box[string]" },
+  { field = "Wrapped", key = "json", name = "wrapped", type = "example.com/wire.Box[string]" },
+  { field = "Note", key = "json", name = "note", type = "struct{V string}" },
+  { field = "Meta", key = "json", name = "meta", type = "map[string]int" },
+  { field = "Pair", key = "json", name = "pair", type = "struct{N int}" },
+  { field = "Hook", key = "json", name = "hook", type = "func(int) string" },
+  { field = "Getter", key = "json", name = "getter", type = "interface{Get() string}" },
+  { field = "Extra.Name", key = "yaml", name = "name", type = "string" },
+  { field = "Lost", key = "json", name = "lost", type = "string" },
+]
+
+[[wire-types]]
+symbol = "example.com/wire.Invoice"
+fields = [
+  { field = "Lines", key = "json", name = "lines", type = "[]example.com/wire.Line" },
+  { field = "Meta", key = "json", name = "meta", type = "example.com/wire.Meta" },
+]
+
+[[wire-types]]
+symbol = "example.com/wire.Line"
+fields = [{ field = "SKU", key = "json", name = "item_sku", type = "string" }]
+
+[[wire-types]]
+symbol = "example.com/wire/gen.Removed"
+fields = []
+
+[[wire-types]]
 symbol = "example.com/wire.Unmarked"
 fields = [{ field = "Name", key = "json", name = "name", type = "string" }]
 
 [[wire-types]]
 symbol = "example.com/wire.Generated"
-fields = [{ field = "Name", key = "json", name = "old", type = "string" }]
+fields = [
+  { field = "Name", key = "json", name = "old", type = "string" },
+  { field = "Count", key = "json", name = "count", type = "int32" },
+]
 
 [[wire-types]]
 symbol = "example.com/wire.Mirror"
@@ -233,7 +355,13 @@ symbol = "example.com/other.Order"
 fields = []
 `
 
-func runWireRule(t *testing.T, ruleID string, options rules.OptionSet) []rules.Diagnostic {
+// runWireRule returns the diagnostics in wire.go, and those in other files
+// as path:key:text.
+func runWireRule(
+	t *testing.T,
+	ruleID string,
+	options rules.OptionSet,
+) ([]rules.Diagnostic, []string) {
 	t.Helper()
 	root := t.TempDir()
 	writeFixture(t, filepath.Join(root, "go.mod"), "module example.com/wire\n\ngo 1.25.0\n")
@@ -259,6 +387,15 @@ func runWireRule(t *testing.T, ruleID string, options rules.OptionSet) []rules.D
 		t,
 		filepath.Join(root, "generate.go"),
 		"//go:build ignore\n\npackage main\n\ntype Deleted struct{}\n",
+	)
+	// generated.go sorts before wire.go, so the removed type Deleted lands
+	// in wire.go only because hand-written files are preferred, whatever
+	// the order. A package of generated files only still reports its
+	// removed type.
+	writeFixture(
+		t,
+		filepath.Join(root, "gen", "gen.go"),
+		"// Code generated by a tool. DO NOT EDIT.\n\npackage gen\n",
 	)
 	writeFixture(
 		t,
@@ -301,14 +438,36 @@ func runWireRule(t *testing.T, ruleID string, options rules.OptionSet) []rules.D
 		t.Fatal(err)
 	}
 	var diagnostics []rules.Diagnostic
+	others := make([]string, 0)
 	for _, file := range result.Files {
-		if filepath.Base(file.Path) == "wire.go" {
+		relative, err := filepath.Rel(root, file.Path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if relative == "wire.go" {
 			diagnostics = append(diagnostics, file.Diagnostics...)
-		} else if len(file.Diagnostics) != 0 {
-			t.Fatalf("%s diagnostics = %#v", file.Path, file.Diagnostics)
+			continue
+		}
+		content, err := os.ReadFile(file.Path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, diagnostic := range file.Diagnostics {
+			others = append(
+				others,
+				filepath.ToSlash(relative) +
+					":" +
+					diagnostic.MessageKey +
+					":" +
+					string(
+						content[diagnostic.
+							Range.
+							Start:diagnostic.Range.End],
+					),
+			)
 		}
 	}
-	return diagnostics
+	return diagnostics, others
 }
 
 func assertWireDiagnostics(
@@ -345,10 +504,16 @@ func assertWireDiagnostics(
 func TestChangedWireTagReportsBreakingDifferences(t *testing.T) {
 	t.Parallel()
 
+	diagnostics, others := runWireRule(t, "changed-wire-tag", rules.OptionSet{})
+	// Types in generated files are compared and reported there.
+	if strings.Join(others, " ") !=
+		"gen/gen.go:removed-wire-type:gen generated.go:renamed-wire-field:Name" {
+		t.Fatalf("generated diagnostics = %v", others)
+	}
 	assertWireDiagnostics(
 		t,
 		"changed-wire-tag",
-		runWireRule(t, "changed-wire-tag", rules.OptionSet{}),
+		diagnostics,
 		[]struct {
 			key, text, message string
 		}{
@@ -420,12 +585,22 @@ func TestChangedWireTagReportsBreakingDifferences(t *testing.T) {
 			{
 				"removed-wire-type",
 				"Number",
-				"type Number, recorded in the wire contract, is no longer a non-generic struct",
+				"type Number, recorded in the wire contract, is no longer a struct",
 			},
 			{
-				"removed-wire-type",
-				"Generic",
-				"type Generic, recorded in the wire contract, is no longer a non-generic struct",
+				"renamed-wire-field",
+				"SKU",
+				`field SKU is encoded under its json key as "sku", but the wire contract records "item_sku"`,
+			},
+			{
+				"removed-wire-field",
+				"Envelope",
+				`field Lost, encoded under its json key as "lost" in the wire contract, was removed from Envelope`,
+			},
+			{
+				"renamed-wire-field",
+				"ID",
+				`field ID is encoded under its json key as "ident", but the wire contract records "id"`,
 			},
 		},
 	)
@@ -434,13 +609,22 @@ func TestChangedWireTagReportsBreakingDifferences(t *testing.T) {
 func TestChangedWireTypeReportsChangedFieldTypes(t *testing.T) {
 	t.Parallel()
 
+	diagnostics, others := runWireRule(t, "changed-wire-type", rules.OptionSet{})
+	if strings.Join(others, " ") != "generated.go:changed-wire-type:Count" {
+		t.Fatalf("generated diagnostics = %v", others)
+	}
 	assertWireDiagnostics(
 		t,
 		"changed-wire-type",
-		runWireRule(t, "changed-wire-type", rules.OptionSet{}),
+		diagnostics,
 		[]struct {
 			key, text, message string
 		}{
+			{
+				"removed-wire-field",
+				"Order",
+				`field Label, encoded under its yaml key as "label" in the wire contract, was removed from Order`,
+			},
 			{
 				"renamed-wire-field",
 				"Total",
@@ -461,6 +645,31 @@ func TestChangedWireTypeReportsChangedFieldTypes(t *testing.T) {
 				"Plain",
 				`field Plain is no longer encoded under its xml key as "plain", as the wire contract records`,
 			},
+			{
+				"changed-wire-type",
+				"Loose",
+				"field Loose has type any, but the wire contract records string",
+			},
+			{
+				"changed-wire-options",
+				"Attrs",
+				"field Attrs has json tag options [], but the wire contract records [omitempty]",
+			},
+			{
+				"changed-wire-type",
+				"Kind",
+				"field Kind has type string, but the wire contract records int",
+			},
+			{
+				"changed-wire-type",
+				"Fixed",
+				"field Fixed has type example.com/wire.Box[int], but the wire contract records example.com/wire.Box[string]",
+			},
+			{
+				"changed-wire-type",
+				"Meta",
+				"field Meta has type map[string]any, but the wire contract records map[string]int",
+			},
 		},
 	)
 }
@@ -468,10 +677,14 @@ func TestChangedWireTypeReportsChangedFieldTypes(t *testing.T) {
 func TestWireContractOutOfDateReportsUnrecordedShapes(t *testing.T) {
 	t.Parallel()
 
+	diagnostics, others := runWireRule(t, "wire-contract-out-of-date", rules.OptionSet{})
+	if len(others) != 0 {
+		t.Fatalf("generated diagnostics = %v", others)
+	}
 	assertWireDiagnostics(
 		t,
 		"wire-contract-out-of-date",
-		runWireRule(t, "wire-contract-out-of-date", rules.OptionSet{}),
+		diagnostics,
 		[]struct {
 			key, text, message string
 		}{
@@ -500,9 +713,19 @@ func TestWireContractOutOfDateReportsUnrecordedShapes(t *testing.T) {
 				"Unmarked",
 				"type Unmarked is recorded in the wire contract but is no longer marked //glippy:wire or in a package the packages option matches",
 			},
+			{
+				"unselected-wire-type",
+				"Generic",
+				"type Generic is recorded in the wire contract but is now generic, and the contract records only non-generic types",
+			},
+			{
+				"unselected-wire-type",
+				"Envelope",
+				"type Envelope is recorded in the wire contract but is now generic, and the contract records only non-generic types",
+			},
 		},
 	)
-	selected := runWireRule(
+	selected, _ := runWireRule(
 		t,
 		"wire-contract-out-of-date",
 		rules.NewOptionSet(
@@ -523,6 +746,7 @@ func TestWireContractOutOfDateReportsUnrecordedShapes(t *testing.T) {
 		)
 		if diagnostic.MessageKey == "unselected-wire-type" &&
 			!strings.Contains(diagnostic.Message, "type Aliased") &&
+			!strings.Contains(diagnostic.Message, "is now generic") &&
 			diagnostic.Message !=
 				"type Bare is recorded in the wire contract but is not marked //glippy:wire and has no json, xml, yaml, toml, db, bson or msgpack tag left on its own fields, so the packages option no longer selects it" {
 			t.Fatalf("unselected message = %q", diagnostic.Message)
@@ -530,7 +754,7 @@ func TestWireContractOutOfDateReportsUnrecordedShapes(t *testing.T) {
 	}
 	want := "unselected-wire-type:Aliased unrecorded-wire-type:Base unrecorded-wire-type:Meta " +
 		"unrecorded-wire-field:Fresh unselected-wire-type:Bare unrecorded-wire-type:Shipment " +
-		"unrecorded-wire-type:Other"
+		"unselected-wire-type:Generic unselected-wire-type:Envelope unrecorded-wire-type:Other"
 	if strings.Join(keys, " ") != want {
 		t.Fatalf("selected diagnostics = %s", strings.Join(keys, " "))
 	}
