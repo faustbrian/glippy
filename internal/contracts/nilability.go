@@ -84,6 +84,23 @@ func normalizeNilability(function *Function, raw NilabilityDeclaration, source S
 	if err != nil {
 		return err
 	}
+	// A result nil whenever its error is non-nil cannot also be non-nil
+	// beside a sentinel, which is a non-nil error.
+	for _, relation := range function.NilError {
+		for _, beside := range function.NonNilBeside {
+			if beside.Result == relation.Value &&
+				beside.Error == relation.Error &&
+				relation.WhenErrorNonNil == NilStateNil {
+				return sourceError(
+					source,
+					"result %d is nil beside every non-nil error %d, so it cannot be non-nil beside %q",
+					beside.Result,
+					beside.Error,
+					beside.Sentinel,
+				)
+			}
+		}
+	}
 	function.NilResults, err = normalizeNilResults(raw.NilResults, source)
 	if err != nil {
 		return err
@@ -795,6 +812,13 @@ func normalizeNonNilBeside(
 ) ([]SentinelRelation, error) {
 	if len(input) == 0 {
 		return nil, nil
+	}
+	if len(input) > MaxIndices {
+		return nil, sourceError(
+			source,
+			"non-nil-beside contains more than %d entries",
+			MaxIndices,
+		)
 	}
 	result := make([]SentinelRelation, len(input))
 	for index, raw := range input {

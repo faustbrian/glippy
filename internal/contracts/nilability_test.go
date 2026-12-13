@@ -1318,16 +1318,22 @@ func TestFieldLookupKeepsNoPackage(t *testing.T) {
 func TestNonNilBeside(t *testing.T) {
 	t.Parallel()
 
-	const contract = `version = 1
-
-[[functions]]
-symbol = "example.com/p.Mutate"
-non-nil-beside = [{ result = 0, error = 1, sentinel = "example.com/p.ErrRejected" }]
-`
-	set, err := ParseFiles([]File{{Path: "c.toml", Bytes: []byte(contract)}})
-	if err != nil {
-		t.Fatal(err)
+	declaration := func(entries string) string {
+		return "version = 1\n[[functions]]\nsymbol = \"example.com/p.Mutate\"\nnon-nil-beside = [" +
+			entries +
+			"]\n"
 	}
+	const rejected = `{ result = 0, error = 1, sentinel = "example.com/p.ErrRejected" }`
+	const other = `{ result = 0, error = 1, sentinel = "example.com/p.ErrOther" }`
+	parse := func(input string) Set {
+		t.Helper()
+		set, err := ParseFiles([]File{{Path: "c.toml", Bytes: []byte(input)}})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return set
+	}
+	set := parse(declaration(rejected))
 	functions := set.Functions()
 	if len(functions) != 1 ||
 		!reflect.DeepEqual(
@@ -1338,31 +1344,31 @@ non-nil-beside = [{ result = 0, error = 1, sentinel = "example.com/p.ErrRejected
 		) {
 		t.Fatalf("functions = %+v", functions)
 	}
-	plain, err := ParseFiles(
-		[]File{
-			{
-				Path: "c.toml",
-				Bytes: []byte(
-					"version = 1\n[[functions]]\nsymbol = \"example.com/p.Mutate\"\nnoreturn = true\n",
-				),
-			},
-		},
+	plain := parse(
+		"version = 1\n[[functions]]\nsymbol = \"example.com/p.Mutate\"\nnoreturn = true\n",
 	)
-	if err != nil {
-		t.Fatal(err)
-	}
 	if bytes.Equal(set.CanonicalBytes(), plain.CanonicalBytes()) {
 		t.Error("non-nil-beside does not change the canonical identity")
 	}
-	for name, entry := range
+	if bytes.Equal(set.CanonicalBytes(), parse(declaration(other)).CanonicalBytes()) {
+		t.Error("another sentinel keeps the canonical identity")
+	}
+	if !bytes.Equal(
+		parse(declaration(rejected + ", " + other)).CanonicalBytes(),
+		parse(declaration(other + ", " + rejected)).CanonicalBytes(),
+	) {
+		t.Error("the order of relations changes the canonical identity")
+	}
+	for name, input := range
 		map[string]string{
-			"same index": `{ result = 1, error = 1, sentinel = "example.com/p.ErrRejected" }`,
-			"bad sentinel": `{ result = 0, error = 1, sentinel = "" }`,
-			"duplicate": `{ result = 0, error = 1, sentinel = "example.com/p.ErrRejected" }, { result = 0, error = 1, sentinel = "example.com/p.ErrRejected" }`,
+			"same index": declaration(
+				`{ result = 1, error = 1, sentinel = "example.com/p.ErrRejected" }`,
+			),
+			"bad sentinel": declaration(`{ result = 0, error = 1, sentinel = "" }`),
+			"duplicate": declaration(rejected + ", " + rejected),
+			"nil beside every error": declaration(rejected) +
+				"nil-error = [{ value = 0, error = 1, when-error-non-nil = \"nil\" }]\n",
 		} {
-		input := "version = 1\n[[functions]]\nsymbol = \"example.com/p.Mutate\"\nnon-nil-beside = [" +
-			entry +
-			"]\n"
 		if _, err := ParseFiles([]File{{Path: "c.toml", Bytes: []byte(input)}});
 			err == nil {
 			t.Errorf("%s: parsed without an error", name)
@@ -1370,7 +1376,12 @@ non-nil-beside = [{ result = 0, error = 1, sentinel = "example.com/p.ErrRejected
 	}
 
 	errorType := types.Universe.Lookup("error").Type()
-	build := func(result types.Type, second types.Type, sentinel types.Type) *types.Package {
+	build := func(
+		result types.Type,
+		second types.Type,
+		sentinel types.Type,
+		complete bool,
+	) *types.Package {
 		pkg := types.NewPackage("example.com/p", "p")
 		signature := types.NewSignatureType(
 			nil,
@@ -1387,22 +1398,52 @@ non-nil-beside = [{ result = 0, error = 1, sentinel = "example.com/p.ErrRejected
 		if sentinel != nil {
 			pkg.Scope().Insert(types.NewVar(token.NoPos, pkg, "ErrRejected", sentinel))
 		}
+		if complete {
+			pkg.MarkComplete()
+		}
 		return pkg
 	}
 	pointer := types.NewPointer(types.Typ[types.Int])
-	if _, err := Resolve(set, []*types.Package{build(pointer, errorType, errorType)});
+	if _, err := Resolve(set, []*types.Package{build(pointer, errorType, errorType, true)});
 		err != nil {
 		t.Fatalf("a valid declaration did not resolve: %v", err)
 	}
-	for name, pkg := range
-		map[string]*types.Package{
-			"result not nil-capable": build(types.Typ[types.Int], errorType, errorType),
-			"error not an error": build(pointer, types.Typ[types.Int], errorType),
-			"sentinel missing": build(pointer, errorType, nil),
-			"sentinel not an error": build(pointer, errorType, types.Typ[types.Int]),
+	// An incomplete copy without the sentinel, as export data fills one
+	// only as far as another package's API needs, defers it.
+	if _, err := Resolve(set, []*types.Package{build(pointer, errorType, nil, false)});
+		err != nil {
+		t.Errorf("an incomplete package without the sentinel did not defer it: %v", err)
+	}
+	for name, test := range
+		map[string]struct {
+			pkg *types.Package
+			message string
+		}{
+			"result not nil-capable": {
+				build(types.Typ[types.Int], errorType, errorType, true),
+				"not nil-capable",
+			},
+			"error not an error": {
+				build(pointer, types.Typ[types.Int], errorType, true),
+				"is not an error",
+			},
+			"sentinel missing": {
+				build(pointer, errorType, nil, true),
+				"does not resolve to a package variable",
+			},
+			"sentinel not an error": {
+				build(pointer, errorType, types.Typ[types.Int], true),
+				"sentinel",
+			},
 		} {
-		if _, err := Resolve(set, []*types.Package{pkg}); err == nil {
-			t.Errorf("%s: resolved without an error", name)
+		_, err := Resolve(set, []*types.Package{test.pkg})
+		if err == nil || !strings.Contains(err.Error(), test.message) {
+			t.Errorf(
+				"%s: Resolve error %v, want one containing %q",
+				name,
+				err,
+				test.message,
+			)
 		}
 	}
 }

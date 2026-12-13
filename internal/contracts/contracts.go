@@ -1543,8 +1543,10 @@ func Resolve(set Set, packages []*types.Package) (Resolved, error) {
 }
 
 // resolveSentinel checks that a non-nil-beside sentinel names a package
-// variable of an error type in every loaded copy of its package. One whose
-// package is not loaded stays deferred.
+// variable assignable to error in every loaded copy of its package. A
+// sentinel missing from an incomplete copy, which export data filled only
+// as far as another package's API needs, says nothing, as for functions;
+// one whose package has no complete copy stays deferred.
 func resolveSentinel(
 	contract Function,
 	relation SentinelRelation,
@@ -1568,6 +1570,9 @@ func resolveSentinel(
 			continue
 		}
 		variable, isVar := candidate.Scope().Lookup(name).(*types.Var)
+		if !isVar && !candidate.Complete() {
+			continue
+		}
 		if !isVar {
 			return sourceError(
 				contract.Source,
