@@ -200,9 +200,10 @@ func TestLoadCollectsVariantFactsOnlyWhenAsked(t *testing.T) {
 		t,
 		map[string]string{
 			"go.mod": "module example.com/fixture\n\ngo 1.22\n",
-			"shared.go": "package fixture\nfunc Caller() { Exit() }\n",
-			"helper_linux.go": "package fixture\nimport \"os\"\nfunc Exit() { os.Exit(1) }\n",
-			"helper_darwin.go": "package fixture\nimport \"os\"\nfunc Exit() { os.Exit(1) }\n",
+			// Every fact family, so a leak of any of them changes the digest.
+			"shared.go": variantSharedSource,
+			"helper_linux.go": variantHelper("os.Exit(1)", "_ = c.Close()"),
+			"helper_darwin.go": variantHelper("os.Exit(1)", "_ = c.Close()"),
 		},
 	)
 	digests := make([]string, 0, 2)
@@ -233,7 +234,13 @@ func TestLoadCollectsVariantFactsOnlyWhenAsked(t *testing.T) {
 			checkVariantKinds(
 				t,
 				facts,
-				map[string][]variantAtomKind{"Exit": {variantNoReturn}},
+				map[string][]variantAtomKind{
+					"Exit": {variantNoReturn},
+					"Shut": {variantParameter},
+					"nop.Shut": {variantParameter, variantReceiver},
+					"Get": {variantParameter, variantHTTPResponse},
+					"Drain": {variantParameter, variantHTTPBody},
+				},
 			)
 		}
 	}
