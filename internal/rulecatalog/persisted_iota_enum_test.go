@@ -585,6 +585,9 @@ func writePersistedIotaEnumKeyModule(t *testing.T) string {
 				"type Shared struct {\n\tTwice map[keys.Jsoned]int `json:\"twice\"`\n}\n\n" +
 				"type ViaA struct{ Shared }\n\ntype ViaB struct{ Shared }\n\n" +
 				"type Loop struct {\n\t*Loop\n\tFirst\n\tSecond\n\tLeft\n\tRight\n\tViaA\n\tViaB\n}\n\n" +
+				"type Quirk struct {\n\tOdd map[keys.Jsoned]int `json:\"Odd\"`\n}\n\n" +
+				"type Quirky struct {\n\tQuirk\n\tOdd int `json:\"a'b\"`\n}\n\n" +
+				"type Pair struct {\n\ta, B map[keys.Plain]int `json:\"pair\"`\n}\n\n" +
 				"type quiet struct {\n\tcounts map[keys.Plain]int `json:\"counts\"`\n" +
 				"\tlevel keys.Plain `db:\"level\"`\n}\n\n" +
 				"func Write(w io.Writer) {\n" +
@@ -603,6 +606,7 @@ func writePersistedIotaEnumKeyModule(t *testing.T) string {
 				"\t_, _ = json.Marshal(Boxed{})\n" +
 				"\t_, _ = json.Marshal(Loop{})\n" +
 				"\t_, _ = json.Marshal(quiet{})\n" +
+				"\t_, _ = json.Marshal(Quirky{})\n" +
 				"\t_, _ = Any(Payload{})\n" +
 				"\tfunc() {}()\n" +
 				"\tfunc(int) {}(1)\n" +
@@ -663,6 +667,10 @@ func runPersistedIotaEnumKeys(t *testing.T, patterns, env []string) map[string][
 	}
 	reported := make(map[string][]string)
 	for _, file := range result.Files {
+		content, err := os.ReadFile(file.Path)
+		if err != nil {
+			t.Fatal(err)
+		}
 		for _, diagnostic := range file.Diagnostics {
 			field, _, _ := strings.Cut(
 				strings.TrimPrefix(diagnostic.Message, "field "),
@@ -672,7 +680,9 @@ func runPersistedIotaEnumKeys(t *testing.T, patterns, env []string) map[string][
 				!strings.Contains(
 					diagnostic.Message,
 					" map keys written as numbers, but ",
-				) {
+				) ||
+				string(content[diagnostic.Range.Start:diagnostic.Range.End]) !=
+					field {
 				t.Fatalf("%s diagnostic = %#v", file.Path, diagnostic)
 			}
 			package_ := filepath.Base(filepath.Dir(file.Path))
@@ -699,7 +709,7 @@ func TestPersistedIotaEnumFollowsTheJSONAPIForMapKeys(t *testing.T) {
 		"indented": v1,
 		"mixed": v1,
 		"unrelated": {"PlainKeys"},
-		"hidden": {"PlainKeys", "Clash", "Winner"},
+		"hidden": {"PlainKeys", "Clash", "Winner", "B"},
 		"modern": {"PlainKeys"},
 		"decoded": {"PlainKeys"},
 	}

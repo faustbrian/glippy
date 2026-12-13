@@ -24545,7 +24545,9 @@ None.
   AppendText and MarshalJSONTo; both are missed cases.
 - A tag whose value for the key is exactly "-" excludes the field from that encoder and is not
   reported; "-," names the field "-" and is reported. An unexported field that is not embedded is
-  not reported, because no encoder writes it. Test files are not checked.
+  not reported, because the standard library and the common encoders do not write it; one written by
+  a tool that does, such as tinylib/msgp with -unexported, is a missed case. Test files are not
+  checked.
 - No fix is offered: whether to freeze the current numbers or switch to names depends on what is
   already stored.
 

@@ -9,6 +9,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"unicode"
 
 	"golang.org/x/tools/go/types/typeutil"
 )
@@ -60,7 +61,7 @@ func (persistedIotaEnumRule) Metadata() Metadata {
 			"The enum type must be declared in the field's own module, and its declaring package must be in the load with its syntax; enums from other modules are not checked.",
 			"A type is an iota enum when at least two of its constants are declared in its own package and at least one takes its value from an expression that uses iota, including implicit repetition of such a specification.",
 			"A type with a method that changes how the tag's encoder writes it, such as MarshalJSON, MarshalJSONTo, MarshalText or AppendText for json, or Value for db, is not reported for that tag. The methods are matched by name, on the type or its pointer. The v1 json API honors a pointer method only when the field is addressable, so a struct marshaled by value still writes such a field as its number, and the legacy v1 encoder in a build with GOEXPERIMENT=nojsonv2 ignores AppendText and MarshalJSONTo; both are missed cases.",
-			"A tag whose value for the key is exactly \"-\" excludes the field from that encoder and is not reported; \"-,\" names the field \"-\" and is reported. An unexported field that is not embedded is not reported, because no encoder writes it. Test files are not checked.",
+			"A tag whose value for the key is exactly \"-\" excludes the field from that encoder and is not reported; \"-,\" names the field \"-\" and is reported. An unexported field that is not embedded is not reported, because the standard library and the common encoders do not write it; one written by a tool that does, such as tinylib/msgp with -unexported, is a missed case. Test files are not checked.",
 			"No fix is offered: whether to freeze the current numbers or switch to names depends on what is already stored.",
 		},
 		Examples: []Example{
@@ -145,7 +146,8 @@ type iotaEnumFinder struct {
 
 // check reports a field whose tag encodes an iota enum by its number.
 func (f *iotaEnumFinder) check(file PackageFile, field *ast.Field) (PackageFinding, bool, error) {
-	// No encoder writes an unexported field that is not embedded.
+	// The standard library and the common encoders do not write an
+	// unexported field that is not embedded.
 	if field.Tag == nil ||
 		len(field.Names) > 0 && !slices.ContainsFunc(field.Names, (*ast.Ident).IsExported) {
 		return PackageFinding{}, false, nil
@@ -341,6 +343,12 @@ func jsonV1StructFields(structure *types.Struct) []*types.Var {
 				field := current.Field(index)
 				tag := reflect.StructTag(current.Tag(index)).Get("json")
 				name, _, _ := strings.Cut(tag, ",")
+				// The legacy encoder files a field whose tag name it rejects
+				// under the field's own name, and the v2-based one may not, so
+				// such a struct's fields are not known in both builds.
+				if name != "" && !validJSONTagName(name) {
+					return nil
+				}
 				embedded := field.Type()
 				if pointer, ok := embedded.(*types.Pointer); ok {
 					embedded = pointer.Elem()
@@ -398,6 +406,19 @@ func jsonV1StructFields(structure *types.Struct) []*types.Var {
 	return fields
 }
 
+// validJSONTagName reports whether the legacy encoding/json accepts the
+// name of a json tag, as its isValidTag does.
+func validJSONTagName(name string) bool {
+	for _, character := range name {
+		if !strings.ContainsRune("!#$%&()*+-./:;<=>?@[]^_{|}~ ", character) &&
+			!unicode.IsLetter(character) &&
+			!unicode.IsDigit(character) {
+			return false
+		}
+	}
+	return true
+}
+
 // nonTestSyntax reports whether the file has syntax and is not a test file.
 func nonTestSyntax(file PackageFile) bool {
 	return file.Syntax() != nil &&
@@ -416,9 +437,10 @@ func iotaEnumFinding(
 ) (PackageFinding, bool, error) {
 	var anchor ast.Node = field.Type
 	label := "embedded field"
-	if len(field.Names) > 0 {
-		anchor = field.Names[0]
-		label = "field " + field.Names[0].Name
+	// check skips a field with names only when none is exported.
+	if index := slices.IndexFunc(field.Names, (*ast.Ident).IsExported); index >= 0 {
+		anchor = field.Names[index]
+		label = "field " + field.Names[index].Name
 	}
 	range_, err := file.Range(anchor)
 	if err != nil {

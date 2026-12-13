@@ -280,7 +280,11 @@ untagged embedded structs are flattened level by level, fields tagged
 `json:"-"`, unexported non-embedded fields and unexported embedded
 non-structs are skipped, and among fields with one JSON name the
 shallowest wins, else the one shallowest field whose tag names it, else
-none, as when a struct is embedded twice at one level. The walk stops
+none, as when a struct is embedded twice at one level. The legacy
+encoder rejects a tag name that its `isValidTag` refuses, such as
+`a'b`, and files the field under its Go name, so a struct being
+flattened with such a name yields no fields, and its keys keep the v2
+exemption in both builds. The walk stops
 at a type with `MarshalJSON`, `MarshalJSONTo`, `MarshalText` or
 `AppendText` on it or its pointer, including a method an unnamed struct
 promotes from an embedded field, whose output it cannot see, and at a
@@ -339,8 +343,12 @@ object, whose key field is reported beside an outer field with the same
 JSON name; a tagged key field that wins over an untagged one at the same
 depth, which is reported, while the untagged one is not; two tagged
 fields that tie, and a field of a struct embedded twice at one level,
-neither reported; and unexported fields under `json` and `db` tags,
-which no encoder writes and are no longer reported for any tag.
+neither reported; a key field shadowed under `nojsonv2` by a field
+whose tag name `a'b` the legacy encoder rejects, not reported; a
+finding on `a, B` anchored and labelled at `B`; and unexported fields
+under `json` and `db` tags, no longer reported for any tag because the
+standard library and the common encoders do not write them. A tool
+that does, such as tinylib/msgp with `-unexported`, is a missed case.
 
 Counterfactuals, each failing the fixtures: judging every field of a
 package with a v1 call by the v1 rules; keeping the v2 exemption
@@ -355,7 +363,9 @@ dropping the promoted-method stop, letting every same-name field win,
 ignoring tags or depth in the tie break, marking a struct visited
 within its own level, flattening a tagged embedded struct, skipping
 unexported embedded structs, following unexported embedded non-structs
-or `json:"-"`, and checking unexported fields each fail the fixtures.
+or `json:"-"`, checking unexported fields, accepting rejected tag
+names, refusing punctuation or letters in tag names, and anchoring on
+the first name each fail the fixtures.
 
 A read-only run of persisted-iota-enum over the Golib modules and nine
 private application modules found 14 findings, the same as main, with
