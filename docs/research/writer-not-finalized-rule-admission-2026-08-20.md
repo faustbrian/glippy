@@ -210,3 +210,51 @@ and real defects justify each lifecycle. Add success proof beyond explicit nil
 error returns only through shared path evidence that cannot reinterpret failure
 returns as successful output. Do not infer finalization requirements from a
 method name or a general `io.Writer` interface.
+
+## 2026-12-13: Fresh Writer Helpers
+
+A same-package function now counts as a direct acquisition when it has
+one result and every return statement directly yields an exact
+constructor of one lifecycle kind over the same sink. The caller
+argument for the sink parameter becomes the sink, so an `io.PipeWriter`
+abort through a helper is recognized as before. A sink that is not a
+helper parameter, such as `os.Stdout` or an indexed variadic element,
+leaves the sink unknown, as for a direct constructor over a
+non-identifier sink.
+
+Methods, nested helpers, closures that return elsewhere, nil or shared
+returns, mixed kinds, and mixed sinks remain outside the contract and
+keep their generic `resource-not-closed` behavior. `resource-not-closed`
+delegates accepted helper acquisitions, matching the direct
+constructors.
+
+The regression fixture produced no `writer-not-finalized` diagnostics
+before the change. It now reports a missing finalizer after an encoder
+helper, a gzip helper, a variadic helper, and a standard-output helper.
+It stays silent when the helper writer is closed, passed to another
+function, rebound on one branch before use, or wraps a pipe the caller
+aborts. A shared-writer helper, a mixed-kind helper, a nested helper, a
+method helper, and a mixed-sink helper keep their generic diagnostics.
+Removing the kind, sink, closure, method, sink-mapping, or delegation
+guards each failed the fixture.
+
+Review added four boundaries. The helper result type must be identical
+to the constructor result type, so a helper declared to return
+`io.Writer` stays silent after a caller closes it through a type
+assertion. A named result is rejected, because a deferred closure can
+rebind it. A helper that assigns, ranges into, or takes the address of
+its sink parameter is rejected. A multi-value argument such as
+`base64.NewEncoder(pair())` or `encodeTo(pair())` yields no candidate
+instead of indexing a missing argument. Fixtures cover each boundary, a
+generic helper, and a helper whose sink is its second parameter, where
+an aborted pipe stays silent and an ordinary sink reports.
+
+Both writer rules resolve helpers through one lookup that returns only a
+same-package function declaration with a body and one unnamed result. A
+bodyless assembly or `//go:linkname` stub is therefore unproven instead
+of crashing the run, and a fixture with an empty `.s` file covers it.
+
+Read-only corpus runs over 248 Golib modules and nine private
+application modules found the same 967 findings before and after the
+change: 957 from resource-not-closed, 9 from unchecked-writer-error, and
+1 from writer-not-finalized.

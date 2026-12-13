@@ -28103,7 +28103,8 @@ None.
 - Acquisitions recognize one call returning into an assignment or a one-spec initialized local var
   declaration; declarations containing multiple specifications and parallel multi-expression
   declarations remain conservative.
-- Exact tar, gzip, and multipart writer constructors belong to writer-not-finalized, and
+- Exact tar, gzip, multipart, and streaming encoder writer constructors, and same-package helpers
+  that always return a fresh one over the same sink, belong to writer-not-finalized, and
   pgx.BatchResults belongs to pgx-batch-not-closed; both are excluded from this generic closer rule.
 - An exact selected-module Close() error method whose complete body only returns a field reached
   directly from its receiver is treated as a no-op closer. Returning nil or another expression,
@@ -40081,8 +40082,9 @@ Why it matters: a writer that is never finalized can leave buffered bytes or tra
 unwritten.
 
 Archive, compression, encoded, and multipart writers can buffer bytes or require trailing framing
-that is emitted only by Close. This rule follows exact standard-library writer acquisitions and
-reports a used writer when a successfully returning path neither finalizes nor transfers it.
+that is emitted only by Close. This rule follows exact standard-library writer acquisitions,
+including fresh same-package helper results, and reports a used writer when a successfully returning
+path neither finalizes nor transfers it.
 
 - Default severity: `warn`
 - Presets: `correctness`
@@ -40109,7 +40111,10 @@ None.
 - The exact contract covers direct local assignment results and initialized variable declarations
   from archive/tar.NewWriter, compress/gzip.NewWriter or NewWriterLevel,
   encoding/ascii85.NewEncoder, encoding/base32.NewEncoder, encoding/base64.NewEncoder, and
-  mime/multipart.NewWriter.
+  mime/multipart.NewWriter. A call to a same-package function with one result whose every return
+  statement directly yields one such constructor kind over the same sink counts as a direct
+  acquisition; methods, bodyless assembly or linkname stubs, named results, nested helpers, nil or
+  shared returns, mixed kinds, and mixed sinks remain outside the contract.
 - Only exact output-producing receiver methods establish use; construction and configuration alone
   do not require finalization.
 - A function with one named error result may classify a bare return or that exact result as
