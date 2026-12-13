@@ -170,6 +170,11 @@ func (s *PackageSession) load(
 		if reloadErr != nil {
 			return PackageLoadResult{}, reloadErr
 		}
+		// An import resolved without tests can leave out a package a test
+		// recompiles; a full load lists it.
+		if reusable && missesRecompiledDependency(loaded.Packages) {
+			reusable = false
+		}
 		if reusable {
 			s.mu.Lock()
 			if s.generation != generation {
@@ -1461,7 +1466,22 @@ func (entry packageSessionEntry) reload(
 	// and a newly imported local package has no facts yet, so the facts
 	// are loaded again as a cold run loads them (DEVELOP-7380).
 	fullEffects := len(dependencyImports) > 0 || len(missingSet) > 0
+	// The imports' summaries were solved against the roots' writes into
+	// other packages' variables, so an edit that changes those writes
+	// solves them again. The retained imports keep no syntax to solve,
+	// so unless the dependencies reload anyway, the facts load again as
+	// a cold run of the edited tree loads them (DEVELOP-7387).
+	if options.LoadNilabilityFacts &&
+		len(changedDependencies) == 0 &&
+		!slices.Equal(
+			rootGlobalWrites(packages_, effectModulePrefixes(packages_)),
+			effectFacts.rootGlobalWrites,
+		) {
+		fullEffects = true
+	}
 	if options.LoadEffectFacts && (len(changedDependencies) > 0 || fullEffects) {
+		// A rebuild solves only what a cold load's layers would hold.
+		fullEffects = fullEffects || !freshLayersMatchColdLoad(packages_, freshByID)
 		var effectErr error
 		if fullEffects {
 			effectFacts, effectErr = loadNativeEffectFacts(
@@ -1475,6 +1495,7 @@ func (entry packageSessionEntry) reload(
 				ctx,
 				options,
 				packages_,
+				sources,
 				freshByID,
 			)
 		}
@@ -2005,10 +2026,73 @@ func reloadPackageSessionDependencies(
 	return freshByID, true, nil
 }
 
+// freshLayersMatchColdLoad reports whether the fresh local packages a
+// session rebuild solves are the layers a cold load would load. A cold load
+// loads its layers without tests, so a local package recompiled for a
+// root's test, such as a helper an external test imports that imports the
+// root, is a layer only as its ordinary package; and it loads every package
+// under the roots' modules that they import, which the session refreshes
+// only when it can change. Otherwise the session loads the facts as a cold
+// load does.
+func freshLayersMatchColdLoad(
+	roots []*packages.Package,
+	freshByID map[string]*packages.Package,
+) bool {
+	isRoot := make(map[string]bool, len(roots))
+	for _, root := range roots {
+		if root != nil {
+			isRoot[root.ID] = true
+		}
+	}
+	freshPaths := make(map[string]bool, len(freshByID))
+	for id, pkg := range freshByID {
+		if pkg != nil && !isRoot[id] && pkg.ForTest != "" {
+			return false
+		}
+		if pkg != nil {
+			freshPaths[pkg.PkgPath] = true
+		}
+	}
+	// A cold load's layers are every package under the roots' modules that
+	// they import, such as a versioned module nested under the main
+	// module's path; one the session never refreshed would drop out.
+	seen := make(map[string]struct{}, len(roots))
+	for _, root := range roots {
+		if root != nil {
+			seen[root.PkgPath] = struct{}{}
+		}
+	}
+	closure, err := localEffectClosure(roots, effectModulePrefixes(roots), seen)
+	if err != nil {
+		return false
+	}
+	inClosure := make(map[string]bool, len(closure))
+	for _, path := range closure {
+		if !freshPaths[path] {
+			return false
+		}
+		inClosure[path] = true
+	}
+	// Nor does a cold load solve a local package the roots reach only
+	// through a third-party one, such as a vendored package importing the
+	// main module, which the session refreshes anyway.
+	prefixes := effectModulePrefixes(roots)
+	for id, pkg := range freshByID {
+		if pkg != nil &&
+			!isRoot[id] &&
+			effectPathWithinModules(pkg.PkgPath, prefixes) &&
+			!inClosure[pkg.PkgPath] {
+			return false
+		}
+	}
+	return true
+}
+
 func rebuildPackageSessionEffectFacts(
 	ctx context.Context,
 	options PackageLoadOptions,
 	roots []*packages.Package,
+	rootSources PackageSourceSet,
 	freshByID map[string]*packages.Package,
 ) (*nativeEffectFacts, error) {
 	facts := newNativeEffectFacts()
@@ -2017,7 +2101,11 @@ func rebuildPackageSessionEffectFacts(
 		return nil, fmt.Errorf("resolve incremental project semantic contracts: %w", err)
 	}
 	facts.addContracts(resolved)
-	modelSet, err := resolveNilabilityModels(ctx, options, roots)
+	goVersion, err := goCommandVersion(ctx, options)
+	if err != nil {
+		return nil, err
+	}
+	modelSet, err := resolveNilabilityModelsFor(goVersion, roots)
 	if err != nil {
 		return nil, err
 	}
@@ -2057,56 +2145,26 @@ func rebuildPackageSessionEffectFacts(
 			return strings.Compare(left.ID, right.ID)
 		},
 	)
-	if len(selected) == 0 {
-		return facts, nil
+	// The fresh local packages are the layers a cold load would load, so
+	// they are solved the same way: each layer's own contracts and models,
+	// the layers' digest and nilability marks, test variants and writes to
+	// other packages' variables (DEVELOP-7425).
+	var layers [][]*packages.Package
+	if len(selected) > 0 {
+		layers = [][]*packages.Package{selected}
 	}
-	noReturns := newNoReturnAnalysis(ctx, selected, facts)
-	noReturns.buildAll()
-	if err := ctx.Err(); err != nil {
+	if err := solveNativeEffectLayers(
+		ctx,
+		options,
+		goVersion,
+		roots,
+		rootSources,
+		prefixes,
+		layers,
+		facts,
+	);
+		err != nil {
 		return nil, err
-	}
-	facts.addNoReturns(noReturns)
-	parameterEffects := newParameterEffectAnalysis(ctx, selected, facts, noReturns)
-	parameterEffects.buildAll()
-	if err := ctx.Err(); err != nil {
-		return nil, err
-	}
-	facts.addParameterEffects(parameterEffects)
-	writerBorrows := newWriterBorrowAnalysis(ctx, selected, facts)
-	writerBorrows.buildAll()
-	if err := ctx.Err(); err != nil {
-		return nil, err
-	}
-	facts.addWriterBorrows(writerBorrows)
-	managedResults := newManagedResultAnalysis(ctx, selected, facts, noReturns)
-	managedResults.buildAll()
-	if err := ctx.Err(); err != nil {
-		return nil, err
-	}
-	facts.addCleanupManagedResults(managedResults)
-	httpBodies := newHTTPBodyAnalysis(ctx, selected, facts, noReturns)
-	httpBodies.buildAll()
-	facts.addHTTPBodies(httpBodies)
-	httpResponses := newHTTPResponseResultAnalysis(ctx, selected, facts, noReturns)
-	httpResponses.buildAll()
-	facts.addHTTPResponseResults(httpResponses)
-	returnStates := newReturnStateAnalysis(ctx, selected, facts, noReturns)
-	returnStates.buildAll()
-	if err := ctx.Err(); err != nil {
-		return nil, err
-	}
-	facts.addReturnStates(returnStates)
-	facts.addResultStates(returnStates)
-	if options.LoadPurityFacts {
-		if err := addPurityFacts(ctx, selected, facts, true); err != nil {
-			return nil, err
-		}
-	}
-	if options.LoadNilabilityFacts {
-		if err := addNilabilityFacts(ctx, selected, facts, recordedNoReturn(facts));
-			err != nil {
-			return nil, err
-		}
 	}
 	return facts, nil
 }

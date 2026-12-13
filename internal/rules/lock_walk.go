@@ -5,16 +5,20 @@ import (
 	"go/ast"
 	"go/token"
 	"go/types"
+	"go/version"
 	"strings"
 )
 
 // heldLock is one sync.Mutex or sync.RWMutex a function holds: its identity,
-// the variable its chain starts from, and how the code spells it.
+// the variable its chain starts from, and how the code spells it. A mutex
+// reached through an index expression also has the identity of the element
+// its last index selects.
 type heldLock struct {
 	key string
 	root *types.Var
 	name string
 	field types.Object
+	element string
 }
 
 // lockWalker follows the locks a function body holds in source order. Lock
@@ -45,6 +49,186 @@ type lockWalker struct {
 	// mutex at a join only when every path holds it through the same
 	// variable, not merely the same field of another value.
 	loopBackEdges bool
+	// indexes, when set, lets a mutex be reached through the index
+	// expressions it accepts, and forgets such a mutex wherever the element
+	// it is reached through may change: at a call other than a pure
+	// builtin, at a write that may replace the element, the slice or the
+	// variable it is reached from, and at an unlock of the same field or of
+	// a mutex variable, which may be the same mutex reached another way.
+	indexes *lockIndexes
+}
+
+// lockIndexes accepts an index expression on a slice or an array whose
+// index is a constant or a local variable that the package never assigns
+// after declaring it and never takes the address of, so it names one
+// element wherever it is used. Constant indexes with the same value share
+// one step.
+type lockIndexes struct {
+	variables map[*types.Var]bool
+	constants map[string]types.Object
+}
+
+// newLockIndexes finds the local variables of the files that are only
+// assigned where they are declared. Taking a variable's address or
+// selecting from it, which may call a pointer method, counts as an
+// assignment. Before Go 1.22, or when a file's version is unknown, a
+// variable a range statement declares is one variable that every
+// iteration assigns, so a goroutine started in the loop sees it change.
+func newLockIndexes(info *types.Info, files []PackageFile) *lockIndexes {
+	declared := make(map[*types.Var]bool)
+	written := make(map[types.Object]bool)
+	write := func(expression ast.Expr) {
+		if identifier, ok := ast.Unparen(expression).(*ast.Ident); ok {
+			written[info.Uses[identifier]] = true
+		}
+	}
+	for _, file := range files {
+		shared := version.Compare(info.FileVersions[file.Syntax()], "go1.22") < 0
+		ast.Inspect(
+			file.Syntax(),
+			func(node ast.Node) bool {
+				switch value := node.(type) {
+				case *ast.Ident:
+					variable, _ := info.Defs[value].(*types.Var)
+					if variable != nil &&
+						variable.Parent() != nil &&
+						variable.Parent() != variable.Pkg().Scope() {
+						declared[variable] = true
+					}
+				case *ast.AssignStmt:
+					for _, left := range value.Lhs {
+						write(left)
+					}
+				case *ast.IncDecStmt:
+					write(value.X)
+				case *ast.RangeStmt:
+					for _, variable := range
+						[]ast.Expr{value.Key, value.Value} {
+						write(variable)
+						if identifier, ok := variable.(*ast.Ident);
+							ok && shared {
+							written[info.Defs[identifier]] = true
+						}
+					}
+				case *ast.UnaryExpr:
+					if value.Op == token.AND {
+						write(value.X)
+					}
+				case *ast.SelectorExpr:
+					write(value.X)
+				}
+				return true
+			},
+		)
+	}
+	variables := make(map[*types.Var]bool, len(declared))
+	for variable := range declared {
+		variables[variable] = !written[variable]
+	}
+	return &lockIndexes{variables: variables, constants: make(map[string]types.Object)}
+}
+
+// step returns the chain step for an index expression the indexes accept:
+// the index variable, or an object standing for the constant's value.
+func (x *lockIndexes) step(info *types.Info, expression *ast.IndexExpr) types.Object {
+	if x == nil {
+		return nil
+	}
+	container := info.TypeOf(expression.X).Underlying()
+	_, slice := container.(*types.Slice)
+	_, array := container.(*types.Array)
+	if !slice && !array {
+		return nil
+	}
+	if value := info.Types[expression.Index].Value; value != nil {
+		key := value.ExactString()
+		if x.constants[key] == nil {
+			x.constants[key] = types.NewConst(
+				token.NoPos,
+				nil,
+				key,
+				types.Typ[types.UntypedInt],
+				value,
+			)
+		}
+		return x.constants[key]
+	}
+	identifier, _ := ast.Unparen(expression.Index).(*ast.Ident)
+	variable, _ := info.Uses[identifier].(*types.Var)
+	if !x.variables[variable] {
+		return nil
+	}
+	return variable
+}
+
+// forget drops the mutexes held through an index expression whose element
+// a write to one of the targets may replace.
+func (w lockWalker) forget(held []heldLock, targets ...ast.Expr) []heldLock {
+	if w.indexes == nil {
+		return held
+	}
+	return keepHeld(
+		held,
+		func(lock heldLock) bool {
+			kept := true
+			for _, target := range targets {
+				kept = kept && (target == nil || w.keeps(lock, target))
+			}
+			return kept
+		},
+	)
+}
+
+// keeps reports whether a write to target leaves the element a mutex is
+// held through in place: target is a variable other than the one the
+// mutex is reached from, or a field of the element itself whose type
+// holds no struct or array that could contain the element's slice.
+func (w lockWalker) keeps(lock heldLock, target ast.Expr) bool {
+	switch value := ast.Unparen(target).(type) {
+	case *ast.Ident:
+		return w.info.Uses[value] != types.Object(lock.root)
+	case *ast.SelectorExpr:
+		chain, root, _, ok := lockChain(w.info, value.X, w.indexes)
+		return ok &&
+			root == lock.root &&
+			lockChainKey(chain) == lock.element &&
+			!holdsValues(w.info.TypeOf(value))
+	}
+	return false
+}
+
+// holdsValues reports whether a value of the type may hold a struct or an
+// array in place.
+func holdsValues(type_ types.Type) bool {
+	_, parameter := type_.(*types.TypeParam)
+	_, structure := type_.Underlying().(*types.Struct)
+	_, array := type_.Underlying().(*types.Array)
+	return parameter || structure || array
+}
+
+// keepHeld returns the held mutexes that are not reached through an index
+// expression or for which keep reports true.
+func keepHeld(held []heldLock, keep func(heldLock) bool) []heldLock {
+	result := make([]heldLock, 0, len(held))
+	for _, lock := range held {
+		if lock.element == "" || keep(lock) {
+			result = append(result, lock)
+		}
+	}
+	return result
+}
+
+// lockWalkPure reports whether a call is a builtin that writes nothing.
+// append is not one: it writes into the backing array of its first
+// argument, which may hold the locked element, as append(s[:i], v) does.
+func lockWalkPure(info *types.Info, call *ast.CallExpr) bool {
+	for _, name := range
+		[]string{"cap", "complex", "imag", "len", "make", "max", "min", "new", "real"} {
+		if builtinNamed(info, call.Fun, name) {
+			return true
+		}
+	}
+	return false
 }
 
 // lockBreakTarget is a for, range, switch, type switch or select statement a
@@ -115,6 +299,7 @@ func (w lockWalker) loopEntry(
 		breaks: &[]lockBreakTarget{},
 		mustHold: w.mustHold,
 		loopBackEdges: true,
+		indexes: w.indexes,
 	}
 	leave := quiet.enter(label, true)
 	after, terminated := quiet.block(body.List, cloneHeld(held))
@@ -255,7 +440,7 @@ func (w lockWalker) labeled(statement ast.Stmt, held []heldLock, label string) (
 		}
 		return w.intersect(exits), false
 	case *ast.RangeStmt:
-		held = w.expressions(held, value.X)
+		held = w.forget(w.expressions(held, value.X), value.Key, value.Value)
 		saved := w.loopEntry(cloneHeld(held), label, value.Body, nil)
 		leave := w.enter(label, true)
 		w.block(value.Body.List, cloneHeld(saved))
@@ -290,12 +475,12 @@ func (w lockWalker) labeled(statement ast.Stmt, held []heldLock, label string) (
 			w.statement(value, held)
 		}
 		held = w.expressions(held, value.Rhs...)
-		return w.expressions(held, value.Lhs...), false
+		return w.forget(w.expressions(held, value.Lhs...), value.Lhs...), false
 	case *ast.IncDecStmt:
 		if w.statement != nil {
 			w.statement(value, held)
 		}
-		return w.expressions(held, value.X), false
+		return w.forget(w.expressions(held, value.X), value.X), false
 	case *ast.SendStmt:
 		return w.expressions(held, value.Chan, value.Value), false
 	case *ast.DeclStmt:
@@ -366,10 +551,23 @@ func (w lockWalker) expressions(held []heldLock, expressions ...ast.Expr) []held
 				case *ast.FuncLit:
 					return false
 				case *ast.CallExpr:
-					lock, operation, ok := lockIdentity(w.info, value)
+					lock, operation, ok := lockIdentity(
+						w.info,
+						value,
+						w.indexes,
+					)
 					if !ok {
 						if w.call != nil {
 							w.call(value, held)
+						}
+						if w.indexes != nil &&
+							!lockWalkPure(w.info, value) {
+							held = keepHeld(
+								held,
+								func(heldLock) bool {
+									return false
+								},
+							)
 						}
 						return true
 					}
@@ -383,6 +581,18 @@ func (w lockWalker) expressions(held []heldLock, expressions ...ast.Expr) []held
 							w.release(lock, value, held)
 						}
 						held = releaseLock(held, lock)
+						if w.indexes != nil {
+							field, _ := lock.field.(*types.Var)
+							held = keepHeld(
+								held,
+								func(other heldLock) bool {
+									return field != nil &&
+										field.IsField() &&
+										other.field !=
+											lock.field
+								},
+							)
+						}
 					}
 				}
 				return true
@@ -397,7 +607,13 @@ func (w lockWalker) expressions(held []heldLock, expressions ...ast.Expr) []held
 // struct fields from the value the selector starts at, so two instances of
 // one type share an identity, while two fields of that type do not; a
 // package or local variable that is itself the mutex is its own identity.
-func lockIdentity(info *types.Info, call *ast.CallExpr) (heldLock, string, bool) {
+// With indexes, the chain may run through the index expressions they
+// accept.
+func lockIdentity(
+	info *types.Info,
+	call *ast.CallExpr,
+	indexes *lockIndexes,
+) (heldLock, string, bool) {
 	selector, ok := ast.Unparen(call.Fun).(*ast.SelectorExpr)
 	if !ok {
 		return heldLock{}, "", false
@@ -415,10 +631,11 @@ func lockIdentity(info *types.Info, call *ast.CallExpr) (heldLock, string, bool)
 	if selection == nil || selection.Kind() != types.MethodVal {
 		return heldLock{}, "", false
 	}
-	chain, root, ok := lockFieldChain(info, selector.X)
+	chain, root, element, ok := lockChain(info, selector.X, indexes)
 	if !ok {
 		return heldLock{}, "", false
 	}
+	elementKey := lockChainKey(chain[:element])
 	// A promoted Lock from an embedded mutex adds the embedded fields.
 	current := selection.Recv()
 	for _, index := range selection.Index()[:len(selection.Index()) - 1] {
@@ -440,51 +657,77 @@ func lockIdentity(info *types.Info, call *ast.CallExpr) (heldLock, string, bool)
 		}
 		chain = []types.Object{root}
 	}
+	return heldLock{
+		key: lockChainKey(chain),
+		root: root,
+		name: types.ExprString(selector.X),
+		field: chain[len(chain) - 1],
+		element: elementKey,
+	}, selector.Sel.Name, true
+}
+
+// lockChainKey joins the identities of a chain's steps.
+func lockChainKey(chain []types.Object) string {
 	parts := make([]string, len(chain))
 	for index, object := range chain {
 		parts[index] = fmt.Sprintf("%p", object)
 	}
-	return heldLock{
-		key: strings.Join(parts, "."),
-		root: root,
-		name: types.ExprString(selector.X),
-		field: chain[len(chain) - 1],
-	}, selector.Sel.Name, true
+	return strings.Join(parts, ".")
 }
 
 // lockFieldChain returns the struct fields an expression selects from its
 // root variable, or the variable itself when it is not a struct value with
 // selected fields, along with the root variable.
 func lockFieldChain(info *types.Info, expression ast.Expr) ([]types.Object, *types.Var, bool) {
+	chain, root, _, ok := lockChain(info, expression, nil)
+	return chain, root, ok
+}
+
+// lockChain is lockFieldChain that also follows the index expressions
+// indexes accept, and returns the length of the chain through its last
+// index step, or zero without one.
+func lockChain(
+	info *types.Info,
+	expression ast.Expr,
+	indexes *lockIndexes,
+) ([]types.Object, *types.Var, int, bool) {
 	switch value := ast.Unparen(expression).(type) {
 	case *ast.Ident:
 		variable, _ := info.Uses[value].(*types.Var)
 		if variable == nil {
-			return nil, nil, false
+			return nil, nil, 0, false
 		}
 		if _, isStruct := variable.Type().Underlying().(*types.Struct); isStruct {
-			return nil, variable, true
+			return nil, variable, 0, true
 		}
 		if pointer, isPointer := variable.Type().Underlying().(*types.Pointer); isPointer {
 			if _, isStruct := pointer.Elem().Underlying().(*types.Struct); isStruct {
-				return nil, variable, true
+				return nil, variable, 0, true
 			}
 		}
-		return []types.Object{variable}, variable, true
+		return []types.Object{variable}, variable, 0, true
 	case *ast.StarExpr:
-		return lockFieldChain(info, value.X)
+		return lockChain(info, value.X, indexes)
 	case *ast.SelectorExpr:
 		selection := info.Selections[value]
 		if selection == nil || selection.Kind() != types.FieldVal {
-			return nil, nil, false
+			return nil, nil, 0, false
 		}
-		chain, root, ok := lockFieldChain(info, value.X)
+		chain, root, element, ok := lockChain(info, value.X, indexes)
 		if !ok {
-			return nil, nil, false
+			return nil, nil, 0, false
 		}
-		return append(chain, fieldOrigin(selection.Obj())), root, true
+		return append(chain, fieldOrigin(selection.Obj())), root, element, true
+	case *ast.IndexExpr:
+		step := indexes.step(info, value)
+		chain, root, _, ok := lockChain(info, value.X, indexes)
+		if step == nil || !ok {
+			return nil, nil, 0, false
+		}
+		chain = append(chain, step)
+		return chain, root, len(chain), true
 	}
-	return nil, nil, false
+	return nil, nil, 0, false
 }
 
 func holdLock(held []heldLock, lock heldLock) []heldLock {
