@@ -17860,7 +17860,10 @@ None.
   it after the return, or when a call other than a conversion, a channel receive or send, a select
   with cases, or a range over a channel or a function runs between the log and the return, including
   a call in the return results that does not take the variable; any of these suppresses the report,
-  even when it cannot change the variable.
+  even when it cannot change the variable. A log in the same block or a branch is also not reported
+  when the return writes the error into a result variable of the enclosing function that may change
+  out of sight, such as a named result that a deferred func() { err = nil }() or ignoreClosed(&err)
+  may clear, whatever variable is logged.
 - Logs in the init statement or condition of an if or switch, and logs in defer or go statements,
   are not followed out of a branch.
 - Logging calls are the log and log/slog functions, the log.Logger and slog.Logger methods, and
@@ -17873,8 +17876,9 @@ None.
   then returning it is reported too.
 - Error-typed struct fields are not followed, and an error variable that is reassigned or has its
   address taken between the logging call and the return is treated as a different error.
-- A returned result counts when it has an error type and mentions the logged error variable, so a
-  return that converts the error into a different error built from it is reported.
+- A returned result counts when it has an error type and mentions the logged error variable, and the
+  result variable it is written into cannot change out of sight, so a return that converts the error
+  into a different error built from it is reported.
 - No fix is offered because whether to keep the log or the return is a design decision.
 
 ### Example: Return the error with context instead of logging it

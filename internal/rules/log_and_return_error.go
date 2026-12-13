@@ -89,12 +89,12 @@ func (logAndReturnErrorRule) Metadata() Metadata {
 		KnownLimitations: []string{
 			"A logging call is followed to a return in the same block, or out of if, switch, select, and nested blocks to a return in an enclosing block; a log inside a loop or a labeled statement is not followed out of it, a bare return of named results is not followed, and a log call in a helper is not recognized.",
 			"A log in a branch is reported only when no path from it to the later return contains a return, continue, goto, or fallthrough statement, a labeled break, a break that leaves a loop or the block holding the return, a call to panic or a selector call named Exit, Fatal*, Panic*, FailNow, Skip*, or Goexit, a loop without a condition, an empty select, or a write to the variable outside function literals; any of these suppresses the report even when it cannot change the outcome.",
-			"A variable may change out of sight when it is package-level, its address is taken anywhere in the file, or a function literal in the file assigns it. A log of such a variable in a branch is never followed. In the same block it is not reported when the variable is a named result of a function in the file, since a deferred call such as ignoreClosed(&err) or func() { err = nil }() may clear it after the return, or when a call other than a conversion, a channel receive or send, a select with cases, or a range over a channel or a function runs between the log and the return, including a call in the return results that does not take the variable; any of these suppresses the report, even when it cannot change the variable.",
+			"A variable may change out of sight when it is package-level, its address is taken anywhere in the file, or a function literal in the file assigns it. A log of such a variable in a branch is never followed. In the same block it is not reported when the variable is a named result of a function in the file, since a deferred call such as ignoreClosed(&err) or func() { err = nil }() may clear it after the return, or when a call other than a conversion, a channel receive or send, a select with cases, or a range over a channel or a function runs between the log and the return, including a call in the return results that does not take the variable; any of these suppresses the report, even when it cannot change the variable. A log in the same block or a branch is also not reported when the return writes the error into a result variable of the enclosing function that may change out of sight, such as a named result that a deferred func() { err = nil }() or ignoreClosed(&err) may clear, whatever variable is logged.",
 			"Logs in the init statement or condition of an if or switch, and logs in defer or go statements, are not followed out of a branch.",
 			"Logging calls are the log and log/slog functions, the log.Logger and slog.Logger methods, and leveled methods such as Error, Errorf, Errorln, Errorw, Warn, Info, Debug, and Trace on types or interfaces named Logger, SugaredLogger, or Entry, including an error passed earlier in the chain as in logger.With(\"err\", err).Error(...); third-party package-level functions such as logrus.Errorf, interfaces that only embed another logger interface, and builders such as zerolog events are not recognized.",
 			"Any statement list is checked, not only an if err != nil body, so logging a possibly nil error and then returning it is reported too.",
 			"Error-typed struct fields are not followed, and an error variable that is reassigned or has its address taken between the logging call and the return is treated as a different error.",
-			"A returned result counts when it has an error type and mentions the logged error variable, so a return that converts the error into a different error built from it is reported.",
+			"A returned result counts when it has an error type and mentions the logged error variable, and the result variable it is written into cannot change out of sight, so a return that converts the error into a different error built from it is reported.",
 			"No fix is offered because whether to keep the log or the return is a design decision.",
 		},
 		Examples: []Example{
@@ -218,8 +218,10 @@ func (logAndReturnErrorRule) RunTypes(ctx *TypesContext, node ast.Node) ([]Findi
 			}
 		case *ast.ReturnStmt:
 			returned := make(map[types.Object]bool)
-			for _, result := range value.Results {
-				if !isErrorType(info.TypeOf(result)) {
+			resultVariables := logAndReturnResultVariables(ctx)[value]
+			for index, result := range value.Results {
+				if !isErrorType(info.TypeOf(result)) ||
+					logAndReturnOutOfSight(ctx, resultVariables.At(index)) {
 					continue
 				}
 				for _, identifier := range errorVariablesIn(info, result) {
@@ -532,6 +534,49 @@ func logAndReturnNamedResult(ctx *TypesContext, object types.Object) bool {
 			return results
 		},
 	).(map[types.Object]bool)[object]
+}
+
+// logAndReturnResultVariables maps each return statement in the file to
+// the result variables of its innermost enclosing function. A return
+// writes each result into its variable, so a result whose variable is out
+// of sight, such as a named result that a deferred literal or a callee
+// given its address clears, may never reach the caller.
+func logAndReturnResultVariables(ctx *TypesContext) map[*ast.ReturnStmt]*types.Tuple {
+	return ctx.memoized(
+		"log-and-return-error-result-variables",
+		func() any {
+			results := make(map[*ast.ReturnStmt]*types.Tuple)
+			ast.Inspect(
+				ctx.Syntax(),
+				func(node ast.Node) bool {
+					var signature types.Type
+					switch value := node.(type) {
+					case *ast.FuncDecl:
+						signature = ctx.Info().Defs[value.Name].Type()
+					case *ast.FuncLit:
+						signature = ctx.Info().TypeOf(value)
+					default:
+						return true
+					}
+					// The file walk is pre-order, so a nested function
+					// literal is visited after its enclosing function and
+					// overwrites the entries of its own returns.
+					ast.Inspect(
+						node,
+						func(nested ast.Node) bool {
+							if statement, ok := nested.(*ast.ReturnStmt);
+								ok {
+								results[statement] = signature.(*types.Signature).Results()
+							}
+							return true
+						},
+					)
+					return true
+				},
+			)
+			return results
+		},
+	).(map[*ast.ReturnStmt]*types.Tuple)
 }
 
 // logAndReturnCallsIn reports whether the node contains a call, other than

@@ -299,3 +299,45 @@ case, `continue`, `goto`, and a `break` path beside a `return nil`.
 A read-only run over 248 Golib modules and nine private application
 modules on 7b750120 reports no `log-and-return-error` finding, as on
 main.
+
+## Update, 2026-12-13: Returns Into Named Results Changed Out Of Sight
+
+The follow-up named above is closed. A return copies each result into
+the result variables of its enclosing function before deferred calls
+run, so in `func f() (err error)` with `defer func() { err = nil }()`,
+`cerr := load()`, `log.Print(cerr)`, and `return cerr`, the caller gets
+nil and the error is handled once. The earlier named-result check only
+looked at the logged variable, `cerr`, and so reported it.
+
+The rule now maps every return statement in the file to the result
+variables of its innermost enclosing function declaration or literal.
+An error-typed result counts as returning the logged error only when
+its own result variable is not out of sight: written by a function
+literal in the file or address-taken anywhere in it, the same set the
+same-list and branch checks use. This applies to same-list and branch
+candidates alike, whatever variable is logged. Unnamed results are
+never out of sight, so they keep reporting.
+
+The check is positional. In `func f() (count int, err error)` with a
+deferred literal that only resets `count`, a log of `cerr` and
+`return 1, cerr` is still reported. A function literal's returns use
+the literal's own results, so a literal with an unnamed error result
+inside a function whose named `err` is cleared is still reported.
+
+New near misses cover a deferred literal that clears the named result
+in the same list and in a branch, a deferred named function given
+`&err` in the same list and in a branch, the same shape in a method,
+in a function literal, and as the second result. New fixtures still
+report unnamed results in the same list and in a branch, named results
+nothing touches in the same list and in a branch, a cleared result in
+another position, and an inner literal with unnamed results.
+
+Cases still lost, in the safe direction of no report: a named result
+that a function literal writes or whose address is taken anywhere in
+the file drops every report at that position, even when the write
+cannot run after the return, such as `err = nil` in a literal that is
+only called before the log.
+
+A read-only run over 248 Golib modules and nine private application
+modules on `d458bac0` reports no `log-and-return-error` finding, as on
+main.

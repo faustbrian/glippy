@@ -393,6 +393,157 @@ func addressedAdjacent(fill func(*error)) error {
 	)
 }
 
+func TestLogAndReturnErrorSkipsReturnsIntoNamedResultsChangedOutOfSight(t *testing.T) {
+	t.Parallel()
+
+	input := `package sample
+
+import (
+	"errors"
+	"log"
+)
+
+func load() error { return errors.New("load") }
+
+func loadCount() (int, error) { return 0, load() }
+
+func ignoreAll(err *error) { *err = nil }
+
+func literalSameList() (err error) {
+	defer func() { err = nil }()
+	cerr := load()
+	log.Print(cerr)
+	return cerr
+}
+
+func literalBranch() (err error) {
+	defer func() { err = nil }()
+	cerr := load()
+	if cerr != nil {
+		log.Print(cerr)
+	}
+	return cerr
+}
+
+func addressSameList() (err error) {
+	defer ignoreAll(&err)
+	cerr := load()
+	log.Print(cerr)
+	return cerr
+}
+
+func addressBranch() (err error) {
+	defer ignoreAll(&err)
+	cerr := load()
+	if cerr != nil {
+		log.Print(cerr)
+	}
+	return cerr
+}
+
+type store struct{}
+
+func (store) methodSameList() (err error) {
+	defer func() { err = nil }()
+	cerr := load()
+	log.Print(cerr)
+	return cerr
+}
+
+func nestedLiteral() error {
+	return func() (err error) {
+		defer func() { err = nil }()
+		cerr := load()
+		log.Print(cerr)
+		return cerr
+	}()
+}
+
+func secondResult() (count int, err error) {
+	defer func() { err = nil }()
+	count, cerr := loadCount()
+	log.Print(cerr)
+	return count, cerr
+}
+
+func unnamedSameList() error {
+	defer func() {}()
+	cerr := load()
+	log.Printf("unnamed: %v", cerr)
+	return cerr
+}
+
+func unnamedBranch() error {
+	cerr := load()
+	if cerr != nil {
+		log.Printf("unnamed branch: %v", cerr)
+	}
+	return cerr
+}
+
+func untouchedSameList() (err error) {
+	cerr := load()
+	log.Printf("untouched: %v", cerr)
+	return cerr
+}
+
+func untouchedBranch() (err error) {
+	cerr := load()
+	if cerr != nil {
+		log.Printf("untouched branch: %v", cerr)
+	}
+	return cerr
+}
+
+func otherResultCleared() (count int, err error) {
+	defer func() { count = 0 }()
+	cerr := load()
+	log.Printf("other result: %v", cerr)
+	return 1, cerr
+}
+
+func genericCleared[T any]() (err error) {
+	defer func() { err = nil }()
+	cerr := load()
+	log.Printf("generic cleared: %v", cerr)
+	return cerr
+}
+
+func genericUntouched[T any]() (err error) {
+	cerr := load()
+	log.Printf("generic untouched: %v", cerr)
+	return cerr
+}
+
+func outerClearedInnerReturn() (err error) {
+	defer func() { err = nil }()
+	inner := func() error {
+		cerr := load()
+		log.Printf("inner: %v", cerr)
+		return cerr
+	}
+	return inner()
+}
+`
+	result := runOnePedanticRule(t, "log-and-return-error", input)
+	assertRuleRanges(
+		t,
+		input,
+		result,
+		"log-and-return-error",
+		"log-and-return-error",
+		[]string{
+			`log.Printf("unnamed: %v", cerr)`,
+			`log.Printf("unnamed branch: %v", cerr)`,
+			`log.Printf("untouched: %v", cerr)`,
+			`log.Printf("untouched branch: %v", cerr)`,
+			`log.Printf("other result: %v", cerr)`,
+			`log.Printf("generic untouched: %v", cerr)`,
+			`log.Printf("inner: %v", cerr)`,
+		},
+	)
+}
+
 func TestLogAndReturnErrorReportsBranchLogsBeforeALaterReturn(t *testing.T) {
 	t.Parallel()
 
