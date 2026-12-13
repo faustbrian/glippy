@@ -371,7 +371,7 @@ func TestReturnStateSourceRejectsCgoFiles(t *testing.T) {
 					t.Fatal(err)
 				}
 				package_ := &packages.Package{Fset: fileSet}
-				if got := returnStateSourceIsBuildInvariant(package_, file);
+				if got := sourceIsBuildInvariant(package_, file);
 					got != fixture.want {
 					t.Fatalf("build invariant = %t, want %t", got, fixture.want)
 				}

@@ -5,11 +5,11 @@ import (
 	"context"
 	"encoding/json"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"strings"
 	"testing"
 
+	"github.com/faustbrian/glippy/internal/gittest"
 	glippyreport "github.com/faustbrian/glippy/internal/report"
 )
 
@@ -340,9 +340,7 @@ func runChangedCheckJSON(t *testing.T, root string) (glippyreport.CheckResult, i
 func initializeChangedCLIRepository(t *testing.T) string {
 	t.Helper()
 	root := t.TempDir()
-	runChangedCLIGit(t, root, "init", "-b", "main")
-	runChangedCLIGit(t, root, "config", "user.name", "Glippy Test")
-	runChangedCLIGit(t, root, "config", "user.email", "glippy@example.invalid")
+	gittest.Run(t, root, "init", "-b", "main")
 	writeChangedCLIFile(
 		t,
 		filepath.Join(root, "go.mod"),
@@ -358,22 +356,8 @@ func initializeChangedCLIRepository(t *testing.T) string {
 
 func commitChangedCLIBaseline(t *testing.T, root string) {
 	t.Helper()
-	runChangedCLIGit(t, root, "add", "go.mod", ".glippy.toml", "source.go")
-	runChangedCLIGit(t, root, "commit", "-m", "baseline")
-}
-
-func runChangedCLIGit(t *testing.T, root string, arguments ...string) {
-	t.Helper()
-	command := exec.CommandContext(
-		context.Background(),
-		"git",
-		append([]string{"-C", root}, arguments...)...,
-	)
-	command.Env = append(os.Environ(), "GIT_CONFIG_NOSYSTEM=1")
-	output, err := command.CombinedOutput()
-	if err != nil {
-		t.Fatalf("git %s: %v: %s", strings.Join(arguments, " "), err, output)
-	}
+	gittest.Run(t, root, "add", "go.mod", ".glippy.toml", "source.go")
+	gittest.Run(t, root, "commit", "-m", "baseline")
 }
 
 func writeChangedCLIFile(t testing.TB, path, content string) {

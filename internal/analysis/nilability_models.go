@@ -17,25 +17,12 @@ import (
 	"github.com/faustbrian/glippy/internal/nilability/models"
 )
 
-// resolveNilabilityModels binds the embedded library models to the loaded
-// packages: the standard-library file against the go command's version,
-// and each third-party file against the version of its module that is
-// loaded. A file whose range does not cover that version is skipped, so its
-// entries fall back to the convention and Unknown.
-func resolveNilabilityModels(
-	ctx context.Context,
-	options PackageLoadOptions,
-	roots []*packages.Package,
-) (models.Resolved, error) {
-	goVersion, err := goCommandVersion(ctx, options)
-	if err != nil {
-		return models.Resolved{}, err
-	}
-	return resolveNilabilityModelsFor(goVersion, roots)
-}
-
 // resolveNilabilityModelsFor binds the embedded library models to the
-// packages reachable from roots, with goVersion as the go command's version.
+// packages reachable from roots: the standard-library file against goVersion,
+// the go command's version, and each third-party file against the version
+// of its module that is loaded. A file whose range does not cover that
+// version is skipped, so its entries fall back to the convention and
+// Unknown.
 func resolveNilabilityModelsFor(
 	goVersion string,
 	roots []*packages.Package,
@@ -327,6 +314,22 @@ func (f *nativeEffectFacts) NilabilityDeclared(function *types.Func) (nilability
 	declared, found := declaredNilability(models.Lookup(f.contracts, f.models, function))
 	f.nilabilityDeclared[function] = declaredEntry{declared: declared, found: found}
 	return declared, found
+}
+
+// NilabilityField returns the state a project contract declares for a
+// struct field: MayNil for nilable and NonNil for non-nil (DEVELOP-7093).
+func (f *nativeEffectFacts) NilabilityField(field *types.Var) (nilability.State, bool) {
+	if f == nil {
+		return nilability.Unknown, false
+	}
+	switch state, declared := f.contracts.Field(field); {
+	case !declared:
+		return nilability.Unknown, false
+	case state == contracts.FieldNilable:
+		return nilability.MayNil, true
+	default:
+		return nilability.NonNil, true
+	}
 }
 
 type declaredEntry struct {

@@ -61,6 +61,7 @@ var sinkNames = [...]string{
 	SinkClose: "closed",
 	SinkDemandedParam: "passed to a parameter that must not be nil",
 	SinkElements: "passed to a parameter whose elements must not be nil",
+	SinkDeclaredField: "stored into a field a project contract declares non-nil",
 }
 
 func (k SinkKind) String() string {
@@ -201,6 +202,8 @@ func originText(origin Origin) string {
 		return "the field is not set when it is read, so it holds its nil zero value"
 	case Global:
 		return "the value is read from a package variable that may be nil"
+	case DeclaredField:
+		return "the value is read from a field a project contract declares nilable"
 	case Unassigned:
 		return "the variable is unassigned, so it holds its nil zero value"
 	case ArgumentField:

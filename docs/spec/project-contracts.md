@@ -270,8 +270,14 @@ strict loading; one whose package is not loaded stays deferred. A declared
 field MUST be able to hold nil, and two declarations that name one field, as
 through a defined type with the same struct, MUST NOT disagree. Field
 declarations contribute to the canonical contract identity only when present.
-Until a rule reads them, field declarations are validated and bound into the
-contract identity but change no finding.
+
+`nil-flow` reads a declared field where nothing in the function says more,
+such as an earlier store in it: a read of a `nilable` field may be nil, and a
+read of a `non-nil` field is not nil. A value that may be nil stored into a
+`non-nil` field is reported with the `nil-annotation-contract` class, and a
+parameter stored there is demanded non-nil of the function's callers. A
+composite literal or `new` that leaves a `non-nil` field unset is not
+reported.
 
 ## Wire Types
 
@@ -424,6 +430,17 @@ A source-derived no-op Close fact MUST identify an exact selected-module
 a field reached directly from its receiver. Returning nil or another
 expression, mutation, calls, additional statements, unavailable source, and
 disagreement between package variants MUST leave that fact absent.
+
+The version-36 component exports no inferred no-return, testing-skip,
+testing-failure, parameter, receiver, owned HTTP response or HTTP body
+fact of a function defined in a build-constrained, GOOS/GOARCH-suffixed
+or cgo file. Its no-op Close, writer-borrow and cleanup-managed facts
+only hide reports and are kept. An unloaded platform, tag or `!cgo`
+sibling MAY implement the function with a different contract, so the
+loaded variant MUST NOT stand for every target. The no-return, parameter
+and receiver facts of an unexported one MAY apply in its own package
+only when every static reference to it there is in a file with the same
+constraint. Declared contracts still apply.
 
 ## Safety And Extension Boundary
 

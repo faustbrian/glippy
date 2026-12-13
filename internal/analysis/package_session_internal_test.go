@@ -549,6 +549,7 @@ func TestRebuildPackageSessionEffectFactsIncludesWriterBorrowsAndBodies(t *testi
 		context.Background(),
 		options,
 		loaded.Packages,
+		loaded.Sources,
 		freshByID,
 	)
 	if err != nil {
@@ -776,6 +777,7 @@ func TestPackageSessionDeclaresSelectedNilability(t *testing.T) {
 			context.Background(),
 			options,
 			loaded.Packages,
+			loaded.Sources,
 			freshByID,
 		)
 		if err != nil {

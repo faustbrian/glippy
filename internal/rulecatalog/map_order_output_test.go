@@ -149,6 +149,11 @@ func nearMisses(m map[string]string, w io.Writer, h hash.Hash, values []string) 
 		_ = bytesOnly.Len()
 		_ = k
 	}
+	var truncated bytes.Buffer
+	for k := range m {
+		truncated.Truncate(0)
+		truncated.WriteString(k)
+	}
 }
 `
 
@@ -819,6 +824,297 @@ finish:
 	go sealer.Write(started.Bytes())
 	return ed25519.Sign(key, copied)
 }
+
+func canonicalize(*bytes.Buffer) {}
+
+func canonicalized(*bytes.Buffer) []byte { return nil }
+
+func canonicalBytes(*[]byte) {}
+
+func inspect(bytes.Buffer) {}
+
+func peek([]byte) {}
+
+type holder struct{ log bytes.Buffer }
+
+func rebuild(*holder) {}
+
+func writerOf(*bytes.Buffer) io.Writer { return io.Discard }
+
+func rebuilt(m map[string]string, values []string, h *holder) {
+	var addressed bytes.Buffer
+	for k := range m {
+		addressed.WriteString(k)
+	}
+	canonicalize(&addressed)
+	_ = sha256.Sum256(addressed.Bytes())
+	pointed := new(bytes.Buffer)
+	for k := range m {
+		pointed.WriteString(k)
+	}
+	canonicalize(pointed)
+	_ = sha256.Sum256(pointed.Bytes())
+	var aliased bytes.Buffer
+	for k := range m {
+		aliased.WriteString(k)
+	}
+	alias := &aliased
+	canonicalize(alias)
+	_ = sha256.Sum256(aliased.Bytes())
+	var sliced []byte
+	for k := range m {
+		sliced = append(sliced, k...)
+	}
+	canonicalBytes(&sliced)
+	_ = sha256.Sum256(sliced)
+	for k := range m {
+		h.log.WriteString(k)
+	}
+	rebuild(h)
+	_ = sha256.Sum256(h.log.Bytes())
+	var wrapped bytes.Buffer
+	for k := range m {
+		wrapped.WriteString(k)
+	}
+	_ = sha256.Sum256(canonicalized(&wrapped))
+	var piped bytes.Buffer
+	for k := range m {
+		piped.WriteString(k)
+	}
+	io.WriteString(writerOf(&piped), "end")
+	_ = sha256.Sum256(piped.Bytes())
+	_ = func() {
+		var inner bytes.Buffer
+		round := 0
+	again:
+		if round > 0 {
+			inner.Reset()
+		} else {
+			for k := range m {
+				inner.WriteString(k)
+			}
+		}
+		round++
+		if round < 2 {
+			goto again
+		}
+		_ = sha256.Sum256(inner.Bytes())
+	}
+	var truncated bytes.Buffer
+	for k := range m {
+		truncated.WriteString(k)
+	}
+	truncated.Truncate(0)
+	_ = sha256.Sum256(truncated.Bytes())
+	var cut bytes.Buffer
+	top := ""
+	for k := range m {
+		if k > top {
+			top = k
+			cut.Truncate(0)
+			cut.WriteString(k)
+		}
+	}
+	_ = sha256.Sum256(cut.Bytes())
+	var looped bytes.Buffer
+	pass := 0
+retry:
+	if pass > 0 {
+		looped.Reset()
+		for _, k := range slices.Sorted(maps.Keys(m)) {
+			looped.WriteString(k)
+		}
+	} else {
+		for k := range m {
+			looped.WriteString(k)
+		}
+	}
+	pass++
+	if pass < 2 {
+		goto retry
+	}
+	_ = sha256.Sum256(looped.Bytes())
+}
+
+func kept(m map[string]string, values []string) {
+	goto begin
+begin:
+	spin := func() {
+		turns := 0
+	spun:
+		turns++
+		if turns < 2 {
+			goto spun
+		}
+	}
+	spin()
+	var valued bytes.Buffer
+	for k := range m {
+		valued.WriteString(k)
+	}
+	inspect(valued)
+	_ = sha256.Sum256(valued.Bytes())
+	var viewed bytes.Buffer
+	for k := range m {
+		viewed.WriteString(k)
+	}
+	peek(viewed.Bytes())
+	_ = sha256.Sum256(viewed.Bytes())
+	derefd := new(bytes.Buffer)
+	for k := range m {
+		derefd.WriteString(k)
+	}
+	inspect(*derefd)
+	_ = sha256.Sum256(derefd.Bytes())
+	var bytesOnly []byte
+	for k := range m {
+		bytesOnly = append(bytesOnly, k...)
+	}
+	peek(bytesOnly)
+	_ = sha256.Sum256(bytesOnly)
+	var trimmed bytes.Buffer
+	for k := range m {
+		trimmed.WriteString(k)
+	}
+	trimmed.Truncate(1)
+	_ = sha256.Sum256(trimmed.Bytes())
+	var sized bytes.Buffer
+	for k := range m {
+		sized.WriteString(k)
+	}
+	sized.Truncate(len(values))
+	_ = sha256.Sum256(sized.Bytes())
+	var trailer bytes.Buffer
+	for k := range m {
+		trailer.WriteString(k)
+	}
+	io.WriteString(&trailer, "end")
+	_ = sha256.Sum256(trailer.Bytes())
+	var later bytes.Buffer
+	later.Reset()
+	for k := range m {
+		later.WriteString(k)
+	}
+	n := 0
+tail:
+	_ = sha256.Sum256(later.Bytes())
+	n++
+	if n < 2 {
+		goto tail
+	}
+}
+
+type logged struct{ log *bytes.Buffer }
+
+func finalize(logged) {}
+
+func keep(holder) {}
+
+func handed(m map[string]string, s logged, hv holder) {
+	for k := range m {
+		s.log.WriteString(k)
+	}
+	finalize(s)
+	_ = sha256.Sum256(s.log.Bytes())
+	for k := range m {
+		hv.log.WriteString(k)
+	}
+	keep(hv)
+	_ = sha256.Sum256(hv.log.Bytes())
+	var early bytes.Buffer
+	w := &early
+	for k := range m {
+		early.WriteString(k)
+	}
+	canonicalize(w)
+	_ = sha256.Sum256(early.Bytes())
+	var headed bytes.Buffer
+	io.WriteString(&headed, "begin")
+	for k := range m {
+		headed.WriteString(k)
+	}
+	_ = sha256.Sum256(headed.Bytes())
+	var lastOne bytes.Buffer
+	for k := range m {
+		lastOne.Truncate(0)
+		lastOne.WriteString(k)
+	}
+	_ = sha256.Sum256(lastOne.Bytes())
+	pt := new(bytes.Buffer)
+	for k := range m {
+		pt.WriteString(k)
+	}
+	pt.Truncate(0)
+	_ = sha256.Sum256(pt.Bytes())
+	pw := new(bytes.Buffer)
+	for k := range m {
+		pw.WriteString(k)
+	}
+	_ = sha256.Sum256(canonicalized(pw))
+}
+
+func enclosed(m map[string]string) {
+	var outer bytes.Buffer
+	w := &outer
+	_ = func() {
+		for k := range m {
+			outer.WriteString(k)
+		}
+		canonicalize(w)
+		_ = sha256.Sum256(outer.Bytes())
+	}
+}
+
+func cycled(m map[string]string) {
+	var cyc bytes.Buffer
+	for k := range m {
+		cyc.WriteString(k)
+	}
+	done := false
+again:
+	if done {
+		_ = sha256.Sum256(cyc.Bytes())
+	}
+	if !done {
+		cyc.Reset()
+		for _, k := range slices.Sorted(maps.Keys(m)) {
+			cyc.WriteString(k)
+		}
+		done = true
+		goto again
+	}
+}
+
+func spun(m map[string]string) {
+	var after bytes.Buffer
+	for k := range m {
+		after.WriteString(k)
+	}
+	_ = sha256.Sum256(after.Bytes())
+	n := 0
+spin:
+	after.Reset()
+	n++
+	if n < 2 {
+		goto spin
+	}
+}
+
+func branched(m map[string]string) {
+	var branched bytes.Buffer
+	if len(m) > 0 {
+		for k := range m {
+			branched.WriteString(k)
+		}
+	} else {
+	rewind:
+		branched.Reset()
+		if len(m) < 0 {
+			goto rewind
+		}
+	}
+	_ = sha256.Sum256(branched.Bytes())
+}
 `
 
 func TestMapOrderHashReportsEntriesThatReachDigestsInMapOrder(t *testing.T) {
@@ -878,6 +1174,19 @@ func TestMapOrderHashReportsEntriesThatReachDigestsInMapOrder(t *testing.T) {
 		{"m", built("logged", "ed25519.Sign")},
 		{"m", last("each", "sha256.Sum256")},
 		{"m", built("copied", "ed25519.Sign")},
+		{"m", built("valued", "sha256.Sum256")},
+		{"m", built("viewed", "sha256.Sum256")},
+		{"m", built("derefd", "sha256.Sum256")},
+		{"m", built("bytesOnly", "sha256.Sum256")},
+		{"m", built("trimmed", "sha256.Sum256")},
+		{"m", built("sized", "sha256.Sum256")},
+		{"m", built("trailer", "sha256.Sum256")},
+		{"m", built("later", "sha256.Sum256")},
+		{"m", built("hv.log", "sha256.Sum256")},
+		{"m", built("headed", "sha256.Sum256")},
+		{"m", last("lastOne", "sha256.Sum256")},
+		{"m", built("after", "sha256.Sum256")},
+		{"m", built("branched", "sha256.Sum256")},
 	}
 	diagnostics := result.Files[0].Diagnostics
 	if len(diagnostics) != len(want) {

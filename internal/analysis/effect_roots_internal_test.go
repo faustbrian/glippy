@@ -206,7 +206,7 @@ func TestEffectFactsCoverRootsOutsideAModule(t *testing.T) {
 		map[string]string{
 			"go.mod": "module example.com/m\n\ngo 1.26.0\n",
 			"m.go": "package m\n",
-			"tools/gen.go": "//go:build ignore\n\npackage main\n\nfunc fail() { panic(\"stop\") }\n\nfunc main() { fail() }\n",
+			"tools/gen.go": "//go:build ignore\n\npackage main\n\nimport \"io\"\n\nfunc show(w io.Writer) { _, _ = io.WriteString(w, \"x\") }\n\nfunc fail() { panic(\"stop\") }\n\nfunc main() { show(nil); fail() }\n",
 		} {
 		full := filepath.Join(root, path)
 		if err := os.MkdirAll(filepath.Dir(full), 0o755); err != nil {
@@ -230,10 +230,15 @@ func TestEffectFactsCoverRootsOutsideAModule(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !loaded.rootEffects || len(loaded.effectFacts.noReturns) == 0 {
+	// The file is build-constrained: fail() keeps its no-return fact for
+	// callers in that file, but exports none. A writer borrow only hides
+	// reports and is exported.
+	_, failExported := loaded.effectFacts.noReturns["func command-line-arguments.fail()"]
+	if !loaded.rootEffects || len(loaded.effectFacts.writerBorrows) == 0 || failExported {
 		t.Fatalf(
-			"root effects = %t, no-returns = %v; want the root's fail()",
+			"root effects = %t, writer borrows = %v, no-returns = %v; want show() only",
 			loaded.rootEffects,
+			loaded.effectFacts.writerBorrows,
 			loaded.effectFacts.noReturns,
 		)
 	}

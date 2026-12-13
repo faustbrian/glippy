@@ -1,0 +1,7 @@
+# Field declarations that stand in for the fixtures' nilable(f) annotation
+# comments, which glippy does not read (N25, DEVELOP-7093).
+version = 1
+
+[[fields]]
+symbol = "go.uber.org/simpleflow.A.f"
+state = "nilable"
