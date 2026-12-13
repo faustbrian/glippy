@@ -392,3 +392,104 @@ literals for resets, searching them for digests, not searching `defer`
 arguments, counting the deferred call itself as a digest, and ignoring
 copies of a built sink or counting copies of a sink reset for each
 entry.
+
+## 2026-12-13: Pointer Hand-Offs, Truncate And Backward Gotos
+
+DEVELOP-7434 reported three shapes in which `map-order-hash` reported a
+buffer that the function rebuilds deterministically before the digest.
+
+### A pointer to the buffer may reset it
+
+```go
+var buf bytes.Buffer
+for k := range m {
+	buf.WriteString(k)
+}
+canonicalize(&buf)
+sum := sha256.Sum256(buf.Bytes())
+```
+
+`canonicalize` receives the buffer's address, so it may reset or
+rewrite it. The search after the loop now ends at any expression that
+passes on a pointer to the sink or to a value that holds it: `&buf`, a
+`*bytes.Buffer` variable used as a value, `&x` for a `[]byte`, a pointer
+to the struct whose field the sink is, as in `rebuild(h)` for `h.log`,
+or `alias := &buf`. The arguments of a digest are searched first, so
+`sha256.Sum256(canonical(&buf))` is not a digest of the built order.
+
+A method call or field selection on the sink or on a value that holds
+it, as in `buf.Bytes()`, and a dereference, as in `*p`, do not pass a
+pointer on and are not resets. A call that takes the buffer by value,
+or only `buf.Bytes()`, cannot change it either. `fmt.Fprint`, `Fprintf`,
+`Fprintln`, `io.WriteString` and `binary.Write` with the sink as their
+writer only append to it, so a trailer written that way after the loop
+keeps the order and is still reported.
+
+### `Truncate(0)` is a reset
+
+`buf.Truncate(0)` on a `bytes.Buffer` empties it as `buf.Reset()` does.
+It now counts as a reset wherever `Reset` does: in the loop, as a reset
+for each entry, and after it, as the end of the search for a digest.
+This also applies to `map-order-output`. `Truncate` with a constant
+other than zero, or with an argument that is not constant, keeps part
+of the buffer and is not a reset.
+
+### A backward `goto` can rerun a reset
+
+```go
+pass := 0
+retry:
+if pass > 0 {
+	buf.Reset()
+	for _, k := range slices.Sorted(maps.Keys(m)) {
+		buf.WriteString(k)
+	}
+} else {
+	for k := range m {
+		buf.WriteString(k)
+	}
+}
+pass++
+if pass < 2 {
+	goto retry
+}
+sum := sha256.Sum256(buf.Bytes())
+```
+
+The search does not follow a `goto`, so it missed the reset that the
+jump reruns. A loop in a function that has a `goto` back to a label
+before the loop is no longer reported. This is coarse: it drops every
+candidate in that function, but gotos are rare and a reset they rerun
+cannot be ruled out without following the jump. A `goto` forward, or
+back to a label after the loop, does not drop the candidate, and the
+labels of function literals belong to their own function.
+
+### Missed cases and fixtures
+
+A pointer passed to a function that only reads it, such as
+`io.Copy(h, &buf)` or `json.NewEncoder(&buf)` used for a trailer, now
+hides a report. A method call on a value that holds the sink, such as
+`h.rebuild()` for `h.log`, is still not treated as a reset, so that
+shape can still be reported.
+
+Fixtures. Near misses: `canonicalize(&buf)`, a `*bytes.Buffer` passed
+on, a pointer alias passed on, `&x` for a `[]byte`, a pointer to the
+struct that holds the sink, `sha256.Sum256(canonical(&buf))`,
+`io.WriteString(writerOf(&buf), ...)`, `Truncate(0)` after the loop and
+under a condition in it, and the backward `goto` above, in a function
+and in a function literal. Positives: the buffer passed by value, only
+`buf.Bytes()` passed, a dereferenced `*bytes.Buffer` passed by value,
+a `[]byte` passed by value, `Truncate(1)`, `Truncate(len(values))`, an
+`io.WriteString` trailer, a `goto` back to a label after the loop, a
+forward `goto`, and a backward `goto` inside a function literal before
+the loop.
+
+Each guard was reverted or narrowed in turn, and the fixtures failed
+every time: dropping `Truncate`, accepting any `Truncate` argument, not
+stopping at a pointer, stopping at any use, descending into a method
+receiver or a dereference, matching only the sink and not a value that
+holds it, dropping the writer exemption or applying it to any writer,
+not searching a digest's arguments first, ignoring backward gotos,
+counting gotos to labels after the loop or forward gotos, counting the
+gotos of nested function literals, and not searching a function literal
+that holds the loop.

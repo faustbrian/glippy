@@ -3,6 +3,7 @@ package rules
 import (
 	"fmt"
 	"go/ast"
+	"go/constant"
 	"go/token"
 	"go/types"
 	"slices"
@@ -56,7 +57,7 @@ func (rule mapOrderOutputRule) Metadata() Metadata {
 		KnownLimitations: append(
 			[]string{
 				"The sinks are *strings.Builder and *bytes.Buffer writes, fmt.Fprint, Fprintf and Fprintln, io.WriteString and binary.Write to one of those, Encode, EncodeElement and EncodeToken on encoding/json, encoding/gob and encoding/xml encoders, and Write on encoding/csv writers. Other io.Writer values, such as files and HTTP responses, are not checked, and hashes are left to map-order-hash.",
-				"The sink must be declared outside the range statement, and is not reported when the loop calls its Reset method: a builder created or reset for each entry does not carry the order out of the loop.",
+				"The sink must be declared outside the range statement, and is not reported when the loop calls its Reset method, or Truncate(0) on a bytes.Buffer: a builder created or reset for each entry does not carry the order out of the loop.",
 				"Output whose consumer ignores order, such as a set compared after parsing, is still reported.",
 			},
 			mapOrderCommonLimitations...,
@@ -86,7 +87,7 @@ func mapOrderHashMetadata() Metadata {
 			[]string{
 				"A hash is a value with Sum, Reset and BlockSize methods, such as a hash.Hash. A write is its Write or WriteString method, or fmt.Fprint, Fprintf, Fprintln, io.WriteString or binary.Write to it. The hash must be a variable declared outside the range statement, or a field of one; an element of a slice or map of hashes, such as hashes[key], is a hash per entry and is not reported.",
 				"A loop that calls Reset on the same hash anywhere in its body hashes each entry on its own and is not reported, even when the per-entry digests are then combined in a way that depends on order. Sum, Sum32 and Sum64 without Reset read a digest of every entry written so far, so a loop that only reads them is reported.",
-				"A buffer built in map order is a *strings.Builder or *bytes.Buffer written in the loop, or a []byte variable that the loop assigns from its own contents, as in x = append(x, ...), x = strconv.AppendInt(x, ...) or x, err = encode(x), declared outside the loop and not reset in it: a Reset of the buffer, or an assignment of x[:0], of append(x[:0], ...) whose appended values do not mention x, or of a value that does not mention the []byte, such as nil, a fresh literal or make, builds each entry on its own. Such a buffer digested after the loop holds only the last entry, and is reported only when the last reset is a statement of the loop body itself rather than inside a condition, a write that mentions the range's key or value, or a variable the loop defines from them, follows that reset, and the body has no goto, no labeled break or continue, no break that ends the range itself and no continue to it before the reset: a reset under a condition or after a continue guard picks a chosen entry, such as the highest key, and breaking at a chosen entry would be deterministic too. Sinks are identified by their full path, such as s.log, not only their root variable. It is reported when a call that can run after the loop completes, in the same function and before any Reset of the buffer or assignment to it of a value not built from it, passes an expression that mentions it to a Sum function of crypto/md5, crypto/sha1, crypto/sha256, crypto/sha512 or crypto/sha3, to Write on a hash, or to ed25519.Sign, rsa.SignPKCS1v15, rsa.SignPSS, ecdsa.Sign or ecdsa.SignASN1. Such a call is one in a statement that follows the loop, or a statement that encloses it, in its block or clause; a break or continue resumes after the statement it leaves, and a return, goto or fallthrough ends the search. The arguments of a defer or go statement, which are evaluated at once, count, but the deferred or started call itself and the function literals in it are not searched for digests, and neither are the else branch of an if whose then branch holds the loop, another clause of the switch or select that holds it, or earlier statements of an enclosing loop that run again on its next iteration. Resets are searched more widely than digests: in the function literals of defer and go statements, and anywhere in an enclosing loop that the search leaves, other than the map range itself, because that loop may run its body again before the digest. An assignment of append(y[:0], ...) counts as a reset of the []byte it assigns and as a write to it for any y, not only for that []byte itself. A write that copies another sink the loop writes without a reset for each entry, as in x = append(x[:0], acc...) after acc = append(acc, k...), counts as building x in iteration order. Flows through other functions, fields, channels or later copies are not followed.",
+				"A buffer built in map order is a *strings.Builder or *bytes.Buffer written in the loop, or a []byte variable that the loop assigns from its own contents, as in x = append(x, ...), x = strconv.AppendInt(x, ...) or x, err = encode(x), declared outside the loop and not reset in it: a Reset of the buffer, a Truncate(0) of a bytes.Buffer, or an assignment of x[:0], of append(x[:0], ...) whose appended values do not mention x, or of a value that does not mention the []byte, such as nil, a fresh literal or make, builds each entry on its own. Such a buffer digested after the loop holds only the last entry, and is reported only when the last reset is a statement of the loop body itself rather than inside a condition, a write that mentions the range's key or value, or a variable the loop defines from them, follows that reset, and the body has no goto, no labeled break or continue, no break that ends the range itself and no continue to it before the reset: a reset under a condition or after a continue guard picks a chosen entry, such as the highest key, and breaking at a chosen entry would be deterministic too. Sinks are identified by their full path, such as s.log, not only their root variable. It is reported when a call that can run after the loop completes, in the same function and before any Reset or Truncate(0) of the buffer, assignment to it of a value not built from it, or expression that passes on a pointer to it or to a value that holds it, such as canonicalize(&buf), a *bytes.Buffer variable passed as an argument or a pointer to the struct whose field it is, other than as the writer of fmt.Fprint, Fprintf, Fprintln, io.WriteString or binary.Write, passes an expression that mentions it to a Sum function of crypto/md5, crypto/sha1, crypto/sha256, crypto/sha512 or crypto/sha3, to Write on a hash, or to ed25519.Sign, rsa.SignPKCS1v15, rsa.SignPSS, ecdsa.Sign or ecdsa.SignASN1. Such a call is one in a statement that follows the loop, or a statement that encloses it, in its block or clause; a break or continue resumes after the statement it leaves, and a return, goto or fallthrough ends the search. The arguments of a defer or go statement, which are evaluated at once, count, but the deferred or started call itself and the function literals in it are not searched for digests, and neither are the else branch of an if whose then branch holds the loop, another clause of the switch or select that holds it, or earlier statements of an enclosing loop that run again on its next iteration. Resets are searched more widely than digests: in the function literals of defer and go statements, and anywhere in an enclosing loop that the search leaves, other than the map range itself, because that loop may run its body again before the digest. An assignment of append(y[:0], ...) counts as a reset of the []byte it assigns and as a write to it for any y, not only for that []byte itself. A write that copies another sink the loop writes without a reset for each entry, as in x = append(x[:0], acc...) after acc = append(acc, k...), counts as building x in iteration order. A function that has a goto back to a label before the loop is not reported, because the goto can rerun a reset the search does not follow. A method call on the buffer or on a value that holds it, such as h.rebuild() for the sink h.log, is not treated as a reset. Flows through other functions, fields, channels or later copies are not followed.",
 			},
 			mapOrderCommonLimitations...,
 		),
@@ -119,6 +120,17 @@ type sinkPath struct {
 	// indexed reports whether the path crosses an index expression, as in
 	// hashes[key], which names an element per entry rather than one sink.
 	indexed bool
+}
+
+// holds reports whether the path names the sink or a value that contains
+// it, such as s for the sink s.log.
+func (p sinkPath) holds(sink sinkPath) bool {
+	return p.root != nil &&
+		p.root == sink.root &&
+		!p.indexed &&
+		!sink.indexed &&
+		len(p.fields) <= len(sink.fields) &&
+		slices.Equal(p.fields, sink.fields[:len(p.fields)])
 }
 
 func (p sinkPath) same(other sinkPath) bool {
@@ -699,14 +711,32 @@ func lastPerEntryReset(info *types.Info, body *ast.BlockStmt, sink sinkPath) ast
 	return last
 }
 
-// resetsSink reports whether a call is Reset on the sink.
+// resetsSink reports whether a call is Reset on the sink, or Truncate(0)
+// on a bytes.Buffer sink.
 func resetsSink(info *types.Info, call *ast.CallExpr, sink sinkPath) bool {
 	selector, ok := ast.Unparen(call.Fun).(*ast.SelectorExpr)
-	if !ok || selector.Sel.Name != "Reset" {
+	if !ok {
+		return false
+	}
+	switch selector.Sel.Name {
+	case "Reset":
+	case "Truncate":
+		if qualifiedTypeName(info.TypeOf(selector.X)) != "bytes.Buffer" ||
+			len(call.Args) != 1 ||
+			!isConstantZero(info, call.Args[0]) {
+			return false
+		}
+	default:
 		return false
 	}
 	path, ok := sinkPathOf(info, selector.X)
 	return ok && path.same(sink)
+}
+
+// isConstantZero reports whether an expression is a constant equal to 0.
+func isConstantZero(info *types.Info, expression ast.Expr) bool {
+	value := info.Types[expression].Value
+	return value != nil && constant.Sign(value) == 0
 }
 
 // digestFunctions lists the package functions that digest or sign their
@@ -730,8 +760,48 @@ var digestFunctions = map[string]map[string]bool{
 func laterDigest(ctx *TypesContext, statement *ast.RangeStmt, sink sinkPath) string {
 	search := digestSearch{info: ctx.Info(), sink: sink, loop: statement}
 	path, _ := astutil.PathEnclosingInterval(ctx.Syntax(), statement.Pos(), statement.End())
+	if jumpsBackBefore(ctx.Info(), path, statement) {
+		return ""
+	}
 	search.walk(path)
 	return search.digest
+}
+
+// jumpsBackBefore reports whether the function that contains the range
+// statement has a goto back to a label before it. Such a goto can rerun
+// statements before the loop, which may reset the sink, between the loop
+// and a digest, and the walk does not follow it.
+func jumpsBackBefore(info *types.Info, path []ast.Node, statement *ast.RangeStmt) bool {
+	// A range statement is always inside a function.
+	index := slices.IndexFunc(
+		path,
+		func(node ast.Node) bool {
+			switch node.(type) {
+			case *ast.FuncDecl, *ast.FuncLit:
+				return true
+			}
+			return false
+		},
+	)
+	found := false
+	ast.Inspect(
+		path[index],
+		func(child ast.Node) bool {
+			switch child := child.(type) {
+			case *ast.FuncLit:
+				// Labels belong to one function.
+				return child == path[index]
+			case *ast.BranchStmt:
+				if child.Tok == token.GOTO {
+					label := info.Uses[child.Label].Pos()
+					found = found ||
+						label < statement.Pos() && label < child.Pos()
+				}
+			}
+			return !found
+		},
+	)
+	return found
 }
 
 // digestSearch looks for a digest of a sink after a map range, and for a
@@ -875,16 +945,86 @@ func (s *digestSearch) visitor(digests, deferred bool) func(ast.Node) bool {
 				s.stopped = true
 				return false
 			}
-			name := digestCallName(s.info, child)
-			for _, argument := range child.Args {
-				if digests && name != "" && mentions(s.info, argument, s.sink) {
-					s.digest = name
-					return false
+			if s.writesTo(child) {
+				// The writer argument only appends to the sink.
+				for _, node := range
+					append([]ast.Expr{child.Fun}, child.Args[1:]...) {
+					ast.Inspect(node, s.visitor(digests, deferred))
 				}
+				return false
 			}
+			name := digestCallName(s.info, child)
+			if digests &&
+				name != "" &&
+				slices.ContainsFunc(
+					child.Args,
+					func(argument ast.Expr) bool {
+						return mentions(s.info, argument, s.sink)
+					},
+				) {
+				// The arguments run first, and one that passes the sink's
+				// address on, as in sha256.Sum256(canonical(&buf)), may
+				// reset it.
+				for _, argument := range child.Args {
+					ast.Inspect(argument, s.visitor(false, deferred))
+				}
+				if !s.stopped {
+					s.digest = name
+				}
+				return false
+			}
+		case *ast.SelectorExpr, *ast.StarExpr, *ast.UnaryExpr, *ast.Ident:
+			return s.inspectSinkUse(child.(ast.Expr))
 		}
 		return !s.stopped
 	}
+}
+
+// writesTo reports whether a call is fmt.Fprint, Fprintf, Fprintln,
+// io.WriteString or binary.Write with the sink as its writer, which only
+// appends to it.
+func (s *digestSearch) writesTo(call *ast.CallExpr) bool {
+	function, ok := referencedObject(s.info, call.Fun).(*types.Func)
+	if !ok || function.Pkg() == nil || len(call.Args) == 0 {
+		return false
+	}
+	switch {
+	case function.Pkg().Path() == "fmt" &&
+		(function.Name() == "Fprint" ||
+			function.Name() == "Fprintf" ||
+			function.Name() == "Fprintln"),
+		isStandardFunction(s.info, call.Fun, "io", "WriteString"),
+		isStandardFunction(s.info, call.Fun, "encoding/binary", "Write"):
+		path, ok := sinkPathOf(s.info, call.Args[0])
+		return ok && path.same(s.sink)
+	}
+	return false
+}
+
+// inspectSinkUse stops the search at a pointer to the sink, or to a value
+// that holds it, such as &buf, a *bytes.Buffer sink itself or a pointer to
+// the struct whose field it is: whatever receives the pointer may reset or
+// rewrite the sink. A method call or field selection on such a value, and
+// a dereference of it, are not pointers that leave, so the expression
+// inside them is not searched further. It returns whether to search the
+// expression's children.
+func (s *digestSearch) inspectSinkUse(expression ast.Expr) bool {
+	path, ok := sinkPathOf(s.info, expression)
+	if ok && path.holds(s.sink) {
+		_, pointer := types.Unalias(s.info.TypeOf(expression)).Underlying().(*types.Pointer)
+		s.stopped = pointer
+	}
+	var inner ast.Expr
+	switch expression := expression.(type) {
+	case *ast.SelectorExpr:
+		inner = expression.X
+	case *ast.StarExpr:
+		inner = expression.X
+	default:
+		return !s.stopped
+	}
+	path, ok = sinkPathOf(s.info, inner)
+	return !s.stopped && !(ok && path.holds(s.sink))
 }
 
 // inspectLater searches the call of a defer or go statement: the call
