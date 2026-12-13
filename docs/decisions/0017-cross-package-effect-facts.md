@@ -330,13 +330,19 @@ contracts and library models still apply.
 
 On 2026-12-13 a function parameter that the function reassigns,
 increments, ranges into or takes the address of anywhere, including in
-its function literals, gets an unknown summary, because the value it
-ends may not be the one the caller passed. A short declaration that
-redeclares the parameter counts as an assignment. A method selection
-counts only when it takes the address implicitly: a pointer-receiver
-method selected on a variable that is not itself a pointer. The ranged-
-parameter guard uses the same rule. The active schema becomes 37 and the
-cache component `native-effects-v37`.
+its function literals, is summarized as handed off on every path,
+because the value it ends may not be the one the caller passed. An
+unknown summary would not do: `http-response-body-not-closed` reads one
+on a parameter that is not a closer as a borrow. A short declaration
+that redeclares the parameter counts as an assignment, and so does a
+compound assignment such as `+=`; only a plain assignment of the
+variable's own value does not. A method selection counts only when it
+takes the address implicitly: a pointer-receiver method selected on a
+variable that is not itself a pointer. The ranged-parameter guard uses
+the same rule. A cleanup callback now manages a value when it hands the
+value off as well as when it closes it, since a managed result only
+hides `resource-not-closed` reports. The active schema becomes 37 and
+the cache component `native-effects-v37`.
 
 ## Alternatives
 

@@ -120,9 +120,11 @@ func markReboundVariables(info *types.Info, body *ast.BlockStmt, rebound map[typ
 			case *ast.AssignStmt:
 				// A short declaration may redeclare a parameter, so its
 				// targets count too; marking a new variable is harmless. A
-				// target that takes its own value back keeps it.
+				// target that plainly takes its own value back keeps it.
+				plain := node.Tok == token.ASSIGN || node.Tok == token.DEFINE
 				for index, target := range node.Lhs {
-					if len(node.Lhs) != len(node.Rhs) ||
+					if !plain ||
+						len(node.Lhs) != len(node.Rhs) ||
 						!sameVariable(info, target, node.Rhs[index]) {
 						mark(target)
 					}
@@ -149,6 +151,16 @@ func markReboundVariables(info *types.Info, body *ast.BlockStmt, rebound map[typ
 			return true
 		},
 	)
+}
+
+// handOffSummary is the summary of a value handed off on every path.
+func handOffSummary() rules.ParameterEffectSummary {
+	return rules.ParameterEffectSummary{
+		Known: true,
+		Always: true,
+		Kinds: rules.ParameterEffectTransfer,
+		GuaranteedKinds: rules.ParameterEffectTransfer,
+	}
 }
 
 // sameVariable reports whether two expressions name one variable.
@@ -314,9 +326,10 @@ func (a *parameterEffectAnalysis) build(
 	defer delete(definition.started, index)
 
 	// A rebound parameter may hold another value than the caller passed
-	// when the function ends it.
+	// when the function ends it, so the caller's value is handed off: an
+	// unknown summary would read as a borrow to some consumers.
 	parameter := definition.signature.Params().At(index)
-	summary := rules.ParameterEffectSummary{}
+	summary := handOffSummary()
 	if !a.rebound[parameter] {
 		summary = a.summarizeParameter(
 			a.graphFor(definition),

@@ -36,6 +36,22 @@ type counter int
 
 func (counter) Close() error { return nil }
 
+func closeDoubled(closer counter) {
+	closer += closer
+	_ = closer.Close()
+}
+
+type closerList []io.Closer
+
+func (list *closerList) reset() { *list = nil }
+
+// CloseAfterReset reaches the range guard through a receiver, which the
+// parameter guard does not cover.
+func (list closerList) CloseAfterReset() {
+	list.reset()
+	for _, closer := range list { _ = closer.Close() }
+}
+
 type resettable struct{ count int }
 
 func (r *resettable) reset() { r.count = 0 }
@@ -132,6 +148,8 @@ func inspect() {
 	closeInLiteral(nil, nil)
 	rollbackOther(nil, nil)
 	closeBodyOther(nil, nil)
+	closeDoubled(0)
+	closerList(nil).CloseAfterReset()
 }
 `,
 	)
@@ -164,15 +182,22 @@ func inspect() {
 			"closeInLiteral",
 			"rollbackOther",
 			"closeBodyOther",
+			"closeDoubled",
 		} {
-		if summary := summaries[name]; summary.Known {
-			t.Errorf("%s summary = %#v, want an ambiguous summary", name, summary)
+		summary := summaries[name]
+		if !summary.GuaranteesAny(rules.ParameterEffectTransfer) ||
+			summary.Kinds != rules.ParameterEffectTransfer {
+			t.Errorf("%s summary = %#v, want a hand-off", name, summary)
 		}
+	}
+	if summary := summaries["CloseAfterReset"]; summary.Known {
+		t.Errorf("CloseAfterReset summary = %#v, want an ambiguous summary", summary)
 	}
 }
 
 // inspectedParameterEffects returns, for each call statement in the
-// fixture's inspect function, the summary of its last argument.
+// fixture's inspect function, the summary of its last argument, or of its
+// receiver for a method call.
 func inspectedParameterEffects(
 	t *testing.T,
 	root string,
@@ -203,6 +228,10 @@ func inspectedParameterEffects(
 			}
 			for _, statement := range declaration.Body.List {
 				call := statement.(*ast.ExprStmt).X.(*ast.CallExpr)
+				if method, ok := call.Fun.(*ast.SelectorExpr); ok {
+					summaries[method.Sel.Name] = ctx.ReceiverEffect(call)
+					continue
+				}
 				name := call.Fun.(*ast.Ident).Name
 				summaries[name] = ctx.ParameterEffect(call, len(call.Args) - 1)
 			}

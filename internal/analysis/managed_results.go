@@ -439,13 +439,13 @@ func (a *managedResultAnalysis) localObjectIsAliasedOrEscaped(
 						continue
 					}
 					if cleanupCallbacks[callback] &&
-						(a.callArgumentGuaranteesClose(
+						(a.callArgumentEndsValue(
 							info,
 							node,
 							object,
 							argument,
 						) ||
-							a.callReceiverGuaranteesClose(
+							a.callReceiverEndsValue(
 								info,
 								node,
 								object,
@@ -750,7 +750,7 @@ func (a *managedResultAnalysis) nodeClosesObject(
 				closed = true
 				return false
 			}
-			if a.callReceiverGuaranteesClose(info, call, object) {
+			if a.callReceiverEndsValue(info, call, object) {
 				closed = true
 				return false
 			}
@@ -762,7 +762,7 @@ func (a *managedResultAnalysis) nodeClosesObject(
 				if directEffectObject(info, expression) != object {
 					continue
 				}
-				if a.callArgumentGuaranteesClose(info, call, object, argument) {
+				if a.callArgumentEndsValue(info, call, object, argument) {
 					closed = true
 					return false
 				}
@@ -773,7 +773,13 @@ func (a *managedResultAnalysis) nodeClosesObject(
 	return closed
 }
 
-func (a *managedResultAnalysis) callReceiverGuaranteesClose(
+// cleanupEndingEffects are the effects through which a cleanup callback
+// manages a value: closing it or handing it to code that may close it.
+// Managed results only hide resource-not-closed reports, so a hand-off
+// counts too.
+const cleanupEndingEffects = rules.ParameterEffectClose | rules.ParameterEffectTransfer
+
+func (a *managedResultAnalysis) callReceiverEndsValue(
 	info *types.Info,
 	call *ast.CallExpr,
 	object types.Object,
@@ -784,10 +790,10 @@ func (a *managedResultAnalysis) callReceiverGuaranteesClose(
 	callee := typeutil.StaticCallee(info, call)
 	return callee != nil &&
 		staticCallReceiverObject(info, call) == object &&
-		a.effects.ReceiverEffect(callee).GuaranteesAny(rules.ParameterEffectClose)
+		a.effects.ReceiverEffect(callee).GuaranteesAny(cleanupEndingEffects)
 }
 
-func (a *managedResultAnalysis) callArgumentGuaranteesClose(
+func (a *managedResultAnalysis) callArgumentEndsValue(
 	info *types.Info,
 	call *ast.CallExpr,
 	object types.Object,
@@ -808,9 +814,7 @@ func (a *managedResultAnalysis) callArgumentGuaranteesClose(
 	parameter, valid := rules.StaticCallParameter(info, call, callee, argument)
 	return valid &&
 		a.effects != nil &&
-		a.effects.ParameterEffect(callee, parameter).GuaranteesAny(
-			rules.ParameterEffectClose,
-		)
+		a.effects.ParameterEffect(callee, parameter).GuaranteesAny(cleanupEndingEffects)
 }
 
 func (a *managedResultAnalysis) callMayReturn(info *types.Info) func(*ast.CallExpr) bool {

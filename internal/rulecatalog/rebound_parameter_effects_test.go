@@ -29,6 +29,7 @@ func TestUseAfterEndRulesIgnoreReboundHelperParameters(t *testing.T) {
 import (
 	"database/sql"
 	"io"
+	"net/http"
 )
 
 func Close(closer io.Closer) { _ = closer.Close() }
@@ -41,6 +42,31 @@ func Rollback(transaction *sql.Tx) { _ = transaction.Rollback() }
 func RollbackOther(transaction *sql.Tx, other *sql.Tx) {
 	transaction = other
 	_ = transaction.Rollback()
+}
+
+var uploads = make(chan io.Reader, 1)
+
+type Resource struct{ count int }
+
+var parked = make(chan *Resource, 1)
+
+func Open() (*Resource, error) { return &Resource{}, nil }
+func (*Resource) Close() error { return nil }
+func (resource *Resource) Count() int { return resource.count }
+
+// Park hands the resource to a pool that closes it later.
+func (resource *Resource) Park() { parked <- resource }
+
+// Enqueue hands its reader on, after replacing a nil one.
+func Enqueue(reader io.Reader) {
+	if reader == nil { reader = http.NoBody }
+	uploads <- reader
+}
+
+// CloseQuietly closes a stand-in for a nil closer.
+func CloseQuietly(closer io.Closer) {
+	if closer == nil { closer = io.NopCloser(nil) }
+	_ = closer.Close()
 }
 
 func CloseBody(body io.ReadCloser) { _ = body.Close() }
@@ -58,9 +84,39 @@ import (
 	"io"
 	"net/http"
 	"os"
+	"testing"
 
 	"example.com/rebound/helper"
 )
+
+func enqueued() error {
+	response, err := http.Get("https://example.test")
+	if err != nil { return err }
+	helper.Enqueue(response.Body)
+	return nil
+}
+
+func openManaged(t *testing.T) *os.File {
+	file, _ := os.Open("input")
+	t.Cleanup(func() { helper.CloseQuietly(file) })
+	return file
+}
+
+func useManaged(t *testing.T) string {
+	file := openManaged(t)
+	return file.Name()
+}
+
+func openParked(t *testing.T) *helper.Resource {
+	resource, _ := helper.Open()
+	t.Cleanup(func() { resource.Park() })
+	return resource
+}
+
+func useParked(t *testing.T) int {
+	resource := openParked(t)
+	return resource.Count()
+}
 
 func closed() error {
 	file, err := os.Open("input")
