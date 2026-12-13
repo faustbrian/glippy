@@ -214,8 +214,15 @@ type Beside struct {
 
 // mergeBesides returns two relation lists' union, sorted and without
 // repeats, as a fact requires.
+// The declared relations of left come first, and right's are added only
+// while the list stays within what a fact holds.
 func mergeBesides(left, right []Beside) []Beside {
-	merged := append(slices.Clone(left), right...)
+	merged := slices.Clone(left)
+	for _, beside := range right {
+		if len(merged) < maxFactBesides && !slices.Contains(merged, beside) {
+			merged = append(merged, beside)
+		}
+	}
 	slices.SortFunc(merged, compareBesides)
 	return slices.Compact(merged)
 }
@@ -356,6 +363,9 @@ const (
 	// it is an argument whose elements may be nil passed to such a
 	// parameter.
 	SinkElements
+	// SinkDeclaredField is a value stored into a struct field a project
+	// contract declares non-nil (DEVELOP-7093).
+	SinkDeclaredField
 	maxSinkKind
 )
 

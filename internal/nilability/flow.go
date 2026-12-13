@@ -1711,6 +1711,13 @@ func (f *flow) define(value ssa.Value, current *facts) Value {
 			return state
 		}
 		if state, fromResult := f.resultFieldState(value, current); fromResult {
+			// A callee that says nothing about the field leaves its
+			// declaration to apply (DEVELOP-7093).
+			if state.State == Unknown {
+				if declared, found := f.declaredFieldRead(value); found {
+					return declared
+				}
+			}
 			return state
 		}
 		if state, fromValue := f.valueFieldState(value, value, current); fromValue {
@@ -1753,8 +1760,15 @@ func (f *flow) define(value ssa.Value, current *facts) Value {
 		if root, read := f.deepRead(value); read {
 			return f.deepState(root, value, current)
 		}
+		if state, declared := f.declaredFieldRead(value); declared {
+			return state
+		}
 	case *ssa.Field:
 		if state, fromValue := f.valueFieldState(value, value, current); fromValue {
+			return state
+		}
+		if state, declared := f.declaredField(fieldOf(value.X.Type(), value.Field), value);
+			declared {
 			return state
 		}
 	case *ssa.Index:
@@ -1793,6 +1807,69 @@ func (f *flow) define(value ssa.Value, current *facts) Value {
 		return f.lookup(value.X, current)
 	}
 	return Value{State: Unknown}
+}
+
+// declaredField is the state a read of a struct field has when a project
+// contract declares the field nilable or non-nil and nothing in the
+// function says more (DEVELOP-7093).
+func (f *flow) declaredField(field *types.Var, read ssa.Value) (Value, bool) {
+	declarer, declares := f.resolver.(fieldDeclarer)
+	if !declares || field == nil {
+		return Value{}, false
+	}
+	state, declared := declarer.DeclaredField(field)
+	if !declared {
+		return Value{}, false
+	}
+	if state != MayNil {
+		return Value{State: state}, true
+	}
+	return Value{State: MayNil}.withOrigin(Origin{Kind: DeclaredField, Pos: read.Pos()}), true
+}
+
+// declaredFieldRead is declaredField for a load of a struct field through
+// a pointer.
+func (f *flow) declaredFieldRead(load *ssa.UnOp) (Value, bool) {
+	address, isField := load.X.(*ssa.FieldAddr)
+	if !isField || load.Op != token.MUL {
+		return Value{}, false
+	}
+	return f.declaredField(fieldOf(address.X.Type(), address.Field), load)
+}
+
+// declaredFieldStore returns the value a store puts into a struct field a
+// project contract declares non-nil, or nil for any other instruction.
+func (f *flow) declaredFieldStore(instruction ssa.Instruction) ssa.Value {
+	store, isStore := instruction.(*ssa.Store)
+	if !isStore {
+		return nil
+	}
+	address, isField := store.Addr.(*ssa.FieldAddr)
+	if !isField {
+		return nil
+	}
+	declarer, declares := f.resolver.(fieldDeclarer)
+	if !declares {
+		return nil
+	}
+	if state, declared := declarer.DeclaredField(fieldOf(address.X.Type(), address.Field));
+		declared && state == NonNil {
+		return store.Val
+	}
+	return nil
+}
+
+// fieldOf returns field index of the struct a value of type t is, or
+// points to.
+func fieldOf(t types.Type, index int) *types.Var {
+	if pointer, isPointer := t.Underlying().(*types.Pointer); isPointer {
+		t = pointer.Elem()
+	}
+	structure, isStruct := t.Underlying().(*types.Struct)
+	if !isStruct || index < 0 || index >= structure.NumFields() {
+		return nil
+	}
+	return structure.Field(index)
 }
 
 // reachingValue is a value that may reach a read, with the store that
@@ -2065,17 +2142,7 @@ func withBesides(call *ssa.Call, index int, besides []Beside, guards guardSet) g
 // first argument of `errors.Is(err, Sentinel)` or the other operand of
 // `err == Sentinel`.
 func sentinelCompared(cond ssa.Value) (ssa.Value, string) {
-	sentinel := func(value ssa.Value) string {
-		load, isLoad := stripConversions(value).(*ssa.UnOp)
-		if !isLoad || load.Op != token.MUL {
-			return ""
-		}
-		global, isGlobal := load.X.(*ssa.Global)
-		if !isGlobal || global.Pkg == nil {
-			return ""
-		}
-		return global.Pkg.Pkg.Path() + "." + global.Name()
-	}
+	sentinel := sentinelOf
 	switch cond := cond.(type) {
 	case *ssa.Call:
 		callee := cond.Call.StaticCallee()

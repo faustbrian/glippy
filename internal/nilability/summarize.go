@@ -22,6 +22,7 @@ func summarize(result *analyzed) Summary {
 	written := result.flow.writtenParamPaths()
 	aliases := make(map[aliasKey][]ResultAlias)
 	returns := 0
+	besides := newBesideInference(function, result.flow.resolver)
 	var valueShapes []valueShape
 	for _, block := range result.flow.order {
 		instructions := result.flow.instructions(block)
@@ -53,6 +54,7 @@ func summarize(result *analyzed) Summary {
 		}
 		for index := range summary.Results {
 			contribution := result.flow.returnContribution(ret, index, current)
+			besides.observe(ret, index, contribution)
 			summary.Results[index] = JoinResult(summary.Results[index], contribution)
 			shape := result.flow.returnShape(ret, index, current)
 			// A struct value's field set only on some successful returns,
@@ -104,6 +106,7 @@ func summarize(result *analyzed) Summary {
 		}
 	}
 	summary.FieldDemands = fieldDemandsOf(result.fieldDemands)
+	summary.Besides = besides.besides()
 	summary.ResultAliases = summarizeAliases(aliases, returns)
 	summary.CompleteEffects = result.flow.completeEffects(
 		written,
@@ -670,6 +673,7 @@ func originReasons(kinds uint32) reasonSet {
 			ResultElement: ReturnsCalleeResult,
 			Unassigned: ReturnsNilLiteral,
 			OutParameter: ReturnsCalleeResult,
+			DeclaredField: DeclaredByModel,
 		} {
 		if kinds & (1 << kind) != 0 {
 			reasons = reasons.with(reason)
@@ -730,6 +734,199 @@ func convention(function *types.Func) (Summary, bool) {
 	return summary, true
 }
 
+// besideInference finds results not nil beside a sentinel error from a
+// function's returns (DEVELOP-7123): every return of the sentinel, as a
+// direct load of the package variable, returns a result that is not nil,
+// and every return of a result that may be nil returns nil or another
+// such sentinel as its error. Each such sentinel must be a variable of
+// the function's own package that its initializer sets, once, to a fresh
+// errors.New value, so `errors.Is` and `==` tell them apart: neither
+// wraps nor aliases another. A variable some other code reassigns is not
+// followed.
+type besideInference struct {
+	errors []int
+	// distinct holds the package's variables set only to errors.New.
+	distinct map[*ssa.Global]bool
+	// returned holds, by result and error index, the sentinels returned
+	// beside a non-nil result; spoiled those returned beside one that may
+	// be nil; unknown the pairs where a result that may be nil is returned
+	// beside an error that may be anything.
+	returned map[[2]int]map[string]bool
+	spoiled map[[2]int]map[string]bool
+	unknown map[[2]int]bool
+}
+
+func newBesideInference(function *ssa.Function, resolver Resolver) *besideInference {
+	inference := &besideInference{
+		returned: make(map[[2]int]map[string]bool),
+		spoiled: make(map[[2]int]map[string]bool),
+		unknown: make(map[[2]int]bool),
+	}
+	results := function.Signature.Results()
+	errorType := types.Universe.Lookup("error").Type()
+	for index := range results.Len() {
+		if types.Identical(results.At(index).Type(), errorType) {
+			inference.errors = append(inference.errors, index)
+		}
+	}
+	if pkg, isPackage := resolver.(*Package); isPackage && len(inference.errors) > 0 {
+		inference.distinct = pkg.distinctSentinels()
+	}
+	return inference
+}
+
+// distinctSentinels returns the package's variables its initializer sets
+// exactly once, to the result of errors.New, that none of its code stores
+// to otherwise or takes the address of.
+func distinctSentinels(pkg *ssa.Package, functions []*ssa.Function) map[*ssa.Global]bool {
+	fresh := make(map[*ssa.Global]bool)
+	spoiled := make(map[*ssa.Global]bool)
+	var operands []*ssa.Value
+	for _, function := range functions {
+		for _, block := range function.Blocks {
+			for _, instruction := range block.Instrs {
+				if _, isDebug := instruction.(*ssa.DebugRef); isDebug {
+					continue
+				}
+				if store, isStore := instruction.(*ssa.Store); isStore {
+					// Storing a variable's address lets other code write it.
+					if stored, isGlobal := store.Val.(*ssa.Global);
+						isGlobal && stored.Pkg == pkg {
+						spoiled[stored] = true
+					}
+					global, isGlobal := store.Addr.(*ssa.Global)
+					if isGlobal && global.Pkg == pkg {
+						if fresh[global] ||
+							!initializedByErrorsNew(function, store) {
+							spoiled[global] = true
+						}
+						fresh[global] = true
+					}
+					continue
+				}
+				if load, isLoad := instruction.(*ssa.UnOp);
+					isLoad && load.Op == token.MUL {
+					continue
+				}
+				operands = instruction.Operands(operands[:0])
+				for _, operand := range operands {
+					if global, isGlobal := (*operand).(*ssa.Global);
+						isGlobal && global.Pkg == pkg {
+						spoiled[global] = true
+					}
+				}
+			}
+		}
+	}
+	distinct := make(map[*ssa.Global]bool)
+	for global := range fresh {
+		if !spoiled[global] {
+			distinct[global] = true
+		}
+	}
+	return distinct
+}
+
+// initializedByErrorsNew reports whether a store is the package
+// initializer's, of a value errors.New returns.
+func initializedByErrorsNew(function *ssa.Function, store *ssa.Store) bool {
+	call, isCall := store.Val.(*ssa.Call)
+	if function.Synthetic != "package initializer" || !isCall {
+		return false
+	}
+	callee := call.Call.StaticCallee()
+	return callee != nil &&
+		callee.Pkg != nil &&
+		callee.Pkg.Pkg.Path() == "errors" &&
+		callee.Name() == "New"
+}
+
+// observe records one return's contribution to result index.
+func (b *besideInference) observe(ret *ssa.Return, index int, contribution Result) {
+	// A result still at Bottom, as from a call into the function's own
+	// recursive component, says nothing yet; the solver intersects the
+	// relations of every pass, so a later pass that sees it rules them out.
+	if contribution.State == ResultBottom {
+		return
+	}
+	for _, errorIndex := range b.errors {
+		if errorIndex == index || !nilCapable(ret.Results[index].Type()) {
+			continue
+		}
+		key := [2]int{index, errorIndex}
+		sentinel := ""
+		if load, isLoad := stripConversions(ret.Results[errorIndex]).(*ssa.UnOp);
+			isLoad && load.Op == token.MUL {
+			if global, isGlobal := load.X.(*ssa.Global);
+				isGlobal && b.distinct[global] {
+				sentinel = sentinelOf(ret.Results[errorIndex])
+			}
+		}
+		mayNil := contribution.State != ResultNonNil
+		switch {
+		case sentinel != "" && !mayNil:
+			if b.returned[key] == nil {
+				b.returned[key] = make(map[string]bool)
+			}
+			b.returned[key][sentinel] = true
+		case sentinel != "":
+			if b.spoiled[key] == nil {
+				b.spoiled[key] = make(map[string]bool)
+			}
+			b.spoiled[key][sentinel] = true
+		case mayNil && !isNilConst(stripConversions(ret.Results[errorIndex])):
+			b.unknown[key] = true
+		}
+	}
+}
+
+// besides returns the relations the returns support, sorted.
+func (b *besideInference) besides() []Beside {
+	var found []Beside
+	for key, sentinels := range b.returned {
+		if b.unknown[key] {
+			continue
+		}
+		for sentinel := range sentinels {
+			if !b.spoiled[key][sentinel] {
+				found = append(
+					found,
+					Beside{Result: key[0], Error: key[1], Sentinel: sentinel},
+				)
+			}
+		}
+	}
+	slices.SortFunc(found, compareBesides)
+	// Dropping a relation only drops a suppression, so a list past what a
+	// fact holds is cut rather than failing the package.
+	return found[:min(len(found), maxFactBesides)]
+}
+
+// sentinelOf returns the package variable a returned error loads directly,
+// as package/path.Name, or the empty string.
+func sentinelOf(value ssa.Value) string {
+	load, isLoad := stripConversions(value).(*ssa.UnOp)
+	if !isLoad || load.Op != token.MUL {
+		return ""
+	}
+	global, isGlobal := load.X.(*ssa.Global)
+	if !isGlobal || global.Pkg == nil {
+		return ""
+	}
+	return global.Pkg.Pkg.Path() + "." + global.Name()
+}
+
+// intersectBesides keeps the relations both lists hold.
+func intersectBesides(left, right []Beside) []Beside {
+	var shared []Beside
+	for _, beside := range left {
+		if slices.Contains(right, beside) {
+			shared = append(shared, beside)
+		}
+	}
+	return shared
+}
+
 // joinSummaries joins two summaries of one function entry by entry.
 func joinSummaries(left, right Summary) Summary {
 	joined := Summary{
@@ -768,6 +965,13 @@ func joinSummaries(left, right Summary) Summary {
 		)
 	} else {
 		joined.ResultAliases = right.ResultAliases
+	}
+	// A sentinel relation, like a condition, holds only where every
+	// analysis agrees.
+	if left.analyzed {
+		joined.Besides = intersectBesides(left.Besides, right.Besides)
+	} else {
+		joined.Besides = right.Besides
 	}
 	joined.analyzed = left.analyzed || right.analyzed
 	if left.analyzed {
@@ -822,7 +1026,8 @@ func summariesEqual(left, right Summary) bool {
 		slices.Equal(left.FieldDemands, right.FieldDemands) &&
 		slices.Equal(left.FieldEffects, right.FieldEffects) &&
 		left.CompleteEffects == right.CompleteEffects &&
-		slices.Equal(left.ResultAliases, right.ResultAliases)
+		slices.Equal(left.ResultAliases, right.ResultAliases) &&
+		slices.Equal(left.Besides, right.Besides)
 }
 
 // pickReasons sets each result's reason code from the evidence seen while
