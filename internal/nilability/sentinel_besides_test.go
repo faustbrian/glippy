@@ -2,6 +2,7 @@ package nilability
 
 import (
 	"fmt"
+	"go/types"
 	"slices"
 	"strings"
 	"testing"
@@ -421,5 +422,49 @@ func TestDeclaredBesidesBound(t *testing.T) {
 	}
 	if _, err := NewFact(summary); err != nil {
 		t.Errorf("NewFact: %v", err)
+	}
+}
+
+// TestInferredSentinelBesidesFromDeclaredField checks that a field a
+// project contract declares non-nil counts as not nil when a function
+// returns it beside a sentinel, so the relation is inferred, while the
+// same field undeclared supports none (DEVELOP-7123).
+func TestInferredSentinelBesidesFromDeclaredField(t *testing.T) {
+	body := `
+var ErrRejected = errors.New("rejected")
+var ErrCorrupt = errors.New("corrupt")
+
+type node struct{ next *T }
+
+func fromField(current *node) (*T, error) {
+	if current == nil {
+		return nil, ErrCorrupt
+	}
+	return current.next, ErrRejected
+}
+`
+	source := strings.Replace(
+		testPrelude,
+		"package p\n",
+		"package p\n\nimport \"errors\"\n",
+		1,
+	) +
+		body
+	want := []Beside{{Result: 0, Error: 1, Sentinel: "example.com/p.ErrRejected"}}
+	declared := func(field *types.Var) (State, bool) {
+		if field.Name() == "next" {
+			return NonNil, true
+		}
+		return Unknown, false
+	}
+	pkg := buildTestPackage(t, source)
+	solved := NewPackage(pkg, Config{DeclaredField: declared})
+	if got := summaryOf(t, solved, pkg, "fromField").Besides; !slices.Equal(got, want) {
+		t.Errorf("declared: fromField besides = %v, want %v", got, want)
+	}
+	pkg = buildTestPackage(t, source)
+	solved = NewPackage(pkg, Config{})
+	if got := summaryOf(t, solved, pkg, "fromField").Besides; len(got) != 0 {
+		t.Errorf("undeclared: fromField besides = %v, want none", got)
 	}
 }
