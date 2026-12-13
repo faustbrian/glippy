@@ -20361,10 +20361,12 @@ whose selection leaves no analyzer to run is rejected.
 - The rule runs the upstream modernize suite pinned by Glippy's golang.org/x/tools version, which
   leaves out bloop, fmtappendf, appendclipped, and slicesdelete because they can change behavior or
   results.
-- Each fix is the upstream suggested edit, offered as a suggestion, and every upstream alternative
-  is offered too, in upstream order. omitzero's alternative, modernize-omitzero-replace, switches
-  the tag to omitzero and changes JSON encoding, so it is unsafe; when unsafe fixes are enabled the
-  two omitzero fixes are ambiguous and a batch run applies neither, while an editor offers both.
+- Each fix is the upstream suggested edit, and every upstream alternative fix is offered too.
+  omitzero offers modernize-omitzero, a suggestion that removes omitempty, and
+  modernize-omitzero-replace, an unsafe fix that switches the tag to omitzero and changes JSON
+  encoding. --fix-suggestions alone applies the first and --fix-unsafe alone the second; with both
+  flags the two fixes are ambiguous and a batch run applies neither. An editor offers each fix that
+  its enabled fix classes allow.
 - A fix whose edits reach another file, such as an atomictypes change whose uses sit in other files,
   is dropped and the diagnostic is kept.
 - An atomictypes fix for a package-level variable or struct field is dropped, because files excluded

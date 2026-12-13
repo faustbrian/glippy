@@ -258,6 +258,15 @@ func TestModernizeOmitzeroAlternativesStayAmbiguousOnlyWhenBothAreAuthorized(t *
 	}
 	selections, rejections = fixengine.Select(
 		diagnostics,
+		fixengine.SelectionOptions{AllowUnsafe: true},
+	)
+	if len(selections) != 1 ||
+		selections[0].FixName != "modernize-omitzero-replace" ||
+		len(rejections) != 0 {
+		t.Fatalf("unsafe-only selection = %#v, %#v", selections, rejections)
+	}
+	selections, rejections = fixengine.Select(
+		diagnostics,
 		fixengine.SelectionOptions{AllowSuggestion: true, AllowUnsafe: true},
 	)
 	if len(selections) != 0 ||
@@ -606,18 +615,21 @@ func TestModernizeMetadata(t *testing.T) {
 		) ||
 		metadata.RunOnGenerated ||
 		metadata.RunDespiteTypeErrors ||
-		len(metadata.Fixes) != 27 ||
 		metadata.Fixes[0].Name != "modernize-any" ||
-		metadata.Fixes[0].Safety != rules.FixSuggestion ||
-		metadata.Fixes[10].Name != "modernize-omitzero-replace" ||
-		metadata.Fixes[10].Safety != rules.FixUnsafe {
+		metadata.Fixes[0].Safety != rules.FixSuggestion {
 		t.Fatalf("modernize metadata = %#v, found = %v", metadata, found)
 	}
+	safety := make(map[string]rules.FixSafety, len(metadata.Fixes))
 	names := make([]string, 0, len(metadata.Fixes))
 	for _, fix := range metadata.Fixes {
+		safety[fix.Name] = fix.Safety
 		if fix.Safety == rules.FixSuggestion {
 			names = append(names, strings.TrimPrefix(fix.Name, "modernize-"))
 		}
+	}
+	if safety["modernize-omitzero"] != rules.FixSuggestion ||
+		safety["modernize-omitzero-replace"] != rules.FixUnsafe {
+		t.Fatalf("modernize omitzero fix safety = %#v", safety)
 	}
 	if len(metadata.Options) != 2 {
 		t.Fatalf("modernize options = %#v", metadata.Options)

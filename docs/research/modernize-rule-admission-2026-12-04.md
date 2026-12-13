@@ -118,23 +118,30 @@ the ordinary dependency review.
 
 DEVELOP-6723 re-checked the two recorded fix gaps.
 
-Every upstream fix is now offered, in upstream order. The Fixes section
-above dropped `omitzero`'s second fix because two authorized fixes on
-one diagnostic aborted the run. Since then the fix engine reports such a
-diagnostic as ambiguous instead: `fix.Select` applies neither fix and
-returns an `ambiguous` rejection for each, and the LSP offers one code
-action per fix. Glippy therefore supports alternatives. Each upstream
-fix keeps a stable message built from its analyzer and upstream index,
-so a fix dropped for reaching another file does not rename the next one.
-In the pinned suite only `omitzero` offers a second fix. It is offered
-as `modernize-omitzero-replace` with unsafe safety, because upstream
-marks it as a behavior change: encoding/json then omits zero values it
-used to encode. `--fix-suggestions` alone still applies only the removal
-of `omitempty`; adding `--fix-unsafe` makes the two fixes ambiguous, so
-neither applies and both are reported. An alternative a future suite
-adds must be declared in `modernizeAlternativeFixes`, or the adapter
-fails the run with an undeclared suggested fix. Fixtures apply both
-`omitzero` fixes and type-check the result.
+Every upstream fix is now offered. The Fixes section above dropped
+`omitzero`'s second fix because two authorized fixes on one diagnostic
+aborted the run. Since then the fix engine reports such a diagnostic as
+ambiguous instead: `fix.Select` applies neither fix and returns an
+`ambiguous` rejection for each, and the LSP offers one code action per
+fix that the enabled fix classes allow. Glippy therefore supports
+alternatives. Each upstream fix keeps a stable message built from its
+analyzer and upstream index, so a fix dropped for reaching another file
+does not rename the next one. In the pinned suite only `omitzero`
+offers a second fix. It is offered as `modernize-omitzero-replace` with
+unsafe safety, because upstream marks it as a behavior change:
+encoding/json then omits zero values it used to encode.
+`--fix-suggestions` alone applies `modernize-omitzero`, which removes
+`omitempty`, and `--fix-unsafe` alone applies
+`modernize-omitzero-replace`. With both flags the two fixes are
+ambiguous, so a batch run applies neither and reports both.
+
+An alternative a future suite adds must be declared in
+`modernizeAlternativeFixes`, or the adapter fails the run with an
+undeclared suggested fix. A test runs every suite analyzer over the
+pinned x/tools module's own modernize testdata and fails when any
+diagnostic offers more fixes than that table declares, so an upgrade
+that adds one fails the tests first. Fixtures apply both `omitzero`
+fixes and type-check the result.
 
 The `atomictypes` fix for a package-level variable or struct field stays
 dropped, and the diagnostic is kept. This is a sound boundary for two

@@ -2,11 +2,18 @@ package rulecatalog
 
 import (
 	"errors"
+	"fmt"
 	"go/token"
+	"os"
+	"os/exec"
+	"path/filepath"
 	"strings"
+	"sync"
 	"testing"
 
 	goanalysis "golang.org/x/tools/go/analysis"
+	"golang.org/x/tools/go/analysis/analysistest"
+	"golang.org/x/tools/go/analysis/passes/modernize"
 )
 
 func TestModernizeRunDropsFixesThatEditAnotherFile(t *testing.T) {
@@ -162,5 +169,92 @@ func TestModernizeRunKeepsFactExportersButDropsTheirFindings(t *testing.T) {
 	}
 	if strings.Join(ran, ",") != "exporter,chosen" || strings.Join(reported, ",") != "chosen" {
 		t.Fatalf("modernizeRun() ran %#v, reported %#v", ran, reported)
+	}
+}
+
+// modernizeIgnoredExpectations swallows analysistest's want mismatches: the
+// counting analyzer runs every suite analyzer over every testdata package,
+// so other analyzers' findings never match a package's expectations.
+type modernizeIgnoredExpectations struct{}
+
+func (modernizeIgnoredExpectations) Errorf(string, ...any) {}
+
+// The pinned x/tools module's own modernize testdata exercises every fix
+// shape upstream offers. An upgrade that adds an alternative fix not yet in
+// modernizeAlternativeFixes fails here, before it fails a user's run.
+func TestModernizeAlternativeFixesCoverUpstreamTestdata(t *testing.T) {
+	if testing.Short() {
+		t.Skip("loads the x/tools modernize testdata")
+	}
+	// As upstream's plusbuild test does, so its files are not ignored.
+	t.Setenv("GOOS", "linux")
+	t.Setenv("GOARCH", "amd64")
+	output, err := exec.
+		Command("go", "list", "-m", "-f", "{{.Dir}}", "golang.org/x/tools").
+		Output()
+	if err != nil {
+		t.Fatalf("resolve golang.org/x/tools: %v", err)
+	}
+	testdata := filepath.Join(
+		strings.TrimSpace(string(output)),
+		"go",
+		"analysis",
+		"passes",
+		"modernize",
+		"testdata",
+	)
+	entries, err := os.ReadDir(filepath.Join(testdata, "src"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	patterns := make([]string, 0, len(entries))
+	for _, entry := range entries {
+		if entry.IsDir() {
+			patterns = append(patterns, entry.Name() + "/...")
+		}
+	}
+	counter, err := modernizeComposite(modernize.Suite)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var mutex sync.Mutex
+	most := make(map[string]int, len(modernize.Suite))
+	counter.Run = func(pass *goanalysis.Pass) (any, error) {
+		for _, analyzer := range modernize.Suite {
+			subpass := *pass
+			subpass.Analyzer = analyzer
+			name := analyzer.Name
+			subpass.Report = func(diagnostic goanalysis.Diagnostic) {
+				mutex.Lock()
+				defer mutex.Unlock()
+				most[name] = max(most[name], len(diagnostic.SuggestedFixes))
+			}
+			if _, err := analyzer.Run(&subpass); err != nil {
+				return nil, fmt.Errorf("%s: %w", name, err)
+			}
+		}
+		return nil, nil
+	}
+	results := analysistest.Run(modernizeIgnoredExpectations{}, testdata, counter, patterns...)
+	if len(results) == 0 {
+		t.Fatal("the modernize testdata loaded no package")
+	}
+	for _, result := range results {
+		if result.Err != nil {
+			t.Fatalf("%s: %v", result.Pass.Pkg.Path(), result.Err)
+		}
+	}
+	if len(most) != len(modernize.Suite) || most["omitzero"] != 2 {
+		t.Fatalf("modernize testdata fix counts = %#v", most)
+	}
+	for name, count := range most {
+		if allowed := 1 + len(modernizeAlternativeFixes[name]); count > allowed {
+			t.Errorf(
+				"%s offers %d fixes on one diagnostic; modernizeAlternativeFixes declares %d",
+				name,
+				count,
+				allowed,
+			)
+		}
 	}
 }
