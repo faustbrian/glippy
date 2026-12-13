@@ -52,6 +52,7 @@ func TestIntersectTargetMatrixFindingsIntersectsFactRulesByDefault(t *testing.T)
 			"nilness/cond/windows/amd64/1": false,
 			"nilness/nilderef/windows/amd64/1": true,
 			"http-response-body-not-closed//windows/amd64/1": true,
+			"exec-cmd-reused/cmd-reused/windows/amd64/1": true,
 			"nilness/cond/linux/amd64/2": true,
 		} {
 		if kept[name] != want {

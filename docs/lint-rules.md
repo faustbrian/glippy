@@ -10101,7 +10101,7 @@ cannot overwrite a command.
 - Effect facts: not required
 - Generated files: excluded
 - Type-error packages: excluded
-- Target matrix: intersection
+- Target matrix: union
 - Categories: `correctness`
 
 ### Fixes
