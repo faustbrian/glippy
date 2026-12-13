@@ -419,10 +419,13 @@ func newPackageSessionEntry(
 	mutableDependencyIgnoredFiles := make(map[string]struct{})
 	mutableDependencyDirs := make(map[string][]string)
 	packageCount := 0
+	// The variants share one dependency graph, as a cold load's do.
+	cloned := make(map[*packages.Package]*packages.Package)
 	for _, root := range roots {
 		compactRoot, variantDependencyFiles, variantDependencyDirs, variantMutableFiles, variantMutableIgnoredFiles, variantMutableDirs, variantPackageCount, ok := compactPackageSessionRoot(
 			root,
 			options.Dir,
+			cloned,
 		)
 		if !ok {
 			return packageSessionEntry{}, false
@@ -558,6 +561,7 @@ func (entry packageSessionEntry) refreshed(
 	dependencyFiles := make(map[string]struct{})
 	dependencyDirs := make(map[string]struct{})
 	packageCount := 0
+	cloned := make(map[*packages.Package]*packages.Package)
 	for index, root := range roots {
 		previous := entry.variants[index]
 		if !validPackageSessionRoot(root) ||
@@ -584,6 +588,7 @@ func (entry packageSessionEntry) refreshed(
 		compactRoot, variantDependencyFiles, variantDependencyDirs, _, _, _, variantPackageCount, ok := compactPackageSessionRoot(
 			root,
 			projectRoot,
+			cloned,
 		)
 		if !ok {
 			return packageSessionEntry{}, false
@@ -875,9 +880,16 @@ func equalPackageSessionNameSet(names []string, expected map[string]struct{}) bo
 	return true
 }
 
+// compactPackageSessionRoot copies root without its syntax and its
+// imports without theirs. The copies of the imports go into cloned, which
+// the variants of one root family share, so every variant imports the same
+// copy of a package, as in a cold load's graph; a variant with its own
+// copy gave a reload's graph two packages with one ID (DEVELOP-7464). The
+// count is the root and the copies this call added.
 func compactPackageSessionRoot(
 	root *packages.Package,
 	projectRoot string,
+	cloned map[*packages.Package]*packages.Package,
 ) (
 	packages.Package,
 	map[string]struct{},
@@ -888,7 +900,7 @@ func compactPackageSessionRoot(
 	int,
 	bool,
 ) {
-	cloned := make(map[*packages.Package]*packages.Package)
+	clonedBefore := len(cloned)
 	dependencyFiles := make(map[string]struct{})
 	dependencyDirs := make(map[string]struct{})
 	mutableDependencyFiles := make(map[string]struct{})
@@ -1002,7 +1014,8 @@ func compactPackageSessionRoot(
 	}
 	return copy_, dependencyFiles, dependencyDirs, mutableDependencyFiles, mutableDependencyIgnoredFiles, mutableDependencyDirs, len(
 		cloned,
-	) +
+	) -
+		clonedBefore +
 		1, true
 }
 
@@ -1507,9 +1520,14 @@ func (entry packageSessionEntry) reload(
 			}
 		}
 	}
+	// Every package the reload parses goes into one file set, as a cold
+	// load's do: the run's SSA builds the roots' variants together and
+	// requires it (DEVELOP-7465).
+	fileSet := token.NewFileSet()
 	freshByID, reusable, dependencyErr := reloadPackageSessionDependencies(
 		ctx,
 		sourceGoVersion,
+		fileSet,
 		options.Dir,
 		variants,
 		dependencyReloadBytes,
@@ -1525,7 +1543,13 @@ func (entry packageSessionEntry) reload(
 	}
 	packages_ := make([]*packages.Package, 0, len(entry.variants))
 	for _, variant := range variants {
-		root, reusable, err := variant.reload(ctx, sourceGoVersion, bytesByPath, freshByID)
+		root, reusable, err := variant.reload(
+			ctx,
+			sourceGoVersion,
+			fileSet,
+			bytesByPath,
+			freshByID,
+		)
 		if err != nil || !reusable {
 			return PackageLoadResult{}, reusable, err
 		}
@@ -1861,6 +1885,7 @@ func addPackageSessionImportGraph(
 func reconcilePackageSessionImportGraph(
 	ctx context.Context,
 	sourceGoVersion string,
+	fileSet *token.FileSet,
 	projectRoot string,
 	roots map[string]*packages.Package,
 	retained map[string]*packages.Package,
@@ -1937,6 +1962,7 @@ func reconcilePackageSessionImportGraph(
 		fresh, valid, err := reloadPackageSessionPackage(
 			ctx,
 			sourceGoVersion,
+			fileSet,
 			pkg,
 			bytesByPath,
 			freshByID,
@@ -1966,6 +1992,7 @@ func reconcilePackageSessionImportGraph(
 func reloadPackageSessionDependencies(
 	ctx context.Context,
 	sourceGoVersion string,
+	fileSet *token.FileSet,
 	projectRoot string,
 	variants []packageSessionVariant,
 	bytesByPath map[string][]byte,
@@ -1982,6 +2009,7 @@ func reloadPackageSessionDependencies(
 	freshByID, valid, err := reconcilePackageSessionImportGraph(
 		ctx,
 		sourceGoVersion,
+		fileSet,
 		projectRoot,
 		resolvedImports,
 		retainedGraph,
@@ -2080,6 +2108,7 @@ func reloadPackageSessionDependencies(
 			fresh, valid, err := reloadPackageSessionPackage(
 				ctx,
 				sourceGoVersion,
+				fileSet,
 				pkg,
 				bytesByPath,
 				freshByID,
@@ -2257,6 +2286,7 @@ func rebuildPackageSessionEffectFacts(
 func reloadPackageSessionPackage(
 	ctx context.Context,
 	sourceGoVersion string,
+	fileSet *token.FileSet,
 	pkg *packages.Package,
 	bytesByPath map[string][]byte,
 	freshByID map[string]*packages.Package,
@@ -2265,7 +2295,6 @@ func reloadPackageSessionPackage(
 	if pkg == nil || pkg.TypesSizes == nil || len(pkg.CompiledGoFiles) == 0 {
 		return nil, false, nil
 	}
-	fileSet := token.NewFileSet()
 	syntax := make([]*ast.File, 0, len(pkg.CompiledGoFiles))
 	usedImports := make(map[string]*packages.Package)
 	availableImports := make(
@@ -2416,10 +2445,10 @@ func packageSessionMissingImports(
 func (variant packageSessionVariant) reload(
 	ctx context.Context,
 	sourceGoVersion string,
+	fileSet *token.FileSet,
 	bytesByPath map[string][]byte,
 	freshByID map[string]*packages.Package,
 ) (*packages.Package, bool, error) {
-	fileSet := token.NewFileSet()
 	syntax := make([]*ast.File, 0, len(variant.root.CompiledGoFiles))
 	usedImports := make(map[string]*packages.Package)
 	importer := packageSessionImporter{packages: variant.availableImports, freshByID: freshByID}
