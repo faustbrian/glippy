@@ -1495,6 +1495,7 @@ func (entry packageSessionEntry) reload(
 			options.Contracts.WireTypes(),
 		),
 		builds: newPackageBuildMemo(),
+		overlay: cloneOverlay(options.Overlay),
 	}, true, nil
 }
 

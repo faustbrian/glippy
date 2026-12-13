@@ -121,7 +121,7 @@ func RunControlFlow(
 		}
 		importPaths := importPathsByPackage[pkg.ID]
 		if importPaths == nil {
-			importPaths = packageImportPaths(pkg)
+			importPaths = packageImportPaths(packageGraph(pkg))
 			importPathsByPackage[pkg.ID] = importPaths
 		}
 		typesContexts := make(map[string]*rules.TypesContext, len(eligible))
