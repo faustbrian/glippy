@@ -2,6 +2,7 @@ package rules
 
 import (
 	"errors"
+	"fmt"
 	"go/ast"
 	"go/constant"
 	"go/parser"
@@ -223,16 +224,24 @@ func partialContext(
 		names["example.com/far"] = "far"
 	}
 	ctx, _, _ := enumImportContext(t, lookup)
-	return ctx.WithImportResolution(
-		func(from, path string) (ImportedPackage, bool) {
-			name, bound := names[path]
-			return ImportedPackage{
-				Path: path,
-				Name: name,
-			}, bound && from == "example.com/dep"
-		},
-		types.SizesFor("gc", "386"),
-	)
+	return ctx.
+		WithImportResolution(
+			func(from, path string) (ImportedPackage, bool) {
+				name, bound := names[path]
+				return ImportedPackage{
+					Path: path,
+					Name: name,
+				}, bound && from == "example.com/dep"
+			},
+			types.SizesFor("gc", "386"),
+		).
+		WithLoadScope(NewLoadScope(), pathIdentity)
+}
+
+// pathIdentity identifies every package by its path, as a load without
+// test variants does.
+func pathIdentity(path string) (any, bool) {
+	return path, true
 }
 
 // partialSources lists dep, far and an empty package, replacing any
@@ -301,11 +310,146 @@ func TestImportedEnumMembersOfAPartialScopeComeFromSource(t *testing.T) {
 	if _, found := enumMembersOf(unread, shape.Obj()); found || reads != 0 {
 		t.Fatalf("Shape is an enum after %d reads", reads)
 	}
-	checker := importedEnumSetsOf(ctx).sources
-	first, err := checker.check("example.com/far")
-	second, _ := checker.check("example.com/far")
+	checker := enumSourceCheckerOf(ctx)
+	first, err := checker.check(ctx, "example.com/far")
+	second, _ := checker.check(ctx, "example.com/far")
 	if err != nil || first == nil || first != second {
 		t.Fatalf("far imports = %v, %v, %v", first, second, err)
+	}
+}
+
+// TestImportedEnumSourcesAreCheckedOncePerLoad shares the reduced check
+// of an enum's package among every analyzed package of one load, and
+// checks it again for another load, another target's sizes, or another
+// package the load lists under the same path, such as a test variant,
+// so none of them sees another's constants (DEVELOP-7449).
+func TestImportedEnumSourcesAreCheckedOncePerLoad(t *testing.T) {
+	t.Parallel()
+
+	reads := make(map[string]int)
+	sources := partialSources(nil, nil)
+	lookup := func(path string) ([]ImportSource, bool, error) {
+		reads[path]++
+		return sources(path)
+	}
+	mode := partialDepPackage().Scope().Lookup("Mode").(*types.TypeName)
+	scope := NewLoadScope()
+	analyzed := func(
+		scope *LoadScope,
+		sizes types.Sizes,
+		identify func(string) (any, bool),
+	) (*TypesContext, string) {
+		ctx := partialContext(t, lookup, true)
+		ctx = ctx.WithImportResolution(ctx.resolveImport, sizes).WithLoadScope(
+			scope,
+			identify,
+		)
+		members, found := enumMembersOf(ctx, mode)
+		if !found || importedEnumError(ctx) != nil {
+			t.Fatalf("Mode = %v, %t, %v", members, found, importedEnumError(ctx))
+		}
+		return ctx, fmt.Sprint(members)
+	}
+	i386 := types.SizesFor("gc", "386")
+	first, want := analyzed(scope, i386, pathIdentity)
+	for range 2 {
+		if _, got := analyzed(scope, i386, pathIdentity); got != want {
+			t.Fatalf("members = %s, want %s", got, want)
+		}
+	}
+	if checker := enumSourceCheckerOf(first);
+		reads["example.com/far"] != 1 || checker.checks != 2 {
+		t.Fatalf(
+			"far read %d times, %d packages checked",
+			reads["example.com/far"],
+			checker.checks,
+		)
+	}
+	variant := func(path string) (any, bool) {
+		return path + " [example.com/dep.test]", true
+	}
+	for index, run := range
+		[]func(){
+			func() {
+				analyzed(NewLoadScope(), i386, pathIdentity)
+			},
+			func() {
+				analyzed(scope, types.SizesFor("gc", "amd64"), pathIdentity)
+			},
+			func() {
+				analyzed(scope, i386, variant)
+			},
+		} {
+		run()
+		if reads["example.com/far"] != index + 2 {
+			t.Fatalf("run %d: far read %d times", index, reads["example.com/far"])
+		}
+	}
+}
+
+// TestImportedEnumSourceErrorsAreSharedPerLoad fails every analyzed
+// package of a load whose enum's package, or a package its constants
+// use, has sources that cannot be read, reading them once.
+func TestImportedEnumSourceErrorsAreSharedPerLoad(t *testing.T) {
+	t.Parallel()
+
+	mode := partialDepPackage().Scope().Lookup("Mode").(*types.TypeName)
+	for _, failing := range []string{"example.com/dep", "example.com/far"} {
+		reads := 0
+		sources := partialSources(nil, map[string]error{failing: errors.New("unreadable")})
+		lookup := func(path string) ([]ImportSource, bool, error) {
+			if path == failing {
+				reads++
+			}
+			return sources(path)
+		}
+		scope := NewLoadScope()
+		for range 2 {
+			ctx := partialContext(t, lookup, true)
+			ctx = ctx.WithLoadScope(scope, pathIdentity)
+			enumMembersOf(ctx, mode)
+			if err := importedEnumError(ctx);
+				err == nil ||
+					!strings.Contains(
+						err.Error(),
+						"read enum constants of " + failing,
+					) {
+				t.Fatalf("%s: error = %v", failing, err)
+			}
+		}
+		if reads != 1 {
+			t.Fatalf("%s read %d times", failing, reads)
+		}
+	}
+}
+
+// TestImportedEnumSourcesNeedTheLoad fails rather than check a package's
+// sources when the context has no load scope, or when the load lists no
+// package under the enum's package path.
+func TestImportedEnumSourcesNeedTheLoad(t *testing.T) {
+	t.Parallel()
+
+	mode := partialDepPackage().Scope().Lookup("Mode").(*types.TypeName)
+	resolved := partialContext(t, partialSources(nil, nil), true)
+	for message, ctx := range
+		map[string]*TypesContext{
+			"read enum constants of example.com/dep: no load scope": resolved.WithLoadScope(
+				nil,
+				nil,
+			),
+			"sources of example.com/dep are not listed": resolved.WithLoadScope(
+				NewLoadScope(),
+				func(string) (any, bool) {
+					return nil, false
+				},
+			),
+		} {
+		if _, found := enumMembersOf(ctx, mode); found {
+			t.Errorf("%s: Mode has members", message)
+		}
+		if err := importedEnumError(ctx); err == nil || err.Error() != message {
+			t.Errorf("error = %v, want %q", err, message)
+		}
 	}
 }
 
@@ -413,5 +557,29 @@ func TestDeclaredAtClampsLinesAsExportData(t *testing.T) {
 		if position.Filename != "long.go" || position.Line != want || position.Column != 0 {
 			t.Errorf("line %d declared at %v, want long.go:%d", line, position, want)
 		}
+	}
+}
+
+// TestTypesContextKeepsTheLoadScope keeps the load scope and import
+// identities that WithLoadScope gives across the context's other copies,
+// and gives a nil context none.
+func TestTypesContextKeepsTheLoadScope(t *testing.T) {
+	t.Parallel()
+
+	var missing *TypesContext
+	if missing.WithLoadScope(NewLoadScope(), pathIdentity) != nil {
+		t.Fatal("a nil context has a load scope")
+	}
+	scope := NewLoadScope()
+	ctx := NewTypesContext(nil, nil, nil, "", nil, nil, false, OptionSet{}, nil).
+		WithLoadScope(scope, pathIdentity).
+		WithModulePath("example.com/m").
+		WithImportPaths(nil).
+		WithImportSources(nil).
+		WithImportResolution(nil, nil).
+		WithDeclarationFileSets(nil)
+	if identity, listed := ctx.identifyImport("example.com/dep");
+		ctx.loadScope != scope || !listed || identity != "example.com/dep" {
+		t.Fatalf("scope %p, identity %v, %t", ctx.loadScope, identity, listed)
 	}
 }

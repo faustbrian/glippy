@@ -736,3 +736,37 @@ and do not fail a fixture: indexing only package-level variables, since
 a local appears only in its own function, which the search already
 covers, and listing each declaration once per variable, since a repeat
 only repeats the same search.
+
+## 2026-12-13: Promoted Fields And Embedded Paths
+
+DEVELOP-7450. A sink's path was built from the selected field alone, so
+`h.log`, for a `log` promoted from an embedded `Inner`, and
+`h.Inner.log` were different sinks. `h.Inner.rebuild()` then did not
+hold `h.log`, and a reset, write, address or package-level change
+spelled one way missed a sink spelled the other way. Each miss kept a
+candidate the search should have dropped, a false positive.
+
+The path now expands each field selection through the embedded fields
+its index implies, with the helper `selectedFields` that
+test-failure-omits-value already uses, so both spellings give the same
+path. An embedded pointer field such as `*Inner` is now on the path, so
+passing the holder by value, as in `keep(l)` for the sink `l.log`,
+passes on a value that reaches the sink through a pointer and drops the
+candidate as it already did for a named pointer field.
+
+### Fixtures
+
+Near misses: a reset through `h.Inner.rebuild()` for the sink `h.log`,
+also on an instantiated generic holder; a hash written as
+`h.Inner.sum` and reset in the loop as `h.sum`; `h.log.Reset()` after
+the loop for the sink written as `h.Inner.log`; `p := &h.Inner` before
+the loop for the sink `h.log`; a holder with an embedded `*Inner`
+passed by value; and a package-level `held.Inner.log.Reset()` in
+another function for the sink `held.log`. Positives: a sink written as
+`h.Inner.log` and digested as `h.log`, which the old path also missed,
+and a sink `h.log` while only the separate field `h.other` is rebuilt
+and reset.
+
+Reverting the expansion reports all seven candidates and misses the
+positive digested under the other spelling. Keeping the expansion but
+not reversing it, so the fields run inner to outer, reports six.
