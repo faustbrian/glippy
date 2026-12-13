@@ -187,5 +187,16 @@ because a test double or a fresh response may stand behind it.
 `TestHTTPResponseBodyNotClosedFollowsResponseHelpers` covers each form
 above with a reported or silent caller. The fact schema is 34 and the
 cache component `native-effects-v34`. A read-only run over 248 Golib
-modules and nine private application modules reports no finding before
-or after.
+modules and nine private application modules reports no
+`http-response-body-not-closed` finding before or after.
+
+The parameter summaries are shared, so the same run also covered the
+other rules that read them: resource-not-closed, writer-not-finalized,
+the SQL transaction and rows rules, and context-grows-in-loop. They go
+from 963 findings to 975. The 19 new ones are all resource-not-closed
+in go-bulkhead tests that create a `Bulkhead`, which has `Close`, pass
+it only to helpers that read it such as `Snapshot`, and never close it;
+before, passing it to any helper counted as a hand-off. Seven older
+ones in go-config and the RabbitMQ libraries are no longer reported,
+because their helpers now reach the resource through a type assertion
+or another use outside the allowlist, so their summaries are unknown.
