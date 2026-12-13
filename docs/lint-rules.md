@@ -10101,6 +10101,9 @@ None.
   replaced where the path does not show it.
 - Each iteration of a range loop over Cmd values gets a new Cmd, so the range key and value
   variables reset the path, as does a var declaration of the variable.
+- A *exec.Cmd parameter is assumed not to share its command with another name; overwriting the whole
+  struct through such a name, as in *other = *exec.Command(...), lets the second run succeed, and
+  the rule still reports it (DEVELOP-7404).
 - Before Go 1.26, Start allowed a retry after a call that created no process, so the rule applies
   only to Go 1.26 and later.
 - Generated files and packages with type errors are excluded.
@@ -10258,9 +10261,9 @@ Stdout, Stderr or either pipe, on the same local Cmd variable when the redirect 
 to the call. A command returned by a same-package helper whose every return statement hands back a
 new command from exec.Command or exec.CommandContext unchanged counts as a new command. A *exec.Cmd
 parameter may point to the same command as another parameter, a field or a package variable, so its
-redirect holds only until a call or a write to a command through another name. Only values that are
-never nil count as a redirect: a nil assignment, or a value of interface type that may hold nil,
-does not.
+redirect holds only across statements made entirely of forms that cannot reach a command through
+another name. Only values that are never nil count as a redirect: a nil assignment, or a value of
+interface type that may hold nil, does not.
 
 - Default severity: `warn`
 - Presets: `correctness`
@@ -10302,12 +10305,15 @@ None.
   new command from the first two unchanged, since it may then alias a command held in a field. A
   helper in another package, or one that changes the command or may return another command, is not
   followed.
-- A *exec.Cmd parameter may point to the same command as another parameter, a receiver field or a
-  package variable, so its redirect is forgotten at any call other than an os/exec function, a
-  conversion or a builtin other than copy and clear, and at any write to a command, its Stdout or
-  Stderr, or the address of either field, through a name other than the parameter or a local command
-  the rule tracks. A redirect set through such another name is never carried to the parameter,
-  because the two need not point to the same command.
+- A *exec.Cmd parameter may point to the same command as another parameter, a receiver field, a
+  container or a package variable, so its redirect survives only statements made entirely of
+  harmless forms: expressions that run no code, assignments to variables of the function or to
+  fields of the parameter or of a new local command, ranges over integers, strings, slices, arrays
+  and maps, control flow, conversions, builtins other than copy and clear, and the os/exec functions
+  Command, CommandContext, LookPath, StdinPipe, StdoutPipe, StderrPipe, String and Environ. Any
+  other call, a send, receive or select, a go or defer statement, a range over a function or
+  channel, or a write through any other name forgets it. A redirect set through another name is
+  never carried to the parameter, because the two need not point to the same command.
 - Assigning to or taking the address of the Stdout or Stderr field inside a branch or loop forgets
   that redirect after the statement.
 - A value of interface type assigned to Stdout or Stderr may be nil and is not treated as a

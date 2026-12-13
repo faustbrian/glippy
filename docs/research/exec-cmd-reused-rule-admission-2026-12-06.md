@@ -109,6 +109,10 @@ parameter whatever built its value, so a `Cmd` returned by a helper is
 already followed; the parameter fixture above is the evidence. The
 recorded miss is a helper that runs a `Cmd` it receives, which needs
 callee summaries and stays a boundary. A `*exec.Cmd` parameter that
-shares its command with another name is also not a miss here: the
-report is about a second run on the same variable, which the other
-name cannot undo, apart from overwriting the whole struct through it.
+shares its command with another name is not a miss here, because the
+other name cannot undo a run. It is a known false positive in one
+case: overwriting the whole struct through the other name, as in
+`*other = *exec.Command("deploy")` between two runs, gives the
+variable a fresh command and the second run succeeds, but the rule
+still reports it. DEVELOP-7404 tracks it, and the rule's known
+limitations list it.

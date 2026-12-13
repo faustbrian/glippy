@@ -448,6 +448,46 @@ func reset() *exec.Cmd {
 	return command
 }
 
+type box struct{ command *exec.Cmd }
+
+func earlyField(b box, first bool) *exec.Cmd {
+	command := exec.Command("worker")
+	if first { return b.command }
+	return command
+}
+
+func earlyGlobal(first bool) *exec.Cmd {
+	command := exec.Command("worker")
+	if first { return cached }
+	return command
+}
+
+func earlyParameter(other *exec.Cmd, first bool) *exec.Cmd {
+	command := exec.Command("worker")
+	if first { return other }
+	return command
+}
+
+func earlyNil(first bool) *exec.Cmd {
+	command := exec.Command("worker")
+	if first { return nil }
+	return command
+}
+
+func switched(value any) *exec.Cmd {
+	switch command := value.(type) {
+	case *exec.Cmd:
+		return command
+	}
+	return exec.Command("worker")
+}
+
+func usesEarly(b box, first bool) error {
+	n1, n2, n3, n4 := earlyField(b, first), earlyGlobal(first), earlyParameter(cached, first), earlyNil(first)
+	_, _, _ = n1.Start(), n2.Start(), n3.Start()
+	return n4.Start()
+}
+func usesSwitched(value any) error { n := switched(value); return n.Start() }
 func usesMixed(fresh bool) error { n := mixed(fresh); return n.Start() }
 func usesNil(fresh bool) error { n := nilPath(fresh); return n.Start() }
 func usesMutated() error { n := mutated(); return n.Start() }

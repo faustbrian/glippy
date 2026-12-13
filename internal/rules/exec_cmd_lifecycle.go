@@ -67,6 +67,7 @@ func (execCmdReusedRule) Metadata() Metadata {
 			"Only local variables and parameters are followed; a Cmd in a field, a container or a package variable is not.",
 			"A variable whose address is taken or that a function literal assigns is skipped, because it may be replaced where the path does not show it.",
 			"Each iteration of a range loop over Cmd values gets a new Cmd, so the range key and value variables reset the path, as does a var declaration of the variable.",
+			"A *exec.Cmd parameter is assumed not to share its command with another name; overwriting the whole struct through such a name, as in *other = *exec.Command(...), lets the second run succeed, and the rule still reports it (DEVELOP-7404).",
 			"Before Go 1.26, Start allowed a retry after a call that created no process, so the rule applies only to Go 1.26 and later.",
 			"Generated files and packages with type errors are excluded.",
 		},

@@ -176,6 +176,15 @@ func freshBeside(t *exec.Cmd, values []exec.Cmd) ([]byte, error) {
 	}
 	later := func() { os.Exit(1) }
 	_, _ = index, later
+	index++
+	_, _ = exec.LookPath("git")
+	_, _ = t.String(), t.Environ()
+	if index > 0 {
+		index = 0
+	}
+	for key := range map[string]int{} {
+		_ = key
+	}
 	return t.Output()
 }
 `
@@ -605,6 +614,73 @@ func addressedOther(command *exec.Cmd, other *exec.Cmd) ([]byte, error) {
 	command.Stdout = os.Stdout
 	writer := &other.Stdout
 	*writer = nil
+	return command.Output()
+}
+
+type holder struct{ exec.Cmd }
+
+func holderWrite(command *exec.Cmd, h *holder) ([]byte, error) {
+	command.Stdout = os.Stdout
+	*h = holder{}
+	return command.Output()
+}
+
+func arrayWrite(command *exec.Cmd, commands *[2]exec.Cmd) ([]byte, error) {
+	command.Stdout = os.Stdout
+	*commands = [2]exec.Cmd{}
+	return command.Output()
+}
+
+func iterated(command *exec.Cmd, seq func(func() bool)) ([]byte, error) {
+	command.Stdout = os.Stdout
+	for range seq {
+	}
+	return command.Output()
+}
+
+func sent(command *exec.Cmd, ch chan int) ([]byte, error) {
+	command.Stdout = os.Stdout
+	ch <- 1
+	return command.Output()
+}
+
+func received(command *exec.Cmd, ch chan int) ([]byte, error) {
+	command.Stdout = os.Stdout
+	<-ch
+	return command.Output()
+}
+
+func selectedChannel(command *exec.Cmd, ch chan int) ([]byte, error) {
+	command.Stdout = os.Stdout
+	select {
+	case <-ch:
+	default:
+	}
+	return command.Output()
+}
+
+func rangedChannel(command *exec.Cmd, ch chan int) ([]byte, error) {
+	command.Stdout = os.Stdout
+	for range ch {
+	}
+	return command.Output()
+}
+
+func ranOther(command, other *exec.Cmd) ([]byte, error) {
+	command.Stdout = os.Stdout
+	_ = other.Run()
+	return command.Output()
+}
+
+func waitedOther(command, other *exec.Cmd) ([]byte, error) {
+	command.Stdout = os.Stdout
+	_, _ = command.Output, other.Wait()
+	return command.Output()
+}
+
+func deferred(command *exec.Cmd) ([]byte, error) {
+	command.Stdout = os.Stdout
+	defer func() {}()
 	return command.Output()
 }
 

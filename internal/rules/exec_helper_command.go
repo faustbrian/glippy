@@ -72,6 +72,9 @@ func execReturnsNewCommand(info *types.Info, body *ast.BlockStmt) bool {
 			case *ast.FuncLit:
 				return false
 			case *ast.ReturnStmt:
+				if !fresh {
+					return false
+				}
 				// The function has one unnamed result, so every return
 				// statement holds exactly one value.
 				result := node.Results[0]
@@ -79,10 +82,7 @@ func execReturnsNewCommand(info *types.Info, body *ast.BlockStmt) bool {
 					return true
 				}
 				object := directObject(info, result)
-				fresh = object != nil &&
-					object.Pos() >= body.Pos() &&
-					object.Pos() < body.End() &&
-					execOnlyReturned(info, body, object)
+				fresh = object != nil && execOnlyReturned(info, body, object)
 			}
 			return fresh
 		},
@@ -104,11 +104,13 @@ func execCommandConstructor(info *types.Info, expression ast.Expr) bool {
 		(function.Name() == "Command" || function.Name() == "CommandContext")
 }
 
-// execOnlyReturned reports whether every use of object in body assigns it
-// a call to exec.Command or exec.CommandContext, declares it with one, or
-// returns it from the function itself.
+// execOnlyReturned reports whether body defines object with a call to
+// exec.Command or exec.CommandContext and every other use of it assigns it
+// such a call or returns it from the function itself. A variable defined
+// elsewhere, or implicitly by a type switch guard, has no such definition.
 func execOnlyReturned(info *types.Info, body *ast.BlockStmt, object types.Object) bool {
 	only := true
+	defined := false
 	ast.PreorderStack(
 		body,
 		nil,
@@ -119,10 +121,11 @@ func execOnlyReturned(info *types.Info, body *ast.BlockStmt, object types.Object
 			}
 			only = !execInFunctionLiteral(stack) &&
 				execReturnedOrConstructed(info, identifier, stack[len(stack) - 1])
+			defined = defined || info.Defs[identifier] == object
 			return false
 		},
 	)
-	return only
+	return only && defined
 }
 
 // execReturnedOrConstructed reports whether identifier, under parent, is a
