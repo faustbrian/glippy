@@ -256,3 +256,17 @@ func TestRunPackagesRejectsConfiguredTargetSessions(t *testing.T) {
 		t.Errorf("RunPackages() error = %v", err)
 	}
 }
+
+func TestPackageRunLoadOptionsRejectsUnknownRules(t *testing.T) {
+	t.Parallel()
+
+	_, err := packageRunLoadOptions(
+		newVariantTargetRegistry(t),
+		[]rules.Selection{{ID: "no-such-rule"}},
+		RunOptions{},
+		PackageLoadOptions{},
+	)
+	if err == nil {
+		t.Error("an unknown selected rule was accepted")
+	}
+}
