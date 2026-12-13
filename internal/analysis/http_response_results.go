@@ -29,9 +29,6 @@ type httpResponseResultAnalysis struct {
 	ctx context.Context
 	definitions []httpResponseResultDefinition
 	definitionsByFunction map[*types.Func]*httpResponseResultDefinition
-	// variants holds the definitions of build-variant files, which no
-	// caller reads; only a target matrix's variant facts build them.
-	variants []httpResponseResultDefinition
 	effects *nativeEffectFacts
 	noReturns *noReturnAnalysis
 	summaries map[*types.Func]map[int]struct{}
@@ -60,9 +57,8 @@ func newHTTPResponseResultAnalysis(
 			continue
 		}
 		for _, file := range pkg.Syntax {
-			definitions := &analysis.definitions
 			if !effects.buildInvariant(pkg, file) {
-				definitions = &analysis.variants
+				continue
 			}
 			for _, declaration := range file.Decls {
 				function, ok := declaration.(*ast.FuncDecl)
@@ -73,8 +69,8 @@ func newHTTPResponseResultAnalysis(
 				if object == nil || !returnsHTTPResponse(object.Signature()) {
 					continue
 				}
-				*definitions = append(
-					*definitions,
+				analysis.definitions = append(
+					analysis.definitions,
 					httpResponseResultDefinition{
 						function: object,
 						declaration: function,
