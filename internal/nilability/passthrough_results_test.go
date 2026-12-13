@@ -219,3 +219,104 @@ func silentGuardedPassthrough() int {
 		t.Errorf("reportedMutualChecked: %v, want one finding", sinkLabels(sinks))
 	}
 }
+
+// TestPassthroughKeepsShapeEntryPolarity covers the fields of a callee's
+// result returned directly: an entry nil only where ok is true keeps that
+// inverted guard, and one nil only where ok is false keeps its plain guard
+// (DEVELOP-7416).
+func TestPassthroughKeepsShapeEntryPolarity(t *testing.T) {
+	solved, pkg := solveTest(
+		t,
+		`
+var dummy bool
+type S struct{ F *int }
+func fieldNilOnTrue() (*S, bool) {
+	if dummy {
+		return &S{}, true
+	}
+	return &S{F: new(int)}, false
+}
+func fieldNilOnFalse() (*S, bool) {
+	if dummy {
+		return &S{F: new(int)}, true
+	}
+	return &S{}, false
+}
+func passFieldNilOnTrue() (*S, bool) { return fieldNilOnTrue() }
+func passFieldNilOnFalse() (*S, bool) { return fieldNilOnFalse() }
+func reportedDirect() int {
+	if s, ok := fieldNilOnTrue(); ok {
+		return *s.F
+	}
+	return 0
+}
+func reportedThroughPassthrough() int {
+	if s, ok := passFieldNilOnTrue(); ok {
+		return *s.F
+	}
+	return 0
+}
+func silentThroughPassthroughChecked() int {
+	if s, ok := passFieldNilOnTrue(); !ok {
+		return *s.F
+	}
+	return 0
+}
+func silentPlainThroughPassthrough() int {
+	if s, ok := passFieldNilOnFalse(); ok {
+		return *s.F
+	}
+	return 0
+}
+func reportedPlainThroughPassthroughUnchecked() int {
+	s, _ := passFieldNilOnFalse()
+	return *s.F
+}
+`,
+		Config{},
+	)
+	field := FieldPath{Len: 1}
+	for _, check := range
+		[]struct {
+			name string
+			inverted uint64
+		}{
+			{name: "passFieldNilOnTrue", inverted: 1 << 1},
+			{name: "passFieldNilOnFalse", inverted: 0},
+		} {
+		summary := summaryOf(t, solved, pkg, check.name)
+		if len(summary.Shapes) == 0 {
+			t.Errorf("%s: no shape, want an entry for F", check.name)
+			continue
+		}
+		entry, found := summary.Shapes[0].entry(field)
+		if !found ||
+			entry.State != ResultNilWithError ||
+			entry.Guards != 1 << 1 ||
+			entry.Inverted != check.inverted {
+			t.Errorf(
+				"%s field F = %+v (found %v), want nil-with-error on g2 inverted %b",
+				check.name,
+				entry,
+				found,
+				check.inverted,
+			)
+		}
+	}
+	for _, name := range
+		[]string{
+			"reportedDirect",
+			"reportedThroughPassthrough",
+			"reportedPlainThroughPassthroughUnchecked",
+		} {
+		if sinks := Analyze(pkg.Func(name), solved).Sinks(); len(sinks) != 1 {
+			t.Errorf("%s: %v, want one finding", name, sinkLabels(sinks))
+		}
+	}
+	for _, name := range
+		[]string{"silentThroughPassthroughChecked", "silentPlainThroughPassthrough"} {
+		if sinks := Analyze(pkg.Func(name), solved).Sinks(); len(sinks) != 0 {
+			t.Errorf("%s: %v, want none", name, sinkLabels(sinks))
+		}
+	}
+}
