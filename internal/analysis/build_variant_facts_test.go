@@ -1,7 +1,6 @@
 package analysis
 
 import (
-	"github.com/faustbrian/glippy/internal/contracts"
 	"context"
 	"go/ast"
 	"go/importer"
@@ -18,6 +17,7 @@ import (
 
 	"golang.org/x/tools/go/packages"
 
+	"github.com/faustbrian/glippy/internal/contracts"
 	"github.com/faustbrian/glippy/internal/rules"
 )
 
