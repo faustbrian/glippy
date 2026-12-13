@@ -13,8 +13,9 @@ import (
 // the meaning of any field changes it. Schema 19 adds complete effects,
 // schema 20 lets shapes and field demands name paths from struct values
 // as well as pointers to structs, schema 21 adds result aliases, schema 22
-// adds inferred conditions on bool parameters, and schema 24 adds results
-// not nil beside a sentinel error.
+// adds inferred conditions on bool parameters, schema 23 adds the
+// declared-field sink, and schema 24 adds results not nil beside a
+// sentinel error.
 const FactSchema = 24
 
 // maxFactBesides bounds a fact's sentinel relations, as the contract form

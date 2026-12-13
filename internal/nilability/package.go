@@ -101,6 +101,10 @@ type Config struct {
 	// NonNil or MayNil, and whether one is known. Nil means no dependency
 	// variable is known.
 	DependencyGlobal func(*types.Var) (State, bool)
+	// DeclaredField returns the state a project contract declares for a
+	// struct field, MayNil for nilable and NonNil for non-nil, and whether
+	// one is declared. Nil means no field is declared (DEVELOP-7093).
+	DeclaredField func(*types.Var) (State, bool)
 	// MaxInstructions and MaxPasses default to the design note's limits.
 	MaxInstructions int
 	MaxPasses int
@@ -136,6 +140,8 @@ type Package struct {
 	// usedGlobals holds the package variables the package stores, loads or
 	// otherwise uses.
 	usedGlobals map[*ssa.Global]bool
+	// declaredFields remembers what DeclaredField answered for each field.
+	declaredFields map[*types.Var]declaredField
 	// globalElements holds the deep state of each package variable of
 	// this package that is a collection: the join of the nilable values
 	// its functions store into its elements.
