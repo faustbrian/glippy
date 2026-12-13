@@ -564,6 +564,9 @@ func committedFixture(t *testing.T, root string) (string, string) {
 	if err := os.Mkdir(fixture, 0o755); err != nil {
 		t.Fatal(err)
 	}
+	// This lists the real source checkout, not a fixture, so it keeps the
+	// user's git config: isolating it would drop the global excludes and
+	// change which files get copied into the fixture.
 	listed := exec.Command(
 		"git",
 		"-C",

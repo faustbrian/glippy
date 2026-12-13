@@ -37,6 +37,7 @@ func Run(t testing.TB, root string, arguments ...string) string {
 	command := exec.CommandContext(context.Background(), "git", append(prefix, arguments...)...)
 	command.Env = append(
 		environmentWithoutGit(),
+		"GIT_ATTR_NOSYSTEM=1",
 		"GIT_CONFIG_GLOBAL=" + os.DevNull,
 		"GIT_CONFIG_NOSYSTEM=1",
 	)

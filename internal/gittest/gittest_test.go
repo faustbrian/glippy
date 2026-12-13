@@ -32,7 +32,7 @@ func TestRunIgnoresMachineGitConfiguration(t *testing.T) {
 	// reads this config, and the hooks reject every commit message.
 	hostileConfig := "[core]\n\thooksPath = " +
 		hooks +
-		"\n[commit]\n\tgpgsign = true\n[gpg]\n\tprogram = false\n[user]\n\tname = Machine User\n"
+		"\n[commit]\n\tgpgsign = true\n[gpg]\n\tprogram = false\n[user]\n\tname = Machine User\n\temail = machine@example.invalid\n"
 	global := filepath.Join(t.TempDir(), "gitconfig")
 	if err := os.WriteFile(global, []byte(hostileConfig), 0o600); err != nil {
 		t.Fatal(err)
@@ -89,7 +89,8 @@ func TestRunFailsTheTestWithGitStandardError(t *testing.T) {
 		t.Fatal("Run returned after a failed git command")
 	}
 	if !strings.Contains(recorder.message, "git rev-parse --verify missing-revision") ||
-		!strings.Contains(recorder.message, "exit status") {
+		!strings.Contains(recorder.message, "exit status") ||
+		!strings.Contains(recorder.message, "fatal:") {
 		t.Fatalf("failure message = %q", recorder.message)
 	}
 }
