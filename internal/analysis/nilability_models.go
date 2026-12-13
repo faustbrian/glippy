@@ -4,7 +4,9 @@ import (
 	"context"
 	"fmt"
 	"go/types"
+	"path/filepath"
 	"strings"
+	"sync"
 
 	"golang.org/x/tools/go/packages"
 
@@ -74,8 +76,27 @@ func resolveNilabilityModelsFor(
 // goCommandVersion returns the version of the go command whose standard
 // library the load type-checks, such as go1.27.4, asked under the load's
 // own environment so it names the same toolchain. A suffix such as
-// " X:boringcrypto" is dropped.
+// " X:boringcrypto" is dropped. The go command is asked once per directory
+// and environment in a process; a failed ask is not kept, so the next load
+// asks again.
 func goCommandVersion(ctx context.Context, options PackageLoadOptions) (string, error) {
+	directory, err := filepath.Abs(options.Dir)
+	if err != nil {
+		return "", fmt.Errorf("resolve go command directory: %w", err)
+	}
+	key := directory + "\x00" + strings.Join(packageLoadEnvironment(options), "\x00")
+	goVersions.mutex.Lock()
+	entry := goVersions.entries[key]
+	if entry == nil {
+		entry = &goVersionEntry{}
+		goVersions.entries[key] = entry
+	}
+	goVersions.mutex.Unlock()
+	entry.mutex.Lock()
+	defer entry.mutex.Unlock()
+	if entry.version != "" {
+		return entry.version, nil
+	}
 	values, err := goEnvironmentPaths(ctx, options, "GOVERSION")
 	if err != nil {
 		return "", err
@@ -84,7 +105,23 @@ func goCommandVersion(ctx context.Context, options PackageLoadOptions) (string, 
 	if len(fields) == 0 {
 		return "", fmt.Errorf("the go command reported no version")
 	}
-	return fields[0], nil
+	entry.version = fields[0]
+	return entry.version, nil
+}
+
+// goVersions holds the go command's version for each directory and
+// environment this process has asked under.
+var goVersions = struct {
+	mutex sync.Mutex
+	entries map[string]*goVersionEntry
+}{entries: make(map[string]*goVersionEntry)}
+
+// goVersionEntry is one asked version. Its mutex makes concurrent loads
+// under the same key wait for one ask instead of each running the go
+// command.
+type goVersionEntry struct {
+	mutex sync.Mutex
+	version string
 }
 
 // standardImportPath reports whether an import path belongs to the

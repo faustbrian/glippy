@@ -3,8 +3,11 @@ package analysis
 import (
 	"context"
 	"os"
+	"os/exec"
+	"path/filepath"
 	"slices"
 	"strings"
+	"sync"
 	"testing"
 
 	"github.com/faustbrian/glippy/internal/contracts"
@@ -219,5 +222,71 @@ func TestGoCommandVersionUsesTheLoadEnvironment(t *testing.T) {
 		strings.Contains(version, "999") ||
 		strings.Contains(version, " ") {
 		t.Errorf("version = %q", version)
+	}
+}
+
+// TestGoCommandVersionAsksOncePerDirectoryAndEnvironment checks that the
+// go command is asked for its version once per directory and environment,
+// however many loads and goroutines ask, through a go command on PATH that
+// counts its own invocations.
+func TestGoCommandVersionAsksOncePerDirectoryAndEnvironment(t *testing.T) {
+	goBinary, err := exec.LookPath("go")
+	if err != nil {
+		t.Fatal(err)
+	}
+	bin := t.TempDir()
+	log := filepath.Join(bin, "invocations")
+	script := "#!/bin/sh\necho \"$*\" >> '" + log + "'\nexec '" + goBinary + "' \"$@\"\n"
+	if err := os.WriteFile(filepath.Join(bin, "go"), []byte(script), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("PATH", bin + string(os.PathListSeparator) + os.Getenv("PATH"))
+	invocations := func() int {
+		contents, err := os.ReadFile(log)
+		if os.IsNotExist(err) {
+			return 0
+		}
+		if err != nil {
+			t.Fatal(err)
+		}
+		return strings.Count(string(contents), "env GOVERSION\n")
+	}
+	first := PackageLoadOptions{Dir: t.TempDir()}
+	var group sync.WaitGroup
+	versions := make([]string, 8)
+	errs := make([]error, len(versions))
+	for index := range versions {
+		group.Go(
+			func() {
+				versions[index], errs[index] = goCommandVersion(
+					context.Background(),
+					first,
+				)
+			},
+		)
+	}
+	group.Wait()
+	for index, version := range versions {
+		if errs[index] != nil {
+			t.Fatal(errs[index])
+		}
+		if version != versions[0] || !strings.HasPrefix(version, "go1.") {
+			t.Fatalf("versions = %q", versions)
+		}
+	}
+	if got := invocations(); got != 1 {
+		t.Fatalf("go env GOVERSION ran %d times for one directory", got)
+	}
+	second := PackageLoadOptions{Dir: t.TempDir()}
+	if _, err := goCommandVersion(context.Background(), second); err != nil {
+		t.Fatal(err)
+	}
+	changed := first
+	changed.Env = append(os.Environ(), "GLIPPY_TEST_MARKER=1")
+	if _, err := goCommandVersion(context.Background(), changed); err != nil {
+		t.Fatal(err)
+	}
+	if got := invocations(); got != 3 {
+		t.Fatalf("go env GOVERSION ran %d times for three keys", got)
 	}
 }
