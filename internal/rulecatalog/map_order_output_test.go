@@ -1053,6 +1053,18 @@ func handed(m map[string]string, s logged, hv holder) {
 	_ = sha256.Sum256(canonicalized(pw))
 }
 
+func enclosed(m map[string]string) {
+	var outer bytes.Buffer
+	w := &outer
+	_ = func() {
+		for k := range m {
+			outer.WriteString(k)
+		}
+		canonicalize(w)
+		_ = sha256.Sum256(outer.Bytes())
+	}
+}
+
 func cycled(m map[string]string) {
 	var cyc bytes.Buffer
 	for k := range m {

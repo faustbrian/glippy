@@ -771,8 +771,17 @@ func laterDigest(ctx *TypesContext, statement *ast.RangeStmt, sink sinkPath) str
 			return false
 		},
 	)]
+	// An address taken anywhere in the declaration can reach a function
+	// literal that holds the loop, so the outermost function is searched.
+	var outermost ast.Node
+	for _, node := range path {
+		switch node.(type) {
+		case *ast.FuncDecl, *ast.FuncLit:
+			outermost = node
+		}
+	}
 	cycles := backwardGotos(ctx.Info(), function)
-	if search.takesAddress(function) ||
+	if search.takesAddress(outermost) ||
 		slices.ContainsFunc(
 			cycles,
 			func(cycle [2]token.Pos) bool {

@@ -425,7 +425,9 @@ A pointer taken before the loop and used after it, as in
 `w := &buf` and then `canonicalize(w)`, is not found by the search
 after the loop. A function that takes the address of the sink, or of a
 value that holds it, anywhere other than as the writer argument of a
-write function is therefore not reported at all.
+write function is therefore not reported at all. The whole outermost
+function declaration is searched, so `w := &buf` outside a function
+literal that holds the loop and calls `canonicalize(w)` counts too.
 
 A method call or field selection on the sink or on a value that holds
 it, as in `buf.Bytes()`, and a dereference, as in `*p`, do not pass a
