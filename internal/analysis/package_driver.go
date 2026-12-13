@@ -39,7 +39,8 @@ type PackageResult struct {
 
 // afterRunListingKey keys a hook that only tests set, which runs between a
 // run's listing and its package load, where a root can appear that the
-// listing did not see.
+// listing did not see. It runs on every attempt of a run, a restart's
+// included, and also when the run has no listing.
 type afterRunListingKey struct{}
 
 // RunPackages resolves a typed rule plan, loads its maximum prerequisite once,
