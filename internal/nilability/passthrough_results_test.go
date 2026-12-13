@@ -992,3 +992,22 @@ func spinB() (*int, bool) { return spinA() }
 		t.Errorf("silentRefinedChecked: %v, want none", sinkLabels(sinks))
 	}
 }
+
+// TestNeverReturningFieldEffectExports covers a field written from a
+// cycle that never returns: its effect settles as never returning, as its
+// results do, so the package's facts still export (DEVELOP-7446).
+func TestNeverReturningFieldEffectExports(t *testing.T) {
+	solved, _ := solveTest(
+		t,
+		`
+type U struct{ f *int }
+func Store(p *U) *int { p.f = loop(p); return nil }
+func loop(p *U) *int { Store(p); return loop(p) }
+`,
+		Config{},
+	)
+	if _, err := solved.Export(); err != nil {
+		t.Errorf("Export: %v", err)
+	}
+	checkFixedPoint(t, 0, solved)
+}

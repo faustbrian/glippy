@@ -569,18 +569,20 @@ func (f *flow) passthroughDefinition(
 }
 
 // calleeNotReturned reports whether value is a callee's result, through
-// conversions, that no normal return of the callee has reached: its
-// summary is still Bottom, which only a member of the component being
-// solved has, since a settled one never returning is NonNil.
+// conversions, that no normal return of the callee has reached: still
+// Bottom while its component solves, or marked unreached once it settled.
 func (f *flow) calleeNotReturned(value ssa.Value) bool {
 	call, result, isCall := callRoot(stripConversions(value))
 	if !isCall {
 		return false
 	}
 	callee, known := f.resolver.Resolve(&call.Call)
-	return known &&
-		result < len(callee.Summary.Results) &&
-		callee.Summary.Results[result].State == ResultBottom
+	if !known || result >= len(callee.Summary.Results) {
+		return false
+	}
+	bit, fits := guardBit(result)
+	return callee.Summary.Results[result].State == ResultBottom ||
+		fits && callee.Summary.unreached & bit != 0
 }
 
 // resultElementsWritten reports whether something between a call and at
