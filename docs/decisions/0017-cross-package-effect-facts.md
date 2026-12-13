@@ -408,8 +408,8 @@ classification is the one the function facts use, and a variable keeps
 its state otherwise. Unknown reads as no state, so the guard only
 removes reports. One target of a configured matrix marks no variant
 file, so its run keeps every variable state, as it keeps the other
-facts. The active schema becomes 39 and the cache component
-`native-effects-v39`.
+facts. The active schema becomes 40 and the cache component
+`native-effects-v40`.
 
 ## Alternatives
 
