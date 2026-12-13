@@ -98,6 +98,11 @@ type Config struct {
 	// NonNil or MayNil, and whether one is known. Nil means no dependency
 	// variable is known.
 	DependencyGlobal func(*types.Var) (State, bool)
+	// Withheld reports a function defined in a build-variant or cgo file.
+	// Another target may build a sibling with a different contract, so
+	// callers read no summary for it, only what is declared, and it
+	// exports no fact. Nil withholds nothing.
+	Withheld func(*types.Func) bool
 	// MaxInstructions and MaxPasses default to the design note's limits.
 	MaxInstructions int
 	MaxPasses int
@@ -207,15 +212,17 @@ func (p *Package) Summary(function *types.Func) (Summary, bool) {
 	}
 	var base Summary
 	found := false
-	if local := p.pkg.Prog.FuncValue(function);
-		local != nil && local.Pkg == p.pkg && local.Blocks != nil {
-		base, found = p.summaries[local]
-	}
-	if !found && p.config.Dependency != nil {
-		base, found = p.config.Dependency(function)
-	}
-	if !found {
-		base, found = convention(function)
+	if !p.withheld(function) {
+		if local := p.pkg.Prog.FuncValue(function);
+			local != nil && local.Pkg == p.pkg && local.Blocks != nil {
+			base, found = p.summaries[local]
+		}
+		if !found && p.config.Dependency != nil {
+			base, found = p.config.Dependency(function)
+		}
+		if !found {
+			base, found = convention(function)
+		}
 	}
 	if p.config.Declared != nil {
 		if declared, declares := p.config.Declared(function); declares {
@@ -359,6 +366,12 @@ func (p *Package) resolveFunction(callee *ssa.Function) (Callee, bool) {
 	return Callee{Summary: summary, Object: object}, found
 }
 
+// withheld reports whether the configuration withholds function's
+// summary.
+func (p *Package) withheld(function *types.Func) bool {
+	return p.config.Withheld != nil && p.config.Withheld(function)
+}
+
 // Export is one fact a package exports: the summary of an exported function
 // or method, after contract and model precedence.
 type Export struct {
@@ -374,7 +387,7 @@ func (p *Package) Export() ([]Export, error) {
 	exports := make([]Export, 0)
 	for _, function := range p.functions {
 		object, isFunc := function.Object().(*types.Func)
-		if !isFunc || !object.Exported() || function.Parent() != nil {
+		if !isFunc || !object.Exported() || function.Parent() != nil || p.withheld(object) {
 			continue
 		}
 		summary, _ := p.Summary(object)

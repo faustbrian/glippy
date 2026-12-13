@@ -19,6 +19,9 @@ type parameterEffectDefinition struct {
 	signature *types.Signature
 	closeMethod bool
 	noOpClose bool
+	// variant marks a definition in a build-variant or cgo file. It
+	// keeps only its no-op Close fact, which can only hide a report.
+	variant bool
 	summaries map[int]rules.ParameterEffectSummary
 	started map[int]bool
 	receiver rules.ParameterEffectSummary
@@ -55,6 +58,7 @@ func newParameterEffectAnalysis(
 			continue
 		}
 		for _, file := range pkg.Syntax {
+			variant := !sourceIsBuildInvariant(pkg, file)
 			for _, declaration := range file.Decls {
 				function, ok := declaration.(*ast.FuncDecl)
 				if !ok || function.Body == nil {
@@ -69,6 +73,7 @@ func newParameterEffectAnalysis(
 					continue
 				}
 				definition := &parameterEffectDefinition{
+					variant: variant,
 					function: function,
 					body: function.Body,
 					info: pkg.TypesInfo,
@@ -141,7 +146,7 @@ func (a *parameterEffectAnalysis) buildAll() {
 		if a.ctx.Err() != nil {
 			return
 		}
-		if definition == nil || definition.signature == nil {
+		if definition == nil || definition.signature == nil || definition.variant {
 			continue
 		}
 		if definition.signature.Recv() != nil {
@@ -162,7 +167,7 @@ func (a *parameterEffectAnalysis) receiverSummary(
 	if a == nil || function == nil {
 		return rules.ParameterEffectSummary{}
 	}
-	if definition := a.definitions[function]; definition != nil {
+	if definition := a.definitions[function]; definition != nil && !definition.variant {
 		return a.buildReceiver(definition)
 	}
 	return a.effects.ReceiverEffect(function)
@@ -205,7 +210,7 @@ func (a *parameterEffectAnalysis) summary(
 	if a == nil || function == nil || index < 0 {
 		return rules.ParameterEffectSummary{}
 	}
-	if definition := a.definitions[function]; definition != nil {
+	if definition := a.definitions[function]; definition != nil && !definition.variant {
 		return a.build(definition, index)
 	}
 	return a.effects.ParameterEffect(function, index)

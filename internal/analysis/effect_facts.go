@@ -20,7 +20,7 @@ import (
 	"golang.org/x/tools/go/packages"
 )
 
-const nativeEffectFactSchemaVersion = 34
+const nativeEffectFactSchemaVersion = 35
 
 type returnStateKey struct {
 	value int
@@ -75,6 +75,9 @@ type nativeEffectFacts struct {
 	// sees depends only on the variant it imports, never on which
 	// variants the run loads or the order they are solved in.
 	testVariants map[*types.Package]string
+	// buildVariants holds the functions defined in build-variant or cgo
+	// files, whose nilability summaries are withheld.
+	buildVariants map[*types.Func]bool
 	// nilabilityIdentities memoizes fact identities for lookups.
 	nilabilityMutex sync.Mutex
 	nilabilityIdentities map[*types.Func]string
@@ -111,6 +114,7 @@ func newNativeEffectFacts() *nativeEffectFacts {
 		foreignWrittenGlobals: make(map[string]bool),
 		nilabilityIdentities: make(map[*types.Func]string),
 		testVariants: make(map[*types.Package]string),
+		buildVariants: make(map[*types.Func]bool),
 		nilabilityDeclared: make(map[*types.Func]declaredEntry),
 	}
 }
@@ -221,6 +225,7 @@ func cloneNativeEffectFacts(facts *nativeEffectFacts) *nativeEffectFacts {
 	for types_, forTest := range facts.testVariants {
 		result.testVariants[types_] = forTest
 	}
+	maps.Copy(result.buildVariants, facts.buildVariants)
 	result.contracts = facts.contracts
 	result.models = facts.models
 	return result
@@ -682,6 +687,7 @@ func (f *nativeEffectFacts) addParameterEffects(analysis *parameterEffectAnalysi
 	receivers := make(map[string]receiverAggregate)
 	for function, definition := range analysis.definitions {
 		if definition == nil ||
+			definition.variant ||
 			definition.signature == nil ||
 			definition.signature.Recv() == nil {
 			continue

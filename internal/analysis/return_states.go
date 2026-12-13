@@ -69,7 +69,7 @@ func newReturnStateAnalysis(
 			if ctx.Err() != nil {
 				break
 			}
-			if !returnStateSourceIsBuildInvariant(pkg, file) {
+			if !sourceIsBuildInvariant(pkg, file) {
 				continue
 			}
 			for _, declaration := range file.Decls {
@@ -105,7 +105,7 @@ func newReturnStateAnalysis(
 	return analysis
 }
 
-func returnStateSourceIsBuildInvariant(pkg *packages.Package, file *ast.File) bool {
+func sourceIsBuildInvariant(pkg *packages.Package, file *ast.File) bool {
 	if pkg == nil || pkg.Fset == nil || file == nil {
 		return false
 	}

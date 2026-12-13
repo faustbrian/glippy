@@ -80,6 +80,7 @@ func RunSSA(
 	if effects != nil {
 		effects.noteTestVariants(ssaInputs)
 		effects.noteForeignGlobalWrites(ssaInputs)
+		effects.noteBuildVariants(ssaInputs)
 	}
 	if loaded.effectFacts != nil && !loaded.rootEffects {
 		returnStates := newReturnStateAnalysis(ctx, ssaInputs, effects, noReturns)

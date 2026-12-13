@@ -61,8 +61,9 @@ func newNoReturnAnalysis(
 			continue
 		}
 		for _, file := range pkg.Syntax {
-			if ctx.Err() != nil {
-				break
+			// A build variant's sibling may return on another target.
+			if ctx.Err() != nil || !sourceIsBuildInvariant(pkg, file) {
+				continue
 			}
 			for _, declaration := range file.Decls {
 				if ctx.Err() != nil {

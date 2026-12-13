@@ -34,6 +34,7 @@ func addNilabilityFacts(
 ) error {
 	facts.noteTestVariants(packages_)
 	facts.noteForeignGlobalWrites(packages_)
+	facts.noteBuildVariants(packages_)
 	// A package recompiled for another package's test shares the ordinary
 	// package's identity; solving it would join a test's view into the
 	// facts its ordinary importers read.
@@ -52,6 +53,7 @@ func addNilabilityFacts(
 					Dependency: facts.Nilability,
 					Declared: facts.NilabilityDeclared,
 					DependencyGlobal: facts.DependencyGlobalState,
+					Withheld: facts.BuildVariant,
 				},
 			)
 			if err := facts.addPackageNilability(solved); err != nil {
@@ -466,4 +468,29 @@ func recordedNoReturn(facts *nativeEffectFacts) func(*types.Func) bool {
 	return func(function *types.Func) bool {
 		return isAuthoritativeNoReturn(function) || facts.noReturn(function)
 	}
+}
+
+// noteBuildVariants records the functions packages_ define in
+// build-variant or cgo files.
+func (f *nativeEffectFacts) noteBuildVariants(packages_ []*packages.Package) {
+	for _, pkg := range packages_ {
+		for _, file := range pkg.Syntax {
+			if sourceIsBuildInvariant(pkg, file) {
+				continue
+			}
+			for _, declaration := range file.Decls {
+				if function, ok := declaration.(*ast.FuncDecl); ok {
+					object, _ := pkg.TypesInfo.Defs[function.Name].(*types.Func)
+					f.buildVariants[object] = true
+				}
+			}
+		}
+	}
+}
+
+// BuildVariant reports whether function is defined in a build-variant or
+// cgo file, so its nilability summary is withheld: another target may
+// build a sibling with a different contract.
+func (f *nativeEffectFacts) BuildVariant(function *types.Func) bool {
+	return f != nil && f.buildVariants[function]
 }

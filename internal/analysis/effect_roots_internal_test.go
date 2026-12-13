@@ -206,7 +206,7 @@ func TestEffectFactsCoverRootsOutsideAModule(t *testing.T) {
 		map[string]string{
 			"go.mod": "module example.com/m\n\ngo 1.26.0\n",
 			"m.go": "package m\n",
-			"tools/gen.go": "//go:build ignore\n\npackage main\n\nfunc fail() { panic(\"stop\") }\n\nfunc main() { fail() }\n",
+			"tools/gen.go": "//go:build ignore\n\npackage main\n\nimport \"io\"\n\nfunc show(w io.Writer) { _, _ = io.WriteString(w, \"x\") }\n\nfunc main() { show(nil) }\n",
 		} {
 		full := filepath.Join(root, path)
 		if err := os.MkdirAll(filepath.Dir(full), 0o755); err != nil {
@@ -230,11 +230,13 @@ func TestEffectFactsCoverRootsOutsideAModule(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !loaded.rootEffects || len(loaded.effectFacts.noReturns) == 0 {
+	// The file is build-constrained, so it exports no no-return fact;
+	// a writer borrow only hides reports and is kept.
+	if !loaded.rootEffects || len(loaded.effectFacts.writerBorrows) == 0 {
 		t.Fatalf(
-			"root effects = %t, no-returns = %v; want the root's fail()",
+			"root effects = %t, writer borrows = %v; want the root's show()",
 			loaded.rootEffects,
-			loaded.effectFacts.noReturns,
+			loaded.effectFacts.writerBorrows,
 		)
 	}
 }

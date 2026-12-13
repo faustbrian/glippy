@@ -425,6 +425,13 @@ a field reached directly from its receiver. Returning nil or another
 expression, mutation, calls, additional statements, unavailable source, and
 disagreement between package variants MUST leave that fact absent.
 
+The version-35 component withholds every inferred fact of a function
+defined in a build-constrained, GOOS/GOARCH-suffixed or cgo file except
+its no-op Close, writer-borrow and cleanup-managed facts, which only
+hide reports. An unloaded platform, tag or `!cgo` sibling MAY implement
+the function with a different contract, so the loaded variant MUST NOT
+stand for every target. Declared contracts still apply.
+
 ## Safety And Extension Boundary
 
 Contract files are untrusted data. Glippy MUST NOT execute commands, load Go

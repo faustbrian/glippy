@@ -1219,6 +1219,12 @@ func (n *NilabilityPackages) Package(pkg *ssa.Package) *nilability.Package {
 			known {
 			config.DependencyGlobal = globals.DependencyGlobalState
 		}
+		if variants, known := n.effects.(interface {
+			BuildVariant(*types.Func) bool
+		});
+			known {
+			config.Withheld = variants.BuildVariant
+		}
 	}
 	solved := nilability.NewPackage(pkg, config)
 	n.packages[pkg] = solved
