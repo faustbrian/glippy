@@ -72,7 +72,7 @@ func (uncheckedWriterErrorRule) Metadata() Metadata {
 			"Stable in-memory fmt consumers accept basic values and exact time.Time and io/fs.FileMode values; user-defined formatting callbacks remain conservative because they can capture and rebind the writer.",
 			"The redundant deferred archive/tar exclusion requires a writer declared directly in the same block, a later same-block Close whose error is passed to another call, no intervening return or branch, and no later or escaping receiver use.",
 			"Expected-panic suppression requires an immediately preceding unconditional recovery defer in a _test.go file whose exact recovered == nil branch calls a testing failure method and whose finalizer is the function body's terminal action; nested blocks, conditional guards, intervening statements, lookalike recovery, asynchronous calls, and non-test files remain diagnostics.",
-			"Interface-dispatched finalizers report only when the receiver is an inline acquisition or a local variable whose every declaration and assignment is an exact encoding/ascii85, encoding/base32, or encoding/base64 NewEncoder result, a concrete checked writer other than bufio, compress/gzip, text/tabwriter, or archive/tar, or a same-package function call whose every return yields such a value. Zero-value, nil, tuple, range, address-escaped, parameter, field, package-variable, method, and recursive bindings remain unproven.",
+			"Interface-dispatched finalizers report only when the receiver is an inline acquisition or a local variable whose every declaration and assignment is an exact encoding/ascii85, encoding/base32, or encoding/base64 NewEncoder result, a concrete checked writer other than bufio, compress/gzip, text/tabwriter, or archive/tar, or a same-package function call whose every return yields such a value. Zero-value, nil, tuple, range, address-escaped, parameter, field, package-variable, method, named-result, bodyless, and recursive bindings remain unproven.",
 			"encoding/csv.Writer.Flush returns no error; unchecked-csv-writer-error owns its separate Flush then Error observation protocol.",
 			"No fix is offered because correct propagation from a deferred, asynchronous, or ordinary call depends on the surrounding function contract.",
 		},
@@ -3808,7 +3808,10 @@ func acquiredInterfaceWriterFinalizer(
 	selection *types.Selection,
 ) (writerFinalizerSpec, bool) {
 	method, _ := selection.Obj().(*types.Func)
-	if len(call.Args) != 0 || method == nil || !types.IsInterface(selection.Recv()) {
+	if len(call.Args) != 0 ||
+		method == nil ||
+		method.Name() != "Close" && method.Name() != "Flush" ||
+		!types.IsInterface(selection.Recv()) {
 		return writerFinalizerSpec{}, false
 	}
 	var (
@@ -3932,13 +3935,8 @@ func checkedWriterBinding(
 		return nil, false
 	}
 	function = function.Origin()
-	declaration := packageFunctionDeclaration(ctx, function)
-	if _, recursive := visiting[function];
-		recursive ||
-			declaration == nil ||
-			declaration.Recv != nil ||
-			function.Signature().Results().Len() != 1 ||
-			len(declaration.Type.Results.List[0].Names) != 0 {
+	declaration := writerHelperDeclaration(info, ctx.PackageSyntax(), function)
+	if _, recursive := visiting[function]; recursive || declaration == nil {
 		return nil, false
 	}
 	if visiting == nil {
@@ -3956,7 +3954,8 @@ func checkedWriterBinding(
 			case *ast.FuncLit:
 				return false
 			case *ast.ReturnStmt:
-				if !matched {
+				if !matched || len(node.Results) != 1 {
+					matched = false
 					return false
 				}
 				returns++
@@ -3973,6 +3972,26 @@ func checkedWriterBinding(
 		},
 	)
 	return specs, matched && returns > 0
+}
+
+// writerHelperDeclaration returns the declaration of a same-package function
+// with a body and one unnamed result, the only helper shape the writer rules
+// follow. Methods, bodyless assembly or linkname stubs, and named results,
+// which a deferred closure can rebind, return nil.
+func writerHelperDeclaration(
+	info *types.Info,
+	files *PackageSyntax,
+	function *types.Func,
+) *ast.FuncDecl {
+	declaration := functionDeclaration(info, files, function.Origin())
+	if declaration == nil ||
+		declaration.Body == nil ||
+		declaration.Recv != nil ||
+		function.Signature().Results().Len() != 1 ||
+		len(declaration.Type.Results.List[0].Names) != 0 {
+		return nil
+	}
+	return declaration
 }
 
 func concreteCheckedWriter(type_ types.Type, method string) (writerFinalizerSpec, bool) {

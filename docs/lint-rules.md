@@ -36173,7 +36173,7 @@ None.
   encoding/base64 NewEncoder result, a concrete checked writer other than bufio, compress/gzip,
   text/tabwriter, or archive/tar, or a same-package function call whose every return yields such a
   value. Zero-value, nil, tuple, range, address-escaped, parameter, field, package-variable, method,
-  and recursive bindings remain unproven.
+  named-result, bodyless, and recursive bindings remain unproven.
 - encoding/csv.Writer.Flush returns no error; unchecked-csv-writer-error owns its separate Flush
   then Error observation protocol.
 - No fix is offered because correct propagation from a deferred, asynchronous, or ordinary call

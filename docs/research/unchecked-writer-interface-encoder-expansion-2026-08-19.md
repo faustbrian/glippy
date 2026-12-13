@@ -132,6 +132,11 @@ the fixture.
 Named-result helpers are rejected outright, because a deferred closure
 can rebind the result after the `return`.
 
+Both writer rules resolve helpers through one lookup that returns only a
+same-package function declaration with a body and one unnamed result. A
+bodyless assembly or `//go:linkname` stub is therefore unproven instead
+of crashing the run, and a fixture with an empty `.s` file covers it.
+
 Read-only corpus runs over 248 Golib modules and nine private
 application modules found the same 967 findings before and after the
 change: 957 from resource-not-closed, 9 from unchecked-writer-error, and

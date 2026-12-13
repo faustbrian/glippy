@@ -406,6 +406,14 @@ func ranged(output io.Writer, closers []io.WriteCloser) {
 
 func parameter(writer io.WriteCloser) { writer.Close() }
 
+func asmOpen() io.WriteCloser
+
+func bodyless() {
+	writer := asmOpen()
+	writer.Close()
+	asmOpen().Close()
+}
+
 func dynamic(output io.Writer, open func(io.Writer) io.WriteCloser) {
 	open(output).Close()
 }
@@ -423,6 +431,7 @@ func pair() (io.WriteCloser, error) { return nil, nil }
 		"module example.com/uncheckedindirectencoder\n\ngo 1.26.0\n",
 	)
 	writeFixture(t, filepath.Join(root, "sample.go"), input)
+	writeFixture(t, filepath.Join(root, "stub.s"), "")
 	result := runUncheckedWriterError(t, root, "go1.26", false)
 	assertUncheckedWriterDiagnostics(
 		t,
