@@ -40,8 +40,7 @@ type PackageCacheOptions struct {
 	// PartialRoots lets a whole run that misses load only the roots a
 	// change reached, when what the others report cannot depend on which
 	// roots load. The unchanged roots they import then load as effect
-	// layers, which costs about what loading them as roots saves until
-	// their facts are restored too, so the CLI leaves it off.
+	// layers, in one load.
 	PartialRoots bool
 }
 

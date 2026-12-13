@@ -210,8 +210,9 @@ type Metadata struct {
 	// its findings for a package depend on whether its imports were
 	// type-checked from source, or that reads imported packages' source
 	// text through TypesContext.ImportSources, which the types tier gives
-	// only to such a rule. Loading roots from export data must load every
-	// import from source while such a rule is selected.
+	// only to such a rule. A run that would load only some roots loads
+	// every root while such a rule is selected, unless the rule is tested to
+	// report the same in a partial load.
 	ReadsImportSource bool
 	RequiresEffectFacts bool
 	// RequiresPurityFacts derives the SSA function facts, purity and

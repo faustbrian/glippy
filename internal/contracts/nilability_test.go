@@ -1310,3 +1310,40 @@ func TestFieldLookupKeepsNoPackage(t *testing.T) {
 		t.Error("a looked-up package copy stayed reachable from Resolved")
 	}
 }
+
+// TestResolvedMergeKeepsFieldDeclarations checks that merging the
+// declarations resolved against two loads keeps the field declarations
+// either resolved, as an effect layer's load adds to the roots'
+// (DEVELOP-7388).
+func TestResolvedMergeKeepsFieldDeclarations(t *testing.T) {
+	const contract = "version = 1\n[[fields]]\nsymbol = \"example.com/layer.T.Next\"\nstate = \"nilable\"\n"
+	set, err := ParseFiles([]File{{Path: "c.toml", Bytes: []byte(contract)}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	pkg := types.NewPackage("example.com/layer", "layer")
+	next := types.NewField(
+		token.NoPos,
+		pkg,
+		"Next",
+		types.NewPointer(types.Typ[types.Int]),
+		false,
+	)
+	typeName := types.NewTypeName(token.NoPos, pkg, "T", nil)
+	types.NewNamed(typeName, types.NewStruct([]*types.Var{next}, nil), nil)
+	pkg.Scope().Insert(typeName)
+	roots, err := Resolve(set, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	layer, err := Resolve(set, []*types.Package{pkg})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, found := roots.Field(next); found {
+		t.Fatal("the roots' resolution found a field of a package it did not load")
+	}
+	if state, found := roots.Merge(layer).Field(next); !found || state != FieldNilable {
+		t.Errorf("merged Field(Next) = %v, %t, want nilable", state, found)
+	}
+}
