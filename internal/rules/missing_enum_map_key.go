@@ -32,6 +32,7 @@ func (missingEnumMapKeyRule) Metadata() Metadata {
 			"Only constant identifiers and package-qualified constants used as keys count.",
 			"Members of an enum declared in another package come from its type information, so an //exhaustive:ignore on that package's declarations is not visible; use ignore-enum-types or ignore-enum-members instead.",
 			"Directive errors on type and const declarations are reported by missing-enum-switch-case only.",
+			"Members declared on one line list by value, then name, rather than by column as upstream, so the order is the same whether the enum's package was type-checked from source or read from export data.",
 			"Generated files and packages with type errors are excluded.",
 		},
 		Examples: []Example{

@@ -19635,6 +19635,9 @@ None.
   //exhaustive:ignore on that package's declarations is not visible; use ignore-enum-types or
   ignore-enum-members instead.
 - Directive errors on type and const declarations are reported by missing-enum-switch-case only.
+- Members declared on one line list by value, then name, rather than by column as upstream, so the
+  order is the same whether the enum's package was type-checked from source or read from export
+  data.
 - Generated files and packages with type errors are excluded.
 
 ### Example: List every member in an enum lookup table
@@ -19713,6 +19716,9 @@ None.
   package-scope-only option.
 - An //exhaustive: directive above a labeled switch attaches to the label, not the switch, so it is
   not seen, as upstream.
+- Members declared on one line list by value, then name, rather than by column as upstream, so the
+  order is the same whether the enum's package was type-checked from source or read from export
+  data.
 - Generated files and packages with type errors are excluded.
 
 ### Example: Name every member instead of relying on default

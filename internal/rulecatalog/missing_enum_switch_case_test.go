@@ -465,11 +465,14 @@ func TestMissingEnumSwitchCaseModes(t *testing.T) {
 // An enum package loaded from source has columns; one read from export
 // data has none. Members declared on one line must list the same either
 // way, ordered by value, so analyzing only the user matches analyzing both.
-// Declaration, value and name order all differ here.
+// Declaration, value and name order all differ here. Members on separate
+// lines keep declaration order, also when a //line directive maps them
+// onto one line.
 func TestMissingEnumRulesOrderOneLineMembersWithoutColumns(t *testing.T) {
 	t.Parallel()
 
-	dep := "package dep\n\ntype Color int\n\nconst B, C, A, D Color = 2, 0, 1, 3\n"
+	dep := "package dep\n\ntype Color int\n\nconst B, C, A, D Color = 2, 0, 1, 3\n\n" +
+		"type Size int\n\n//line sizes.tmpl:1\nconst Large Size = 2\n\n//line sizes.tmpl:1\nconst Small Size = 1\n"
 	for _, test := range
 		[]struct {
 			rule string
@@ -480,6 +483,11 @@ func TestMissingEnumRulesOrderOneLineMembersWithoutColumns(t *testing.T) {
 				rule: "missing-enum-switch-case",
 				user: "package user\n\nimport \"example.com/enum/dep\"\n\nfunc Name(c dep.Color) {\n\tswitch c {\n\tcase dep.D:\n\t}\n}\n",
 				want: "user/user.go:6: missing-cases: missing cases in switch of type dep.Color: dep.C, dep.A, dep.B",
+			},
+			{
+				rule: "missing-enum-switch-case",
+				user: "package user\n\nimport \"example.com/enum/dep\"\n\nfunc Name(s dep.Size) {\n\tswitch s {\n\t}\n}\n",
+				want: "user/user.go:6: missing-cases: missing cases in switch of type dep.Size: dep.Large, dep.Small",
 			},
 			{
 				rule: "missing-enum-map-key",

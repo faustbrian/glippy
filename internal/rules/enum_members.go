@@ -207,8 +207,17 @@ func enumMemberOf(fileSet *token.FileSet, member *types.Const) (*types.TypeName,
 		name: member.Name(),
 		value: member.Val().ExactString(),
 		exact: member.Val(),
-		position: fileSet.Position(member.Pos()),
+		position: declaredAt(fileSet, member.Pos()),
 	}, true
+}
+
+// declaredAt returns a member's file and line as export data records
+// them: the file a //line directive names, but the physical line.
+func declaredAt(fileSet *token.FileSet, pos token.Pos) token.Position {
+	position := fileSet.Position(pos)
+	position.Line = fileSet.PositionFor(pos, false).Line
+	position.Column = 0
+	return position
 }
 
 // enumMembersOf returns the members of one enum type. Members of an enum
