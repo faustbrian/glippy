@@ -1311,6 +1311,51 @@ func TestFieldLookupKeepsNoPackage(t *testing.T) {
 	}
 }
 
+// TestFieldConflictAcrossCopies checks that two field declarations naming
+// one field fail even when only a test copy of the package declares one
+// of the owning types, as a defined type sharing another's struct
+// (DEVELOP-7390).
+func TestFieldConflictAcrossCopies(t *testing.T) {
+	t.Parallel()
+
+	const contract = "version = 1\n[[fields]]\nsymbol = \"example.com/p.Config.Next\"\nstate = \"nilable\"\n" +
+		"[[fields]]\nsymbol = \"example.com/p.Alias.Next\"\nstate = \"non-nil\"\n"
+	set, err := ParseFiles([]File{{Path: "c.toml", Bytes: []byte(contract)}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	build := func(names ...string) *types.Package {
+		pkg := types.NewPackage("example.com/p", "p")
+		field := types.NewField(
+			token.NoPos,
+			pkg,
+			"Next",
+			types.NewPointer(types.Typ[types.Int]),
+			false,
+		)
+		structure := types.NewStruct([]*types.Var{field}, nil)
+		for _, name := range names {
+			typeName := types.NewTypeName(token.NoPos, pkg, name, nil)
+			types.NewNamed(typeName, structure, nil)
+			pkg.Scope().Insert(typeName)
+		}
+		return pkg
+	}
+	ordinary := build("Config")
+	testCopy := build("Config", "Alias")
+	for name, packages := range
+		map[string][]*types.Package{
+			"ordinary first": {ordinary, testCopy},
+			"test copy first": {testCopy, ordinary},
+		} {
+		_, err := Resolve(set, packages)
+		const want = `c.toml: field 1: field "example.com/p.Config.Next" is declared both nilable and non-nil`
+		if err == nil || err.Error() != want {
+			t.Errorf("%s: Resolve error = %v, want %s", name, err, want)
+		}
+	}
+}
+
 // TestNonNilBeside checks the non-nil-beside contract form (DEVELOP-7123):
 // a result is non-nil whenever the function returns a named sentinel error
 // in an error result. It parses, joins the canonical identity, rejects bad

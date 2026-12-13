@@ -1540,6 +1540,36 @@ func loadNativeEffectFacts(
 		layers = append(layers, loaded.Packages)
 		current = localEffectImports(loaded.Packages, prefixes, seen)
 	}
+	if err := solveNativeEffectLayers(
+		ctx,
+		options,
+		goVersion,
+		roots,
+		rootSources,
+		prefixes,
+		layers,
+		facts,
+	);
+		err != nil {
+		return nil, err
+	}
+	return facts, nil
+}
+
+// solveNativeEffectLayers binds each layer's contracts and models, records
+// which layers the facts came from, and solves the layers' facts in height
+// order, as a cold load does; a package session's rebuild after a
+// dependency edit solves its fresh packages the same way.
+func solveNativeEffectLayers(
+	ctx context.Context,
+	options PackageLoadOptions,
+	goVersion string,
+	roots []*packages.Package,
+	rootSources PackageSourceSet,
+	prefixes []string,
+	layers [][]*packages.Package,
+	facts *nativeEffectFacts,
+) error {
 	// The roots' types reach only what their imports' export data names, so
 	// a package that only an effect layer's source uses, such as a
 	// third-party logger behind a local wrapper that is not inlined, is
@@ -1552,12 +1582,12 @@ func loadNativeEffectFacts(
 			effectTypePackages(layer),
 		)
 		if err != nil {
-			return nil, fmt.Errorf("resolve project semantic contracts: %w", err)
+			return fmt.Errorf("resolve project semantic contracts: %w", err)
 		}
 		facts.addContracts(layerContracts)
 		layerModels, err := resolveNilabilityModelsFor(goVersion, layer)
 		if err != nil {
-			return nil, err
+			return err
 		}
 		facts.addModelNoReturns(layerModels, layerContracts)
 		// The layer solver reads declared nilability through the same
@@ -1585,9 +1615,10 @@ func loadNativeEffectFacts(
 	groups := effectHeightGroups(groupRoots, layers)
 	var solveNilability map[*packages.Package]bool
 	if options.LoadNilabilityFacts {
+		var err error
 		solveNilability, err = nilabilityLayerPackages(groupRoots, rootSources, layers)
 		if err != nil {
-			return nil, err
+			return err
 		}
 		facts.layerNilability = make(map[string]bool)
 	}
@@ -1614,10 +1645,10 @@ func loadNativeEffectFacts(
 			nilabilityGroup,
 		);
 			err != nil {
-			return nil, err
+			return err
 		}
 	}
-	return facts, nil
+	return nil
 }
 
 // nilabilityLayerPackages selects the packages whose nilability the effect
