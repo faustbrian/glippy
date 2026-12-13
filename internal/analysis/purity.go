@@ -159,7 +159,9 @@ func newPurityAnalysis(
 		analysis.local[ssaPackage] = struct{}{}
 		built = append(built, ssaPackage)
 		for _, file := range pkg.Syntax {
-			if facts.buildInvariant(pkg, file) {
+			// Purity, and typedness through it, stay withheld for
+			// configured targets too.
+			if sourceIsBuildInvariant(pkg, file) {
 				continue
 			}
 			for _, declaration := range file.Decls {

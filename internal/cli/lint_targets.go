@@ -102,7 +102,7 @@ func intersectTargetMatrixFindings(result *analysis.PackageResult, registry *rul
 		merge, found := merges[ruleID]
 		if !found {
 			metadata, _ := registry.Metadata(ruleID)
-			merge = metadata.TargetMatrix
+			merge = metadata.EffectiveTargetMatrix()
 			merges[ruleID] = merge
 		}
 		return merge
@@ -182,7 +182,9 @@ func intersectTargetMatrixFindings(result *analysis.PackageResult, registry *rul
 		file := &result.Files[index]
 		filter := func(diagnostic *rules.Diagnostic) bool {
 			if !packageScoped(*diagnostic) {
-				return mergeFor(diagnostic.RuleID).Intersect &&
+				return !mergeFor(
+					diagnostic.RuleID,
+				).UnionMerged(diagnostic.MessageKey) &&
 					!slices.Equal(
 						diagnostic.Targets,
 						judges(*file, diagnostic.RuleID),

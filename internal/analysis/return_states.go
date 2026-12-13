@@ -70,7 +70,8 @@ func newReturnStateAnalysis(
 			if ctx.Err() != nil {
 				break
 			}
-			if !effects.buildInvariant(pkg, file) {
+			// Return states stay withheld for configured targets too.
+			if !sourceIsBuildInvariant(pkg, file) {
 				continue
 			}
 			for _, declaration := range file.Decls {

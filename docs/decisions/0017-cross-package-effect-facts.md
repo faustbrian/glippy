@@ -355,22 +355,27 @@ hides `resource-not-closed` reports. The active schema becomes 37 and
 the cache component `native-effects-v37`.
 
 On 2026-12-13 the build-variant guard is lifted for each target of a
-configured `[[analysis.targets]]` matrix: its run derives and reads
-every family, nilability included, from build-variant and cgo files,
-custom-tag files included, as it does from shared files. The guard
-exists because an untagged finding stands for builds nobody
-configured. A matrix finding carries the targets that reported it, so
-a fact that holds on one target yields a finding attributed to that
-target alone. Reachability and dead-code rules, `unreachable-code`
-among them, keep a finding only when every target that compiled its
-file reported it (ADR 0020), so a target-only no-return fact cannot
-make shared code look unreachable on another target. The default run,
-the LSP and package sessions keep the guard. A configured target's
-facts digest differently from a guarded run's, and its whole-run and
-root keys carry the target marker, so neither restores the other's
-results. Intersecting variant facts across targets was built first and
-gave identical findings on eleven golib modules at about half again
-the cold cost and twice the warm cost, so per-target facts replace it.
+configured `[[analysis.targets]]` matrix for the no-return,
+testing-skip, testing-failure, parameter, receiver, HTTP response, HTTP
+body and nilability facts, custom-tag files included. Purity, typedness
+and return states stay withheld there too. A matrix finding carries the
+targets that reported it, but an accurate tag does not make advice such
+as "remove the call" or "this condition is always true" safe for a
+target that did not report it. So every control-flow and SSA rule, the
+only ones whose contexts expose effect facts, keeps a finding only when
+every target that compiled its file reported it, unless its metadata
+marks it union-safe with a reason (`TargetMatrixMerge.UnionSafe`,
+optionally limited to message keys). A rule left unmarked loses a
+target-only finding rather than give wrong advice. `nilness` keeps nil
+dereferences as a union and intersects its impossible and tautological
+conditions; `http-response-body-not-closed` is a union, since closing a
+body is right on every target. The default run, the LSP and package
+sessions keep the guard. A configured target's facts digest differently
+from a guarded run's, and its whole-run and root keys carry a target
+marker, so neither restores the other's results. Intersecting the
+variant facts across targets before the runs was built first; it gave
+the same findings on eleven golib modules at about half again the cold
+cost and twice the warm cost, so per-target facts replace it.
 
 ## Alternatives
 
