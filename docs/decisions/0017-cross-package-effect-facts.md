@@ -690,6 +690,16 @@ the summary unknown and `Start() { time.AfterFunc(d, c.stop) }` keeps
 its hand-off. The active schema becomes 54 and the cache component
 `native-effects-v54`.
 
+On 2026-12-14 a copy of the value stored into a named result hands the
+value off when a naked return reaches the copy, as in
+`func (v *R) Snap() (out R) { out = *v; return }`, since the naked
+return gives every named result to the caller. An explicit return of
+the result already handed it off. A copy into a parameter or another
+local still borrows at a naked return, and a named result copy that an
+explicit return replaces with another value borrows as before. A copy
+returned on only some paths still hands the value off. The active
+schema becomes 55 and the cache component `native-effects-v55`.
+
 ## Alternatives
 
 - Load the complete dependency syntax closure with `packages.NeedDeps`:

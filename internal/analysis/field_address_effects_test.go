@@ -13,7 +13,8 @@ import (
 // TestRunControlFlowFollowsFieldAddressesAndReceiverCopies covers a
 // composite literal that holds only the address of a field, which cannot
 // end the value, and a copy of the value made with *value, which borrows
-// it only when the copy itself is a borrow.
+// it only when the copy itself is a borrow. A copy into a named result
+// that a naked or explicit return hands back hands the value off.
 func TestRunControlFlowFollowsFieldAddressesAndReceiverCopies(t *testing.T) {
 	t.Parallel()
 
@@ -193,6 +194,34 @@ func (current *client) CaptureCopy() func() error {
 	return func() error { return peer.Close() }
 }
 func (current *client) Save() { saved = *current }
+func (current *client) SnapNaked() (out client) {
+	out = *current
+	return
+}
+func (current *client) SnapExplicit() (out client, err error) {
+	out = *current
+	return out, nil
+}
+func (current *client) SnapSometimes(keep bool) (out client) {
+	out = *current
+	if keep { return }
+	return client{}
+}
+func (current *client) SnapReplaced() (out client, err error) {
+	out = *current
+	err = out.send(options{})
+	return client{}, err
+}
+func (current *client) SnapBorrowed() (count int) {
+	peer := *current
+	count = len(peer.base)
+	return
+}
+func (current *client) SnapIntoParameter(peer client) (err error) {
+	peer = *current
+	err = peer.send(options{})
+	return
+}
 func copyRead(value *client) error {
 	peer := *value
 	return peer.send(options{})
@@ -237,6 +266,12 @@ func inspect(value *client) {
 	value.StoreDirect(nil)
 	value.CaptureCopy()
 	value.Save()
+	value.SnapNaked()
+	value.SnapExplicit()
+	value.SnapSometimes(false)
+	value.SnapReplaced()
+	value.SnapBorrowed()
+	value.SnapIntoParameter(client{})
 	copyRead(value)
 	copyClose(value)
 	configure(value)
@@ -300,6 +335,9 @@ func inspect(value *client) {
 			"CopyAssigned",
 			"CopyPaired",
 			"copyRead",
+			"SnapReplaced",
+			"SnapBorrowed",
+			"SnapIntoParameter",
 		} {
 		if summary := summaries[name]; !summary.Known || summary.Kinds != 0 {
 			t.Errorf("%s summary = %#v, want a borrow", name, summary)
@@ -329,6 +367,9 @@ func inspect(value *client) {
 			"StoreDirect",
 			"CaptureCopy",
 			"Save",
+			"SnapNaked",
+			"SnapExplicit",
+			"SnapSometimes",
 			"copyClose",
 		} {
 		summary := summaries[name]

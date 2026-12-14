@@ -1259,6 +1259,16 @@ func (a *parameterEffectAnalysis) parameterNodeEffect(
 					}
 				}
 			case *ast.ReturnStmt:
+				// A naked return hands back every named result, such as a
+				// copy of the value that the copy walk follows.
+				if variable, ok := parameter.(*types.Var);
+					ok &&
+						current.Results == nil &&
+						variable.Kind() == types.ResultVar {
+					effect = rules.ParameterEffectTransfer
+					guaranteed = effect
+					return false
+				}
 				for _, expression := range current.Results {
 					if ownedEffectObject(info, expression) == parameter {
 						effect = rules.ParameterEffectTransfer
