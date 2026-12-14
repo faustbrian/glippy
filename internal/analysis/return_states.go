@@ -472,14 +472,19 @@ func (a *returnStateAnalysis) summarizeResultStates(
 		return nil
 	}
 	states := make(map[int]rules.NilState)
-	recovers := functionHasRecoverHandler(function.Body, info)
+	recovers := a.hasRecoverHandler(function.Body, info)
 	for index := range results.Len() {
 		result := results.At(index)
 		resultType := result.Type()
 		if !nilCapableType(resultType) {
 			continue
 		}
-		if namedResultMayChangeAfterReturn(function.Body, result, info) {
+		if namedResultMayChangeUnderRecover(
+			function.Body,
+			result,
+			info,
+			a.hasRecoverHandler,
+		) {
 			continue
 		}
 		state := a.aggregateResultState(returns, results.Len(), index, resultType, info)
@@ -594,11 +599,22 @@ func namedResultMayChangeAfterReturn(
 	result *types.Var,
 	info *types.Info,
 ) bool {
+	return namedResultMayChangeUnderRecover(body, result, info, functionHasRecoverHandler)
+}
+
+// namedResultMayChangeUnderRecover is namedResultMayChangeAfterReturn
+// with recovers telling whether a body has a recover handler.
+func namedResultMayChangeUnderRecover(
+	body *ast.BlockStmt,
+	result *types.Var,
+	info *types.Info,
+	recovers func(*ast.BlockStmt, *types.Info) bool,
+) bool {
 	if body == nil || result == nil || result.Name() == "" || info == nil {
 		return false
 	}
 	if (result.Pos() < body.Pos() || result.Pos() >= body.End()) &&
-		functionHasRecoverHandler(body, info) &&
+		recovers(body, info) &&
 		objectAssignedInBody(body, result, info) {
 		return true
 	}
@@ -716,6 +732,35 @@ func functionHasRecoverHandler(body *ast.BlockStmt, info *types.Info) bool {
 		},
 	)
 	return found
+}
+
+// hasRecoverHandler reports whether body has a recover handler literal,
+// as functionHasRecoverHandler finds, or defers a call of a named
+// function that recovers directly, in this or another package, or of
+// the function a factory call returns (DEVELOP-7495).
+func (a *returnStateAnalysis) hasRecoverHandler(body *ast.BlockStmt, info *types.Info) bool {
+	return functionHasRecoverHandler(body, info) ||
+		deferredRecoverHandler(body, info, a.recoverer, a.recovererFactory)
+}
+
+// recoverer reports whether function calls recover directly, from its
+// declaration when this analysis has it and from the facts otherwise. A
+// method value of an instantiated type names an instance, so it looks
+// up the origin; a static callee, as a factory is, is already one.
+func (a *returnStateAnalysis) recoverer(function *types.Func) bool {
+	if definition := a.definitionsByFunction[function.Origin()]; definition != nil {
+		return callsRecoverDirectly(definition.declaration.Body, definition.info)
+	}
+	return a.effects.recoverer(function)
+}
+
+// recovererFactory reports whether function returns a function that
+// recovers directly, as recoverer finds it.
+func (a *returnStateAnalysis) recovererFactory(function *types.Func) bool {
+	if definition := a.definitionsByFunction[function]; definition != nil {
+		return returnsRecoverer(definition.declaration, definition.info, a.recoverer)
+	}
+	return a.effects.recovererFactory(function)
 }
 
 func callsRecoverDirectly(body *ast.BlockStmt, info *types.Info) bool {
@@ -896,21 +941,23 @@ func (a *returnStateAnalysis) summarizeReturnStates(
 	}
 	guards := newErrorGuards(function, returns, results.Len(), errorIndexes, info)
 	summaries := make(map[returnStateKey]rules.ReturnStateSummary)
-	recovers := functionHasRecoverHandler(function.Body, info)
+	recovers := a.hasRecoverHandler(function.Body, info)
 	for _, valueIndex := range valueIndexes {
 		for _, errorIndex := range errorIndexes {
 			// A deferred write to either named result may replace what a
 			// return statement set, so no return proves the pair.
 			if valueIndex == errorIndex ||
-				namedResultMayChangeAfterReturn(
+				namedResultMayChangeUnderRecover(
 					function.Body,
 					results.At(valueIndex),
 					info,
+					a.hasRecoverHandler,
 				) ||
-				namedResultMayChangeAfterReturn(
+				namedResultMayChangeUnderRecover(
 					function.Body,
 					results.At(errorIndex),
 					info,
+					a.hasRecoverHandler,
 				) {
 				continue
 			}

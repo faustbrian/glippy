@@ -1,0 +1,368 @@
+package analysis
+
+import (
+	"context"
+	"go/ast"
+	"go/types"
+	"maps"
+	"testing"
+
+	"github.com/faustbrian/glippy/internal/rules"
+	"golang.org/x/tools/go/packages"
+)
+
+const recoverHandlerFixture = `package fixture
+
+import (
+	"errors"
+	"sync"
+)
+
+type Value struct{}
+type Reporter struct{}
+
+func (Reporter) Recover() { _ = recover() }
+func (*Reporter) RecoverPointer() { _ = recover() }
+
+type Handler interface{ Recover() }
+
+func handler() { _ = recover() }
+func nestedHandler() { func() { _ = recover() }() }
+func cleanup() {}
+func external()
+func _() { _ = recover() }
+
+func factory() func() { return func() { _ = recover() } }
+func valueFactory() func() { return (handler) }
+func methodValueFactory(reporter Reporter) func() { return reporter.Recover }
+func pick(recovering bool) func() {
+	if recovering { return handler }
+	return cleanup
+}
+func plainFactory() func() { return cleanup }
+func plainLiteralFactory() func() { return func() { println("done") } }
+func nestedFactory() func() { return nestedHandler }
+func pairFactory() (func(), error) { return handler, nil }
+func indirectFactory() func() { return factory() }
+func Generic[T any]() { _ = recover() }
+func genericFactory() func() { return Generic[int] }
+func Pair[T, U any]() { _ = recover() }
+func pairGenericFactory() func() { return Pair[int, string] }
+
+type Box[T any] struct{}
+
+func (Box[T]) Recover() { _ = recover() }
+
+func boxFactory() func() {
+	var box Box[int]
+	return box.Recover
+}
+
+func Named(fail bool) (*Value, error) {
+	defer handler()
+	if fail { return nil, errors.New("failed") }
+	return &Value{}, nil
+}
+
+func Method(fail bool) (*Value, error) {
+	var reporter Reporter
+	defer reporter.Recover()
+	if fail { return nil, errors.New("failed") }
+	return &Value{}, nil
+}
+
+func PointerMethod(fail bool) (*Value, error) {
+	reporter := &Reporter{}
+	defer reporter.RecoverPointer()
+	if fail { return nil, errors.New("failed") }
+	return &Value{}, nil
+}
+
+func Factory(fail bool) (*Value, error) {
+	defer factory()()
+	if fail { return nil, errors.New("failed") }
+	return &Value{}, nil
+}
+
+func ValueFactory(fail bool) (*Value, error) {
+	defer valueFactory()()
+	if fail { return nil, errors.New("failed") }
+	return &Value{}, nil
+}
+
+func MethodValueFactory(fail bool) (*Value, error) {
+	defer methodValueFactory(Reporter{})()
+	if fail { return nil, errors.New("failed") }
+	return &Value{}, nil
+}
+
+func PickedFactory(fail bool) (*Value, error) {
+	defer pick(fail)()
+	if fail { return nil, errors.New("failed") }
+	return &Value{}, nil
+}
+
+func GenericHandler(fail bool) (*Value, error) {
+	defer Generic[int]()
+	if fail { return nil, errors.New("failed") }
+	return &Value{}, nil
+}
+
+func GenericMethod(fail bool) (*Value, error) {
+	var box Box[int]
+	defer box.Recover()
+	if fail { return nil, errors.New("failed") }
+	return &Value{}, nil
+}
+
+func NamedValueAssigned(fail bool) (value *Value, err error) {
+	defer handler()
+	value = nil
+	if fail { return nil, errors.New("failed") }
+	return &Value{}, nil
+}
+
+func NamedErrorAssigned(fail bool) (value *Value, err error) {
+	defer handler()
+	err = nil
+	if fail { return nil, errors.New("failed") }
+	return &Value{}, nil
+}
+
+func NamedNilResult() (err error) {
+	defer handler()
+	err = errors.New("pending")
+	return nil
+}
+
+func BoxFactory(fail bool) (*Value, error) {
+	defer boxFactory()()
+	if fail { return nil, errors.New("failed") }
+	return &Value{}, nil
+}
+
+func HandlerThenCleanup(fail bool) (*Value, error) {
+	defer handler()
+	defer cleanup()
+	if fail { return nil, errors.New("failed") }
+	return &Value{}, nil
+}
+
+func DynamicFactory(fail bool, factories []func() func()) (*Value, error) {
+	defer factories[0]()()
+	if fail { return nil, errors.New("failed") }
+	return &Value{}, nil
+}
+
+func NamedAssigned(fail bool) (value *Value, err error) {
+	defer handler()
+	err = errors.New("pending")
+	if fail { return nil, err }
+	return &Value{}, nil
+}
+
+func NamedResult() *Value {
+	defer handler()
+	return &Value{}
+}
+
+func FactoryResult() *Value {
+	defer factory()()
+	return &Value{}
+}
+
+func Unlocked(fail bool) (*Value, error) {
+	var mu sync.Mutex
+	mu.Lock()
+	defer mu.Unlock()
+	if fail { return nil, errors.New("failed") }
+	return &Value{}, nil
+}
+
+func Cleaned(fail bool) (*Value, error) {
+	defer cleanup()
+	if fail { return nil, errors.New("failed") }
+	return &Value{}, nil
+}
+
+func Nested(fail bool) (*Value, error) {
+	defer nestedHandler()
+	if fail { return nil, errors.New("failed") }
+	return &Value{}, nil
+}
+
+func External(fail bool) (*Value, error) {
+	defer external()
+	if fail { return nil, errors.New("failed") }
+	return &Value{}, nil
+}
+
+func PlainFactory(fail bool) (*Value, error) {
+	defer plainFactory()()
+	if fail { return nil, errors.New("failed") }
+	return &Value{}, nil
+}
+
+func PlainLiteralFactory(fail bool) (*Value, error) {
+	defer plainLiteralFactory()()
+	if fail { return nil, errors.New("failed") }
+	return &Value{}, nil
+}
+
+func NestedFactory(fail bool) (*Value, error) {
+	defer nestedFactory()()
+	if fail { return nil, errors.New("failed") }
+	return &Value{}, nil
+}
+
+func Interface(fail bool, handler Handler) (*Value, error) {
+	defer handler.Recover()
+	if fail { return nil, errors.New("failed") }
+	return &Value{}, nil
+}
+
+func DeferredRecover(fail bool) (*Value, error) {
+	defer recover()
+	if fail { return nil, errors.New("failed") }
+	return &Value{}, nil
+}
+
+func NestedDefer(fail bool) (*Value, error) {
+	func() { defer handler() }()
+	if fail { return nil, errors.New("failed") }
+	return &Value{}, nil
+}
+`
+
+func TestReturnStateAnalysisTreatsNamedRecoverHandlersAsRecovering(t *testing.T) {
+	t.Parallel()
+
+	package_ := returnStateTestPackage(t, recoverHandlerFixture)
+	illTyped := returnStateTestPackage(t, "package fixture\n\nfunc other() { _ = recover() }\n")
+	untyped := *illTyped
+	untyped.TypesInfo = nil
+	illTyped.IllTyped = true
+	facts := newNativeEffectFacts()
+	facts.addRecoverHandlers([]*packages.Package{nil, illTyped, &untyped, package_})
+	// handler, _, Generic, Pair, DeferredRecover and the three Recover
+	// methods; factory, valueFactory, methodValueFactory, pick,
+	// genericFactory, pairGenericFactory and boxFactory.
+	if len(facts.recoverers) != 8 || len(facts.recovererFactories) != 7 {
+		t.Fatalf("recover facts = %v, %v", facts.recoverers, facts.recovererFactories)
+	}
+	cloned := cloneNativeEffectFacts(facts)
+	if !maps.Equal(cloned.recoverers, facts.recoverers) ||
+		!maps.Equal(cloned.recovererFactories, facts.recovererFactories) ||
+		cloned.digest() != facts.digest() {
+		t.Fatal("a cloned recover fact changed")
+	}
+	cloned.recoverers["example.com/fixture.other"] = struct{}{}
+	factories := cloneNativeEffectFacts(facts)
+	factories.recovererFactories["example.com/fixture.other"] = struct{}{}
+	// A recoverer and a factory of the same function digest differently,
+	// so the two sets cannot stand in for each other. This does not pin
+	// tag uniqueness against the other fact sets.
+	onlyRecoverer, onlyFactory := newNativeEffectFacts(), newNativeEffectFacts()
+	onlyRecoverer.recoverers["example.com/fixture.other"] = struct{}{}
+	onlyFactory.recovererFactories["example.com/fixture.other"] = struct{}{}
+	if cloned.digest() == facts.digest() ||
+		factories.digest() == facts.digest() ||
+		onlyRecoverer.digest() == onlyFactory.digest() {
+		t.Fatal(
+			"effect fact digest ignored a recover fact or confused recoverers with factories",
+		)
+	}
+	var missing *nativeEffectFacts
+	handler, _ := package_.Types.Scope().Lookup("handler").(*types.Func)
+	if missing.recoverer(handler) || missing.recovererFactory(handler) {
+		t.Fatal("missing facts gave a recover fact")
+	}
+
+	ctx := context.Background()
+	noReturns := newNoReturnAnalysis(ctx, []*packages.Package{package_}, nil)
+	analysis := newReturnStateAnalysis(ctx, []*packages.Package{package_}, nil, noReturns)
+	analysis.buildAll()
+	// Without the declarations, an analysis reads the facts instead.
+	factsOnly := newReturnStateAnalysis(ctx, nil, facts, nil)
+	recovers := func(name string) bool {
+		for _, declaration := range package_.Syntax[0].Decls {
+			if function, ok := declaration.(*ast.FuncDecl);
+				ok && function.Name.Name == name {
+				return factsOnly.hasRecoverHandler(
+					function.Body,
+					package_.TypesInfo,
+				)
+			}
+		}
+		t.Fatalf("no declaration %s", name)
+		return false
+	}
+
+	// A recovered panic returns zero unnamed results or what a return
+	// set, so it falsifies only non-nil states.
+	wantRecovered := rules.ReturnStateSummary{WhenErrorNonNil: rules.NilStateNil}
+	for _, name := range
+		[]string{
+			"Named",
+			"Method",
+			"PointerMethod",
+			"Factory",
+			"ValueFactory",
+			"MethodValueFactory",
+			"PickedFactory",
+			"GenericHandler",
+			"HandlerThenCleanup",
+			"GenericMethod",
+			"BoxFactory",
+		} {
+		if got := returnStateForTest(analysis, package_, name);
+			got != wantRecovered || !recovers(name) {
+			t.Errorf(
+				"%s summary = %#v, want %#v from both sources",
+				name,
+				got,
+				wantRecovered,
+			)
+		}
+	}
+	for _, name := range []string{"NamedAssigned", "NamedValueAssigned", "NamedErrorAssigned"} {
+		if got := returnStateForTest(analysis, package_, name);
+			got != (rules.ReturnStateSummary{}) {
+			t.Errorf("%s summary = %#v, want unknown", name, got)
+		}
+	}
+	for _, name := range []string{"NamedResult", "FactoryResult", "NamedNilResult"} {
+		if got := resultStateForTest(analysis, package_, name, 0);
+			got != rules.NilStateUnknown {
+			t.Errorf("%s result state = %v, want unknown", name, got)
+		}
+	}
+	wantKnown := rules.ReturnStateSummary{
+		WhenErrorNil: rules.NilStateNonNil,
+		WhenErrorNonNil: rules.NilStateNil,
+	}
+	for _, name := range
+		[]string{
+			"Unlocked",
+			"Cleaned",
+			"Nested",
+			"External",
+			"PlainFactory",
+			"PlainLiteralFactory",
+			"NestedFactory",
+			"Interface",
+			"DeferredRecover",
+			"NestedDefer",
+			"DynamicFactory",
+		} {
+		if got := returnStateForTest(analysis, package_, name);
+			got != wantKnown || recovers(name) {
+			t.Errorf(
+				"%s summary = %#v, want %#v from both sources",
+				name,
+				got,
+				wantKnown,
+			)
+		}
+	}
+}
