@@ -839,6 +839,22 @@ cleanup never registered. A deferred call without the recover fact,
 such as `defer cleanup()`, keeps the result managed. The active
 schema becomes 62 and the cache component `native-effects-v62`.
 
+On 2026-12-14 receiver summaries and obligation call sites decide
+through one helper which method calls end a value by name. The
+`Release` or `Hijack` that pgxpool declares still borrows a value that
+also has `Close`, without reading pgxpool's summary, which is often
+unknown. The same method declared on an interface no longer makes a
+method value of it a borrow without its summary: that summary must be
+known and borrow, ignoring a release in it. A `Release` without the
+pgxpool shape ends nothing by name at call sites either, and only a
+`Close` callable without arguments, variadic ones included, keeps a
+release from ending a value in summaries. A method value whose name
+already ends the value no longer reads the method's summary, so a frame
+that sat in a cycle only through that read, such as a method passing
+its own `Close` method value on from a method `Close` calls, becomes
+known. No fact field changes, but summaries do, so the active schema
+becomes 63 and the cache component `native-effects-v63`.
+
 On 2026-12-14 a receiver summary whose walk passes a call with an unknown
 summary also ends a path at a call of a function whose every path ends the
 process. A native fact records each such function: every path through it
