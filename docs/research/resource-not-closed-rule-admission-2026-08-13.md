@@ -203,7 +203,13 @@ before. Sending, returning, storing or passing on the value, closing
 it in a goroutine, closing a chain of values in a loop, and storing it
 while replacing it still manage it. A replacement under a condition,
 and a method that delegates to one that loses the value, still count
-as a hand-off, so those cleanups stay silent as before.
+as a hand-off, so those cleanups stay silent as before; these are known
+false negatives, tracked as DEVELOP-7494. A method whose first statement
+passes the address to a callee that only closes or keeps the value
+through it, as in `release(&value)`, now reports. That is an accepted
+false positive: a pointer parameter's summary describes the pointer,
+not what the callee does through it, so telling such a callee from one
+that replaces the value needs a new fact.
 
 ## Revisit Trigger
 

@@ -1326,11 +1326,14 @@ func (*resource) Close() error { return nil }
 var (
 	sink = make(chan *resource, 1)
 	stored *resource
+	fallback = &resource{}
 )
 
 func keep(value *resource) { stored = value }
 
 func replace(value **resource) { *value = &resource{} }
+
+func release(value **resource) { _ = (*value).Close() }
 
 func (value *resource) Send() { sink <- value }
 
@@ -1385,6 +1388,22 @@ func replaceThenClose(value *resource) {
 	_ = value.Close()
 }
 
+func (value *resource) Release() { release(&value) }
+
+func (value *resource) DefaultThenClose() {
+	if value == nil {
+		value = fallback
+	}
+	_ = value.Close()
+}
+
+func defaultThenClose(value *resource) {
+	if value == nil {
+		value = fallback
+	}
+	_ = value.Close()
+}
+
 func conditionallyReplaceThenClose(value *resource, now bool) {
 	if now {
 		value = &resource{}
@@ -1434,9 +1453,33 @@ func chainParameterManaged(t *testing.T) *resource {
 	return value
 }
 
+// conditionalParameterManaged is a known false negative, DEVELOP-7494:
+// the call replaces the value before closing, but the replacement is
+// conditional, so the summary stays a hand-off.
 func conditionalParameterManaged(t *testing.T) *resource {
 	value := &resource{}
 	t.Cleanup(func() { conditionallyReplaceThenClose(value, true) })
+	return value
+}
+
+func defaultManaged(t *testing.T) *resource {
+	value := &resource{}
+	t.Cleanup(func() { value.DefaultThenClose() })
+	return value
+}
+
+func defaultParameterManaged(t *testing.T) *resource {
+	value := &resource{}
+	t.Cleanup(func() { defaultThenClose(value) })
+	return value
+}
+
+// releasedUnmanaged is a known false positive: release closes the value
+// through its address, but no summary says what a callee does through a
+// pointer, so an address passed first counts as losing the value.
+func releasedUnmanaged(t *testing.T) *resource {
+	value := &resource{}
+	t.Cleanup(func() { value.Release() })
 	return value
 }
 
@@ -1487,6 +1530,12 @@ func use(t *testing.T) {
 	_ = chainParameter
 	conditionalParameter := conditionalParameterManaged(t)
 	_ = conditionalParameter
+	defaulted := defaultManaged(t)
+	_ = defaulted
+	defaultedParameter := defaultParameterManaged(t)
+	_ = defaultedParameter
+	released := releasedUnmanaged(t)
+	_ = released
 	swapped := swapManaged(t)
 	_ = swapped
 	delegated := delegatedManaged(t)
@@ -1526,12 +1575,14 @@ func use(t *testing.T) {
 	// Sending, returning, storing or passing on the value hands it off, as
 	// does a goroutine that closes it before the method forgets it, a
 	// loop that closes it before moving on, or storing it while replacing
-	// it, so the cleanup manages it. A conditional replacement, and a
-	// method that delegates to one that forgets the value, keep the
-	// hand-off as well. A
+	// it, so the cleanup manages it. A nil default at the top, a
+	// conditional replacement (a known false negative), and a method that
+	// delegates to one that forgets the value keep the hand-off as well. A
 	// method or function that replaces the value, or hands its address on,
-	// before it uses it may close another value, so the cleanup does not.
+	// before it uses it may close another value, so the cleanup does not;
+	// released is a known false positive of that rule.
 	want := map[int]string{
+		strings.Index(input, "released := releasedUnmanaged"): "released",
 		strings.Index(input, "forgotten := forgottenUnmanaged"): "forgotten",
 		strings.Index(
 			input,
