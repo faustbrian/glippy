@@ -734,6 +734,82 @@ func QualifiedWrite(t *testing.T) (record Record) {
 	t.Cleanup(func() { _ = native.Close() })
 	return native
 }
+
+type Slot struct{ resource *Resource }
+
+func (slot *Slot) Set() { slot.resource = &Resource{} }
+
+type Outer struct{ slot Slot }
+
+func (Outer) Close() error { return nil }
+
+func FieldMethod(t *testing.T) (outer Outer) {
+	defer func() { _ = recover() }()
+	outer.slot.Set()
+	native := Outer{}
+	t.Cleanup(func() { _ = native.Close() })
+	return native
+}
+
+func DeferredFieldMethod(t *testing.T) (outer Outer) {
+	defer outer.slot.Set()
+	native := Outer{}
+	t.Cleanup(func() { _ = native.Close() })
+	return native
+}
+
+func FieldAddress(t *testing.T) (outer Outer) {
+	defer func() { _ = recover() }()
+	resource := &outer.slot.resource
+	*resource = &Resource{}
+	native := Outer{}
+	t.Cleanup(func() { _ = native.Close() })
+	return native
+}
+
+type Counter struct{ count int }
+
+func (Counter) Close() error { return nil }
+
+func FieldIncremented(t *testing.T) (counter Counter) {
+	defer func() { _ = recover() }()
+	counter.count++
+	native := Counter{}
+	t.Cleanup(func() { _ = native.Close() })
+	return native
+}
+
+type Counts [1]int
+
+func (Counts) Close() error { return nil }
+
+func ElementIncremented(t *testing.T) (counts Counts) {
+	defer func() { _ = recover() }()
+	counts[0]++
+	native := Counts{}
+	t.Cleanup(func() { _ = native.Close() })
+	return native
+}
+
+type Closer interface {
+	~[1]*Resource
+	Close() error
+}
+
+func GenericIndexWrite[T Closer](t *testing.T) (batch T) {
+	defer func() { _ = recover() }()
+	batch[0] = &Resource{}
+	native := T{}
+	t.Cleanup(func() { _ = native.Close() })
+	return native
+}
+
+func GenericUnwritten[T Closer](t *testing.T) (batch T) {
+	defer func() { _ = recover() }()
+	native := T{}
+	t.Cleanup(func() { _ = native.Close() })
+	return native
+}
 `,
 	)
 	ctx := context.Background()
@@ -758,6 +834,12 @@ func QualifiedWrite(t *testing.T) (record Record) {
 			"RangedIndexWrite",
 			"Incremented",
 			"Decremented",
+			"FieldMethod",
+			"DeferredFieldMethod",
+			"FieldAddress",
+			"FieldIncremented",
+			"ElementIncremented",
+			"GenericIndexWrite",
 		} {
 		if managedResultForTest(analysis, package_, name, 0) {
 			t.Fatalf("%s result is unexpectedly cleanup-managed", name)
@@ -773,6 +855,7 @@ func QualifiedWrite(t *testing.T) (record Record) {
 			"PromotedPointerFieldWrite",
 			"SliceIndexWrite",
 			"QualifiedWrite",
+			"GenericUnwritten",
 		} {
 		if !managedResultForTest(analysis, package_, name, 0) {
 			t.Fatalf("%s result is not cleanup-managed", name)

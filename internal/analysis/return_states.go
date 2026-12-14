@@ -615,9 +615,9 @@ func namedResultMayChangeAfterReturn(
 				return false
 			case *ast.UnaryExpr:
 				risky = node.Op == token.AND &&
-					directSyntaxObject(node.X, info) == result
+					writtenStorageObject(node.X, info) == result
 			case *ast.SelectorExpr:
-				risky = directSyntaxObject(node.X, info) == result &&
+				risky = writtenStorageObject(node.X, info) == result &&
 					methodTakesOperandAddress(node, info)
 			}
 			return !risky
