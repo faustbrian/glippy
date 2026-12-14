@@ -489,6 +489,24 @@ state a deferred write could falsify. The refinement only removes
 reports. The active schema becomes 43 and the cache component
 `native-effects-v43`.
 
+On 2026-12-14 receiver and parameter summaries that reach each other
+through calls, method values or parameters form strongly connected
+components, found with Tarjan's algorithm as they are summarized. In a
+cyclic component, one with more than one member or a call to itself,
+every receiver summary is unknown, as without cycle handling, so callers
+still report; a parameter keeps the value computed with the receivers
+unknown, since an unknown parameter would read as a hand-off. A cycle
+closed only through method values, such as a method that schedules
+itself, is never entered by a call, so its members keep the values
+computed with each other unknown. Every other summary is computed once
+its dependencies are final, and every summary is cached, so none depends
+on declaration order. A receiver, range element or copy walk goes past a
+call with an unknown summary, which cannot rebind the value, so a later
+Close still ends it, but a path that then returns without its own end,
+or never returns, as a loop that serves forever, leaves the summary
+unknown. The active schema becomes 44 and the cache component
+`native-effects-v44`.
+
 ## Alternatives
 
 - Load the complete dependency syntax closure with `packages.NeedDeps`:

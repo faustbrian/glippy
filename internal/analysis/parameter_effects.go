@@ -27,10 +27,15 @@ type parameterEffectDefinition struct {
 	// variant, whose summaries no caller reads.
 	withheld bool
 	summaries map[int]rules.ParameterEffectSummary
-	started map[int]bool
 	receiver rules.ParameterEffectSummary
 	receiverBuilt bool
-	receiverStarted bool
+}
+
+// summaryFrame names one summary: a parameter by index, or the receiver
+// as index -1.
+type summaryFrame struct {
+	definition *parameterEffectDefinition
+	index int
 }
 
 type parameterEffectAnalysis struct {
@@ -46,6 +51,27 @@ type parameterEffectAnalysis struct {
 	// copying is the statement whose copy of a value is being summarized;
 	// it gives the copy its value rather than rebinding it.
 	copying ast.Node
+	// The summaries form a graph through receiver calls, method values
+	// and parameter calls; solve finds its strongly connected components
+	// with Tarjan's algorithm as it summarizes. order numbers each summary
+	// in progress or on the component stack, lows holds its lowlink,
+	// pending holds its value until its component closes, and current is
+	// the summary being computed.
+	order map[summaryFrame]int
+	lows map[summaryFrame]int
+	pending map[summaryFrame]rules.ParameterEffectSummary
+	selfLoops map[summaryFrame]bool
+	// called marks a cycle member that another member read through a call
+	// rather than a method value, and methodValueRead marks a read that
+	// methodBorrows makes.
+	called map[summaryFrame]bool
+	methodValueRead bool
+	// passedUnknown marks a node whose walk passed a receiver call with an
+	// unknown summary.
+	passedUnknown bool
+	stack []summaryFrame
+	visits int
+	current summaryFrame
 }
 
 func newParameterEffectAnalysis(
@@ -61,6 +87,11 @@ func newParameterEffectAnalysis(
 		effects: effects,
 		noReturns: noReturns,
 		rebound: make(map[types.Object]bool),
+		order: make(map[summaryFrame]int),
+		lows: make(map[summaryFrame]int),
+		pending: make(map[summaryFrame]rules.ParameterEffectSummary),
+		selfLoops: make(map[summaryFrame]bool),
+		called: make(map[summaryFrame]bool),
 	}
 	variants := effects.variantUses(packages_)
 	for _, pkg := range packages_ {
@@ -94,7 +125,6 @@ func newParameterEffectAnalysis(
 					closeMethod: conventionalCloseMethod(object, signature),
 					noOpClose: sourceProvesNoOpClose(function, pkg.TypesInfo),
 					summaries: make(map[int]rules.ParameterEffectSummary),
-					started: make(map[int]bool),
 				}
 				markReboundVariables(pkg.TypesInfo, function.Body, analysis.rebound)
 				analysis.definitions[object] = definition
@@ -277,32 +307,106 @@ func (a *parameterEffectAnalysis) buildReceiver(
 	if definition.receiverBuilt {
 		return definition.receiver
 	}
-	if definition.receiverStarted {
+	return a.solve(
+		summaryFrame{definition: definition, index: -1},
+		func() rules.ParameterEffectSummary {
+			// A use off the allowlist may end the receiver under another
+			// name, so the receiver is handed off: callers read an
+			// unknown receiver summary as no effect at all. A summary
+			// that ends the receiver itself on every path stays true
+			// whatever other names it has, unless one of those uses may
+			// rebind it first.
+			receiver := definition.signature.Recv()
+			summary := a.summarizeParameter(
+				a.graphFor(definition),
+				definition.info,
+				receiver,
+				true,
+			)
+			followed, rebinds := a.receiverUses(definition, receiver, false)
+			if !followed && (rebinds || !summary.GuaranteesAny(receiverEndingEffects)) {
+				return handOffSummary()
+			}
+			return summary
+		},
+	)
+}
+
+// solve returns the summary of frame. Summaries that reach each other form
+// a strongly connected component; each member of a cyclic one, with more
+// than one member or a call to itself, is unknown, as without cycle
+// handling, and every other summary is computed once its dependencies are
+// final. The components do not depend on the order summaries are asked
+// for, so neither do the results.
+func (a *parameterEffectAnalysis) solve(
+	frame summaryFrame,
+	compute func() rules.ParameterEffectSummary,
+) rules.ParameterEffectSummary {
+	methodValue := a.methodValueRead
+	a.methodValueRead = false
+	if order, open := a.order[frame]; open {
+		a.lows[a.current] = min(a.lows[a.current], order)
+		a.selfLoops[frame] = a.selfLoops[frame] || frame == a.current
+		a.called[frame] = a.called[frame] || !methodValue
 		return rules.ParameterEffectSummary{}
 	}
-	definition.receiverStarted = true
-	defer func() {
-		definition.receiverStarted = false
-	}()
-
-	// A use off the allowlist may end the receiver under another name, so
-	// the receiver is handed off: callers read an unknown receiver summary
-	// as no effect at all. A summary that ends the receiver itself on every
-	// path stays true whatever other names it has, unless one of those
-	// uses may rebind it first.
-	receiver := definition.signature.Recv()
-	definition.receiver = a.summarizeParameter(
-		a.graphFor(definition),
-		definition.info,
-		receiver,
-		true,
-	)
-	followed, rebinds := a.receiverUses(definition, receiver, false)
-	if !followed && (rebinds || !definition.receiver.GuaranteesAny(receiverEndingEffects)) {
-		definition.receiver = handOffSummary()
+	index, outer := a.visits, a.current
+	a.visits++
+	a.order[frame], a.lows[frame] = index, index
+	start := len(a.stack)
+	a.stack = append(a.stack, frame)
+	a.current = frame
+	a.pending[frame] = compute()
+	a.current = outer
+	if a.lows[frame] != index {
+		a.lows[outer] = min(a.lows[outer], a.lows[frame])
+		a.called[frame] = a.called[frame] || !methodValue
+		return rules.ParameterEffectSummary{}
 	}
-	definition.receiverBuilt = true
-	return definition.receiver
+	members := a.stack[start:]
+	// A cycle closed only through method values, such as a method that
+	// schedules itself, is never entered by a call here, so its members
+	// keep the values computed with each other unknown.
+	cyclic := (len(members) > 1 || a.selfLoops[frame]) &&
+		slices.ContainsFunc(
+			members,
+			func(member summaryFrame) bool {
+				return a.called[member]
+			},
+		)
+	for _, member := range members {
+		summary := a.pending[member]
+		// An unknown parameter summary would read as a hand-off, so a
+		// parameter keeps the value computed from the unknown receivers.
+		if cyclic && member.index < 0 {
+			summary = rules.ParameterEffectSummary{}
+		}
+		a.keep(member, summary)
+		delete(a.order, member)
+		delete(a.lows, member)
+		delete(a.pending, member)
+		delete(a.selfLoops, member)
+		delete(a.called, member)
+	}
+	a.stack = a.stack[:start]
+	return a.cached(frame)
+}
+
+// keep caches a final summary where the effect facts read it.
+func (a *parameterEffectAnalysis) keep(frame summaryFrame, summary rules.ParameterEffectSummary) {
+	if frame.index < 0 {
+		frame.definition.receiver, frame.definition.receiverBuilt = summary, true
+		return
+	}
+	frame.definition.summaries[frame.index] = summary
+}
+
+// cached returns the final summary of frame.
+func (a *parameterEffectAnalysis) cached(frame summaryFrame) rules.ParameterEffectSummary {
+	if frame.index < 0 {
+		return frame.definition.receiver
+	}
+	return frame.definition.summaries[frame.index]
 }
 
 // receiverEndingEffects are the effects that end a receiver itself.
@@ -501,27 +605,25 @@ func (a *parameterEffectAnalysis) build(
 	if summary, built := definition.summaries[index]; built {
 		return summary
 	}
-	if definition.started[index] {
-		return rules.ParameterEffectSummary{}
-	}
-	definition.started[index] = true
-	defer delete(definition.started, index)
-
-	// A rebound parameter may hold another value than the caller passed
-	// when the function ends it, so the caller's value is handed off: an
-	// unknown summary would read as a borrow to some consumers.
-	parameter := definition.signature.Params().At(index)
-	summary := handOffSummary()
-	if !a.rebound[parameter] {
-		summary = a.summarizeParameter(
-			a.graphFor(definition),
-			definition.info,
-			parameter,
-			false,
-		)
-	}
-	definition.summaries[index] = summary
-	return summary
+	return a.solve(
+		summaryFrame{definition: definition, index: index},
+		func() rules.ParameterEffectSummary {
+			// A rebound parameter may hold another value than the caller
+			// passed when the function ends it, so the caller's value is
+			// handed off: an unknown summary would read as a borrow to
+			// some consumers.
+			parameter := definition.signature.Params().At(index)
+			if a.rebound[parameter] {
+				return handOffSummary()
+			}
+			return a.summarizeParameter(
+				a.graphFor(definition),
+				definition.info,
+				parameter,
+				false,
+			)
+		},
+	)
 }
 
 func (a *parameterEffectAnalysis) graphFor(definition *parameterEffectDefinition) *cfg.CFG {
@@ -534,6 +636,9 @@ func (a *parameterEffectAnalysis) graphFor(definition *parameterEffectDefinition
 type parameterEffectWork struct {
 	block *cfg.Block
 	offset int
+	// uncertain marks a path past a call on the receiver whose summary is
+	// unknown, which may have ended it.
+	uncertain bool
 }
 
 func (a *parameterEffectAnalysis) summarizeParameter(
@@ -545,6 +650,10 @@ func (a *parameterEffectAnalysis) summarizeParameter(
 	if graph == nil || len(graph.Blocks) == 0 || info == nil || parameter == nil {
 		return rules.ParameterEffectSummary{}
 	}
+	// Nested walks keep their own record of unknown calls.
+	defer func(passed bool) {
+		a.passedUnknown = passed
+	}(a.passedUnknown)
 	work := []parameterEffectWork{{block: graph.Blocks[0]}}
 	seen := make(map[parameterEffectWork]bool)
 	known := true
@@ -552,6 +661,13 @@ func (a *parameterEffectAnalysis) summarizeParameter(
 	terminal := false
 	var kinds rules.ParameterEffectKind
 	var guaranteedKinds rules.ParameterEffectKind
+	// tainted holds the states past an unknown call, each of which must
+	// lead to an end of the value; ends holds those that do and callers
+	// the tainted states before each, which are tainted too. A tainted
+	// return already proves nothing. Untainted walks leave them empty.
+	var tainted, reached []parameterEffectWork
+	var ends map[parameterEffectWork]bool
+	var callers map[parameterEffectWork][]parameterEffectWork
 	for len(work) > 0 {
 		if a.ctx.Err() != nil {
 			return rules.ParameterEffectSummary{}
@@ -562,6 +678,7 @@ func (a *parameterEffectAnalysis) summarizeParameter(
 			continue
 		}
 		seen[current] = true
+		state := current
 		pathTerminated := false
 		for _, node := range current.block.Nodes[current.offset:] {
 			var effect, guaranteed, partial rules.ParameterEffectKind
@@ -591,12 +708,14 @@ func (a *parameterEffectAnalysis) summarizeParameter(
 					effect, guaranteed = rules.ParameterEffectTransfer, rules.ParameterEffectTransfer
 				}
 			} else {
+				a.passedUnknown = false
 				effect, guaranteed, partial, ambiguous = a.parameterNodeEffect(
 					info,
 					node,
 					parameter,
 					receiver,
 				)
+				current.uncertain = current.uncertain || a.passedUnknown
 			}
 			kinds |= partial
 			if ambiguous {
@@ -616,16 +735,48 @@ func (a *parameterEffectAnalysis) summarizeParameter(
 				break
 			}
 		}
+		if current.uncertain {
+			tainted = append(tainted, state)
+			if ends == nil {
+				ends, callers = make(
+					map[parameterEffectWork]bool,
+				), make(map[parameterEffectWork][]parameterEffectWork)
+			}
+			if pathTerminated {
+				ends[state], reached = true, append(reached, state)
+			}
+		}
 		if pathTerminated {
 			continue
 		}
 		if current.block.Return() != nil {
 			openReturn = true
+			// A path that may have been ended by an unknown call and
+			// returns without its own end proves nothing.
+			known = known && !current.uncertain
 			continue
 		}
 		for _, successor := range current.block.Succs {
-			work = append(work, parameterEffectWork{block: successor})
+			item := parameterEffectWork{block: successor, uncertain: current.uncertain}
+			work = append(work, item)
+			if current.uncertain {
+				callers[item] = append(callers[item], state)
+			}
 		}
+	}
+	// A path past an unknown call that never returns, such as a loop that
+	// serves forever, proves nothing either.
+	for len(reached) != 0 {
+		state := reached[len(reached) - 1]
+		reached = reached[:len(reached) - 1]
+		for _, caller := range callers[state] {
+			if !ends[caller] {
+				ends[caller], reached = true, append(reached, caller)
+			}
+		}
+	}
+	for _, state := range tainted {
+		known = known && ends[state]
 	}
 	if !known {
 		return rules.ParameterEffectSummary{}
@@ -800,10 +951,10 @@ func (a *parameterEffectAnalysis) parameterNodeEffect(
 					}
 					summary := a.receiverSummary(callee)
 					if !summary.Known {
-						if receiver {
-							ambiguous = true
-							return false
-						}
+						// The callee cannot rebind the value, so the walk
+						// goes on to a later end, but a path that returns
+						// without one proves nothing.
+						a.passedUnknown = a.passedUnknown || receiver
 						return true
 					}
 					if summary.Always {
@@ -1200,7 +1351,11 @@ func methodBorrows(
 		// after Release, so Release does not end it.
 		return true
 	}
+	// The read is a method value only for the lookup it starts, which may
+	// return a built or imported summary without reaching solve.
+	a.methodValueRead = true
 	summary := a.receiverSummary(method)
+	a.methodValueRead = false
 	if hasCloseMethod(receiver) {
 		// A Release inside the method does not end such a value either.
 		summary.Kinds &^= rules.ParameterEffectRelease
