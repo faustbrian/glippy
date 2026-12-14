@@ -67,6 +67,36 @@ func TestNoReturnAnswersDoNotDependOnWhatIsAskedFirst(t *testing.T) {
 			}
 		}
 	}
+	// T, Y and X never return, but each stops only through another member
+	// of the cycle, so none of them is taken to exit the process; D and A
+	// exit it on every path.
+	for _, first := range []string{"T", "Y", "X", "D"} {
+		analysis := newNoReturnAnalysis(context.Background(), loaded.Packages, nil)
+		path := "example.com/m/b"
+		if first == "D" {
+			path = "example.com/m/d"
+		}
+		analysis.processExit(function(path, first))
+		for _, name := range []string{"T", "Y", "X"} {
+			if analysis.processExit(function("example.com/m/b", name)) {
+				t.Errorf("asking about %s first, %s exits the process", first, name)
+			}
+		}
+		for _, name := range []string{"D", "A"} {
+			if !analysis.processExit(function("example.com/m/d", name)) {
+				t.Errorf(
+					"asking about %s first, %s does not exit the process",
+					first,
+					name,
+				)
+			}
+		}
+		for _, name := range []string{"S", "F"} {
+			if analysis.processExit(function("example.com/m/s", name)) {
+				t.Errorf("asking about %s first, %s exits the process", first, name)
+			}
+		}
+	}
 	analysis := newNoReturnAnalysis(context.Background(), loaded.Packages, nil)
 	analysis.buildAll()
 	for _, block := range analysis.definitions[function("example.com/m/d", "D")].graph.Blocks {

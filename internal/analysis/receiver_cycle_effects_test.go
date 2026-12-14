@@ -2,6 +2,7 @@ package analysis_test
 
 import (
 	"fmt"
+	"path/filepath"
 	"slices"
 	"strings"
 	"sync"
@@ -530,5 +531,253 @@ func TestReceiverSummariesScanAssignedFieldsOnce(t *testing.T) {
 	t.Logf("walk of %d blocks took %d steps", largest, largestSteps)
 	if summary := summaries["Finish"]; !summary.GuaranteesAny(rules.ParameterEffectClose) {
 		t.Errorf("Finish summary = %#v, want a close", summary)
+	}
+}
+
+// TestReceiverSummariesEndTaintedPathsAtProcessExitingWrappers covers a
+// method's own receiver passing an unknown call and then calling a
+// function that never returns. A wrapper ends the path only when every
+// path through it exits the process, directly or through another such
+// wrapper, whether it is local or imported with its facts; it records
+// the same possible hand-off as a direct exit, so a method value of the
+// method still hands the receiver off. A wrapper that panics, recovers,
+// leaves the goroutine or the test, serves forever on some path or
+// returns on some path leaves the summary unknown.
+func TestReceiverSummariesEndTaintedPathsAtProcessExitingWrappers(t *testing.T) {
+	t.Parallel()
+
+	root := t.TempDir()
+	writeTypesFixture(
+		t,
+		filepath.Join(root, "go.mod"),
+		"module example.com/project\n\ngo 1.26.0\n",
+	)
+	writeTypesFixture(
+		t,
+		filepath.Join(root, "stop", "stop.go"),
+		`package stop
+
+import (
+	"log"
+	"os"
+)
+
+func Die(message string) {
+	log.Print(message)
+	os.Exit(1)
+}
+
+func Fail(message string) { panic(message) }
+
+type Logger struct{ inner *log.Logger }
+
+func (l *Logger) Fatal(message string) { l.inner.Fatal(message) }
+`,
+	)
+	writeTypesFixture(
+		t,
+		filepath.Join(root, "project.go"),
+		`package project
+
+import (
+	"os"
+	"runtime"
+	"testing"
+	"time"
+
+	"example.com/project/stop"
+)
+
+type conn struct {
+	count int
+	logger *stop.Logger
+}
+
+func (c *conn) drain() {
+	if c.count > 0 { c.drain() }
+}
+
+func die(message string) {
+	if message == "" {
+		os.Exit(2)
+	}
+	println(message)
+	os.Exit(1)
+}
+func dieVia(message string) { die(message) }
+func dieAfter(count int) {
+	for index := 0; index < count; index++ { println(index) }
+	stop.Die("stop")
+}
+func fail(message string) { panic(message) }
+func failRecovered() {
+	defer func() { _ = recover() }()
+	panic("stop")
+}
+func exitOrPanic(stop bool) {
+	if stop { os.Exit(1) }
+	panic("stop")
+}
+func exitOrGoexit(stop bool) {
+	if stop { os.Exit(1) }
+	runtime.Goexit()
+}
+func exitOrServe(stop bool) {
+	if stop { os.Exit(1) }
+	for { println() }
+}
+func exitOrReturn(stop bool) {
+	if stop { os.Exit(1) }
+}
+func fatalWith(t *testing.T) { t.Fatal("stop") }
+func exitInGoroutine() {
+	go os.Exit(1)
+	select {}
+}
+
+var exitFunction = os.Exit
+
+func exitThroughValue() { exitFunction(1) }
+
+type exiter interface{ Exit(code int) }
+
+func exitThroughInterface(target exiter) { target.Exit(1) }
+func deferThenExit() {
+	defer println("stopped")
+	os.Exit(1)
+}
+
+func (c *conn) FinishByDie() {
+	c.drain()
+	die("stop")
+}
+func (c *conn) FinishByDieVia() {
+	c.drain()
+	dieVia("stop")
+}
+func (c *conn) FinishByDieAfter() {
+	c.drain()
+	dieAfter(c.count)
+}
+func (c *conn) FinishByImportedDie() {
+	c.drain()
+	stop.Die("stop")
+}
+func (c *conn) FinishByImportedLogger() {
+	c.drain()
+	c.logger.Fatal("stop")
+}
+func (c *conn) dieLater() {
+	c.drain()
+	die("stop")
+}
+func (c *conn) ScheduleDie() { time.AfterFunc(time.Second, c.dieLater) }
+func (c *conn) FinishByFail() {
+	c.drain()
+	fail("stop")
+}
+func (c *conn) FinishByImportedFail() {
+	c.drain()
+	stop.Fail("stop")
+}
+func (c *conn) FinishByFailRecovered() {
+	c.drain()
+	failRecovered()
+}
+func (c *conn) FinishByExitOrPanic() {
+	c.drain()
+	exitOrPanic(true)
+}
+func (c *conn) FinishByExitOrGoexit() {
+	c.drain()
+	exitOrGoexit(true)
+}
+func (c *conn) FinishByExitOrServe() {
+	c.drain()
+	exitOrServe(true)
+}
+func (c *conn) FinishByExitOrReturn() {
+	c.drain()
+	exitOrReturn(true)
+}
+func (c *conn) FatalWith(t *testing.T) {
+	c.drain()
+	fatalWith(t)
+}
+func (c *conn) FinishByExitInGoroutine() {
+	c.drain()
+	exitInGoroutine()
+}
+func (c *conn) FinishByExitThroughValue() {
+	c.drain()
+	exitThroughValue()
+}
+func (c *conn) FinishByExitThroughInterface(target exiter) {
+	c.drain()
+	exitThroughInterface(target)
+}
+func (c *conn) FinishByDeferThenExit() {
+	c.drain()
+	deferThenExit()
+}
+
+func inspect(c *conn, t *testing.T) {
+	c.FinishByDie()
+	c.FinishByDieVia()
+	c.FinishByDieAfter()
+	c.FinishByImportedDie()
+	c.FinishByImportedLogger()
+	c.ScheduleDie()
+	c.FinishByFail()
+	c.FinishByImportedFail()
+	c.FinishByFailRecovered()
+	c.FinishByExitOrPanic()
+	c.FinishByExitOrGoexit()
+	c.FinishByExitOrServe()
+	c.FinishByExitOrReturn()
+	c.FatalWith(t)
+	c.FinishByExitInGoroutine()
+	c.FinishByExitThroughValue()
+	c.FinishByExitThroughInterface(nil)
+	c.FinishByDeferThenExit()
+}
+`,
+	)
+	summaries := loadedReceiverEffects(t, root)
+	exit := rules.ParameterEffectSummary{Known: true, Kinds: rules.ParameterEffectTransfer}
+	for _, name := range
+		[]string{
+			"FinishByDie",
+			"FinishByDieVia",
+			"FinishByDieAfter",
+			"FinishByImportedDie",
+			"FinishByImportedLogger",
+		} {
+		if summary := summaries[name]; summary != exit {
+			t.Errorf("%s summary = %#v, want a possible hand-off", name, summary)
+		}
+	}
+	if summary := summaries["ScheduleDie"];
+		!summary.GuaranteesAny(rules.ParameterEffectTransfer) {
+		t.Errorf("ScheduleDie summary = %#v, want a hand-off", summary)
+	}
+	for _, name := range
+		[]string{
+			"FinishByFail",
+			"FinishByImportedFail",
+			"FinishByFailRecovered",
+			"FinishByExitOrPanic",
+			"FinishByExitOrGoexit",
+			"FinishByExitOrServe",
+			"FinishByExitOrReturn",
+			"FatalWith",
+			"FinishByExitInGoroutine",
+			"FinishByExitThroughValue",
+			"FinishByExitThroughInterface",
+			"FinishByDeferThenExit",
+		} {
+		if summary := summaries[name]; summary.Known {
+			t.Errorf("%s summary = %#v, want unknown", name, summary)
+		}
 	}
 }

@@ -21,7 +21,7 @@ import (
 	"golang.org/x/tools/go/packages"
 )
 
-const nativeEffectFactSchemaVersion = 63
+const nativeEffectFactSchemaVersion = 64
 
 type returnStateKey struct {
 	value int
@@ -39,6 +39,8 @@ type nativeEffectFacts struct {
 	noReturns map[string]struct{}
 	testingSkips map[string]struct{}
 	testingFailures map[string]struct{}
+	// processExits holds the functions whose every path ends the process.
+	processExits map[string]struct{}
 	parameters map[string]map[int]rules.ParameterEffectSummary
 	receivers map[string]rules.ParameterEffectSummary
 	writerBorrows map[string]map[int]struct{}
@@ -122,6 +124,7 @@ func newNativeEffectFacts() *nativeEffectFacts {
 		noReturns: make(map[string]struct{}),
 		testingSkips: make(map[string]struct{}),
 		testingFailures: make(map[string]struct{}),
+		processExits: make(map[string]struct{}),
 		parameters: make(map[string]map[int]rules.ParameterEffectSummary),
 		receivers: make(map[string]rules.ParameterEffectSummary),
 		writerBorrows: make(map[string]map[int]struct{}),
@@ -169,6 +172,9 @@ func cloneNativeEffectFacts(facts *nativeEffectFacts) *nativeEffectFacts {
 	}
 	for identity := range facts.testingFailures {
 		result.testingFailures[identity] = struct{}{}
+	}
+	for identity := range facts.processExits {
+		result.processExits[identity] = struct{}{}
 	}
 	for identity, parameters := range facts.parameters {
 		cloned := make(map[int]rules.ParameterEffectSummary, len(parameters))
@@ -374,6 +380,14 @@ func (f *nativeEffectFacts) testingFailure(function *types.Func) bool {
 		return false
 	}
 	_, found := f.testingFailures[stableFunctionIdentity(function)]
+	return found
+}
+
+func (f *nativeEffectFacts) processExit(function *types.Func) bool {
+	if f == nil {
+		return false
+	}
+	_, found := f.processExits[stableFunctionIdentity(function)]
 	return found
 }
 
@@ -673,6 +687,7 @@ func (f *nativeEffectFacts) addNoReturns(analysis *noReturnAnalysis) {
 	analysis.resolve()
 	testingSkips := make(map[string]bool)
 	testingFailures := make(map[string]bool)
+	processExits := make(map[string]bool)
 	for function, definition := range analysis.definitions {
 		identity := stableFunctionIdentity(function)
 		if identity == "" || definition == nil || definition.variant {
@@ -695,6 +710,12 @@ func (f *nativeEffectFacts) addNoReturns(analysis *noReturnAnalysis) {
 		} else {
 			testingFailures[identity] = failureCandidate
 		}
+		exitCandidate := definition.noReturn && definition.processExit
+		if existing, found := processExits[identity]; found {
+			processExits[identity] = existing && exitCandidate
+		} else {
+			processExits[identity] = exitCandidate
+		}
 	}
 	for identity, testingSkip := range testingSkips {
 		if testingSkip {
@@ -708,6 +729,13 @@ func (f *nativeEffectFacts) addNoReturns(analysis *noReturnAnalysis) {
 			f.testingFailures[identity] = struct{}{}
 		} else {
 			delete(f.testingFailures, identity)
+		}
+	}
+	for identity, processExit := range processExits {
+		if processExit {
+			f.processExits[identity] = struct{}{}
+		} else {
+			delete(f.processExits, identity)
 		}
 	}
 }
@@ -1388,6 +1416,10 @@ func (f *nativeEffectFacts) digest() cache.Digest {
 	}
 	for _, identity := range slices.Sorted(maps.Keys(f.recovererFactories)) {
 		_, _ = digest.Write([]byte{28})
+		writeEffectIdentity(digest, version[:], identity)
+	}
+	for _, identity := range slices.Sorted(maps.Keys(f.processExits)) {
+		_, _ = digest.Write([]byte{29})
 		writeEffectIdentity(digest, version[:], identity)
 	}
 	pure := make([]string, 0)

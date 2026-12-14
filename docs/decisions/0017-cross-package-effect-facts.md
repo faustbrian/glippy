@@ -855,6 +855,26 @@ its own `Close` method value on from a method `Close` calls, becomes
 known. No fact field changes, but summaries do, so the active schema
 becomes 63 and the cache component `native-effects-v63`.
 
+On 2026-12-14 a receiver summary whose walk passes a call with an unknown
+summary also ends a path at a call of a function whose every path ends the
+process. A native fact records each such function: every path through it
+reaches a block without successors, and every such block ends in
+`os.Exit`, `syscall.Exit`, a `log.Fatal` function or `*log.Logger` method,
+or another function with the fact. It is the least fixed point over the
+selected definitions, so a cycle that stops only through itself has no
+fact, and it travels across packages like the testing-skip and
+testing-failure facts. A local `die` helper and an imported wrapper with
+the fact then end the path with the same possible, never guaranteed,
+hand-off as a direct exit, so a method value of such a method still hands
+its receiver off. A wrapper that panics, recovers a panic, leaves the
+goroutine or the test, loops forever in its own body or returns on some
+path has no fact and keeps the summary unknown. A wrapper that contains
+any `defer` has no fact either, because go/cfg treats a defer as a
+possible return. Wrappers outside the selected source, such as
+`klog.Fatal`, have no fact and no exact model. The digest binds the new
+fact. The active schema becomes 64 and the cache component
+`native-effects-v64`.
+
 ## Alternatives
 
 - Load the complete dependency syntax closure with `packages.NeedDeps`:

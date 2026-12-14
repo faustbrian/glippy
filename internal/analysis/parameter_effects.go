@@ -1207,7 +1207,7 @@ func (a *parameterEffectAnalysis) summarizeParameter(
 					map[parameterEffectWork]bool,
 				), make(map[parameterEffectWork][]parameterEffectWork)
 			}
-			stops := !pathTerminated && endsProcess(info, current.block)
+			stops := !pathTerminated && a.endsProcess(info, current.block)
 			if pathTerminated || stops {
 				ends[state], reached = true, append(reached, state)
 			}
@@ -1277,25 +1277,16 @@ func (a *parameterEffectAnalysis) summarizeParameter(
 }
 
 // endsProcess reports whether block ends in a call that stops the
-// process: os.Exit, syscall.Exit, or a log.Fatal function or *log.Logger
-// method. runtime.Goexit, the testing stops and any panic, which a
-// deferred call here or in a caller may recover, leave the value to code
-// that still runs.
-func endsProcess(info *types.Info, block *cfg.Block) bool {
+// process: os.Exit, syscall.Exit, a log.Fatal function or *log.Logger
+// method, or a function whose every path ends in one of them.
+// runtime.Goexit, the testing stops and any panic, which a deferred call
+// here or in a caller may recover, leave the value to code that still
+// runs, and so does a wrapper that may return or that loops forever in
+// its own body. A wrapper that contains any defer has no fact, because
+// go/cfg treats a defer as a possible return.
+func (a *parameterEffectAnalysis) endsProcess(info *types.Info, block *cfg.Block) bool {
 	callee := staticCallee(info, terminalCall(block))
-	if callee == nil || callee.Pkg() == nil {
-		return false
-	}
-	switch callee.Pkg().Path() {
-	case "os", "syscall":
-		return callee.Name() == "Exit"
-	case "log":
-		switch callee.Name() {
-		case "Fatal", "Fatalf", "Fatalln":
-			return true
-		}
-	}
-	return false
+	return callee != nil && a.noReturns.processExit(callee)
 }
 
 // mergeGuaranteedKinds joins what two paths each guarantee. A path that
