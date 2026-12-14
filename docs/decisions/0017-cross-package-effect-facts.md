@@ -796,6 +796,16 @@ receiver summary unknown. No fact field changes, but summaries do, so
 the active schema becomes 59 and the cache component
 `native-effects-v59`.
 
+On 2026-12-14 a parameter summary also records whether a pointer
+parameter is only dereferenced to read the value it points to: to call
+a method on it, pass it on, compare it, assign, return, send or list it,
+or select a field when it is a pointer. An address passed to such a
+callee is not a rebind, so `release(&value)` manages the value again, in
+another package too, while a callee that writes through the pointer or
+hands it on still rebinds it. The digest binds the new state. The
+active schema becomes 60 and the cache component
+`native-effects-v60`.
+
 ## Alternatives
 
 - Load the complete dependency syntax closure with `packages.NeedDeps`:

@@ -21,7 +21,7 @@ import (
 	"golang.org/x/tools/go/packages"
 )
 
-const nativeEffectFactSchemaVersion = 59
+const nativeEffectFactSchemaVersion = 60
 
 type returnStateKey struct {
 	value int
@@ -1121,6 +1121,11 @@ func (f *nativeEffectFacts) digest() cache.Digest {
 		_, _ = digest.Write([]byte{byte(parameter.summary.Kinds)})
 		_, _ = digest.Write([]byte{byte(parameter.summary.GuaranteedKinds)})
 		if parameter.summary.Rebound {
+			_, _ = digest.Write([]byte{1})
+		} else {
+			_, _ = digest.Write([]byte{0})
+		}
+		if parameter.summary.OnlyReadsThrough {
 			_, _ = digest.Write([]byte{1})
 		} else {
 			_, _ = digest.Write([]byte{0})

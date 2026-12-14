@@ -28340,11 +28340,10 @@ None.
   contract and are not treated as caller-owned closers.
 - A cleanup callback does not manage the value through a method or function that, on some path and
   after only comparing the value or lending it to calls that borrow it, replaces it, ranges into it,
-  passes its address to a call, or hands it to such a method or function. A replacement on a path
-  where a comparison proves the value nil, as in if c == nil { c = def }, still counts as a
-  hand-off. Passing the address to a callee that only closes or keeps the value through it, as in
-  release(&value), is a known false positive, because no summary says what a callee does through a
-  pointer.
+  passes its address to a call that may write through it, or hands it to such a method or function.
+  A replacement on a path where a comparison proves the value nil, as in if c == nil { c = def },
+  still counts as a hand-off, and so does passing the address to a callee that only reads the value
+  through the pointer, as in release(&value) or a callee that copies or stores *p.
 - Cleanup and ownership transfer must cover every normally returning path after a conventional
   acquisition guard when one is present. When the acquisition's error is compared with nil right
   after the call, and return-state facts or the standard contract of os.Open, os.Create or
