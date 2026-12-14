@@ -706,6 +706,18 @@ the summary unknown and `Start() { time.AfterFunc(d, c.stop) }` keeps
 its hand-off. The active schema becomes 54 and the cache component
 `native-effects-v54`.
 
+On 2026-12-14 a field, element or increment write counts like an
+assignment when a recover handler may return a named result. A write
+to a field of the result, as in `res.ptr = nil`, to an element of an
+array result, as in `res[0] = x`, or by `res++` or `res--` changes the
+result's own storage, so the result gives no facts and is never
+cleanup-managed, and `resource-not-closed` reports callers of such a
+helper. A write through a pointer, slice, map or embedded pointer, as in
+`res.next = nil` on a pointer result, leaves the result's own value
+alone and panics on its nil zero value, so it keeps the facts, as do
+reads of the result and writes to other variables. The active schema
+becomes 55 and the cache component `native-effects-v55`.
+
 ## Alternatives
 
 - Load the complete dependency syntax closure with `packages.NeedDeps`:
