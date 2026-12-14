@@ -147,7 +147,7 @@ func (resourceUsedAfterCloseRule) Metadata() Metadata {
 			"A CFG node containing multiple tracked calls becomes unknown because AST preorder does not by itself prove Go evaluation order for every nested call shape.",
 			"A statically resolved helper parameter or direct method receiver with a proven close effect establishes closed state; every other helper use becomes unknown because ownership borrowing does not prove resource state preservation.",
 			"Receiver effects require a direct method selection; dynamic dispatch and promoted methods on an outer receiver remain unknown.",
-			"Deferred close calls do not close the resource at registration time and therefore do not affect later statements in the same function.",
+			"Deferred close calls do not close the resource at registration time and therefore do not affect later statements in the same function. A deferred call likewise runs a method value passed straight to it only at return, so passing a reopening method value to it leaves the value closed until then, while a call nested in the deferred call's arguments runs at the defer statement and may reopen it.",
 			"The rule remains in nursery because a conventional Close method does not standardize every concrete resource's post-close behavior, and intentional closed-state contract tests are indistinguishable from defective uses without stronger semantic evidence.",
 		},
 		Examples: []Example{
@@ -587,6 +587,11 @@ func (b *resourceUseBuilder) transferObject(
 		}
 	}
 	if deferred, ok := node.(*ast.DeferStmt); ok && deferred.Call != nil {
+		// The deferred call runs only at return, but a call nested in its
+		// arguments runs here and may call a method value it receives.
+		if b.passesReopeningMethodValue(node, object) {
+			value = resourceUseUnknown
+		}
 		state.values[object] = value
 		return closes
 	}

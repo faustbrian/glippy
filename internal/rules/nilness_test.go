@@ -2438,3 +2438,146 @@ func Unlocked(found bool) (*Value, error) {
 		t.Fatalf("deferred return-state diagnostics = %#v, want %#v", got, want)
 	}
 }
+
+func TestNilnessReadsStandardLibraryNilErrorModels(t *testing.T) {
+	t.Parallel()
+
+	// os.Open documents a nil file beside every error and a non-nil file
+	// beside a nil error; net.Dial, sql.Open and DB.QueryContext only
+	// model the nil-error side, so their failing branches stay silent.
+	input := `package sample
+
+import (
+	"context"
+	"database/sql"
+	"net"
+	"os"
+
+	"example.com/nilness/helper"
+)
+
+func delegated(path string) {
+	wrapped, err := helper.Open(path)
+	if err != nil && wrapped != nil { println("wrapped") }
+}
+
+func open(path string) {
+	file, err := os.Open(path)
+	if err != nil {
+		if file != nil { println("opened") }
+		return
+	}
+	if file == nil { println("missing") }
+}
+
+func dial(address string) {
+	conn, err := net.Dial("tcp", address)
+	if err != nil {
+		if conn != nil { println("dialed") }
+		return
+	}
+	if conn == nil { println("missing") }
+}
+
+func connect(ctx context.Context) {
+	db, err := sql.Open("driver", "source")
+	if err != nil {
+		if db != nil { println("opened") }
+		return
+	}
+	if db == nil { println("missing") }
+	rows, err := db.QueryContext(ctx, "select 1")
+	if err != nil {
+		if rows != nil { println("queried") }
+		return
+	}
+	if rows == nil { println("missing") }
+}
+`
+	root, path := writeNilnessModule(t, input)
+	if err := os.MkdirAll(filepath.Join(root, "helper"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	helper := "package helper\n\nimport \"os\"\n\n" +
+		"func Open(path string) (*os.File, error) { return os.Open(path) }\n"
+	if err := os.WriteFile(filepath.Join(root, "helper", "helper.go"), []byte(helper), 0o600);
+		err != nil {
+		t.Fatal(err)
+	}
+	testInput := `package sample
+
+import (
+	"os"
+	"testing"
+)
+
+func TestOpen(t *testing.T) {
+	file, err := os.Open("sample.go")
+	if err != nil || file == nil { t.Fatal(err) }
+	other, err := os.Open("sample.go")
+	if err != nil { t.Fatal(err) }
+	if other == nil { t.Fatal("missing") }
+}
+`
+	if err := os.WriteFile(filepath.Join(root, "sample_test.go"), []byte(testInput), 0o600);
+		err != nil {
+		t.Fatal(err)
+	}
+	registry, err := rules.NewDefaultRegistry()
+	if err != nil {
+		t.Fatal(err)
+	}
+	result, err := analysis.RunPackages(
+		context.Background(),
+		registry,
+		analysis.RunOptions{
+			Presets: []rules.Preset{},
+			Overrides: map[string]rules.Severity{"nilness": rules.SeverityWarn},
+		},
+		analysis.PackageLoadOptions{Dir: root, Patterns: []string{"."}, Tests: true},
+	)
+	if err != nil {
+		t.Fatal(err)
+	}
+	got := make([]string, 0)
+	for _, file := range result.Files {
+		for _, diagnostic := range file.Diagnostics {
+			if file.Path != path {
+				t.Fatalf("test assertion diagnostic = %#v", diagnostic)
+			}
+			got = append(
+				got,
+				fmt.Sprintf("%d:%s", diagnostic.Range.Start, diagnostic.Message),
+			)
+		}
+	}
+	want := []string{
+		fmt.Sprintf(
+			"%d:impossible condition: nil != nil",
+			strings.Index(input, "wrapped != nil") + len("wrapped "),
+		),
+		fmt.Sprintf(
+			"%d:impossible condition: nil != nil",
+			strings.Index(input, "file != nil") + len("file "),
+		),
+		fmt.Sprintf(
+			"%d:impossible condition: non-nil == nil",
+			strings.Index(input, "file == nil") + len("file "),
+		),
+		fmt.Sprintf(
+			"%d:impossible condition: non-nil == nil",
+			strings.Index(input, "conn == nil") + len("conn "),
+		),
+		fmt.Sprintf(
+			"%d:impossible condition: non-nil == nil",
+			strings.Index(input, "db == nil") + len("db "),
+		),
+		fmt.Sprintf(
+			"%d:impossible condition: non-nil == nil",
+			strings.Index(input, "rows == nil") + len("rows "),
+		),
+	}
+	if !reflect.DeepEqual(got, want) {
+		t.Fatalf("standard model diagnostics = %#v, want %#v", got, want)
+	}
+}

@@ -21,7 +21,7 @@ import (
 	"golang.org/x/tools/go/packages"
 )
 
-const nativeEffectFactSchemaVersion = 68
+const nativeEffectFactSchemaVersion = 69
 
 type returnStateKey struct {
 	value int
@@ -405,12 +405,53 @@ func (f *nativeEffectFacts) ParameterEffect(
 }
 
 // ReceiverEffect implements rules.EffectFacts using the same stable method
-// identity across independent package loads.
+// identity across independent package loads. A standard library method in
+// standardLibraryReceiverClosers closes its receiver, as its documented
+// contract says, since its body is never summarized.
 func (f *nativeEffectFacts) ReceiverEffect(function *types.Func) rules.ParameterEffectSummary {
-	if f == nil || function == nil {
+	if function == nil {
+		return rules.ParameterEffectSummary{}
+	}
+	if standardLibraryReceiverCloses(function) {
+		return rules.ParameterEffectSummary{
+			Known: true,
+			Always: true,
+			Kinds: rules.ParameterEffectClose,
+			GuaranteedKinds: rules.ParameterEffectClose,
+		}
+	}
+	if f == nil {
 		return rules.ParameterEffectSummary{}
 	}
 	return f.receivers[stableFunctionIdentity(function)]
+}
+
+// standardLibraryReceiverClosers holds the standard library methods, keyed
+// by exact full name, whose documented contract ends the receiver as Close
+// does (DEVELOP-7519). The net/http documentation says Close "immediately
+// closes all active net.Listeners and any connections in state StateNew,
+// StateActive, or StateIdle", and Shutdown "gracefully shuts down the
+// server without interrupting any active connections" by "first closing
+// all open listeners, then closing all idle connections"; ListenAndServe
+// says "After Server.Shutdown or Server.Close, the returned error is
+// ErrServerClosed". No other exported standard library Shutdown method
+// exists.
+var standardLibraryReceiverClosers = map[string]struct{}{
+	"(*net/http.Server).Close": {},
+	"(*net/http.Server).Shutdown": {},
+}
+
+// standardLibraryReceiverCloses reports whether function is one of
+// standardLibraryReceiverClosers. It checks the method name and package
+// path first, so other methods never build their full name.
+func standardLibraryReceiverCloses(function *types.Func) bool {
+	if function.Name() != "Shutdown" && function.Name() != "Close" ||
+		function.Pkg() == nil ||
+		function.Pkg().Path() != "net/http" {
+		return false
+	}
+	_, closes := standardLibraryReceiverClosers[function.Origin().FullName()]
+	return closes
 }
 
 // WriterBorrow implements rules.EffectFacts across independent package loads.
@@ -575,6 +616,38 @@ func (f *nativeEffectFacts) addModelNoReturns(
 		}
 		if identity := stableFunctionIdentity(function); identity != "" {
 			f.noReturns[identity] = struct{}{}
+		}
+	}
+}
+
+// addModelReturnStates records the nil-error relations that standard
+// library models give a value and an error result, so ReturnState answers
+// for standard callees as for a configured nil_error contract, which wins
+// for the pair it names. A relation whose guard is a bool, as for a
+// comma-ok method, relates no error and is left out (DEVELOP-7501).
+func (f *nativeEffectFacts) addModelReturnStates(modelSet models.Resolved) {
+	errorType := types.Universe.Lookup("error").Type()
+	for _, function := range modelSet.StandardNilErrorFunctions() {
+		identity := stableFunctionIdentity(function)
+		model, _ := modelSet.Function(function)
+		results := function.Signature().Results()
+		for _, relation := range model.NilError {
+			if !types.Identical(results.At(relation.Error).Type(), errorType) {
+				continue
+			}
+			key := returnStateKey{value: relation.Value, error: relation.Error}
+			if _, configured := f.returns[identity][key]; configured {
+				continue
+			}
+			if f.returns[identity] == nil {
+				f.returns[identity] = make(
+					map[returnStateKey]rules.ReturnStateSummary,
+				)
+			}
+			f.returns[identity][key] = rules.ReturnStateSummary{
+				WhenErrorNil: contractNilState(relation.WhenErrorNil),
+				WhenErrorNonNil: contractNilState(relation.WhenErrorNonNil),
+			}
 		}
 	}
 }
@@ -1531,6 +1604,7 @@ func loadNativeEffectFacts(
 		return nil, err
 	}
 	facts.addModelNoReturns(modelSet, resolved)
+	facts.addModelReturnStates(modelSet)
 	if options.LoadNilabilityFacts {
 		facts.contracts = resolved
 		facts.models = modelSet
@@ -1706,6 +1780,7 @@ func solveNativeEffectLayers(
 			return err
 		}
 		facts.addModelNoReturns(layerModels, layerContracts)
+		facts.addModelReturnStates(layerModels)
 		// The layer solver reads declared nilability through the same
 		// merged sets, so a layer's own imports are declared as they are
 		// for a root (DEVELOP-7388); Lookup still puts a contract first.

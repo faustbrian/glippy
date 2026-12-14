@@ -538,12 +538,12 @@ func probe() { server, _ := helper.Listen(); helper.Probe(server) } // want reso
 // directly or through a method that forwards to it, and gains no
 // resource-used-after-close report, while a promoted method that only
 // borrows leaves the caller reported, as does one whose value gets Close
-// from itself or from another field (DEVELOP-7481). The standard library
-// has no summaries, so Shutdown on an *http.Server leaves its caller
-// reported whether it is promoted or not, a known false positive, and a
-// promoted standard library call is skipped as before: a method that only
-// calls one still borrows its receiver, so passing it as a method value is
-// no hand-off. A method that forwards its receiver to a helper with an
+// from itself or from another field (DEVELOP-7481). Shutdown on an
+// *http.Server closes it under its keyed standard library model, directly,
+// promoted or forwarded (DEVELOP-7519), while any other standard library
+// method has no summary and a promoted call of one is skipped as before: a
+// method that only calls one still borrows its receiver, so passing it as
+// a method value is no hand-off. A method that forwards its receiver to a helper with an
 // unknown summary hands the value off, as calling that helper directly
 // does (DEVELOP-7482).
 func TestResourceNotClosedFollowsPromotedReceivers(t *testing.T) {
@@ -757,21 +757,21 @@ func forwardedLocal() error {
 	return value.Stop()
 }
 
-// No standard library method has a summary.
+// The keyed model closes the server.
 func rawExternal(ctx context.Context) error {
-	server, err := helper.NewRaw() // want resource-not-closed
+	server, err := helper.NewRaw()
 	if err != nil { return err }
 	return server.Shutdown(ctx)
 }
 
 func promotedExternal(ctx context.Context) error {
-	server, err := helper.NewServer() // want resource-not-closed
+	server, err := helper.NewServer()
 	if err != nil { return err }
 	return server.Shutdown(ctx)
 }
 
 func forwardedExternal(ctx context.Context) error {
-	server, err := helper.NewServer() // want resource-not-closed
+	server, err := helper.NewServer()
 	if err != nil { return err }
 	return server.Stop(ctx)
 }
@@ -875,7 +875,7 @@ func served(group *helper.Group) error {
 	return nil
 }
 
-// A promoted standard library method expression proves nothing.
+// A promoted standard library method expression closes the server too.
 func expressedExternal(ctx context.Context) error {
 	server, err := helper.NewServer()
 	if err != nil { return err }
@@ -921,6 +921,213 @@ func parked() {
 	value, err := helper.OpenLocal()
 	if err != nil { return }
 	value.Park()
+}
+`
+	writeFixture(t, path, sample)
+	assertHelperDiagnostics(t, root, path, sample, "resource-used-after-close")
+}
+
+// TestResourceNotClosedEndsHTTPServersAtShutdown covers the keyed model
+// for (*net/http.Server).Shutdown and Close, which close the server: a
+// direct, promoted, value-embedded or forwarded call, a parameter
+// forwarder and a test cleanup all discharge it, while a server that is
+// never shut down, shut down on one path only, or whose embedding value
+// declares its own Close is still reported. A Shutdown method of another
+// package named Server proves nothing. ListenAndServe after Shutdown
+// returns ErrServerClosed under the documented contract, so it is no
+// resource-used-after-close report, but value-used-after-consume, which
+// treats Shutdown as consuming, reports it. Close after a failed Shutdown
+// is the documented way to force it, so neither rule reports it, on the
+// server itself or promoted (DEVELOP-7519).
+func TestResourceNotClosedEndsHTTPServersAtShutdown(t *testing.T) {
+	t.Parallel()
+
+	root := t.TempDir()
+	writeFixture(t, filepath.Join(root, "go.mod"), "module example.com/servers\n\ngo 1.26.0\n")
+	writeFixture(
+		t,
+		filepath.Join(root, "fake", "fake.go"),
+		`package fake
+
+import "context"
+
+// Server only shares the standard library names.
+type Server struct{ open bool }
+
+func (*Server) Close() error { return nil }
+
+func (server *Server) Shutdown(context.Context) error { server.open = false; return nil }
+
+func New() (*Server, error) { return &Server{}, nil }
+`,
+	)
+	writeFixture(
+		t,
+		filepath.Join(root, "helper", "helper.go"),
+		`package helper
+
+import (
+	"context"
+	"net/http"
+	"testing"
+)
+
+func NewRaw() (*http.Server, error) { return &http.Server{}, nil }
+
+type Server struct{ *http.Server }
+
+func NewServer() (*Server, error) { return &Server{Server: &http.Server{}}, nil }
+
+// Stop forwards to the promoted Shutdown.
+func (server *Server) Stop(ctx context.Context) error { return server.Shutdown(ctx) }
+
+// Halt forwards to the promoted Close.
+func (server *Server) Halt() error { return server.Close() }
+
+// Value embeds the server by value.
+type Value struct{ http.Server }
+
+func NewValue() (*Value, error) { return &Value{}, nil }
+
+// Owned declares its own Close, which a promoted Shutdown never calls.
+type Owned struct{ *http.Server }
+
+func (*Owned) Close() error { return nil }
+
+func NewOwned() (*Owned, error) { return &Owned{Server: &http.Server{}}, nil }
+
+// Stop forwards a server parameter to Shutdown.
+func Stop(ctx context.Context, server *http.Server) error { return server.Shutdown(ctx) }
+
+// Managed registers Shutdown as the server's cleanup.
+func Managed(t *testing.T) *http.Server {
+	server := &http.Server{}
+	t.Cleanup(func() { _ = server.Shutdown(context.Background()) })
+	return server
+}
+`,
+	)
+	path := filepath.Join(root, "sample.go")
+	sample := `package sample
+
+import (
+	"context"
+	"testing"
+
+	"example.com/servers/fake"
+	"example.com/servers/helper"
+)
+
+func direct(ctx context.Context) error {
+	server, err := helper.NewRaw()
+	if err != nil { return err }
+	return server.Shutdown(ctx)
+}
+
+func directClose() error {
+	server, err := helper.NewRaw()
+	if err != nil { return err }
+	return server.Close()
+}
+
+func promoted(ctx context.Context) error {
+	server, err := helper.NewServer()
+	if err != nil { return err }
+	return server.Shutdown(ctx)
+}
+
+func promotedValue(ctx context.Context) error {
+	server, err := helper.NewValue()
+	if err != nil { return err }
+	return server.Shutdown(ctx)
+}
+
+func forwarded(ctx context.Context) error {
+	server, err := helper.NewServer()
+	if err != nil { return err }
+	return server.Stop(ctx)
+}
+
+func forwardedClose() error {
+	server, err := helper.NewServer()
+	if err != nil { return err }
+	return server.Halt()
+}
+
+func forwardedParameter(ctx context.Context) error {
+	server, err := helper.NewRaw()
+	if err != nil { return err }
+	return helper.Stop(ctx, server)
+}
+
+func deferred(ctx context.Context) error {
+	server, err := helper.NewServer()
+	if err != nil { return err }
+	defer server.Shutdown(ctx)
+	return server.ListenAndServe()
+}
+
+func managed(t *testing.T) string {
+	server := helper.Managed(t)
+	return server.Addr
+}
+
+func neverShutDown() error {
+	server, err := helper.NewRaw() // want resource-not-closed
+	if err != nil { return err }
+	return server.ListenAndServe()
+}
+
+func promotedNeverShutDown() error {
+	server, err := helper.NewServer() // want resource-not-closed
+	if err != nil { return err }
+	return server.ListenAndServe()
+}
+
+func shutDownOnOnePath(ctx context.Context, done bool) error {
+	server, err := helper.NewRaw() // want resource-not-closed
+	if err != nil { return err }
+	if done { return server.Shutdown(ctx) }
+	return nil
+}
+
+// An embedded Shutdown does not call the value's own Close.
+func ownedPromoted(ctx context.Context) error {
+	server, err := helper.NewOwned() // want resource-not-closed
+	if err != nil { return err }
+	return server.Shutdown(ctx)
+}
+
+// The model is keyed by package, not by method name.
+func lookalike(ctx context.Context) error {
+	server, err := fake.New() // want resource-not-closed
+	if err != nil { return err }
+	return server.Shutdown(ctx)
+}
+
+// ListenAndServe after Shutdown returns ErrServerClosed by contract, which
+// is no closed-handle operation but does use the consumed server.
+func serveAfterShutdown(ctx context.Context) error {
+	server, err := helper.NewRaw()
+	if err != nil { return err }
+	_ = server.Shutdown(ctx)
+	return server.ListenAndServe() // want value-used-after-consume
+}
+
+// Close forces a Shutdown whose context expired.
+func closeAfterShutdown(ctx context.Context) error {
+	server, err := helper.NewServer()
+	if err != nil { return err }
+	if err := server.Shutdown(ctx); err != nil { return server.Close() }
+	return nil
+}
+
+// The same on the server itself, whose Shutdown both rules follow.
+func closeAfterRawShutdown(ctx context.Context) error {
+	server, err := helper.NewRaw()
+	if err != nil { return err }
+	if err := server.Shutdown(ctx); err != nil { return server.Close() }
+	return nil
 }
 `
 	writeFixture(t, path, sample)

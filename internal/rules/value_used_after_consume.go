@@ -49,7 +49,7 @@ func (valueUsedAfterConsumeRule) Metadata() Metadata {
 	return Metadata{
 		ID: "value-used-after-consume",
 		Summary: "reports any use of a local value after a call consumed it",
-		Documentation: "Rust rejects a value used after it moved, or a resource used after it was dropped; Go accepts both. The rule treats a call as consuming a local variable or parameter when it calls the value's io.Closer Close method, a method listed in consuming-methods, a same-package method whose body sets a closed, released, committed or similar bool field of its receiver to true in a top-level statement, a method whose receiver the effect facts prove closed, or a helper whose parameter the effect facts or a closes contract prove closed. Any later reference to the value on a path where every reaching state is consumed is reported: a method call, a field read, passing it on, returning it or storing it. Comparing it with nil, a repeated consuming call, reassignment and putting it in a sync.Pool are not uses, and a Reset call, which compress writers and similar types document for reuse, stops tracking.",
+		Documentation: "Rust rejects a value used after it moved, or a resource used after it was dropped; Go accepts both. The rule treats a call as consuming a local variable or parameter when it calls the value's io.Closer Close method, a method listed in consuming-methods, a same-package method whose body sets a closed, released, committed or similar bool field of its receiver to true in a top-level statement, a method whose receiver the effect facts prove closed, or a helper whose parameter the effect facts or a closes contract prove closed. Any later reference to the value on a path where every reaching state is consumed is reported: a method call, a field read, passing it on, returning it or storing it. Comparing it with nil, a repeated consuming call, reassignment and putting it in a sync.Pool are not uses, and a Reset call, which compress writers and similar types document for reuse, stops tracking. A method value passed to a call is judged as a direct call of that method, since the callee may call it.",
 		DefaultSeverity: SeverityWarn,
 		Presets: []Preset{PresetRestriction},
 		Options: []OptionMetadata{
@@ -74,7 +74,7 @@ func (valueUsedAfterConsumeRule) Metadata() Metadata {
 			"Only local variables and parameters are tracked; fields, package variables and values reached through a pointer are not.",
 			"A branch join of consumed and live states, an alias, an escape, a goroutine capture, an unknown helper or a reassignment stops tracking instead of guessing.",
 			"Closed-state inference reads same-package method bodies only. A method in another package consumes its receiver only through consuming-methods or a proven receiver close effect.",
-			"Deferred consuming calls run at return and do not consume the value at the defer statement.",
+			"Deferred consuming calls run at return and do not consume the value at the defer statement. A Reset method value passed straight to a deferred call likewise runs only at return, so a use before the return is still reported.",
 			"Close on a resource is often tolerant of later use, so the rule is opt-in. Name() string and Err() error methods, and a multipart writer's boundary, stay valid after Close and are not reported. Test files, which check closed-state errors on purpose, are skipped unless include-tests is set. It overlaps resource-used-after-close, which reports only a curated set of I/O operations.",
 		},
 		Examples: []Example{
@@ -511,13 +511,8 @@ func (b *resourceUseBuilder) consumedUse(node ast.Node, object types.Object) ast
 					return false
 				}
 			case *ast.SelectorExpr:
-				if depth > 0 {
-					call, _ := stack[depth - 1].(*ast.CallExpr)
-					if call != nil &&
-						call.Fun == parent &&
-						b.consume.observes(call, object) {
-						return false
-					}
+				if b.observesSelection(parent, stack[:depth], object) {
+					return false
 				}
 			}
 			use = identifier
@@ -525,4 +520,31 @@ func (b *resourceUseBuilder) consumedUse(node ast.Node, object types.Object) ast
 		},
 	)
 	return use
+}
+
+// observesSelection reports whether selector, the innermost expression
+// below stack, is a method call on object, or an argument of a call, that
+// the consume policy accepts. The callee may call a method value it
+// receives, so an argument is judged as a direct call of the selection,
+// which the policy accepts only for a method.
+func (b *resourceUseBuilder) observesSelection(
+	selector *ast.SelectorExpr,
+	stack []ast.Node,
+	object types.Object,
+) bool {
+	var expression ast.Expr = selector
+	for index := len(stack) - 1; index >= 0; index-- {
+		switch parent := stack[index].(type) {
+		case *ast.ParenExpr:
+			expression = parent
+			continue
+		case *ast.CallExpr:
+			if parent.Fun == expression {
+				return b.consume.observes(parent, object)
+			}
+			return b.consume.observes(&ast.CallExpr{Fun: selector}, object)
+		}
+		return false
+	}
+	return false
 }
