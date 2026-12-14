@@ -830,6 +830,15 @@ callers of such code can still see facts a recovered panic breaks.
 Cleanup-managed results still look only for handler literals. The
 active schema becomes 61 and the cache component `native-effects-v61`.
 
+On 2026-12-14 cleanup-managed results count a deferred named recover
+handler the same way. A result an assignment writes before a
+`defer handler()`, `defer pkg.Recover()`, `defer s.Recover()` or
+`defer factory()()` handler can recover a panic is no longer
+cleanup-managed, since the recovered call returns that value and its
+cleanup never registered. A deferred call without the recover fact,
+such as `defer cleanup()`, keeps the result managed. The active
+schema becomes 62 and the cache component `native-effects-v62`.
+
 On 2026-12-14 receiver summaries and obligation call sites decide
 through one helper which method calls end a value by name. The
 `Release` or `Hijack` that pgxpool declares still borrows a value that
@@ -844,7 +853,7 @@ already ends the value no longer reads the method's summary, so a frame
 that sat in a cycle only through that read, such as a method passing
 its own `Close` method value on from a method `Close` calls, becomes
 known. No fact field changes, but summaries do, so the active schema
-becomes 64 and the cache component `native-effects-v64`.
+becomes 63 and the cache component `native-effects-v63`.
 
 ## Alternatives
 
