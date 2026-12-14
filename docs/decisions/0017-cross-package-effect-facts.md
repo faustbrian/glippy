@@ -830,6 +830,17 @@ callers of such code can still see facts a recovered panic breaks.
 Cleanup-managed results still look only for handler literals. The
 active schema becomes 61 and the cache component `native-effects-v61`.
 
+On 2026-12-14 receiver summaries and obligation call sites decide
+through one helper which method calls end a value by name. A pooled
+`Release` or `Hijack` on a value that also has `Close` no longer makes
+a method value of it a borrow without its summary: the method's own
+summary must be known and borrow, ignoring a release in it. A `Release`
+without the pgxpool shape ends nothing by name at call sites either,
+and only a `Close` callable without arguments, variadic ones included,
+keeps a release from ending a value in summaries. No fact field
+changes, but summaries do, so the active schema becomes 64 and the
+cache component `native-effects-v64`.
+
 ## Alternatives
 
 - Load the complete dependency syntax closure with `packages.NeedDeps`:

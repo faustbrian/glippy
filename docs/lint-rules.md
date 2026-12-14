@@ -24918,8 +24918,9 @@ None.
   packages, AcquireFunc and AcquireAllIdle are not candidates.
 - Helper summaries record Release with the signature func() and Hijack with the signature func()
   *pgx.Conn as a release when the method is declared by pgxpool or on an interface; the effect is a
-  separate kind that only this rule accepts. On a value whose type also has Close, Release is
-  recorded without ending the summary, so a later Close still counts.
+  separate kind that only this rule accepts. On a value whose type also has a Close callable without
+  arguments, Release is recorded without ending the summary, so a later Close still counts, and a
+  method value of its Release borrows the value only when the Release summary is known.
 - A statically resolved helper in a selected local-source module that provably borrows the
   connection leaves the obligation open; helpers outside those modules, dynamic calls, and function
   literals that capture the connection transfer ownership conservatively.
