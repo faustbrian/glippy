@@ -1077,6 +1077,11 @@ func use(t *testing.T) {
 	pin(&addressed)
 	viaAddress, _ := addressed.WithTimeout(5)
 	_ = viaAddress.Ping()
+	rangedOver, _ := newTestClient(t, false)
+	for _, rangedOver = range []*Client{NewOnly()} {
+	}
+	viaRangeAssign, _ := rangedOver.WithTimeout(5)
+	_ = viaRangeAssign.Ping()
 }
 `
 	writeFixture(t, filepath.Join(root, "sample.go"), input)
@@ -1120,6 +1125,7 @@ func use(t *testing.T) {
 		strings.Index(input, "viaClosure, _ :="): "viaClosure",
 		strings.Index(input, "viaReplaced, _ :="): "viaReplaced",
 		strings.Index(input, "viaAddress, _ :="): "viaAddress",
+		strings.Index(input, "viaRangeAssign, _ :="): "viaRangeAssign",
 		strings.Index(input, "aliased, _ :="): "aliased",
 		strings.Index(input, "fielded, _ :="): "fielded",
 		strings.Index(input, "viaAssertion, _ :="): "viaAssertion",
