@@ -3343,6 +3343,19 @@ func opened(path string) {
 	if err == nil { defer appended.Close() }
 }
 
+func looped(paths []string) {
+	for _, path := range paths {
+		each, err := os.Open(path)
+		if err != nil { continue }
+		_ = each.Close()
+	}
+}
+
+func compound(path string, ok bool) {
+	joined, err := os.Open(path)
+	if err == nil && ok { defer joined.Close() }
+}
+
 func standardReversed(path string) error {
 	reversed, err := os.Open(path)
 	if nil != err {
@@ -3434,7 +3447,7 @@ func nestedPartial(address string, verbose bool) {
 		t.Fatal(err)
 	}
 	want := make(map[int]string)
-	for _, name := range []string{"leaked", "foreign", "used", "guessed", "partial"} {
+	for _, name := range []string{"leaked", "foreign", "used", "guessed", "partial", "joined"} {
 		want[strings.Index(input, name + ", err :=")] = name
 	}
 	for _, file := range result.Files {
