@@ -254,6 +254,13 @@ func resultAlias(value *client) (out client, err error) {
 	err = alias.Close()
 	return client{}, err
 }
+func (current *client) SnapLoop(n int) (out client) {
+	for i := range n {
+		if i > 0 { return }
+		out = *current
+	}
+	return
+}
 func (current *client) SnapBorrowed() (count int) {
 	peer := *current
 	count = len(peer.base)
@@ -313,6 +320,7 @@ func inspect(value *client) {
 	value.SnapSometimes(false)
 	value.SnapReplaced()
 	value.SnapEarly(false)
+	value.SnapLoop(2)
 	value.DeferredAlias()
 	value.PointerAlias()
 	value.ResultAlias()
@@ -433,6 +441,14 @@ func inspect(value *client) {
 			summary.Kinds != rules.ParameterEffectTransfer {
 			t.Errorf("%s summary = %#v, want a hand-off", name, summary)
 		}
+	}
+	// SnapLoop copies only when its loop runs, so it may hand the value
+	// off without guaranteeing it.
+	if summary := summaries["SnapLoop"];
+		!summary.Known ||
+			summary.Kinds != rules.ParameterEffectTransfer ||
+			summary.GuaranteesAny(rules.ParameterEffectTransfer) {
+		t.Errorf("SnapLoop summary = %#v, want a possible hand-off", summary)
 	}
 	for _, name := range []string{"Adopt", "CopyAndRebind"} {
 		if summary := summaries[name]; summary.GuaranteesAny(rules.ParameterEffectClose) {
