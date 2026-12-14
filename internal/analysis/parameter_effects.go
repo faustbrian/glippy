@@ -1626,6 +1626,10 @@ func staticCallReceiverObject(info *types.Info, call *ast.CallExpr) types.Object
 	return object
 }
 
+// staticCallReceiverArgument returns the object a method call passes as
+// its receiver, and for a method expression the receiver's argument index,
+// or -1. A concrete method promoted from an embedded field maps to the
+// embedding value, so the callee's receiver summary applies to that value.
 func staticCallReceiverArgument(info *types.Info, call *ast.CallExpr) (types.Object, int) {
 	if info == nil || call == nil {
 		return nil, -1
@@ -1635,7 +1639,8 @@ func staticCallReceiverArgument(info *types.Info, call *ast.CallExpr) (types.Obj
 		return nil, -1
 	}
 	selection := info.Selections[selector]
-	if selection == nil || len(selection.Index()) != 1 {
+	if selection == nil ||
+		len(selection.Index()) != 1 && !rules.PromotedSummaryReceiver(selection) {
 		return nil, -1
 	}
 	switch selection.Kind() {

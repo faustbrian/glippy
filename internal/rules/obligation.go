@@ -4,6 +4,7 @@ import (
 	"go/ast"
 	"go/token"
 	"go/types"
+	"slices"
 
 	"golang.org/x/tools/go/cfg"
 )
@@ -161,7 +162,7 @@ func objectObligationEffect(
 					effect = obligationCompleted
 					return false
 				}
-				receiverObject, receiverArgument := staticReceiverArgument(
+				receiverObject, receiverArgument := summaryReceiverArgument(
 					info,
 					current,
 				)
@@ -354,7 +355,21 @@ func methodValueBorrows(
 	return summary.Known && summary.Kinds == 0
 }
 
+// staticReceiverArgument returns the object a call of a method declared on
+// its operand's own type passes as the receiver, and for a method
+// expression the receiver's argument index, or -1.
 func staticReceiverArgument(info *types.Info, call *ast.CallExpr) (types.Object, int) {
+	return receiverArgument(info, call, false)
+}
+
+// summaryReceiverArgument is staticReceiverArgument that also maps a
+// concrete method promoted from an embedded field to the embedding value,
+// so the callee's receiver summary applies to that value.
+func summaryReceiverArgument(info *types.Info, call *ast.CallExpr) (types.Object, int) {
+	return receiverArgument(info, call, true)
+}
+
+func receiverArgument(info *types.Info, call *ast.CallExpr, promoted bool) (types.Object, int) {
 	if info == nil || call == nil {
 		return nil, -1
 	}
@@ -363,7 +378,8 @@ func staticReceiverArgument(info *types.Info, call *ast.CallExpr) (types.Object,
 		return nil, -1
 	}
 	selection := info.Selections[selector]
-	if selection == nil || len(selection.Index()) != 1 {
+	if selection == nil ||
+		len(selection.Index()) != 1 && (!promoted || !PromotedSummaryReceiver(selection)) {
 		return nil, -1
 	}
 	switch selection.Kind() {
@@ -375,6 +391,35 @@ func staticReceiverArgument(info *types.Info, call *ast.CallExpr) (types.Object,
 		}
 	}
 	return nil, -1
+}
+
+// endingMethodNames are the methods that end a value for an obligation.
+var endingMethodNames = [...]string{"Close", "Release", "Commit", "Rollback"}
+
+// PromotedSummaryReceiver reports whether the receiver summary of a
+// concrete method promoted from an embedded field applies to the operand.
+// Every step before the method is an embedded field of the operand, held
+// by pointer or by value, so a callee that ends its receiver ends what the
+// operand embeds. That ends the operand only when each of its ending
+// methods is reached through the same field too: an operand that declares
+// its own Close, or gets it from another field, stays open. A method of an
+// embedded interface has no static callee and stays unmapped.
+func PromotedSummaryReceiver(selection *types.Selection) bool {
+	method, function := selection.Obj().(*types.Func)
+	if !function || types.IsInterface(method.Signature().Recv().Type()) {
+		return false
+	}
+	path := selection.Index()[:len(selection.Index()) - 1]
+	for _, name := range endingMethodNames {
+		object, index, _ := types.LookupFieldOrMethod(selection.Recv(), true, nil, name)
+		if _, ending := object.(*types.Func);
+			ending &&
+				(len(index) <= len(path) ||
+					!slices.Equal(index[:len(path)], path)) {
+			return false
+		}
+	}
+	return true
 }
 
 func assignmentReturnsFinalObjectAlias(

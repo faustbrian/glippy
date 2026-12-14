@@ -532,17 +532,20 @@ func probe() { server, _ := helper.Listen(); helper.Probe(server) } // want reso
 	assertHelperDiagnostics(t, root, path, sample)
 }
 
-// TestResourceNotClosedStillReportsPromotedAndForwardedReceivers records
-// the helper shapes an obligation still cannot follow, because a summary
-// for them is missing or unknown. A promoted method is never summarized for
-// the embedding value, whether the embedded type is in another package or
-// the standard library, so a promoted Shutdown that closes it leaves the
-// caller reported, directly or through a method that forwards to it
-// (DEVELOP-7481). A method that forwards its receiver to a helper with an
-// unknown summary is unknown itself and leaves its caller reported, while
-// calling that helper directly hands the value off (DEVELOP-7482). Each
-// such report is a known false positive.
-func TestResourceNotClosedStillReportsPromotedAndForwardedReceivers(t *testing.T) {
+// TestResourceNotClosedFollowsPromotedReceivers covers methods promoted
+// from an embedded type. A promoted Shutdown that closes an embedded local
+// type discharges the embedding value, by pointer or by value embedding,
+// directly or through a method that forwards to it, and gains no
+// resource-used-after-close report, while a promoted method that only
+// borrows leaves the caller reported, as does one whose value gets Close
+// from itself or from another field (DEVELOP-7481). The standard library
+// has no summaries, so Shutdown on an *http.Server leaves its caller
+// reported whether it is promoted or not, a known false positive. A method
+// that forwards its receiver to a helper with an unknown summary is
+// unknown itself and leaves its caller reported, while calling that
+// helper directly hands the value off (DEVELOP-7482), another known false
+// positive.
+func TestResourceNotClosedFollowsPromotedReceivers(t *testing.T) {
 	t.Parallel()
 
 	root := t.TempDir()
@@ -552,11 +555,18 @@ func TestResourceNotClosedStillReportsPromotedAndForwardedReceivers(t *testing.T
 		filepath.Join(root, "base", "base.go"),
 		`package base
 
-type Base struct{ open bool }
+type Base struct{ Hook func() }
 
 func (*Base) Close() error { return nil }
 func (base *Base) Shutdown() error { return base.Close() }
 func (base *Base) Name() string { return "" }
+
+// Parker hands its receiver off and has no Close.
+type Parker struct{}
+
+var parked []*Parker
+
+func (parker *Parker) Park() { parked = append(parked, parker) }
 `,
 	)
 	writeFixture(
@@ -566,7 +576,9 @@ func (base *Base) Name() string { return "" }
 
 import (
 	"context"
+	"io"
 	"net/http"
+	"testing"
 
 	"example.com/promoted/base"
 )
@@ -586,7 +598,60 @@ func Keep(local *Local) { Sink(local) }
 // Park forwards its receiver to Keep.
 func (local *Local) Park() { Keep(local) }
 
+// Owned declares its own Close, which a promoted Shutdown never calls.
+type Owned struct{ *base.Base }
+
+func (*Owned) Close() error { return nil }
+
+func OpenOwned() (*Owned, error) { return &Owned{Base: &base.Base{}}, nil }
+
+// Stop forwards to the promoted Shutdown, not to Close.
+func (owned *Owned) Stop() error { return owned.Shutdown() }
+
+// Mixed gets Park and Close from different fields.
+type Mixed struct {
+	*base.Parker
+	*base.Base
+}
+
+func OpenMixed() (*Mixed, error) { return &Mixed{Parker: &base.Parker{}, Base: &base.Base{}}, nil }
+
+// OpenManaged registers a promoted Shutdown as the value's cleanup.
+func OpenManaged(t *testing.T) *Local {
+	value := &Local{Base: &base.Base{}}
+	t.Cleanup(func() { _ = value.Shutdown() })
+	return value
+}
+
+// Pipe reads from its own field, not from the embedded value.
+type Pipe struct {
+	*base.Base
+	Source io.Reader
+}
+
+func OpenPipe() (*Pipe, error) { return &Pipe{Base: &base.Base{}}, nil }
+
+func (pipe *Pipe) Read(data []byte) (int, error) { return pipe.Source.Read(data) }
+
+// Stream embeds an interface, whose methods have no static callee.
+type Stream struct{ io.ReadCloser }
+
+func OpenStream() (*Stream, error) { return &Stream{}, nil }
+
+// Drain reads through the embedded interface before closing it.
+func (stream *Stream) Drain() error {
+	_, _ = stream.Read(nil)
+	return stream.Close()
+}
+
+// Value embeds the base type by value.
+type Value struct{ base.Base }
+
+func OpenValue() (*Value, error) { return &Value{}, nil }
+
 type Server struct{ *http.Server }
+
+func NewRaw() (*http.Server, error) { return &http.Server{}, nil }
 
 func NewServer() (*Server, error) { return &Server{Server: &http.Server{}}, nil }
 
@@ -599,36 +664,106 @@ func (server *Server) Stop(ctx context.Context) error { return server.Shutdown(c
 
 import (
 	"context"
+	"testing"
 
 	"example.com/promoted/helper"
 )
 
-// DEVELOP-7481: a promoted method is never summarized.
 func promotedLocal() error {
-	value, err := helper.OpenLocal() // want resource-not-closed
+	value, err := helper.OpenLocal()
 	if err != nil { return err }
 	return value.Shutdown()
 }
 
-// DEVELOP-7481
 func forwardedLocal() error {
-	value, err := helper.OpenLocal() // want resource-not-closed
+	value, err := helper.OpenLocal()
 	if err != nil { return err }
 	return value.Stop()
 }
 
-// DEVELOP-7481
+// No standard library method has a summary.
+func rawExternal(ctx context.Context) error {
+	server, err := helper.NewRaw() // want resource-not-closed
+	if err != nil { return err }
+	return server.Shutdown(ctx)
+}
+
 func promotedExternal(ctx context.Context) error {
 	server, err := helper.NewServer() // want resource-not-closed
 	if err != nil { return err }
 	return server.Shutdown(ctx)
 }
 
-// DEVELOP-7481
 func forwardedExternal(ctx context.Context) error {
 	server, err := helper.NewServer() // want resource-not-closed
 	if err != nil { return err }
 	return server.Stop(ctx)
+}
+
+func hooked() error {
+	value, err := helper.OpenLocal()
+	if err != nil { return err }
+	value.Hook()
+	return value.Shutdown()
+}
+
+func drained() error {
+	stream, err := helper.OpenStream()
+	if err != nil { return err }
+	return stream.Drain()
+}
+
+// An embedded Shutdown does not call the value's own Close.
+func ownedPromoted() error {
+	owned, err := helper.OpenOwned() // want resource-not-closed
+	if err != nil { return err }
+	return owned.Shutdown()
+}
+
+func ownedForwarded() error {
+	owned, err := helper.OpenOwned() // want resource-not-closed
+	if err != nil { return err }
+	return owned.Stop()
+}
+
+// Park hands off the embedded Parker, not the Base that Close closes.
+func mixedPark() {
+	mixed, err := helper.OpenMixed() // want resource-not-closed
+	if err != nil { return }
+	mixed.Park()
+}
+
+func managed(t *testing.T) string {
+	value := helper.OpenManaged(t)
+	return value.Name()
+}
+
+// A promoted Shutdown ends the embedded value, not the reader Read uses.
+func readAfterShutdown() error {
+	pipe, err := helper.OpenPipe()
+	if err != nil { return err }
+	if err := pipe.Shutdown(); err != nil { return err }
+	_, err = pipe.Read(nil)
+	return err
+}
+
+func promotedValue() error {
+	value, err := helper.OpenValue()
+	if err != nil { return err }
+	return value.Shutdown()
+}
+
+func promotedExpression() error {
+	value, err := helper.OpenLocal()
+	if err != nil { return err }
+	return (*helper.Local).Shutdown(value)
+}
+
+// A promoted method that only borrows leaves the value open.
+func promotedBorrow() string {
+	value, err := helper.OpenLocal() // want resource-not-closed
+	if err != nil { return "" }
+	return value.Name()
 }
 
 func kept() {
@@ -645,12 +780,13 @@ func parked() {
 }
 `
 	writeFixture(t, path, sample)
-	assertHelperDiagnostics(t, root, path, sample)
+	assertHelperDiagnostics(t, root, path, sample, "resource-used-after-close")
 }
 
 // assertHelperDiagnostics checks that the rules named by the sample's want
-// comments report exactly those lines of the analyzed sample.
-func assertHelperDiagnostics(t *testing.T, root, path, sample string) {
+// comments report exactly those lines of the analyzed sample, and that each
+// quiet rule reports nothing.
+func assertHelperDiagnostics(t *testing.T, root, path, sample string, quiet ...string) {
 	t.Helper()
 
 	want := make(map[string][]int)
@@ -666,6 +802,9 @@ func assertHelperDiagnostics(t *testing.T, root, path, sample string) {
 	}
 	overrides := make(map[string]rules.Severity)
 	for rule := range want {
+		overrides[rule] = rules.SeverityWarn
+	}
+	for _, rule := range quiet {
 		overrides[rule] = rules.SeverityWarn
 	}
 	result, err := runFixturePackages(
