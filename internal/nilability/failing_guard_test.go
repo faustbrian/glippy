@@ -1,16 +1,37 @@
 package nilability
 
-import "testing"
+import (
+	"go/token"
+	"testing"
+)
 
 // TestNilBesideFailingGuard covers a value left nil on paths that set a
 // non-nil error, joined with a guarded value: the join is nil only when the
-// error is, so a check of the error covers it.
+// error is, so a check of the error covers it. With every file a build
+// variant, the sentinels and the one an init sets keep their non-nil
+// states, which the guard needs (DEVELOP-7462); only the may-nil current
+// becomes Unknown.
 func TestNilBesideFailingGuard(t *testing.T) {
+	for _, variant := range []bool{false, true} {
+		config := Config{}
+		if variant {
+			config.BuildVariantFile = func(*token.File) bool {
+				return true
+			}
+		}
+		checkNilBesideFailingGuard(t, config, variant)
+	}
+}
+
+func checkNilBesideFailingGuard(t *testing.T, config Config, variant bool) {
+	t.Helper()
 	body := `
 type failure struct{}
 func (failure) Error() string { return "" }
 var errFull error = failure{}
 var errDraining error = failure{}
+var errInit error
+func init() { errInit = failure{} }
 func make_(fail bool) (*T, error) {
 	if fail {
 		return nil, failure{}
@@ -113,6 +134,19 @@ func silentChecked(mode int) int {
 	}
 	return value.f
 }
+func silentInitChecked(mode int) int {
+	var value *T
+	var err error
+	if mode == 0 {
+		err = errInit
+	} else {
+		value = &T{}
+	}
+	if err != nil {
+		return 0
+	}
+	return value.f
+}
 func reportedLeak(mode int) int {
 	var value *T
 	var err error
@@ -128,7 +162,7 @@ func reportedLeak(mode int) int {
 	return value.f
 }
 `
-	solved, pkg := solveTest(t, body, Config{})
+	solved, pkg := solveTest(t, body, config)
 	for name, want := range
 		map[string]ResultState{
 			"acquire": ResultNilWithError,
@@ -144,8 +178,9 @@ func reportedLeak(mode int) int {
 		map[string]bool{
 			"silentChecked": false,
 			"silentCheckedAcquire": false,
+			"silentInitChecked": false,
 			"reportedLeak": true,
-			"reportedReloaded": true,
+			"reportedReloaded": !variant,
 		} {
 		sinks := solved.Function(pkg.Func(name)).Sinks()
 		if got := len(sinks) != 0; got != reported {
