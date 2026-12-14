@@ -412,6 +412,26 @@ local that one branch registers in a goroutine and another directly,
 which report. A test counts the literal walks over doubling chains 10,
 20 and 40 deep and requires at most two walks per level.
 
+## 2026-12-13 Peeks Through An Address
+
+An address passed to a callee that only reads through the pointer ended
+the rebound walk, so a callee that only peeks, as in
+`peek(p **R) { _ = *p == nil }`, counted like one that releases through
+the read. A cleanup method such as
+`peek(&value); value = other; value.Close()` therefore stayed managed
+although it may close another value; this was DEVELOP-7524.
+
+A summary that is only read through now also records whether every
+dereference only borrows the value it points to: compares it, lends it
+to a call whose summary borrows it, or calls a method on it whose
+receiver summary borrows it and whose name does not complete it. A
+field read, a copy, a store, a return, a send, a call without a summary
+and any dereference in a function literal may end the value and clear
+the mark. An address passed to a callee with the mark lets the walk
+continue, in the same or another package, so such a cleanup reports
+again, while `release(&value)`, a callee that keeps `*p`, and a peek
+followed by a close stay managed.
+
 ## Revisit Trigger
 
 Add interprocedural completion and transfer facts only when real missed-defect
