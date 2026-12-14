@@ -877,6 +877,43 @@ possible return. Wrappers outside the selected source, such as
 fact. The active schema becomes 64 and the cache component
 `native-effects-v64`.
 
+On 2026-12-14 return-state facts read the nil-error relations of the
+standard library models. A relation between a value and an error result
+gives the callee's return state for that pair, as a configured
+`nil_error` contract does, and a contract that names the pair still
+wins. A relation whose guard is a bool, as for `sync.Map.Load`, relates
+no error and gives none. A model relation rests either on the documented
+contract or on the implementation of the Go release the model file
+names, and its comment says which. So `os.Open`, `os.Create` and
+`os.OpenFile` have a non-nil file beside a nil error and, checked
+against go1.27, a nil file beside every error. `net.Dial`, `sql.Open`
+and `DB.QueryContext` keep only a non-nil value beside a nil error.
+`resource-not-closed` reads the os relations from these facts instead of
+its own list, `nilness` reports comparisons that the relations decide
+outside testing assertions, and a local helper that returns such a call
+delegates to them. The active schema becomes 65 and the cache component
+`native-effects-v65`.
+
+On 2026-12-14 `(*net/http.Server).Shutdown` and `Close` close their
+receiver under an exact model keyed by full method name, as the net/http
+documentation describes both: they close every listener and idle
+connection, and `ListenAndServe` then returns `ErrServerClosed`. The
+standard library has no other exported `Shutdown` method. The model
+answers every receiver-effect lookup before the stored facts, so a direct
+call, a call promoted from an embedded server whose embedding value gets
+`Close` from the same field, a method expression, a test cleanup and a
+local method or function that forwards to one all end the server, and
+the forwarding summaries change. The model checks the method name and
+package path before it builds the full name. `resource-used-after-close`
+treats a direct call as a close but reports nothing more, because
+`ListenAndServe` and `Close` after it are not closed-handle operations.
+`value-used-after-consume` treats a direct call as consuming the server,
+so it reports `ListenAndServe` after `Shutdown`, which can only return
+`ErrServerClosed`, and still accepts `Close` after a failed `Shutdown`,
+the documented way to force it. No fact field changes, but summaries do,
+so the active schema becomes 66 and the cache component
+`native-effects-v66`.
+
 ## Alternatives
 
 - Load the complete dependency syntax closure with `packages.NeedDeps`:
