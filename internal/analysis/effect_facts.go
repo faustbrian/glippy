@@ -7,6 +7,7 @@ import (
 	"crypto/sha256"
 	"encoding/binary"
 	"fmt"
+	"go/token"
 	"go/types"
 	"maps"
 	"slices"
@@ -20,7 +21,7 @@ import (
 	"golang.org/x/tools/go/packages"
 )
 
-const nativeEffectFactSchemaVersion = 39
+const nativeEffectFactSchemaVersion = 40
 
 type returnStateKey struct {
 	value int
@@ -88,6 +89,8 @@ type nativeEffectFacts struct {
 	// buildVariants classifies the functions defined in build-variant or
 	// cgo files, for nilability.
 	buildVariants map[*types.Func]buildVariantUse
+	// buildVariantFiles marks the build-variant and cgo files.
+	buildVariantFiles map[*token.File]bool
 	// nilabilityIdentities memoizes fact identities for lookups.
 	nilabilityMutex sync.Mutex
 	nilabilityIdentities map[*types.Func]string
@@ -135,6 +138,7 @@ func newNativeEffectFacts() *nativeEffectFacts {
 		nilabilityIdentities: make(map[*types.Func]string),
 		testVariants: make(map[*types.Package]string),
 		buildVariants: make(map[*types.Func]buildVariantUse),
+		buildVariantFiles: make(map[*token.File]bool),
 		nilabilityDeclared: make(map[*types.Func]declaredEntry),
 	}
 }
@@ -250,6 +254,7 @@ func cloneNativeEffectFacts(facts *nativeEffectFacts) *nativeEffectFacts {
 		result.testVariants[types_] = forTest
 	}
 	maps.Copy(result.buildVariants, facts.buildVariants)
+	maps.Copy(result.buildVariantFiles, facts.buildVariantFiles)
 	result.contracts = facts.contracts
 	result.models = facts.models
 	return result

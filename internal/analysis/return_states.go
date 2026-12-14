@@ -201,6 +201,26 @@ func goFileNamePlatformSuffix(name string) string {
 	return last
 }
 
+// buildVariantFiles classifies the files of packages_: a build-variant or
+// cgo file, or one without a position, is true, since its package
+// variables may have other states on another target.
+func buildVariantFiles(packages_ []*packages.Package) map[*token.File]bool {
+	files := make(map[*token.File]bool)
+	for _, pkg := range packages_ {
+		if pkg == nil || pkg.Fset == nil {
+			continue
+		}
+		for _, file := range pkg.Syntax {
+			tokenFile := pkg.Fset.File(file.FileStart)
+			if tokenFile == nil {
+				continue
+			}
+			files[tokenFile] = !sourceIsBuildInvariant(pkg, file)
+		}
+	}
+	return files
+}
+
 // buildVariantUse classifies a function defined in a build-variant file.
 type buildVariantUse uint8
 
