@@ -21,7 +21,7 @@ import (
 	"golang.org/x/tools/go/packages"
 )
 
-const nativeEffectFactSchemaVersion = 51
+const nativeEffectFactSchemaVersion = 53
 
 type returnStateKey struct {
 	value int
@@ -265,12 +265,27 @@ func (f *nativeEffectFacts) ReturnState(
 	valueResult int,
 	errorResult int,
 ) rules.ReturnStateSummary {
-	if f == nil || valueResult < 0 || errorResult < 0 {
+	if valueResult < 0 || errorResult < 0 {
 		return rules.ReturnStateSummary{}
 	}
-	return f.returns[stableFunctionIdentity(
+	summary, _ := f.recordedReturnState(function, valueResult, errorResult)
+	return summary
+}
+
+// recordedReturnState reports the relation the facts hold for one value
+// and error result pair of function, and whether they hold one.
+func (f *nativeEffectFacts) recordedReturnState(
+	function *types.Func,
+	valueResult int,
+	errorResult int,
+) (rules.ReturnStateSummary, bool) {
+	if f == nil {
+		return rules.ReturnStateSummary{}, false
+	}
+	summary, recorded := f.returns[stableFunctionIdentity(
 		function,
 	)][returnStateKey{value: valueResult, error: errorResult}]
+	return summary, recorded
 }
 
 // ResultState implements rules.EffectFacts across independent package loads.
