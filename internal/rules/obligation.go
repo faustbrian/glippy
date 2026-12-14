@@ -230,7 +230,12 @@ func objectObligationEffect(
 						effect = obligationTransferred
 						return false
 					}
-					if methodValueUsesObject(info, argument, object) {
+					if methodValueUsesObject(info, argument, object) &&
+						!methodValueBorrows(
+							info,
+							argument,
+							receiverEffect,
+						) {
 						effect = obligationTransferred
 						return false
 					}
@@ -301,6 +306,52 @@ func objectObligationEffect(
 		}
 	}
 	return obligationOpen
+}
+
+// methodValueBorrows reports whether a method value of a tracked value,
+// passed to a call that may call it later, only borrows the value. As in
+// receiver summaries, the method must not be one the rules end a value
+// with when called with the fewest arguments the method value takes, and
+// a call of it must have a known receiver summary with no effect. Release
+// and Hijack do not end a value that also has Close, as with a direct
+// call, so neither does a release in their summary. Without receiver
+// summaries every method value hands the value off.
+func methodValueBorrows(
+	info *types.Info,
+	methodValue ast.Expr,
+	receiverEffect func(*ast.CallExpr) ParameterEffectSummary,
+) bool {
+	if receiverEffect == nil {
+		return false
+	}
+	selector := ast.Unparen(methodValue).(*ast.SelectorExpr)
+	method := info.Selections[selector].Obj().(*types.Func)
+	arguments := method.Signature().Params().Len()
+	if method.Signature().Variadic() {
+		arguments--
+	}
+	closable := typeHasCloseMethod(info.TypeOf(selector.X))
+	switch method.Name() {
+	case "Close":
+		if arguments == 0 {
+			return false
+		}
+	case "Release", "Hijack":
+		if arguments == 0 && !closable {
+			return false
+		}
+	case "Commit", "Rollback":
+		if CompletesTransaction(method.Pkg().Path(), arguments) {
+			return false
+		}
+	}
+	// A call of the method value with no arguments has the method's
+	// receiver summary.
+	summary := receiverEffect(&ast.CallExpr{Fun: selector})
+	if closable {
+		summary.Kinds &^= ParameterEffectRelease
+	}
+	return summary.Known && summary.Kinds == 0
 }
 
 func staticReceiverArgument(info *types.Info, call *ast.CallExpr) (types.Object, int) {

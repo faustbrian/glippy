@@ -601,7 +601,9 @@ func (b *resourceUseBuilder) transferObject(
 		ParameterEffectClose | ParameterEffectTransfer,
 		nil,
 	)
-	if effect == obligationTransferred || effect == obligationLost {
+	if effect == obligationTransferred ||
+		effect == obligationLost ||
+		b.passesReopeningMethodValue(node, object) {
 		value = resourceUseUnknown
 	}
 	if assignmentReplacesObject(b.ctx.Info(), node, object, b.ctx.ReturnAliasesArgument) {
@@ -609,6 +611,35 @@ func (b *resourceUseBuilder) transferObject(
 	}
 	state.values[object] = value
 	return closes
+}
+
+// passesReopeningMethodValue reports whether node passes a method value of
+// object to a call that may call it later, where a direct call of the
+// method could make a closed value usable again: any method other than a
+// closed-resource operation, or, for a consume check, one its policy says
+// reopens the value. Other method values keep the value's state.
+func (b *resourceUseBuilder) passesReopeningMethodValue(node ast.Node, object types.Object) bool {
+	info := b.ctx.Info()
+	for _, call := range callsInLockNode(node) {
+		for _, argument := range call.Args {
+			if !methodValueUsesObject(info, argument, object) {
+				continue
+			}
+			selector := ast.Unparen(argument).(*ast.SelectorExpr)
+			if b.consume == nil {
+				_, operational := closedResourceOperationNames[selector.Sel.Name]
+				if !operational {
+					return true
+				}
+				continue
+			}
+			if b.consume.reopens != nil &&
+				b.consume.reopens(&ast.CallExpr{Fun: selector}, object) {
+				return true
+			}
+		}
+	}
+	return false
 }
 
 // restore reopens consumed objects on the branch of a two-way condition that
