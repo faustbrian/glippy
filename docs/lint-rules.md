@@ -28276,12 +28276,11 @@ None.
   != nil or err == nil guard proves non-nil on every path to the return while it is never reassigned
   there, referenced by a closure or address-taken; any closure reference to a named result, or
   taking its address, drops them, and drops the helper's own result the same way. A configured
-  nil_error contract applies only to a callee analyzed outside the caller's pass, a dependency or an
-  earlier layer; a callee analyzed in the same pass, a same-package callee or, in an editor package
-  session, another root package, yields to its own summary. Recursive or dynamic delegation, copied
-  testing values, named interfaces embedding testing.TB, registration or closure under any other
-  condition, a reassigned, closure-referenced or address-taken error, asynchronous or nested
-  closure, reassignment, aliases, and non-testing cleanup APIs remain conservative.
+  nil_error contract wins over the callee's own summary for the pair it names, wherever the callee
+  is analyzed. Recursive or dynamic delegation, copied testing values, named interfaces embedding
+  testing.TB, registration or closure under any other condition, a reassigned, closure-referenced or
+  address-taken error, asynchronous or nested closure, reassignment, aliases, and non-testing
+  cleanup APIs remain conservative.
 - A method result that is nil or the address of one local copy of its receiver, made by peer :=
   receiver or peer := *receiver and changed only by assigning a never-reassigned parameter or a
   literal to a direct basic-typed field other than uintptr or unsafe.Pointer, shares the receiver's
@@ -28297,12 +28296,14 @@ None.
   identifier, a Close call on it, or a callee parameter or method receiver that closes or keeps it
   or has no summary. A copy used inline, discarded, or lent to a formatting call or a borrowing
   callee or method, as in c.WithName("x").Ping() or _, _ = c.WithTimeout(5), leaves the original's
-  obligation open. When the copy method returns a nil copy with every non-nil error and the error is
-  compared to nil right after the call, the original keeps its obligation on the failing branch.
-  Closing the original does not discharge a copy taken from it, so a copy of a closed original is a
-  known false positive. A copy made from anything but the receiver, any other use of the copy, a
-  receiver used other than as the copy source or in a nil comparison, and any other field change
-  keep the result an obligation. An integer field holding a handle remains a known limit.
+  obligation open. A helper's parameter or receiver summary reads a copy of that value the same way,
+  so a helper that only uses the copy that way borrows the value. When the copy method returns a nil
+  copy with every non-nil error and the error is compared to nil right after the call, the original
+  keeps its obligation on the failing branch. Closing the original does not discharge a copy taken
+  from it, so a copy of a closed original is a known false positive. A copy made from anything but
+  the receiver, any other use of the copy, a receiver used other than as the copy source or in a nil
+  comparison, and any other field change keep the result an obligation. An integer field holding a
+  handle remains a known limit.
 - A helper that closes a field of its value, as in value.file.Close(), and returns without ending
   the value hands the value off, unless it assigns that field a non-nil value anywhere in the
   function. A field replaced through an alias of the value, through the field's address, through a
@@ -28417,6 +28418,16 @@ None.
 - An open/closed branch join, alias, escape, asynchronous close, unknown helper, reassignment,
   reinitializer, observer, or arbitrary method becomes unknown instead of producing a speculative
   finding.
+- A local copy returned by a receiver-copy method, one whose body proves the copy holds exactly its
+  receiver's resources, shares closed state with that receiver, so closing either one closes both,
+  including copies of copies. The link holds only while both variables keep those values on every
+  reaching path; reassignment, escape, or unknown state on either side ends it. A copy or receiver
+  that the function writes through a field, index or dereference, increments, decrements, assigns
+  from a range clause, takes the address of, or refers to from a closure stays independent, as does
+  a copy of a receiver with no proven state; a discarded copy leaves its receiver unknown, and a
+  copy that rebinds its own receiver starts open. A Close that consults a basic field the copy
+  method sets, such as a handle or a closed flag, is not distinguished, so a copy whose Close
+  releases only its own handle can be misread as closing its receiver.
 - A CFG node containing multiple tracked calls becomes unknown because AST preorder does not by
   itself prove Go evaluation order for every nested call shape.
 - A statically resolved helper parameter or direct method receiver with a proven close effect

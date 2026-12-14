@@ -3472,3 +3472,123 @@ func nestedPartial(address string, verbose bool) {
 		t.Fatalf("missing nil error edge diagnostics = %#v", want)
 	}
 }
+
+func TestResourceNotClosedReadsReceiverCopiesInHelperSummaries(t *testing.T) {
+	t.Parallel()
+
+	root := t.TempDir()
+	writeFixture(
+		t,
+		filepath.Join(root, "go.mod"),
+		"module example.com/helpercopies\n\ngo 1.26.0\n",
+	)
+	input := `package sample
+
+type pool struct{}
+
+func (*pool) Close() error { return nil }
+
+type Client struct {
+	pool *pool
+	name string
+}
+
+func NewClient() (*Client, error) { return &Client{pool: &pool{}}, nil }
+
+func (c *Client) Close() error { return c.pool.Close() }
+
+func (c *Client) Ping() error { return nil }
+
+func (c *Client) WithName(name string) *Client {
+	peer := *c
+	peer.name = name
+	return &peer
+}
+
+func (c *Client) PingNamed() error { return c.WithName("x").Ping() }
+
+func ping(c *Client) error { return c.WithName("x").Ping() }
+
+func closeNamed(c *Client) error { return c.WithName("x").Close() }
+
+func named(c *Client) *Client { return c.WithName("x") }
+
+func own(c *Client) error { return c.Close() }
+
+func ownNamed(c *Client) error { return own(c.WithName("x")) }
+
+func pinged() error {
+	helped, err := NewClient()
+	if err != nil { return err }
+	return ping(helped)
+}
+
+func pingedNamed() error {
+	method, err := NewClient()
+	if err != nil { return err }
+	return method.PingNamed()
+}
+
+func closedInline() error {
+	closedCopy, err := NewClient()
+	if err != nil { return err }
+	return closeNamed(closedCopy)
+}
+
+func returnedCopy() error {
+	returned, err := NewClient()
+	if err != nil { return err }
+	copied := named(returned)
+	return copied.Close()
+}
+
+func ownedCopy() error {
+	owned, err := NewClient()
+	if err != nil { return err }
+	return ownNamed(owned)
+}
+`
+	writeFixture(t, filepath.Join(root, "sample.go"), input)
+	registry, err := rulecatalog.NewRegistry()
+	if err != nil {
+		t.Fatal(err)
+	}
+	result, err := runFixturePackages(
+		context.Background(),
+		registry,
+		analysis.RunOptions{
+			Presets: []rules.Preset{},
+			Overrides: map[string]rules.Severity{
+				"resource-not-closed": rules.SeverityWarn,
+			},
+			SourceGoVersion: "go1.26",
+		},
+		analysis.PackageLoadOptions{
+			Dir: root,
+			Patterns: []string{"."},
+			ModuleMode: analysis.ModuleReadonly,
+		},
+	)
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := make(map[int]string)
+	for _, name := range []string{"helped", "method"} {
+		want[strings.Index(input, name + ", err := NewClient")] = name
+	}
+	for _, file := range result.Files {
+		for _, diagnostic := range file.Diagnostics {
+			name, found := want[diagnostic.Range.Start]
+			if diagnostic.RuleID != "resource-not-closed" ||
+				!found ||
+				diagnostic.Range.End != diagnostic.Range.Start + len(name) {
+				t.Errorf("helper copy diagnostic = %#v", diagnostic)
+				continue
+			}
+			delete(want, diagnostic.Range.Start)
+		}
+	}
+	if len(want) != 0 {
+		t.Fatalf("missing helper copy diagnostics = %#v", want)
+	}
+}

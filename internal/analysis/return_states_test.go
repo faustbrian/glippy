@@ -897,3 +897,74 @@ func PointerMethodResult() (values Values) {
 		}
 	}
 }
+
+func TestReturnStateAnalysisPutsRecordedRelationsFirstInItsOwnPass(t *testing.T) {
+	t.Parallel()
+
+	package_ := returnStateTestPackage(
+		t,
+		`package fixture
+
+import "errors"
+
+type Value struct{}
+
+var open func() (*Value, error)
+
+func Opaque() (*Value, error) { return open() }
+func Known(found bool) (*Value, error) {
+	if found { return &Value{}, nil }
+	return nil, errors.New("missing")
+}
+func DelegatedOpaque() (*Value, error) { return Opaque() }
+func DelegatedKnown(found bool) (*Value, error) { return Known(found) }
+func Pair(found bool) (*Value, *Value, error) {
+	if found { return &Value{}, &Value{}, nil }
+	return nil, nil, errors.New("missing")
+}
+`,
+	)
+	// A configured nil_error contract seeds the facts before the pass; it
+	// fills Opaque's unknown relation and overrides Known's own one, as it
+	// does for a caller in a later pass.
+	key := returnStateKey{value: 0, error: 1}
+	configured := rules.ReturnStateSummary{WhenErrorNonNil: rules.NilStateNonNil}
+	effects := newNativeEffectFacts()
+	for _, name := range []string{"Opaque", "Known"} {
+		function, _ := package_.Types.Scope().Lookup(name).(*types.Func)
+		effects.returns[stableFunctionIdentity(function)] = map[returnStateKey]rules.ReturnStateSummary{
+			key: configured,
+		}
+	}
+	pairFunction, _ := package_.Types.Scope().Lookup("Pair").(*types.Func)
+	effects.returns[stableFunctionIdentity(pairFunction)] = map[returnStateKey]rules.ReturnStateSummary{
+		{value: 0, error: 2}: configured,
+	}
+	ctx := context.Background()
+	noReturns := newNoReturnAnalysis(ctx, []*packages.Package{package_}, nil)
+	analysis := newReturnStateAnalysis(ctx, []*packages.Package{package_}, effects, noReturns)
+	analysis.buildAll()
+	for _, name := range []string{"DelegatedOpaque", "DelegatedKnown"} {
+		if got := returnStateForTest(analysis, package_, name); got != configured {
+			t.Errorf("%s summary = %#v, want %#v", name, got, configured)
+		}
+	}
+	// Pair's contract names only its first value; the second keeps its
+	// own summary.
+	if got := analysis.returnState(pairFunction, 0, 2); got != configured {
+		t.Errorf("Pair named pair = %#v, want %#v", got, configured)
+	}
+	local := rules.ReturnStateSummary{
+		WhenErrorNil: rules.NilStateNonNil,
+		WhenErrorNonNil: rules.NilStateNil,
+	}
+	if got := analysis.returnState(pairFunction, 1, 2); got != local {
+		t.Errorf("Pair unnamed pair = %#v, want %#v", got, local)
+	}
+	known, _ := package_.Types.Scope().Lookup("Known").(*types.Func)
+	// A function neither recorded nor defined in the pass has no relation.
+	foreign := types.NewFunc(token.NoPos, nil, "Foreign", known.Signature())
+	if got := analysis.returnState(foreign, 0, 1); got != (rules.ReturnStateSummary{}) {
+		t.Errorf("foreign summary = %#v, want unknown", got)
+	}
+}

@@ -70,6 +70,9 @@ type parameterEffectAnalysis struct {
 	// passedUnknown marks a node whose walk passed a receiver call with an
 	// unknown summary.
 	passedUnknown bool
+	// receiverCopies caches the copy result of each receiver-copy method,
+	// or -1 for any other function.
+	receiverCopies map[*types.Func]int
 	// endedFields holds the field paths of the value that a node's walk
 	// ended, as file in value.file.Close().
 	endedFields []string
@@ -96,6 +99,7 @@ func newParameterEffectAnalysis(
 		pending: make(map[summaryFrame]rules.ParameterEffectSummary),
 		selfLoops: make(map[summaryFrame]bool),
 		called: make(map[summaryFrame]bool),
+		receiverCopies: make(map[*types.Func]int),
 	}
 	variants := effects.variantUses(packages_)
 	for _, pkg := range packages_ {
@@ -388,6 +392,90 @@ func (a *parameterEffectAnalysis) buildReceiver(
 				)
 			}
 			return summary
+		},
+	)
+}
+
+// copyResult returns the result of a receiver-copy call that is the copy,
+// or -1. A method of this analysis is judged from its source, since its
+// fact is recorded only after the summaries, unless no caller may read
+// its facts, as for its receiver summary.
+func (a *parameterEffectAnalysis) copyResult(info *types.Info, call *ast.CallExpr) int {
+	callee := typeutil.StaticCallee(info, call)
+	if callee == nil {
+		return -1
+	}
+	if result, cached := a.receiverCopies[callee]; cached {
+		return result
+	}
+	definition := a.definitions[callee]
+	copyResult := -1
+	for result := range callee.Signature().Results().Len() {
+		var copied bool
+		if definition != nil && !definition.withheld {
+			copied = receiverCopyResult(
+				&managedResultDefinition{
+					function: callee,
+					declaration: definition.function.(*ast.FuncDecl),
+					signature: definition.signature,
+					info: definition.info,
+				},
+				result,
+			)
+		} else {
+			copied = a.effects.ReceiverCopyResult(callee, result)
+		}
+		if copied {
+			copyResult = result
+			break
+		}
+	}
+	a.receiverCopies[callee] = copyResult
+	return copyResult
+}
+
+// receiverCopyTaken reports whether something takes over the copy that a
+// receiver-copy call returns, as resource-not-closed decides for its own
+// obligations. stack holds the call's ancestors within the walked node.
+func (a *parameterEffectAnalysis) receiverCopyTaken(
+	info *types.Info,
+	call *ast.CallExpr,
+	stack []ast.Node,
+) bool {
+	path := append(slices.Clip(stack), call)
+	return rules.ReceiverCopyTaken(
+		info,
+		call,
+		rules.ReceiverCopyUses{
+			Parent: func(node ast.Node) ast.Node {
+				index := slices.Index(path, node)
+				if index < 1 {
+					return nil
+				}
+				return path[index - 1]
+			},
+			CopyResult: func(call *ast.CallExpr) int {
+				return a.copyResult(info, call)
+			},
+			ParameterEffect: func(
+				call *ast.CallExpr,
+				argument int,
+			) rules.ParameterEffectSummary {
+				callee := typeutil.StaticCallee(info, call)
+				parameter, valid := rules.StaticCallParameter(
+					info,
+					call,
+					callee,
+					argument,
+				)
+				if !valid {
+					return rules.ParameterEffectSummary{}
+				}
+				return a.summary(callee, parameter)
+			},
+			ReceiverEffect: func(call *ast.CallExpr) rules.ParameterEffectSummary {
+				return a.receiverSummary(typeutil.StaticCallee(info, call))
+			},
 		},
 	)
 }
@@ -1077,7 +1165,13 @@ func (a *parameterEffectAnalysis) parameterNodeEffect(
 						}
 						return true
 					}
-					summary := a.receiverSummary(callee)
+					// A copy that nothing takes over only borrows the value
+					// it shares, so only the call's arguments may end it.
+					summary := rules.ParameterEffectSummary{Known: true}
+					if a.copyResult(info, current) < 0 ||
+						a.receiverCopyTaken(info, current, stack) {
+						summary = a.receiverSummary(callee)
+					}
 					if !summary.Known {
 						// The callee cannot rebind the value, so the walk
 						// goes on to a later end, but a path that returns

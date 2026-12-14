@@ -474,10 +474,8 @@ under any other condition still counts for no path. Return-state facts
 come from error returns that are literal nil, `errors.New`,
 `fmt.Errorf`, or a delegated static call that itself has facts, so a
 constructor that propagates `if err != nil { return nil, err }` gives
-none. A configured `nil_error` contract applies only to a callee
-analyzed outside the caller's pass, a dependency or an earlier layer; a
-callee analyzed in the same pass, a same-package callee or, in an editor
-package session, another root package, yields to its own summary. Return
+none. A configured `nil_error` contract wins over the callee's own
+summary for the pair it names, wherever the callee is analyzed. Return
 states now also skip a value and error pair when any closure refers to
 either named result or its address is taken, as result states already
 did: a deferred handshake check or a `recover` can turn `return value,
@@ -642,6 +640,35 @@ while clearing the field to nil still marks the path. A field replaced
 through an alias, through its address, through `(*l).file`, by `*l =`
 or by a method is not seen. The active schema becomes 50 and the cache
 component `native-effects-v50`.
+
+On 2026-12-14 parameter and receiver summaries read a receiver-copy
+call by what happens to its copy, as `resource-not-closed` does for an
+obligation. A copy used inline, discarded, formatted or lent to a
+borrowing callee or method leaves the parameter or receiver borrowed, so
+`func ping(c *Client) error { return c.WithName("x").Ping() }` no
+longer ends a caller's `c`. A copy that is bound, closed, returned,
+handed to a callee or method that closes or keeps it, or used in any
+other way still hands the value off. A copy method of the same layer is
+judged from its source, since its fact is recorded only after the
+summaries; a build-variant method whose facts no caller reads is not
+read as a copy within its own layer, so its unknown receiver summary
+decides as before. The active
+schema becomes 51 and the cache component `native-effects-v51`.
+
+On 2026-12-14 a configured `nil_error` contract wins over the callee's
+own return-state summary for the value and error pair it names in the
+caller's pass too, as it already did when the facts were merged for a
+later pass. Before, a callee analyzed in the same pass, a same-package
+callee or, in an editor package session, another root package, yielded
+to its own summary, even an empty one, so the batch run and the editor
+could disagree about the same pair of packages. A delegating helper's
+summary and a nil-guarded cleanup now read the contract in every
+placement, so `resource-not-closed` reports the same callers, and
+`nilness` and `nil-error-wrap` read the same helper facts, whether the
+constructor is in the caller's package, a dependency or another editor
+root. A pair the contract does not name keeps the callee's own summary.
+The active schema becomes 53 and the cache component
+`native-effects-v53`.
 
 ## Alternatives
 
