@@ -369,6 +369,97 @@ func Lookup(found bool) (*helper.Value, error) { return helper.Lookup(found) }
 	}
 }
 
+func TestNilnessUsesReturnStatesOfGuardedErrorPropagation(t *testing.T) {
+	t.Parallel()
+
+	input := `package sample
+
+import "example.com/nilness/helper"
+
+func inspect(name string) {
+	value, err := helper.Open(name)
+	if err != nil {
+		_ = *value
+	}
+	other, err := helper.OtherGuard(name)
+	if err != nil {
+		_ = *other
+	}
+}
+
+func compare(name string) {
+	value, err := helper.Open(name)
+	if err != nil && value != nil { println("impossible") }
+	if err == nil && value == nil { println("impossible") }
+}
+`
+	root, path := writeNilnessModule(t, input)
+	if err := os.MkdirAll(filepath.Join(root, "helper"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(
+		filepath.Join(root, "helper", "helper.go"),
+		[]byte(
+			`package helper
+
+import "os"
+
+type Value struct{ file *os.File }
+
+func Open(name string) (*Value, error) {
+	file, err := os.Open(name)
+	if err != nil { return nil, err }
+	return &Value{file: file}, nil
+}
+
+func OtherGuard(name string) (*Value, error) {
+	file, err := os.Open(name)
+	_, other := os.Stat(name)
+	if other != nil { return nil, err }
+	return &Value{file: file}, nil
+}
+`,
+		),
+		0o600,
+	);
+		err != nil {
+		t.Fatal(err)
+	}
+	registry, err := rules.NewDefaultRegistry()
+	if err != nil {
+		t.Fatal(err)
+	}
+	result, err := analysis.RunPackages(
+		context.Background(),
+		registry,
+		analysis.RunOptions{
+			Presets: []rules.Preset{},
+			Overrides: map[string]rules.Severity{"nilness": rules.SeverityWarn},
+		},
+		analysis.PackageLoadOptions{Dir: root, Patterns: []string{"."}},
+	)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(result.Files) != 1 || result.Files[0].Path != path {
+		t.Fatalf("guarded propagation nilness result = %#v", result.Files)
+	}
+	// The constructor's success return is non-nil, so both branches of an
+	// err comparison make a value comparison impossible.
+	want := []string{
+		fmt.Sprint("nilderef ", strings.Index(input, "*value")),
+		fmt.Sprint("cond ", strings.Index(input, "!= nil { println")),
+		fmt.Sprint("cond ", strings.Index(input, "== nil { println")),
+	}
+	got := make([]string, 0, len(result.Files[0].Diagnostics))
+	for _, diagnostic := range result.Files[0].Diagnostics {
+		got = append(got, fmt.Sprint(diagnostic.MessageKey, " ", diagnostic.Range.Start))
+	}
+	if !reflect.DeepEqual(got, want) {
+		t.Fatalf("guarded propagation nilness diagnostics = %#v, want %#v", got, want)
+	}
+}
+
 func TestNilnessDoesNotExportBuildVariantReturnStates(t *testing.T) {
 	t.Parallel()
 
