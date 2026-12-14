@@ -1894,3 +1894,53 @@ func caseClosed(ctx context.Context, pool *pgxpool.Pool, kind int, ready chan in
 		}
 	}
 }
+
+func TestPGXRowsNotClosedCoversEarlierSuccessGuards(t *testing.T) {
+	t.Parallel()
+
+	input := `package sample
+
+import (
+	"context"
+
+	"github.com/jackc/pgx/v5/pgxpool"
+)
+
+func early(ctx context.Context, pool *pgxpool.Pool, fast bool) error {
+	leaked, err := pool.Query(ctx, "SELECT 1")
+	if err == nil && fast { return nil }
+	if err != nil { return err }
+	leaked.Close()
+	return nil
+}
+
+func closed(ctx context.Context, pool *pgxpool.Pool, fast bool) error {
+	shut, err := pool.Query(ctx, "SELECT 2")
+	if err == nil && fast {
+		shut.Close()
+		return nil
+	}
+	if err != nil { return err }
+	shut.Close()
+	return nil
+}
+
+func late(ctx context.Context, pool *pgxpool.Pool, fast bool) error {
+	later, err := pool.Query(ctx, "SELECT 3")
+	if err == nil && fast {
+		later.Close()
+		return nil
+	}
+	if err != nil { return err }
+	return nil
+}
+`
+	root := pgxLifecycleModule(t, map[string]string{"sample/sample.go": input})
+	result := runPGXLifecycleRule(t, root, "pgx-rows-not-closed")
+	if len(result.Files) != 1 ||
+		len(result.Files[0].Diagnostics) != 2 ||
+		result.Files[0].Diagnostics[0].Range.Start != strings.Index(input, "leaked, err") ||
+		result.Files[0].Diagnostics[1].Range.Start != strings.Index(input, "later, err") {
+		t.Fatalf("earlier success guard result = %#v", result)
+	}
+}

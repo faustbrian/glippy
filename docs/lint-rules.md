@@ -22163,8 +22163,12 @@ None.
   errors.New, fmt.Errorf, or an interface-typed local error variable returned where an err != nil or
   err == nil guard on that variable proves it non-nil, with no reassignment, closure capture or
   address taken. Exact static same-arity delegation may reuse a selected local-source relationship
-  through a bounded recursion-rejecting summary. Bare returns, dynamic or recursive results, &*x
-  expressions, unknown error construction, aliases, and conflicting returns remain unknown.
+  through a bounded recursion-rejecting summary. A standard library callee reads the nil-error
+  relation its library model records for a value and an error result, as os.Open has a nil file
+  beside every error and a non-nil file beside a nil error, while net.Dial, sql.Open and
+  DB.QueryContext only promise a non-nil value beside a nil error; a comparison that a testing
+  failure or skip guards in a test file is not reported. Bare returns, dynamic or recursive results,
+  &*x expressions, unknown error construction, aliases, and conflicting returns remain unknown.
 - Functions marked with //go:cgo_unsafe_args are excluded because their runtime behavior is not
   represented faithfully in SSA.
 - A load, store, field or index address, or array slice of a pointer that an earlier such
@@ -24933,6 +24937,9 @@ None.
   when it calls Release or Hijack on it anywhere in its body, even conditionally, though overwriting
   the connection still reports; connections acquired in case bodies and if init statements are
   followed too.
+- A returning guard before the err != nil check whose condition is err == nil, or an && chain
+  containing it, must release the connection in its body, as in if err == nil && cached { return nil
+  }; any other earlier returning guard on the error is skipped.
 - Generated files and packages with type errors are excluded.
 
 ### Example: Release an acquired connection
@@ -25066,7 +25073,9 @@ None.
   stored Next result no longer counts once the rows variable is assigned again.
 - Only err != nil and err == nil comparisons prove that the acquisition failed; guards such as
   errors.As(err, &target), errors.Is(err, target) or a switch on err are not recognized, so rows
-  checked only through them before the nil check are reported.
+  checked only through them before the nil check are reported. A returning guard before the err !=
+  nil check whose condition is err == nil, or an && chain containing it, must close the rows in its
+  body, as in if err == nil && cached { return nil }.
 - Passing the rows together with the unchanged acquisition error to one call hands them off when the
   callee's summary is unknown or closes or transfers the rows on some path; a known summary that
   never closes them leaves the obligation open.
@@ -28271,16 +28280,16 @@ None.
   the result may be non-nil: a return of literal nil, a direct result == nil or result != nil guard,
   or an err == nil or err != nil guard on the error defined beside the result by one static call
   whose return-state facts prove the result nil whenever that error is non-nil, discharges a path.
-  Return-state facts come from error returns that are literal nil, errors.New, fmt.Errorf, a
-  delegated static call that itself has facts, or a local interface-typed error variable that an err
-  != nil or err == nil guard proves non-nil on every path to the return while it is never reassigned
-  there, referenced by a closure or address-taken; any closure reference to a named result, or
-  taking its address, drops them, and drops the helper's own result the same way. A configured
-  nil_error contract wins over the callee's own summary for the pair it names, wherever the callee
-  is analyzed. Recursive or dynamic delegation, copied testing values, named interfaces embedding
-  testing.TB, registration or closure under any other condition, a reassigned, closure-referenced or
-  address-taken error, asynchronous or nested closure, reassignment, aliases, and non-testing
-  cleanup APIs remain conservative.
+  Return-state facts come from the nil-error relations of the standard library models and from error
+  returns that are literal nil, errors.New, fmt.Errorf, a delegated static call that itself has
+  facts, or a local interface-typed error variable that an err != nil or err == nil guard proves
+  non-nil on every path to the return while it is never reassigned there, referenced by a closure or
+  address-taken; any closure reference to a named result, or taking its address, drops them, and
+  drops the helper's own result the same way. A configured nil_error contract wins over the callee's
+  own summary for the pair it names, wherever the callee is analyzed. Recursive or dynamic
+  delegation, copied testing values, named interfaces embedding testing.TB, registration or closure
+  under any other condition, a reassigned, closure-referenced or address-taken error, asynchronous
+  or nested closure, reassignment, aliases, and non-testing cleanup APIs remain conservative.
 - A method result that is nil or the address of one local copy of its receiver, made by peer :=
   receiver or peer := *receiver and changed only by assigning a never-reassigned parameter or a
   literal to a direct basic-typed field other than uintptr or unsafe.Pointer, shares the receiver's
@@ -28344,10 +28353,16 @@ None.
   through a pointer.
 - Cleanup and ownership transfer must cover every normally returning path after a conventional
   acquisition guard when one is present. When the acquisition's error is compared with nil right
-  after the call, and return-state facts or the standard contract of os.Open, os.Create or
-  os.OpenFile prove the resource nil whenever that error is non-nil, the obligation holds only on
-  the nil-error branch, as in if err == nil { defer file.Close() }. A comparison of another error,
-  one after any other statement, or one without that proof keeps the obligation on both branches.
+  after the call, and return-state facts prove the resource nil whenever that error is non-nil, as
+  the standard library models do for os.Open, os.Create and os.OpenFile, the obligation holds only
+  on the nil-error branch, as in if err == nil { defer file.Close() }. A comparison of another
+  error, one after any other statement, or one without that proof keeps the obligation on both
+  branches, as for net.Dial, sql.Open and DB.QueryContext, whose documentation does not say what
+  they return beside an error. Returning guards on the acquisition's error that come before an err
+  != nil guard are skipped, except one whose condition is err == nil or an && chain containing it,
+  whose body must close or transfer the resource, as in if err == nil && cached { return nil }. A
+  condition such as errors.Is(err, fs.ErrNotExist) or err == nil || cached does not prove the error
+  nil, so its body is not checked.
 - Only call results whose static type has Close() error are considered resources; zero-result Close
   methods are too broad for the initial ownership contract.
 

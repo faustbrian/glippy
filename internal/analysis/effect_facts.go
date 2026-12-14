@@ -21,7 +21,7 @@ import (
 	"golang.org/x/tools/go/packages"
 )
 
-const nativeEffectFactSchemaVersion = 57
+const nativeEffectFactSchemaVersion = 61
 
 type returnStateKey struct {
 	value int
@@ -553,6 +553,38 @@ func (f *nativeEffectFacts) addModelNoReturns(
 		}
 		if identity := stableFunctionIdentity(function); identity != "" {
 			f.noReturns[identity] = struct{}{}
+		}
+	}
+}
+
+// addModelReturnStates records the nil-error relations that standard
+// library models give a value and an error result, so ReturnState answers
+// for standard callees as for a configured nil_error contract, which wins
+// for the pair it names. A relation whose guard is a bool, as for a
+// comma-ok method, relates no error and is left out (DEVELOP-7501).
+func (f *nativeEffectFacts) addModelReturnStates(modelSet models.Resolved) {
+	errorType := types.Universe.Lookup("error").Type()
+	for _, function := range modelSet.StandardNilErrorFunctions() {
+		identity := stableFunctionIdentity(function)
+		model, _ := modelSet.Function(function)
+		results := function.Signature().Results()
+		for _, relation := range model.NilError {
+			if !types.Identical(results.At(relation.Error).Type(), errorType) {
+				continue
+			}
+			key := returnStateKey{value: relation.Value, error: relation.Error}
+			if _, configured := f.returns[identity][key]; configured {
+				continue
+			}
+			if f.returns[identity] == nil {
+				f.returns[identity] = make(
+					map[returnStateKey]rules.ReturnStateSummary,
+				)
+			}
+			f.returns[identity][key] = rules.ReturnStateSummary{
+				WhenErrorNil: contractNilState(relation.WhenErrorNil),
+				WhenErrorNonNil: contractNilState(relation.WhenErrorNonNil),
+			}
 		}
 	}
 }
@@ -1473,6 +1505,7 @@ func loadNativeEffectFacts(
 		return nil, err
 	}
 	facts.addModelNoReturns(modelSet, resolved)
+	facts.addModelReturnStates(modelSet)
 	if options.LoadNilabilityFacts {
 		facts.contracts = resolved
 		facts.models = modelSet
@@ -1648,6 +1681,7 @@ func solveNativeEffectLayers(
 			return err
 		}
 		facts.addModelNoReturns(layerModels, layerContracts)
+		facts.addModelReturnStates(layerModels)
 		// The layer solver reads declared nilability through the same
 		// merged sets, so a layer's own imports are declared as they are
 		// for a root (DEVELOP-7388); Lookup still puts a contract first.

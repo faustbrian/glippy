@@ -5,6 +5,7 @@ import (
 	"go/parser"
 	"go/token"
 	"go/types"
+	"slices"
 	"strings"
 	"testing"
 
@@ -529,5 +530,69 @@ returns = true
 			"Lookup() = %+v, want the contract's returns to retract noreturn",
 			declared,
 		)
+	}
+}
+
+func TestResolveListsStandardNilErrorFunctions(t *testing.T) {
+	t.Parallel()
+
+	standard := parse(t, stdFile)
+	thirdParty := parse(
+		t,
+		`schema = 1
+module = "example.com/lib"
+versions = ">=1.0.0"
+
+[[functions]]
+symbol = "example.com/lib/sub.Parse"
+nil-error = [{ value = 0, error = 1, when-error-nil = "non-nil" }]
+`,
+	)
+	sub := check(t, "lib/sub", subSource)
+	moduleSub := check(t, "example.com/lib/sub", subSource)
+	resolved := standard.Resolve(
+		Environment{
+			GoVersion: "go1.27.4",
+			Packages: []Package{{Types: sub, Standard: true}},
+		},
+	)
+	symbols := func(functions []*types.Func) []string {
+		names := make([]string, len(functions))
+		for index, function := range functions {
+			names[index] = FunctionSymbol(function)
+		}
+		return names
+	}
+	if got := symbols(resolved.StandardNilErrorFunctions());
+		!slices.Equal(got, []string{"lib/sub.Parse"}) {
+		t.Fatalf("StandardNilErrorFunctions() = %v, want only lib/sub.Parse", got)
+	}
+	module := thirdParty.Resolve(
+		Environment{
+			Packages: []Package{
+				{Types: moduleSub, Module: "example.com/lib", Version: "v1.0.0"},
+			},
+		},
+	)
+	if _, found := module.Function(moduleSub.Scope().Lookup("Parse").(*types.Func));
+		!found || len(module.StandardNilErrorFunctions()) != 0 {
+		t.Fatalf(
+			"third-party nil-error entry: found %t, standard %v",
+			found,
+			symbols(module.StandardNilErrorFunctions()),
+		)
+	}
+	reloaded := standard.Resolve(
+		Environment{
+			GoVersion: "go1.27.4",
+			Packages: []Package{
+				{Types: check(t, "lib/sub", subSource), Standard: true},
+			},
+		},
+	)
+	merged := resolved.Merge(reloaded).Merge(module)
+	if got := symbols(merged.StandardNilErrorFunctions());
+		!slices.Equal(got, []string{"lib/sub.Parse"}) {
+		t.Fatalf("merged StandardNilErrorFunctions() = %v, want lib/sub.Parse once", got)
 	}
 }

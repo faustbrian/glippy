@@ -759,6 +759,21 @@ calls `ListenAndServe` through an embedded `*http.Server` still borrows
 its receiver. The active schema becomes 57 and the cache component
 `native-effects-v57`.
 
+On 2026-12-14 return-state facts read the nil-error relations of the
+standard library models. A relation between a value and an error result
+gives the callee's return state for that pair, as a configured
+`nil_error` contract does, and a contract that names the pair still
+wins. A relation whose guard is a bool, as for `sync.Map.Load`, relates
+no error and gives none. So `os.Open`, `os.Create` and `os.OpenFile`
+have a nil file beside every error and a non-nil file beside a nil
+error, and `net.Dial`, `sql.Open` and `DB.QueryContext` only a non-nil
+value beside a nil error, since their documentation does not say what
+they return beside an error. `resource-not-closed` reads the first three
+from these facts instead of its own list, `nilness` reports comparisons
+that the relations decide outside testing assertions, and a local helper
+that returns such a call delegates to them. The active schema becomes 61
+and the cache component `native-effects-v61`.
+
 ## Alternatives
 
 - Load the complete dependency syntax closure with `packages.NeedDeps`:

@@ -5,6 +5,7 @@ import (
 	"go/ast"
 	"go/token"
 	"go/types"
+	"slices"
 
 	"golang.org/x/tools/go/cfg"
 	"golang.org/x/tools/go/types/typeutil"
@@ -60,7 +61,7 @@ func (pgxRowsNotClosedRule) Metadata() Metadata {
 		KnownLimitations: []string{
 			"Candidates are identifier-backed local assignments or one-spec initialized local var declarations whose call result has the exact type pgx.Rows; rows received as parameters, stored in fields, or held in containers are not tracked.",
 			"A false Next result, from a direct rows.Next() call or a variable declared from one and never reassigned, discharges the obligation, as does a non-nil error assigned from rows.Scan or rows.Values in the statement directly before the condition and a non-nil acquisition error that has not been reassigned since the query; conditions combined with &&, || and ! are followed. A stored Next result no longer counts once the rows variable is assigned again.",
-			"Only err != nil and err == nil comparisons prove that the acquisition failed; guards such as errors.As(err, &target), errors.Is(err, target) or a switch on err are not recognized, so rows checked only through them before the nil check are reported.",
+			"Only err != nil and err == nil comparisons prove that the acquisition failed; guards such as errors.As(err, &target), errors.Is(err, target) or a switch on err are not recognized, so rows checked only through them before the nil check are reported. A returning guard before the err != nil check whose condition is err == nil, or an && chain containing it, must close the rows in its body, as in if err == nil && cached { return nil }.",
 			"Passing the rows together with the unchanged acquisition error to one call hands them off when the callee's summary is unknown or closes or transfers the rows on some path; a known summary that never closes them leaves the obligation open.",
 			"A break out of a Next loop leaves the rows open and reports here; unchecked-rows-error reports the same shape when an Err check precedes Close on rows of a RETURNING query.",
 			"A statically resolved helper in a selected local-source module that calls Next on its pgx.Rows parameter takes ownership, because pgx closes the rows once Next returns false; one that provably borrows the rows without iterating them leaves the obligation open; helpers outside those modules, dynamic calls, and function literals that capture the rows transfer ownership conservatively.",
@@ -96,6 +97,7 @@ func (pgxConnNotReleasedRule) Metadata() Metadata {
 			"A statically resolved helper in a selected local-source module that provably borrows the connection leaves the obligation open; helpers outside those modules, dynamic calls, and function literals that capture the connection transfer ownership conservatively.",
 			"Passing the value to a fmt function, or as an any-typed argument of a log or log/slog function or method such as log.Printf, slog.Info or slog.Any, only lends it for formatting and leaves the obligation open; a writer or handler passed to log.New, slog.New or a handler constructor is kept and transfers ownership.",
 			"Taking the connection's address, as in defer cleanup(&conn) or p := &conn, hands it off; a deferred function literal declared before Acquire, in a block or case body that encloses it and is not inside a loop that the variable is declared outside of, counts as releasing it on every return when it calls Release or Hijack on it anywhere in its body, even conditionally, though overwriting the connection still reports; connections acquired in case bodies and if init statements are followed too.",
+			"A returning guard before the err != nil check whose condition is err == nil, or an && chain containing it, must release the connection in its body, as in if err == nil && cached { return nil }; any other earlier returning guard on the error is skipped.",
 			"Generated files and packages with type errors are excluded.",
 		},
 		Examples: []Example{
@@ -165,13 +167,13 @@ func runPGXResourceNotReleased(ctx *ControlFlowContext, spec pgxResourceSpec) ([
 	findings := make([]Finding, 0)
 	for _, candidate := range pgxResourceCandidates(ctx, spec) {
 		returnsLeak := !releasedByEarlierDefer(info, ctx.Body(), candidate, spec)
-		start, found := localCloserObligationStart(ctx.Graph(), info, candidate)
+		starts, found := localCloserObligationStarts(ctx.Graph(), info, candidate)
 		errorObject := acquisitionErrorObject(info, candidate.acquisition)
 		errorAssignments := objectAssignments(info, ctx.Body(), errorObject)
 		nextResults := storedNextResults(info, ctx.Body(), candidate.object)
 		rowsAssignments := objectAssignments(info, ctx.Body(), candidate.object)
-		if !found ||
-			!obligationReachesLeak(
+		leaks := func(start obligationStart) bool {
+			return obligationReachesLeak(
 				start,
 				func(node ast.Node) obligationEffect {
 					if pgxOwnershipHandedOff(
@@ -232,7 +234,9 @@ func runPGXResourceNotReleased(ctx *ControlFlowContext, spec pgxResourceSpec) ([
 								))
 				},
 				returnsLeak,
-			) {
+			)
+		}
+		if !found || !slices.ContainsFunc(starts, leaks) {
 			continue
 		}
 		range_, err := ctx.Range(candidate.identifier)
@@ -349,6 +353,11 @@ func pgxResourceCandidates(ctx *ControlFlowContext, spec pgxResourceSpec) []loca
 						continue
 					}
 					object := info.ObjectOf(identifier)
+					guard, successGuards := followingAcquisitionErrorGuard(
+						info,
+						following,
+						acquisition.node,
+					)
 					result = append(
 						result,
 						localCloserCandidate{
@@ -356,11 +365,8 @@ func pgxResourceCandidates(ctx *ControlFlowContext, spec pgxResourceSpec) []loca
 							object: object,
 							acquisition: acquisition.node,
 							acquisitionGuard: firstGuard(following),
-							guard: followingAcquisitionErrorGuard(
-								info,
-								following,
-								acquisition.node,
-							),
+							guard: guard,
+							successGuards: successGuards,
 						},
 					)
 				}
