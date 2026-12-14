@@ -694,11 +694,17 @@ On 2026-12-14 a copy of the value stored into a named result hands the
 value off when a naked return reaches the copy, as in
 `func (v *R) Snap() (out R) { out = *v; return }`, since the naked
 return gives every named result to the caller. An explicit return of
-the result already handed it off. A copy into a parameter or another
-local still borrows at a naked return, and a named result copy that an
-explicit return replaces with another value borrows as before. A copy
-returned on only some paths still hands the value off. The active
-schema becomes 55 and the cache component `native-effects-v55`.
+the result already handed it off. The walk of a copy now starts just
+past the statement that makes it, so a naked return taken before the
+copy, which hands back the result while it holds no copy, leaves the
+value borrowed. A copy into a parameter or another local still borrows
+at a naked return, and a named result copy that an explicit return
+replaces with another value borrows as before. A copy returned on only
+some paths still hands the value off. A copy of a range element into a
+named result, as in `for _, c := range cs { out = *c }`, is still read
+as a borrow, whether a naked or an explicit return follows the loop,
+since the element walk covers only the loop body. The active schema
+becomes 55 and the cache component `native-effects-v55`.
 
 ## Alternatives
 

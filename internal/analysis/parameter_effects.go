@@ -812,14 +812,36 @@ func (a *parameterEffectAnalysis) summarizeParameter(
 	parameter *types.Var,
 	receiver bool,
 ) rules.ParameterEffectSummary {
-	if graph == nil || len(graph.Blocks) == 0 || info == nil || parameter == nil {
+	if graph == nil || len(graph.Blocks) == 0 {
+		return rules.ParameterEffectSummary{}
+	}
+	return a.summarizeFrom(
+		graph,
+		parameterEffectWork{block: graph.Blocks[0]},
+		info,
+		parameter,
+		receiver,
+	)
+}
+
+// summarizeFrom walks graph from start. A copy's walk starts just past
+// the statement that makes it, since a named result that receives the
+// copy exists, and may be returned, before it holds the copy.
+func (a *parameterEffectAnalysis) summarizeFrom(
+	graph *cfg.CFG,
+	start parameterEffectWork,
+	info *types.Info,
+	parameter *types.Var,
+	receiver bool,
+) rules.ParameterEffectSummary {
+	if info == nil || parameter == nil {
 		return rules.ParameterEffectSummary{}
 	}
 	// Nested walks keep their own record of unknown calls.
 	defer func(passed bool, fields []string) {
 		a.passedUnknown, a.endedFields = passed, fields
 	}(a.passedUnknown, a.endedFields)
-	work := []parameterEffectWork{{block: graph.Blocks[0]}}
+	work := []parameterEffectWork{start}
 	seen := make(map[parameterEffectWork]bool)
 	known := true
 	openReturn := false
@@ -861,7 +883,7 @@ func (a *parameterEffectAnalysis) summarizeParameter(
 		seen[current] = true
 		state := current
 		pathTerminated := false
-		for _, node := range current.block.Nodes[current.offset:] {
+		for index, node := range current.block.Nodes[current.offset:] {
 			var effect, guaranteed, partial rules.ParameterEffectKind
 			var ambiguous bool
 			if loop := rangeOperandLoop(current.block, node);
@@ -876,8 +898,14 @@ func (a *parameterEffectAnalysis) summarizeParameter(
 				for _, local := range locals {
 					borrowed = borrowed &&
 						borrows(
-							a.summarizeParameter(
+							a.summarizeFrom(
 								graph,
+								parameterEffectWork{
+									block: current.block,
+									offset: current.offset +
+										index +
+										1,
+								},
 								info,
 								local,
 								true,

@@ -212,6 +212,12 @@ func (current *client) SnapReplaced() (out client, err error) {
 	err = out.send(options{})
 	return client{}, err
 }
+func (current *client) SnapEarly(skip bool) (out client, count int) {
+	if skip { return }
+	out = *current
+	count = len(out.base)
+	return client{}, count
+}
 func (current *client) SnapBorrowed() (count int) {
 	peer := *current
 	count = len(peer.base)
@@ -270,6 +276,7 @@ func inspect(value *client) {
 	value.SnapExplicit()
 	value.SnapSometimes(false)
 	value.SnapReplaced()
+	value.SnapEarly(false)
 	value.SnapBorrowed()
 	value.SnapIntoParameter(client{})
 	copyRead(value)
@@ -336,6 +343,7 @@ func inspect(value *client) {
 			"CopyPaired",
 			"copyRead",
 			"SnapReplaced",
+			"SnapEarly",
 			"SnapBorrowed",
 			"SnapIntoParameter",
 		} {

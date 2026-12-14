@@ -3633,6 +3633,19 @@ func (c *Client) SnapIf(keep bool) (out Client) {
 	return Client{}
 }
 
+func (c *Client) Check(skip bool) (out Client, size int) {
+	if skip { return }
+	out = *c
+	size = len(out.name)
+	return Client{}, size
+}
+
+func (c *Client) Verify() int {
+	peer := *c
+	_, size := peer.Check(false)
+	return size
+}
+
 func (c *Client) Peek() (size int) {
 	peer := *c
 	size = len(peer.name)
@@ -3658,6 +3671,19 @@ func sometimes() error {
 	if err != nil { return err }
 	copied := kept.SnapIf(true)
 	return copied.Close()
+}
+
+func checked() (int, error) {
+	early, err := NewClient()
+	if err != nil { return 0, err }
+	_, size := early.Check(false)
+	return size, nil
+}
+
+func verified() (int, error) {
+	verifiedEarly, err := NewClient()
+	if err != nil { return 0, err }
+	return verifiedEarly.Verify(), nil
 }
 
 func peeked() (int, error) {
@@ -3690,7 +3716,10 @@ func peeked() (int, error) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	want := map[int]string{strings.Index(input, "borrowed, err := NewClient"): "borrowed"}
+	want := make(map[int]string)
+	for _, name := range []string{"early", "verifiedEarly", "borrowed"} {
+		want[strings.Index(input, name + ", err := NewClient")] = name
+	}
 	for _, file := range result.Files {
 		for _, diagnostic := range file.Diagnostics {
 			name, found := want[diagnostic.Range.Start]
