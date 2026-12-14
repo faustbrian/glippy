@@ -13,7 +13,10 @@ jobs:
   verify:
     name: Verify
     runs-on: ubuntu-24.04
-    timeout-minutes: 30
+    # The suite took 26.5 minutes of a 30-minute limit before the race pass
+    # moved to its own job (DEVELOP-7478); 45 leaves room for
+    # internal/rulecatalog, the slowest package, to grow.
+    timeout-minutes: 45
     steps:
       - name: Check out Glippy
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
@@ -60,7 +63,6 @@ jobs:
           # keeps about twice the slowest observed run. Under -race that
           # test is skipped, so the race pass keeps the default.
           go test -timeout=15m "${packages[@]}" -count=1
-          go test -race -p=1 "${packages[@]}" -count=1
           # Print the NilAway parity scoreboard, which the run above
           # verified without showing it.
           go test ./internal/nilability/parity -run '^TestScoreboard$' -count=1 -v
@@ -105,3 +107,55 @@ jobs:
           sh -n benchmarks/peak-rss-select.sh
           sh -n benchmarks/process-tree-rss.sh
           "$task_root/glippy" check ./...
+
+  race:
+    name: Race
+    runs-on: ubuntu-24.04
+    # The race pass ran after the plain pass in Verify and pushed that job
+    # past its 30-minute limit, so it runs here in parallel; its slowest
+    # package, internal/rulecatalog, took 461 s (DEVELOP-7478).
+    timeout-minutes: 45
+    steps:
+      - name: Check out Glippy
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - name: Install the recorded Go toolchain
+        uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e
+        with:
+          go-version: 1.27.4
+          cache: false
+      - name: Test under the race detector
+        shell: bash
+        run: |
+          set -euo pipefail
+          task_root=$(mktemp -d "$RUNNER_TEMP/glippy-race.XXXXXX")
+          cleanup() {
+            trap - EXIT HUP INT TERM
+            if [ -d "$task_root/modcache" ] &&
+              ! GOMODCACHE="$task_root/modcache" go clean -modcache >/dev/null 2>&1; then
+              chmod -R u+w "$task_root/modcache"
+            fi
+            find "$task_root" -mindepth 1 -delete
+            rmdir "$task_root"
+          }
+          trap cleanup EXIT
+          trap 'exit 129' HUP
+          trap 'exit 130' INT
+          trap 'exit 143' TERM
+
+          export GOCACHE="$task_root/gocache"
+          export GOMODCACHE="$task_root/modcache"
+          export GLIPPY_CACHE_DIR="$task_root/glippy-cache"
+          export GOENV=off
+          export GOTOOLCHAIN=local
+
+          package_list="$task_root/packages.txt"
+          go list ./... > "$package_list"
+          mapfile -t packages < "$package_list"
+          test "${#packages[@]}" -gt 0
+          # -timeout applies to each package's test binary. The slowest,
+          # internal/rulecatalog, took 461 s under -race, close to the
+          # default 600 s; 20m keeps about twice that and stays below the
+          # job limit, so a hung test still fails with a stack dump.
+          go test -race -p=1 -timeout=20m "${packages[@]}" -count=1
