@@ -7,6 +7,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"reflect"
+	"slices"
 	"strings"
 	"testing"
 
@@ -2445,6 +2446,8 @@ func TestNilnessReadsStandardLibraryNilErrorModels(t *testing.T) {
 	// os.Open documents a nil file beside every error and a non-nil file
 	// beside a nil error; net.Dial, sql.Open and DB.QueryContext only
 	// model the nil-error side, so their failing branches stay silent.
+	// Only the models decide these comparisons, including the one through
+	// the helper package, so defensive-nil-check reports them.
 	input := `package sample
 
 import (
@@ -2523,7 +2526,9 @@ func TestOpen(t *testing.T) {
 		err != nil {
 		t.Fatal(err)
 	}
-	registry, err := rules.NewDefaultRegistry()
+	registry, err := rules.NewRegistry(
+		append(rules.DefaultRules(), rules.NewDefensiveNilCheckRule())...,
+	)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -2532,7 +2537,10 @@ func TestOpen(t *testing.T) {
 		registry,
 		analysis.RunOptions{
 			Presets: []rules.Preset{},
-			Overrides: map[string]rules.Severity{"nilness": rules.SeverityWarn},
+			Overrides: map[string]rules.Severity{
+				"defensive-nil-check": rules.SeverityWarn,
+				"nilness": rules.SeverityWarn,
+			},
 		},
 		analysis.PackageLoadOptions{Dir: root, Patterns: []string{"."}, Tests: true},
 	)
@@ -2547,37 +2555,283 @@ func TestOpen(t *testing.T) {
 			}
 			got = append(
 				got,
-				fmt.Sprintf("%d:%s", diagnostic.Range.Start, diagnostic.Message),
+				fmt.Sprintf(
+					"%s:%d:%s",
+					diagnostic.RuleID,
+					diagnostic.Range.Start,
+					diagnostic.Message,
+				),
 			)
 		}
 	}
 	want := []string{
 		fmt.Sprintf(
-			"%d:impossible condition: nil != nil",
+			"defensive-nil-check:%d:impossible condition: nil != nil",
 			strings.Index(input, "wrapped != nil") + len("wrapped "),
 		),
 		fmt.Sprintf(
-			"%d:impossible condition: nil != nil",
+			"defensive-nil-check:%d:impossible condition: nil != nil",
 			strings.Index(input, "file != nil") + len("file "),
 		),
 		fmt.Sprintf(
-			"%d:impossible condition: non-nil == nil",
+			"defensive-nil-check:%d:impossible condition: non-nil == nil",
 			strings.Index(input, "file == nil") + len("file "),
 		),
 		fmt.Sprintf(
-			"%d:impossible condition: non-nil == nil",
+			"defensive-nil-check:%d:impossible condition: non-nil == nil",
 			strings.Index(input, "conn == nil") + len("conn "),
 		),
 		fmt.Sprintf(
-			"%d:impossible condition: non-nil == nil",
+			"defensive-nil-check:%d:impossible condition: non-nil == nil",
 			strings.Index(input, "db == nil") + len("db "),
 		),
 		fmt.Sprintf(
-			"%d:impossible condition: non-nil == nil",
+			"defensive-nil-check:%d:impossible condition: non-nil == nil",
 			strings.Index(input, "rows == nil") + len("rows "),
 		),
 	}
 	if !reflect.DeepEqual(got, want) {
 		t.Fatalf("standard model diagnostics = %#v, want %#v", got, want)
+	}
+}
+
+func TestDefensiveNilCheckTakesConditionsOnlyModelsDecide(t *testing.T) {
+	t.Parallel()
+
+	// url.Parse and http.Client.Do promise a non-nil value beside a nil
+	// error only through their standard library models, so a defensive
+	// nil check of that value, directly or through a local helper that
+	// returns url.Parse's results, even beside a return of its own,
+	// belongs to defensive-nil-check. So does a helper whose source return
+	// proves the same state as its url.Parse return, because the model
+	// still helps decide it. The load helper proves the relation in source
+	// alone, the dereference of a nil os.Open file is a defect, and x/tools
+	// decides a repeated check of the same url.Parse result on its own,
+	// so all three stay with nilness, and nilness reports the repeat once.
+	input := `package sample
+
+import (
+	"errors"
+	"net/http"
+	"net/url"
+	"os"
+)
+
+func parseEither(raw string) bool {
+	u, err := url.Parse(raw)
+	if err != nil || u == nil { return false }
+	return true
+}
+
+func parseBoth(raw string) bool {
+	parsed, err := url.Parse(raw)
+	return err == nil && parsed != nil && parsed.Host != ""
+}
+
+func send(client *http.Client, request *http.Request) error {
+	resp, err := client.Do(request)
+	if err != nil { return err }
+	if resp == nil { return errors.New("no response") }
+	return resp.Body.Close()
+}
+
+func parse(raw string) (*url.URL, error) { return url.Parse(raw) }
+
+func delegated(raw string) bool {
+	local, err := parse(raw)
+	if err != nil || local == nil { return false }
+	return true
+}
+
+func parseNonEmpty(raw string) (*url.URL, error) {
+	if raw == "" { return nil, errors.New("empty") }
+	return url.Parse(raw)
+}
+
+func mixed(raw string) bool {
+	checked, err := parseNonEmpty(raw)
+	if err != nil { return false }
+	return checked != nil
+}
+
+func parseOrEmpty(raw string) (*url.URL, error) {
+	if raw == "" { return &url.URL{}, nil }
+	return url.Parse(raw)
+}
+
+func emptyOrParsed(raw string) bool {
+	either, err := parseOrEmpty(raw)
+	return err == nil && either != nil
+}
+
+func parseTwice(raw string) bool {
+	twice, err := url.Parse(raw)
+	if err != nil { return false }
+	if twice == nil { return false }
+	if twice == nil { return true }
+	return true
+}
+
+type config struct{ name string }
+
+func load(name string) (*config, error) {
+	if name == "" { return nil, errors.New("empty") }
+	return &config{name: name}, nil
+}
+
+func loaded(name string) bool {
+	value, err := load(name)
+	if err != nil || value == nil { return false }
+	return true
+}
+
+func opened(path string) {
+	file, err := os.Open(path)
+	if err != nil {
+		_ = *file
+		return
+	}
+	_ = file.Close()
+}
+`
+	root, _ := writeNilnessModule(t, input)
+	at := func(rule string, needle string, prefix string, message string) string {
+		return fmt.Sprintf(
+			"%s:%d:%s",
+			rule,
+			strings.Index(input, needle) + len(prefix),
+			message,
+		)
+	}
+	source := []string{
+		at("nilness", "value == nil", "value ", "impossible condition: non-nil == nil"),
+		at("nilness", "*file", "", "nil dereference in load"),
+		fmt.Sprintf(
+			"nilness:%d:impossible condition: non-nil == nil",
+			strings.LastIndex(input, "twice == nil") + len("twice "),
+		),
+	}
+	modeled := []string{
+		at("defensive-nil-check", "u == nil", "u ", "impossible condition: non-nil == nil"),
+		at(
+			"defensive-nil-check",
+			"parsed != nil",
+			"parsed ",
+			"tautological condition: non-nil != nil",
+		),
+		at(
+			"defensive-nil-check",
+			"resp == nil",
+			"resp ",
+			"impossible condition: non-nil == nil",
+		),
+		at(
+			"defensive-nil-check",
+			"local == nil",
+			"local ",
+			"impossible condition: non-nil == nil",
+		),
+		at(
+			"defensive-nil-check",
+			"checked != nil",
+			"checked ",
+			"tautological condition: non-nil != nil",
+		),
+		at(
+			"defensive-nil-check",
+			"either != nil",
+			"either ",
+			"tautological condition: non-nil != nil",
+		),
+		at(
+			"defensive-nil-check",
+			"twice == nil",
+			"twice ",
+			"impossible condition: non-nil == nil",
+		),
+	}
+	registry, err := rules.NewRegistry(
+		append(rules.DefaultRules(), rules.NewDefensiveNilCheckRule())...,
+	)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, mode := range
+		[]struct {
+			name string
+			rules []string
+			want []string
+		}{
+			{name: "default", rules: []string{"nilness"}, want: source},
+			{
+				name: "restriction",
+				rules: []string{"defensive-nil-check", "nilness"},
+				want: append(slices.Clone(source), modeled...),
+			},
+			{
+				name: "restriction only",
+				rules: []string{"defensive-nil-check"},
+				want: modeled,
+			},
+		} {
+		overrides := make(map[string]rules.Severity, len(mode.rules))
+		for _, rule := range mode.rules {
+			overrides[rule] = rules.SeverityWarn
+		}
+		result, err := analysis.RunPackages(
+			context.Background(),
+			registry,
+			analysis.RunOptions{Presets: []rules.Preset{}, Overrides: overrides},
+			analysis.PackageLoadOptions{Dir: root, Patterns: []string{"."}},
+		)
+		if err != nil {
+			t.Fatal(err)
+		}
+		got := make([]string, 0)
+		for _, file := range result.Files {
+			for _, diagnostic := range file.Diagnostics {
+				got = append(
+					got,
+					fmt.Sprintf(
+						"%s:%d:%s",
+						diagnostic.RuleID,
+						diagnostic.Range.Start,
+						diagnostic.Message,
+					),
+				)
+			}
+		}
+		slices.Sort(got)
+		want := slices.Clone(mode.want)
+		slices.Sort(want)
+		if !reflect.DeepEqual(got, want) {
+			t.Errorf("%s diagnostics = %#v, want %#v", mode.name, got, want)
+		}
+	}
+}
+
+func TestNilnessRulesRejectAnIncompleteSSAContext(t *testing.T) {
+	t.Parallel()
+
+	registry, err := rules.NewDefaultRegistry()
+	if err != nil {
+		t.Fatal(err)
+	}
+	nilness, found := registry.Lookup("nilness")
+	if !found {
+		t.Fatal("nilness is not registered")
+	}
+	for _, rule := range []rules.Rule{nilness, rules.NewDefensiveNilCheckRule()} {
+		if rule.Metadata().ID == "defensive-nil-check" &&
+			!slices.Equal(
+				rule.Metadata().Categories,
+				[]rules.Category{rules.CategoryMaintainability},
+			) {
+			t.Fatalf("defensive-nil-check categories = %v", rule.Metadata().Categories)
+		}
+		findings, err := rule.(rules.SSARule).RunSSA(nil)
+		if err == nil || findings != nil {
+			t.Fatalf("%s RunSSA(nil) = %#v, %v", rule.Metadata().ID, findings, err)
+		}
 	}
 }

@@ -508,7 +508,7 @@ func writeNilabilityDigest(f *nativeEffectFacts, digest hash.Hash, scratch []byt
 			// addNilability only stores facts NewFact validated.
 			panic("nilability fact does not encode: " + err.Error())
 		}
-		_, _ = digest.Write([]byte{21})
+		writeEffectDigestTag(digest, effectDigestTagNilability)
 		writeEffectIdentity(digest, scratch, identity)
 		binary.BigEndian.PutUint64(scratch, uint64(len(encoded)))
 		_, _ = digest.Write(scratch)
@@ -530,13 +530,14 @@ func writeNilabilityDigest(f *nativeEffectFacts, digest hash.Hash, scratch []byt
 		}
 		sort.Strings(written)
 		for _, identity := range written {
-			_, _ = digest.Write([]byte{23})
+			writeEffectDigestTag(digest, effectDigestTagForeignWrittenGlobal)
 			writeEffectIdentity(digest, scratch, identity)
 		}
 	}
 	sort.Strings(globals)
 	for _, identity := range globals {
-		_, _ = digest.Write([]byte{22, byte(f.globalStates[identity])})
+		writeEffectDigestTag(digest, effectDigestTagGlobalState)
+		_, _ = digest.Write([]byte{byte(f.globalStates[identity])})
 		writeEffectIdentity(digest, scratch, identity)
 	}
 }

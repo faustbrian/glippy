@@ -87,7 +87,7 @@ func (channelUsedAfterCloseRule) Metadata() Metadata {
 			"A finding requires every reaching path to prove the channel closed; conditional close, aliases, escapes, helper calls, asynchronous operations, and uncertain evaluation order become conservative unknown state.",
 			"A later exact close reestablishes closed state after an alias or escape only on the normal continuation where that close returned.",
 			"Receiving from a closed channel is legal and is never reported.",
-			"Deferred close calls do not close a channel at registration time, and direct reinitialization with make establishes a new open channel.",
+			"Deferred close calls do not close a channel at registration time, and direct reinitialization with make establishes a new open channel. A call nested in a deferred call's arguments, or an immediately invoked function literal there, runs at the defer statement and is judged there as an immediate call is, so a helper given the channel or its address becomes unknown.",
 			"Generated files and packages with type errors are excluded.",
 		},
 		Examples: []Example{
@@ -379,8 +379,15 @@ func (b *channelUseBuilder) transferObject(
 	object types.Object,
 ) {
 	value := state.values[object]
-	if deferred, ok := node.(*ast.DeferStmt);
-		ok && expressionUsesObject(b.ctx.Info(), deferred.Call, object) {
+	if _, ok := node.(*ast.DeferStmt); ok {
+		// The deferred call runs only at return, but Go evaluates its
+		// arguments here, so a call nested in them is judged here as an
+		// immediate call is.
+		for _, call := range callsInLockNode(node) {
+			if len(b.operations(call, object)) != 0 {
+				state.values[object] = channelUseUnknown
+			}
+		}
 		return
 	}
 	if asynchronous, ok := node.(*ast.GoStmt);
