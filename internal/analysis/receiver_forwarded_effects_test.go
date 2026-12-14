@@ -17,11 +17,12 @@ import (
 // unknown on its own, as one that calls a function variable, hands the
 // receiver off, as calling the helper directly does, but only at that
 // argument position. A helper that is unknown because it calls back into
-// the method stays unknown, whichever is declared first (DEVELOP-7482).
+// the method stays unknown, whichever is declared first, and so does a
+// callee without source, as runtime.KeepAlive (DEVELOP-7482).
 func TestReceiverSummariesHandOffToOpaqueHelpers(t *testing.T) {
 	t.Parallel()
 
-	header := "package project\n\ntype conn struct{ count int }\n\n" +
+	header := "package project\n\nimport \"runtime\"\n\ntype conn struct{ count int }\n\n" +
 		"func (*conn) Close() error { return nil }\n\nvar sink = func(*conn) {}\n\n"
 	declarations := []string{
 		"func keep(c *conn) { sink(c) }\n",
@@ -33,9 +34,10 @@ func TestReceiverSummariesHandOffToOpaqueHelpers(t *testing.T) {
 		"func (c *conn) Lend() { split(nil, c) }\n",
 		"func (c *conn) Retry() { again(c) }\n",
 		"func again(c *conn) {\n\tif c.count > 0 { c.Retry() }\n\tsink(c)\n}\n",
+		"func (c *conn) Pin() { runtime.KeepAlive(c) }\n",
 	}
 	inspect := "func inspect(c *conn) {\n\tc.Park()\n\tc.Peek()\n\tc.Give()\n" +
-		"\tc.Lend()\n\tc.Retry()\n}\n"
+		"\tc.Lend()\n\tc.Retry()\n\tc.Pin()\n}\n"
 	handOff := rules.ParameterEffectSummary{
 		Known: true,
 		Always: true,
@@ -49,6 +51,7 @@ func TestReceiverSummariesHandOffToOpaqueHelpers(t *testing.T) {
 		"Give": handOff,
 		"Lend": borrow,
 		"Retry": {},
+		"Pin": {},
 	}
 	reversed := slices.Clone(declarations)
 	slices.Reverse(reversed)
@@ -70,8 +73,8 @@ func TestReceiverSummariesHandOffToOpaqueHelpers(t *testing.T) {
 }
 
 // TestParameterSummariesStayUnknownThroughOpaqueHelpers covers a plain
-// parameter passed to a helper whose summary is unknown: only a receiver
-// is handed off there, so the parameter stays unknown.
+// parameter, and a range element of one, passed to a helper whose summary
+// is unknown: only a receiver is handed off there, so both stay unknown.
 func TestParameterSummariesStayUnknownThroughOpaqueHelpers(t *testing.T) {
 	t.Parallel()
 
@@ -92,7 +95,13 @@ var sink = func(*conn) {}
 
 func keep(c *conn) { sink(c) }
 func forward(c *conn) { keep(c) }
-func inspect() { forward(nil) }
+func forwardAll(cs []*conn) {
+	for _, c := range cs { keep(c) }
+}
+func inspect() {
+	forward(nil)
+	forwardAll(nil)
+}
 `,
 	)
 	loaded, err := analysis.LoadPackages(
@@ -107,7 +116,7 @@ func inspect() { forward(nil) }
 	if err != nil {
 		t.Fatal(err)
 	}
-	summary := rules.ParameterEffectSummary{Known: true}
+	summaries := make(map[string]rules.ParameterEffectSummary)
 	metadata := controlFlowMetadata("forwarded-parameter-effects")
 	metadata.RequiresEffectFacts = true
 	registry, err := rules.NewRegistry(
@@ -116,10 +125,13 @@ func inspect() { forward(nil) }
 			run: func(ctx *rules.ControlFlowContext) ([]rules.Finding, error) {
 				declaration, ok := ctx.Function().(*ast.FuncDecl)
 				if ok && declaration.Name.Name == "inspect" {
-					call := declaration.
-						Body.
-						List[0].(*ast.ExprStmt).X.(*ast.CallExpr)
-					summary = ctx.ParameterEffect(call, 0)
+					for _, statement := range declaration.Body.List {
+						call := statement.(*ast.ExprStmt).X.(*ast.CallExpr)
+						summaries[call.Fun.(*ast.Ident).Name] = ctx.ParameterEffect(
+							call,
+							0,
+						)
+					}
 				}
 				return nil, nil
 			},
@@ -136,7 +148,9 @@ func inspect() { forward(nil) }
 		err != nil {
 		t.Fatal(err)
 	}
-	if summary.Known {
-		t.Fatalf("forward summary = %#v, want unknown", summary)
+	for _, name := range []string{"forward", "forwardAll"} {
+		if summary, found := summaries[name]; !found || summary.Known {
+			t.Errorf("%s summary = %#v, want unknown", name, summary)
+		}
 	}
 }

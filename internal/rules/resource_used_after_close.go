@@ -87,6 +87,9 @@ const (
 type resourceCallEffect struct {
 	kind resourceCallKind
 	call *ast.CallExpr
+	// operation marks an unknown call of an operation-named method, which
+	// is still an operation on a closed value.
+	operation bool
 }
 
 var closedResourceOperationNames = map[string]struct{}{
@@ -558,6 +561,9 @@ func (b *resourceUseBuilder) transferObject(
 	closes := false
 	if len(effects) == 1 {
 		effect := effects[0]
+		if effect.operation && value == resourceUseClosed {
+			effect.kind = resourceCallOperation
+		}
 		switch effect.kind {
 		case resourceCallClose:
 			value = closeResourceUseState(value)
@@ -694,9 +700,20 @@ func (b *resourceUseBuilder) callEffects(node ast.Node, object types.Object) []r
 				)
 				continue
 			case summary.GuaranteesAny(ParameterEffectTransfer):
+				// A method that hands its receiver to an opaque helper,
+				// as Write may, still operates on it.
+				_, operational := closedResourceOperationNames[resourceMethodName(
+					b.ctx.Info(),
+					call,
+					object,
+				)]
 				result = append(
 					result,
-					resourceCallEffect{kind: resourceCallUnknown, call: call},
+					resourceCallEffect{
+						kind: resourceCallUnknown,
+						call: call,
+						operation: operational && b.consume == nil,
+					},
 				)
 				continue
 			}

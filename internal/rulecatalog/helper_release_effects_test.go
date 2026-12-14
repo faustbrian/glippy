@@ -611,7 +611,7 @@ func Keep(local *Local) { Sink(local) }
 // Park forwards its receiver to Keep.
 func (local *Local) Park() { Keep(local) }
 
-// Rest calls Park, whose summary is unknown, so Rest is unknown too.
+// Rest calls Park, which hands its receiver off, so Rest does too.
 func (local *Local) Rest() error { local.Park(); return nil }
 
 // Owned declares its own Close, which a promoted Shutdown never calls.
@@ -694,12 +694,13 @@ func (*back) Close() error { return nil }
 
 func (value *back) Shutdown() error { return value.Close() }
 
-// Holder embeds Local, whose Park has an unknown summary.
+// Holder embeds Local, whose Park hands its receiver off.
 type Holder struct{ *Local }
 
 func OpenHolder() (*Holder, error) { return &Holder{Local: &Local{Base: &base.Base{}}}, nil }
 
-// Stash calls the promoted Park, which is skipped, so Stash borrows.
+// Stash calls the promoted Park, which hands its receiver off, so Stash
+// does too.
 func (holder *Holder) Stash() error { holder.Park(); return nil }
 
 // inner is summarized in the same pass as Outer.
@@ -822,7 +823,7 @@ func forwardedReadAfterStop() error {
 	return err
 }
 
-// An unknown method value hands the value off.
+// Rest hands its receiver off, so its method value hands the value off.
 func rested(group *helper.Group) {
 	value, err := helper.OpenLocal()
 	if err != nil { return }
