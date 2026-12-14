@@ -28317,16 +28317,24 @@ None.
   copy with every non-nil error and the error is compared to nil right after the call, the original
   keeps its obligation on the failing branch. An original and its copies, including copies of
   copies, form one alias group: closing any member, directly, inside a function literal that is
-  deferred, launched or called in place, even under a condition inside the literal, as in defer
-  func() { if fail { c.Close() } }(), or through a call whose summary guarantees closing it,
+  deferred, launched, called in place or passed to an exact Cleanup call on *testing.T, testing.TB,
+  *testing.B or *testing.F, even under a condition inside the literal, as in defer func() { if fail
+  { c.Close() } }(), inside such a literal bound with := or var to a local that is never rebound or
+  address-taken and is then called, deferred, launched or passed to such a Cleanup, as in closer :=
+  func() { c.Close() }; defer closer(), or through a call whose summary guarantees closing it,
   discharges every member, a Close deferred on every path before a copy is taken included, and an
   unclosed group reports once, at its first reported member. Handing a member off, making another
-  copy, or closing a copy that its checked call may leave nil does not discharge the others, and a
-  variable that is bound more than once to anything but a copy of itself, counting a parameter,
-  receiver or named result as bound on entry, rebound by a range clause, or address-taken joins no
-  group. A copy made from anything but the receiver, any other use of the copy, a receiver used
-  other than as the copy source or in a nil comparison, and any other field change keep the result
-  an obligation. An integer field holding a handle remains a known limit.
+  copy, closing a copy that its checked call may leave nil, storing a closing literal without
+  calling it, calling it or registering it only on some paths, passing it to any other callee,
+  calling it through another local or through a local that is rebound or address-taken, registering
+  it with Cleanup on any other type, such as an interface embedding testing.TB, and registering it
+  with Cleanup from a goroutine, directly or through a literal the goroutine runs, which may come
+  too late to run, do not discharge the others, and a variable that is bound more than once to
+  anything but a copy of itself, counting a parameter, receiver or named result as bound on entry,
+  rebound by a range clause, or address-taken joins no group. A copy made from anything but the
+  receiver, any other use of the copy, a receiver used other than as the copy source or in a nil
+  comparison, and any other field change keep the result an obligation. An integer field holding a
+  handle remains a known limit.
 - A helper that closes a field of its value, as in value.file.Close(), and returns without ending
   the value hands the value off, unless it assigns that field a non-nil value anywhere in the
   function. A field replaced through an alias of the value, through the field's address, through a
