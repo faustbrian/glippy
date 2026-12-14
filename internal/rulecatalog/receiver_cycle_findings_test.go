@@ -15,7 +15,9 @@ import (
 // TestResourceRulesReportThroughRecursiveAndReadingMethods covers resources
 // whose methods recurse, call each other or only read the resource. None of
 // them ends it, so a caller that never closes the resource leaks it, and
-// one that closes it first uses it after close.
+// one that closes it first uses it after close. A method that calls into
+// such a cycle and then closes the resource still closes it for a caller
+// in another package.
 func TestResourceRulesReportThroughRecursiveAndReadingMethods(t *testing.T) {
 	t.Parallel()
 
@@ -42,6 +44,19 @@ func (decoder *Decoder) Ping(count int) {
 	if count > 0 { decoder.Pong(count - 1) }
 }
 func (decoder *Decoder) Pong(count int) { decoder.Ping(count) }
+
+type Conn struct{ count int }
+
+func Dial() (*Conn, error) { return &Conn{}, nil }
+func (*Conn) Close() error { return nil }
+func (conn *Conn) Finish() error {
+	conn.reconnect()
+	return conn.Close()
+}
+func (conn *Conn) reconnect() { retry(conn) }
+func retry(conn *Conn) {
+	if conn.count < 3 { conn.reconnect() }
+}
 
 type Pool []*os.File
 
@@ -76,6 +91,12 @@ func pinged() error {
 	if err != nil { return err }
 	decoder.Ping(3)
 	return nil
+}
+
+func finished() error {
+	conn, err := helper.Dial()
+	if err != nil { return err }
+	return conn.Finish()
 }
 
 func counted() (int, error) {

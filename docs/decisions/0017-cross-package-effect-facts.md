@@ -448,22 +448,19 @@ the receiver first: a range or increment target or a pointer-receiver
 method selected on a value receiver. The active schema becomes 41 and
 the cache component `native-effects-v41`.
 
-On 2026-12-14 the receiver allowlist also follows `len` and `cap`, an
-index read whose element is pointer-free, a receive, the same reads
-through a pointer receiver, and a self-rewrite such as
-`*r = append(*r, x)` or `*r = T{}`; `*r = f()` and other replacements
-still hand the receiver off. The walk no longer treats such an index
-read as ambiguous. A method value of a pooled Release, or of a method
-whose only end is such a Release, is partial on a type that also has
-Close, as a direct call is. Receiver and parameter summaries that reach
-each other through calls, method values or parameters form a cycle,
-which is solved as a whole: every member starts unknown and is
-recomputed from the others' values until none changes, or is handed off
-after eight rounds. The result no longer depends on declaration order,
-and a cycle that proves nothing, such as plain self-recursion, stays
-unknown. A summary that read a value assumed while an enclosing cycle
-was being solved is not cached. The active schema becomes 42 and the
-cache component `native-effects-v42`.
+On 2026-12-14 the receiver allowlist also follows `len`, `cap`, an index
+read with a pointer-free element and a receive, also through a pointer
+receiver, and a self-rewrite such as `*r = append(*r, x)` or `*r = T{}`;
+`*r = f()` still hands the receiver off. A method value of a pooled
+Release, or of a method that only ends with one, is partial on a type
+that also has Close. Summaries that reach each other through calls,
+method values or parameters form strongly connected components, found
+with Tarjan's algorithm. Every member of a cyclic one is unknown, as
+without cycle handling, and every other summary is computed once its
+dependencies are final, so no summary depends on declaration order. A
+method's own receiver walk goes past a call with an unknown summary,
+which cannot rebind it, so a later Close still ends it. The active
+schema becomes 42 and the cache component `native-effects-v42`.
 
 ## Alternatives
 

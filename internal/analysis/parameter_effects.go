@@ -5,8 +5,6 @@ import (
 	"go/ast"
 	"go/token"
 	"go/types"
-	"maps"
-	"math"
 	"slices"
 
 	"github.com/faustbrian/glippy/internal/rules"
@@ -40,19 +38,6 @@ type summaryFrame struct {
 	index int
 }
 
-// pendingFrame is a summary in a cycle whose root is still open.
-type pendingFrame struct {
-	frame summaryFrame
-	compute func() rules.ParameterEffectSummary
-}
-
-// assumedSummary is a cycle member's value while its cycle, solved at
-// level, is being solved.
-type assumedSummary struct {
-	summary rules.ParameterEffectSummary
-	level int
-}
-
 type parameterEffectAnalysis struct {
 	ctx context.Context
 	definitions map[*types.Func]*parameterEffectDefinition
@@ -66,17 +51,21 @@ type parameterEffectAnalysis struct {
 	// copying is the statement whose copy of a value is being summarized;
 	// it gives the copy its value rather than rebinding it.
 	copying ast.Node
-	// open holds the depth of each summary in progress, and low is the
-	// lowest depth that the summaries in progress have reached.
-	open map[summaryFrame]int
-	low int
-	pending []pendingFrame
-	// assumed holds cycle members' values while their cycles are solved,
-	// level counts those solves, and lowestRead is the lowest level of an
-	// assumed value read since it was last reset.
-	assumed map[summaryFrame]assumedSummary
-	level int
-	lowestRead int
+	// The summaries form a graph through receiver calls, method values
+	// and parameter calls; solve finds its strongly connected components
+	// with Tarjan's algorithm as it summarizes. order numbers each summary
+	// in progress or on the component stack, lows holds its lowlink,
+	// pending holds its value until its component closes, and current is
+	// the summary being computed.
+	order map[summaryFrame]int
+	// ownReceivers holds each selected method's receiver.
+	ownReceivers map[types.Object]bool
+	lows map[summaryFrame]int
+	pending map[summaryFrame]rules.ParameterEffectSummary
+	selfLoops map[summaryFrame]bool
+	stack []summaryFrame
+	visits int
+	current summaryFrame
 }
 
 func newParameterEffectAnalysis(
@@ -92,9 +81,11 @@ func newParameterEffectAnalysis(
 		effects: effects,
 		noReturns: noReturns,
 		rebound: make(map[types.Object]bool),
-		open: make(map[summaryFrame]int),
-		assumed: make(map[summaryFrame]assumedSummary),
-		lowestRead: math.MaxInt,
+		order: make(map[summaryFrame]int),
+		ownReceivers: make(map[types.Object]bool),
+		lows: make(map[summaryFrame]int),
+		pending: make(map[summaryFrame]rules.ParameterEffectSummary),
+		selfLoops: make(map[summaryFrame]bool),
 	}
 	variants := effects.variantUses(packages_)
 	for _, pkg := range packages_ {
@@ -131,6 +122,9 @@ func newParameterEffectAnalysis(
 				}
 				markReboundVariables(pkg.TypesInfo, function.Body, analysis.rebound)
 				analysis.definitions[object] = definition
+				if signature.Recv() != nil {
+					analysis.ownReceivers[signature.Recv()] = true
+				}
 				analysis.ordered = append(analysis.ordered, definition)
 			}
 		}
@@ -335,96 +329,65 @@ func (a *parameterEffectAnalysis) buildReceiver(
 	)
 }
 
-// solve returns the summary of frame. Summaries that reach each other
-// form a cycle, which is solved as a whole from unknown values until no
-// member changes, so its result does not depend on which member was
-// summarized first. A summary that read a value assumed while a cycle is
-// solved is not kept, since that value may still change.
+// solve returns the summary of frame. Summaries that reach each other form
+// a strongly connected component; each member of a cyclic one, with more
+// than one member or a call to itself, is unknown, as without cycle
+// handling, and every other summary is computed once its dependencies are
+// final. The components do not depend on the order summaries are asked
+// for, so neither do the results.
 func (a *parameterEffectAnalysis) solve(
 	frame summaryFrame,
 	compute func() rules.ParameterEffectSummary,
 ) rules.ParameterEffectSummary {
-	if assumed, found := a.assumed[frame]; found {
-		a.lowestRead = min(a.lowestRead, assumed.level)
-		return assumed.summary
-	}
-	if depth, open := a.open[frame]; open {
-		a.low = min(a.low, depth)
+	if order, open := a.order[frame]; open {
+		a.lows[a.current] = min(a.lows[a.current], order)
+		a.selfLoops[frame] = a.selfLoops[frame] || frame == a.current
 		return rules.ParameterEffectSummary{}
 	}
-	depth, outer, outerRead, start := len(a.open), a.low, a.lowestRead, len(a.pending)
-	a.open[frame] = depth
-	a.low, a.lowestRead = depth + 1, math.MaxInt
-	summary := compute()
-	delete(a.open, frame)
-	if a.low < depth {
-		// The cycle's root is further up and solves this summary.
-		a.pending = append(a.pending, pendingFrame{frame: frame, compute: compute})
-		a.low, a.lowestRead = min(outer, a.low), min(outerRead, a.lowestRead)
-		return summary
+	index, outer := a.visits, a.current
+	a.visits++
+	a.order[frame], a.lows[frame] = index, index
+	a.stack = append(a.stack, frame)
+	a.current = frame
+	a.pending[frame] = compute()
+	a.current = outer
+	if a.lows[frame] != index {
+		a.lows[outer] = min(a.lows[outer], a.lows[frame])
+		return rules.ParameterEffectSummary{}
 	}
-	values := map[summaryFrame]rules.ParameterEffectSummary{frame: summary}
-	kept := a.lowestRead == math.MaxInt
-	if a.low == depth {
-		members := append(
-			[]pendingFrame{{frame: frame, compute: compute}},
-			a.pending[start:]...,
-		)
-		a.pending = a.pending[:start]
-		values = a.solveCycle(members)
-		// Reading only the cycle's own values leaves it settled.
-		kept = a.lowestRead > a.level
-	}
-	if kept {
-		for member, value := range values {
-			a.keep(member, value)
-		}
-	}
-	a.low, a.lowestRead = outer, min(outerRead, a.lowestRead)
-	return values[frame]
-}
-
-// solveCycle iterates a cycle's members from unknown values until none
-// changes, and hands every member off when they do not settle.
-func (a *parameterEffectAnalysis) solveCycle(
-	members []pendingFrame,
-) map[summaryFrame]rules.ParameterEffectSummary {
-	a.level++
-	defer func() {
-		a.level--
-	}()
-	values := make(map[summaryFrame]rules.ParameterEffectSummary, len(members))
+	start := slices.Index(a.stack, frame)
+	members := a.stack[start:]
+	cyclic := len(members) > 1 || a.selfLoops[frame]
 	for _, member := range members {
-		values[member.frame] = rules.ParameterEffectSummary{}
-	}
-	settled := false
-	for round := 0; round < 8 && !settled; round++ {
-		for frame, summary := range values {
-			a.assumed[frame] = assumedSummary{summary: summary, level: a.level}
+		summary := a.pending[member]
+		if cyclic {
+			summary = rules.ParameterEffectSummary{}
 		}
-		a.lowestRead = math.MaxInt
-		next := make(map[summaryFrame]rules.ParameterEffectSummary, len(members))
-		for _, member := range members {
-			next[member.frame] = member.compute()
-		}
-		settled, values = maps.Equal(next, values), next
+		a.keep(member, summary)
+		delete(a.order, member)
+		delete(a.lows, member)
+		delete(a.pending, member)
+		delete(a.selfLoops, member)
 	}
-	for frame := range values {
-		delete(a.assumed, frame)
-		if !settled {
-			values[frame] = handOffSummary()
-		}
-	}
-	return values
+	a.stack = a.stack[:start]
+	return a.cached(frame)
 }
 
-// keep caches a settled summary where the effect facts read it.
+// keep caches a final summary where the effect facts read it.
 func (a *parameterEffectAnalysis) keep(frame summaryFrame, summary rules.ParameterEffectSummary) {
 	if frame.index < 0 {
 		frame.definition.receiver, frame.definition.receiverBuilt = summary, true
 		return
 	}
 	frame.definition.summaries[frame.index] = summary
+}
+
+// cached returns the final summary of frame.
+func (a *parameterEffectAnalysis) cached(frame summaryFrame) rules.ParameterEffectSummary {
+	if frame.index < 0 {
+		return frame.definition.receiver
+	}
+	return frame.definition.summaries[frame.index]
 }
 
 // receiverEndingEffects are the effects that end a receiver itself.
@@ -920,7 +883,10 @@ func (a *parameterEffectAnalysis) parameterNodeEffect(
 					}
 					summary := a.receiverSummary(callee)
 					if !summary.Known {
-						if receiver {
+						// A method's own receiver cannot be rebound by the
+						// callee, and callers read its unknown summary as
+						// no effect, so the walk goes on to a later end.
+						if receiver && !a.ownReceivers[parameter] {
 							ambiguous = true
 							return false
 						}
