@@ -140,7 +140,7 @@ func (resourceUsedAfterCloseRule) Metadata() Metadata {
 			"The initial contract tracks direct local call results whose static type has Close() error and a curated set of I/O, file, deadline, synchronization, and accept operations.",
 			"An exact selected-module Close() error method whose complete body only returns a field reached directly from its receiver is treated as a no-op closer. Returning nil or another expression, mutation, calls, additional statements, unavailable source, and package-variant disagreement retain ordinary tracking.",
 			"An open/closed branch join, alias, escape, asynchronous close, unknown helper, reassignment, reinitializer, observer, or arbitrary method becomes unknown instead of producing a speculative finding.",
-			"A local copy returned by a receiver-copy method, one whose body proves the copy holds exactly its receiver's resources, shares closed state with that receiver, so closing either one closes both, including copies of copies. The link holds only while both variables keep those values on every reaching path; reassignment, escape, or unknown state on either side ends it. A copy or receiver that the function writes through a field, index or dereference, takes the address of, or refers to from a closure stays independent, as does a copy of a receiver with no proven state; a discarded copy leaves its receiver unknown, and a copy that rebinds its own receiver starts open. A Close method that branches on a closed or derived flag, such as one the copy method sets so that closing a copy leaves the receiver open, is not distinguished.",
+			"A local copy returned by a receiver-copy method, one whose body proves the copy holds exactly its receiver's resources, shares closed state with that receiver, so closing either one closes both, including copies of copies. The link holds only while both variables keep those values on every reaching path; reassignment, escape, or unknown state on either side ends it. A copy or receiver that the function writes through a field, index or dereference, increments, decrements, assigns from a range clause, takes the address of, or refers to from a closure stays independent, as does a copy of a receiver with no proven state; a discarded copy leaves its receiver unknown, and a copy that rebinds its own receiver starts open. A Close that consults a basic field the copy method sets, such as a handle or a closed flag, is not distinguished, so a copy whose Close releases only its own handle can be misread as closing its receiver.",
 			"A CFG node containing multiple tracked calls becomes unknown because AST preorder does not by itself prove Go evaluation order for every nested call shape.",
 			"A statically resolved helper parameter or direct method receiver with a proven close effect establishes closed state; every other helper use becomes unknown because ownership borrowing does not prove resource state preservation.",
 			"Receiver effects require a direct method selection; dynamic dispatch and promoted methods on an outer receiver remain unknown.",
@@ -450,9 +450,9 @@ func (b *resourceUseBuilder) joinAliases(left types.Object, right types.Object) 
 }
 
 // pinnedResourceObjects returns the variables of body whose value may
-// change without rebinding them: a write through a field, index or
-// dereference rooted at the variable, an address taken of it, or a closure
-// that refers to it.
+// change outside the tracked flow: a write through a field, index or
+// dereference rooted at the variable, an increment or decrement, a range
+// assignment, an address taken of it, or a closure that refers to it.
 func pinnedResourceObjects(info *types.Info, body *ast.BlockStmt) map[types.Object]bool {
 	pinned := make(map[types.Object]bool)
 	ast.Inspect(
@@ -462,12 +462,19 @@ func pinnedResourceObjects(info *types.Info, body *ast.BlockStmt) map[types.Obje
 			case *ast.AssignStmt:
 				for _, target := range node.Lhs {
 					if _, plain := ast.Unparen(target).(*ast.Ident); !plain {
-						pinned[rootResourceObject(info, target)] = true
+						pinned[expressionRootObject(info, target)] = true
 					}
 				}
+			case *ast.IncDecStmt:
+				pinned[expressionRootObject(info, node.X)] = true
+			case *ast.RangeStmt:
+				// A range clause rebinds even a plain variable on each
+				// iteration without an assignment the flow sees.
+				pinned[expressionRootObject(info, node.Key)] = true
+				pinned[expressionRootObject(info, node.Value)] = true
 			case *ast.UnaryExpr:
 				if node.Op == token.AND {
-					pinned[rootResourceObject(info, node.X)] = true
+					pinned[expressionRootObject(info, node.X)] = true
 				}
 			case *ast.FuncLit:
 				ast.Inspect(
@@ -484,25 +491,6 @@ func pinnedResourceObjects(info *types.Info, body *ast.BlockStmt) map[types.Obje
 		},
 	)
 	return pinned
-}
-
-// rootResourceObject returns the variable a selector, index or dereference
-// chain starts from.
-func rootResourceObject(info *types.Info, expression ast.Expr) types.Object {
-	for {
-		switch current := ast.Unparen(expression).(type) {
-		case *ast.SelectorExpr:
-			expression = current.X
-		case *ast.IndexExpr:
-			expression = current.X
-		case *ast.StarExpr:
-			expression = current.X
-		case *ast.Ident:
-			return info.ObjectOf(current)
-		default:
-			return nil
-		}
-	}
 }
 
 func (b *resourceUseBuilder) transfer(state resourceUseFlowState, node ast.Node) bool {

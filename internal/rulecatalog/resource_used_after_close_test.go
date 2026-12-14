@@ -846,6 +846,7 @@ type Client struct {
 	pool *pool
 	pools []*pool
 	timeout int
+	fd int
 }
 
 func open() (*Client, error) { return &Client{pool: &pool{}}, nil }
@@ -1051,6 +1052,51 @@ func indexWrite() {
 	pe.pools[0] = &pool{}
 	_ = ayin.Close()
 	_, _ = pe.Read(nil)
+}
+
+func rangeFieldWrite(pools []*pool) {
+	he, err := open()
+	if err != nil { return }
+	vav, _ := he.WithTimeout(5)
+	for _, vav.pool = range pools {}
+	_ = he.Close()
+	_, _ = vav.Read(nil)
+}
+
+func rangeKeyWrite() {
+	samekh, err := open()
+	if err != nil { return }
+	ayin2, _ := samekh.WithTimeout(5)
+	for ayin2.fd = range 3 {}
+	_ = samekh.Close()
+	_, _ = ayin2.Read(nil)
+}
+
+func rangeRebind(clients []*Client) {
+	zayin, err := open()
+	if err != nil { return }
+	het, _ := zayin.WithTimeout(5)
+	for _, het = range clients {}
+	_ = zayin.Close()
+	_, _ = het.Read(nil)
+}
+
+func handleIncrement() {
+	tet, err := open()
+	if err != nil { return }
+	yod, _ := tet.WithTimeout(5)
+	yod.fd++
+	_ = tet.Close()
+	_, _ = yod.Read(nil)
+}
+
+func handleDecrement() {
+	kaf, err := open()
+	if err != nil { return }
+	lamed, _ := kaf.WithTimeout(5)
+	kaf.fd--
+	_ = lamed.Close()
+	_, _ = kaf.Read(nil)
 }
 
 func starWrite(other *Client) {
