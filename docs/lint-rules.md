@@ -28494,8 +28494,8 @@ None.
   straight to it only at return, so passing a reopening method value to it leaves the value closed
   until then, while a call nested in the deferred call's arguments runs at the defer statement and
   may reopen it. Such a nested call, or an immediately invoked function literal there, is judged at
-  the defer statement as an immediate call is, so one given the address of the resource or a literal
-  that refers to it becomes unknown.
+  the defer statement as an immediate call is, so one given the address of the resource, a literal
+  that refers to it, or a helper given the resource with no proven effect becomes unknown.
 - The rule remains in nursery because a conventional Close method does not standardize every
   concrete resource's post-close behavior, and intentional closed-state contract tests are
   indistinguishable from defective uses without stronger semantic evidence.

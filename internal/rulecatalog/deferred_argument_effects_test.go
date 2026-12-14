@@ -69,6 +69,15 @@ func readAfterDeferredFunctionFromAddress(wrap func(**helper.Conn) func()) error
 	return err
 }
 
+func readAfterDeferredNestedHelper(run func(int), describe func(*helper.Conn) int) error {
+	conn, err := helper.Dial()
+	if err != nil { return err }
+	_ = conn.Close()
+	defer run(describe(conn))
+	_, err = conn.Read()
+	return err
+}
+
 func readAfterInvokedLiteral(
 	run func(*helper.Conn),
 	open func() *helper.Conn,
@@ -290,6 +299,13 @@ func sendAfterDeferredNestedAddress(run func(int), wrap func(*chan int) int) {
 	channel <- 1
 }
 
+func sendAfterDeferredFunctionFromAddress(wrap func(*chan int) func()) {
+	channel := make(chan int, 1)
+	close(channel)
+	defer wrap(&channel)()
+	channel <- 1
+}
+
 func sendAfterDeferredNestedHelper(run func(int), describe func(chan int) int) {
 	channel := make(chan int, 1)
 	close(channel)
@@ -377,6 +393,12 @@ func doneAfterDeferredInvokedLiteral(run func(int)) {
 func doneAfterDeferredNestedAddress(run func(int), wrap func(*sync.WaitGroup) int) {
 	var group sync.WaitGroup
 	defer run(wrap(&group))
+	group.Done()
+}
+
+func doneAfterDeferredFunctionFromAddress(wrap func(*sync.WaitGroup) func()) {
+	var group sync.WaitGroup
+	defer wrap(&group)()
 	group.Done()
 }
 
