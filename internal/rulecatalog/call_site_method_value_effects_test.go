@@ -147,12 +147,96 @@ func readAfterClose() error {
 	assertHelperDiagnostics(t, root, path, sample)
 }
 
+// TestResourceUsedAfterCloseJudgesDeferredMethodValues covers method values
+// passed in a deferred or go statement after Close. The arguments of a
+// deferred call are evaluated at the defer statement, so a call nested in
+// them runs there and may call Reopen, and a later Read is not reported.
+// The deferred call itself runs only at return, so Reopen passed straight
+// to it leaves a Read before the return reported, as a nested Sync does. A
+// go statement may call Reopen at any time.
+func TestResourceUsedAfterCloseJudgesDeferredMethodValues(t *testing.T) {
+	t.Parallel()
+
+	root := t.TempDir()
+	writeFixture(t, filepath.Join(root, "go.mod"), "module example.com/deferred\n\ngo 1.26.0\n")
+	writeFixture(
+		t,
+		filepath.Join(root, "helper", "helper.go"),
+		`package helper
+
+type Conn struct {
+	count int
+	closed bool
+}
+
+func Dial() (*Conn, error) { return &Conn{}, nil }
+func (*Conn) Close() error { return nil }
+func (conn *Conn) Read() (int, error) { return conn.count, nil }
+
+// Reopen makes a closed connection usable again.
+func (conn *Conn) Reopen() { conn.closed = false }
+func (conn *Conn) Sync() error { _ = conn.count; return nil }
+`,
+	)
+	path := filepath.Join(root, "sample.go")
+	sample := `package sample
+
+import "example.com/deferred/helper"
+
+func readAfterWrappedDeferredReopen(
+	run func(func()),
+	wrap func(func()) func(),
+) error {
+	conn, err := helper.Dial()
+	if err != nil { return err }
+	_ = conn.Close()
+	defer run(wrap(conn.Reopen))
+	_, err = conn.Read()
+	return err
+}
+
+func readBeforeDeferredReopen(run func(func())) error {
+	conn, err := helper.Dial()
+	if err != nil { return err }
+	_ = conn.Close()
+	defer run(conn.Reopen)
+	_, err = conn.Read() // want resource-used-after-close
+	return err
+}
+
+func readAfterWrappedDeferredSync(
+	run func(func() error),
+	wrap func(func() error) func() error,
+) error {
+	conn, err := helper.Dial()
+	if err != nil { return err }
+	_ = conn.Close()
+	defer run(wrap(conn.Sync))
+	_, err = conn.Read() // want resource-used-after-close
+	return err
+}
+
+func readAfterAsynchronousReopen(run func(func())) error {
+	conn, err := helper.Dial()
+	if err != nil { return err }
+	_ = conn.Close()
+	go run(conn.Reopen)
+	_, err = conn.Read()
+	return err
+}
+`
+	writeFixture(t, path, sample)
+	assertHelperDiagnostics(t, root, path, sample)
+}
+
 // TestValueUsedAfterConsumeStopsAtReopeningMethodValues covers a Reset
 // method value passed to a call after Close. Calling Reset directly makes
-// the value usable again, and the callee may call the method value, so a
-// later Write is not reported. Passing either method value is itself a
-// use of the consumed value, and one that only reads, such as Len,
-// leaves the value consumed.
+// the value usable again and is not a use, and the callee may call the
+// method value, so passing it is not a use either and a later Write is not
+// reported. A method value that only reads, such as Len, a function field
+// and a field read are uses and leave the value consumed. A deferred call runs at
+// return, so Reset passed to it leaves Write reported, while Reset passed
+// to a call nested in its arguments runs at the defer statement.
 func TestValueUsedAfterConsumeStopsAtReopeningMethodValues(t *testing.T) {
 	t.Parallel()
 
@@ -163,7 +247,11 @@ func TestValueUsedAfterConsumeStopsAtReopeningMethodValues(t *testing.T) {
 		filepath.Join(root, "helper", "helper.go"),
 		`package helper
 
-type Writer struct{ count int }
+type Writer struct {
+	count int
+	Hook func()
+	Done bool
+}
 
 func NewWriter() *Writer { return &Writer{} }
 func (*Writer) Close() error { return nil }
@@ -180,7 +268,55 @@ import "example.com/reuse/helper"
 func writeAfterReset(run func(func()), p []byte) {
 	writer := helper.NewWriter()
 	_ = writer.Close()
-	run(writer.Reset) // want value-used-after-consume
+	run(writer.Reset)
+	_, _ = writer.Write(p)
+}
+
+func writeAfterParenthesizedReset(run func(func()), p []byte) {
+	writer := helper.NewWriter()
+	_ = writer.Close()
+	run((writer.Reset))
+	_, _ = writer.Write(p)
+}
+
+func writeAfterHook(run func(func()), p []byte) {
+	writer := helper.NewWriter()
+	_ = writer.Close()
+	run(writer.Hook) // want value-used-after-consume
+	_, _ = writer.Write(p) // want value-used-after-consume
+}
+
+func doneAfterClose() int {
+	writer := helper.NewWriter()
+	_ = writer.Close()
+	if writer.Done { // want value-used-after-consume
+		return 1
+	}
+	return 0
+}
+
+func writeAfterWrappedDeferredReset(
+	run func(func()),
+	wrap func(func()) func(),
+	p []byte,
+) {
+	writer := helper.NewWriter()
+	_ = writer.Close()
+	defer run(wrap(writer.Reset))
+	_, _ = writer.Write(p)
+}
+
+func writeBeforeDeferredReset(run func(func()), p []byte) {
+	writer := helper.NewWriter()
+	_ = writer.Close()
+	defer run(writer.Reset)
+	_, _ = writer.Write(p) // want value-used-after-consume
+}
+
+func writeAfterAsynchronousReset(run func(func()), p []byte) {
+	writer := helper.NewWriter()
+	_ = writer.Close()
+	go run(writer.Reset)
 	_, _ = writer.Write(p)
 }
 
