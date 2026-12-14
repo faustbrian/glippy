@@ -1130,8 +1130,9 @@ func directTestingFailure(info *types.Info, body *ast.BlockStmt) bool {
 
 // testingFailureOnlyBranch reports whether a branch only fails or skips
 // the test: one or more testing failure or skip calls whose receiver is
-// side-effect free and whose arguments are side-effect free or fmt.Sprint
-// formatting of such values, optionally followed by a bare return.
+// side-effect free and whose arguments are side-effect free values, binary
+// or non-receive unary expressions over such values, or fmt.Sprint
+// formatting of them, optionally followed by a bare return.
 func testingFailureOnlyBranch(info *types.Info, body *ast.BlockStmt) bool {
 	if len(body.List) == 0 {
 		return false
@@ -1194,7 +1195,8 @@ func testingCallStatement(
 		methods[method.Name()]
 }
 
-// testingAssertionArgumentIsPure accepts a side-effect-free operand or a
+// testingAssertionArgumentIsPure accepts a side-effect-free operand, a
+// binary or non-receive unary expression over pure operands, or a
 // fmt.Sprint, fmt.Sprintf or fmt.Sprintln call whose arguments are
 // themselves pure.
 func testingAssertionArgumentIsPure(info *types.Info, expression ast.Expr) bool {
