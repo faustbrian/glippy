@@ -479,9 +479,9 @@ becomes 74.
 ## 2026-12-13 Short-Circuit Closes
 
 A call on the right of `&&` or `||` runs only when the left operand
-does not decide the result, but go/cfg splits these operators only in
-a condition. A return, an assignment's right-hand side and a call
-argument keep them in one node, so the obligation walk and the
+does not decide the result, but go/cfg does not split these operators.
+An if or for condition, a return, an assignment's right-hand side and a
+call argument keep them in one node, so the obligation walk and the
 parameter and receiver summary walk read a close there as running on
 every path: `_ = flag && f.Close() == nil` ended `f`, and a helper
 `return flag && f.Close() == nil` claimed to close its value on every

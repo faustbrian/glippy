@@ -1021,9 +1021,9 @@ active schema becomes 74 and the cache component `native-effects-v74`.
 On 2026-12-14 parameter and receiver summaries read a call on the right
 of `&&` or `||` in a plain expression as conditional, unless the left
 operand is the value's own nil guard, `value == nil ||` or
-`value != nil &&`. go/cfg splits these operators only in a condition,
-so a return, an assignment's right-hand side or a call argument keeps
-them in one node, and a `Close` or a closing call there, as in
+`value != nil &&`. go/cfg does not split these operators, so an if or
+for condition, a return, an assignment's right-hand side or a call
+argument keeps them in one node, and a `Close` or a closing call there, as in
 `return flag && f.Close() == nil`, ended the value on every path. Such
 an end now counts only for some paths, as a callee that ends the value
 on only some paths does, while a possible hand-off there still hands
