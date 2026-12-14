@@ -766,7 +766,19 @@ func (a *returnStateAnalysis) summarizeReturnStates(
 	summaries := make(map[returnStateKey]rules.ReturnStateSummary)
 	for _, valueIndex := range valueIndexes {
 		for _, errorIndex := range errorIndexes {
-			if valueIndex == errorIndex {
+			// A deferred write to either named result may replace what a
+			// return statement set, so no return proves the pair.
+			if valueIndex == errorIndex ||
+				namedResultMayChangeAfterReturn(
+					function.Body,
+					results.At(valueIndex),
+					info,
+				) ||
+				namedResultMayChangeAfterReturn(
+					function.Body,
+					results.At(errorIndex),
+					info,
+				) {
 				continue
 			}
 			whenNil := a.aggregateReturnState(
@@ -913,13 +925,24 @@ func (a *returnStateAnalysis) delegatedReturnState(
 		!types.Identical(signature.Results().At(errorIndex).Type(), wantErrorType) {
 		return rules.ReturnStateSummary{}
 	}
+	return a.returnState(function, valueIndex, errorIndex)
+}
+
+// returnState returns the relation between one value result and one error
+// result of function, from this analysis for a function it defines and from
+// the imported facts otherwise.
+func (a *returnStateAnalysis) returnState(
+	function *types.Func,
+	valueIndex int,
+	errorIndex int,
+) rules.ReturnStateSummary {
+	if a == nil {
+		return rules.ReturnStateSummary{}
+	}
 	if definition := a.definitionsByFunction[function]; definition != nil {
 		return a.buildDefinitionReturnStates(
 			definition,
 		)[returnStateKey{value: valueIndex, error: errorIndex}]
-	}
-	if a.effects == nil {
-		return rules.ReturnStateSummary{}
 	}
 	return a.effects.ReturnState(function, valueIndex, errorIndex)
 }

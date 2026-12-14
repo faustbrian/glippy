@@ -448,6 +448,65 @@ the receiver first: a range or increment target or a pointer-receiver
 method selected on a value receiver. The active schema becomes 41 and
 the cache component `native-effects-v41`.
 
+On 2026-12-14 the receiver allowlist also follows `len`, `cap`, an index
+read with a pointer-free element and a receive, also through a pointer
+receiver, and a self-rewrite such as `*r = append(*r, x)` or `*r = T{}`;
+`*r = f()` still hands the receiver off. A method value of a pooled
+Release, or of a method that only ends with one, does not end the
+receiver on a type that also has Close. A direct call is judged by its
+own argument count and a method value by the fewest arguments it can be
+called with, where a spread variadic slice, as in `Close(options...)`,
+may be empty. The active schema becomes 42 and the cache component
+`native-effects-v42`.
+
+On 2026-12-13 a cleanup-managed result needs its cleanup registered only
+on the paths on which the result may be non-nil, since a nil value holds
+nothing to close and the result is never reassigned. A return of literal
+nil, a direct `result != nil` or `result == nil` guard, or an `err ==
+nil` or `err != nil` guard discharges a path. The error guard counts
+only for the error defined beside the result by one `result, err :=
+call(...)` with a static callee whose return-state facts prove the
+result nil whenever the error is non-nil, and only when that error is
+never reassigned, referenced by a closure or address-taken. Return
+states of the same layer are built on demand before the managed results,
+so a helper and its constructor in one package agree. A registration
+under any other condition still counts for no path. Return-state facts
+come from error returns that are literal nil, `errors.New`,
+`fmt.Errorf`, or a delegated static call that itself has facts, so a
+constructor that propagates `if err != nil { return nil, err }` gives
+none. A configured `nil_error` contract applies only to a callee
+analyzed outside the caller's pass, a dependency or an earlier layer; a
+callee analyzed in the same pass, a same-package callee or, in an editor
+package session, another root package, yields to its own summary. Return
+states now also skip a value and error pair when any closure refers to
+either named result or its address is taken, as result states already
+did: a deferred handshake check or a `recover` can turn `return value,
+nil` into a non-nil value beside a non-nil error. A helper result that a
+closure or an address may write is never cleanup-managed either.
+`nilness` and `nil-error-wrap` read the same relation, so they draw
+nothing from such functions and can only lose reports that rested on a
+state a deferred write could falsify. The refinement only removes
+reports. The active schema becomes 43 and the cache component
+`native-effects-v43`.
+
+On 2026-12-14 receiver and parameter summaries that reach each other
+through calls, method values or parameters form strongly connected
+components, found with Tarjan's algorithm as they are summarized. In a
+cyclic component, one with more than one member or a call to itself,
+every receiver summary is unknown, as without cycle handling, so callers
+still report; a parameter keeps the value computed with the receivers
+unknown, since an unknown parameter would read as a hand-off. A cycle
+closed only through method values, such as a method that schedules
+itself, is never entered by a call, so its members keep the values
+computed with each other unknown. Every other summary is computed once
+its dependencies are final, and every summary is cached, so none depends
+on declaration order. A receiver, range element or copy walk goes past a
+call with an unknown summary, which cannot rebind the value, so a later
+Close still ends it, but a path that then returns without its own end,
+or never returns, as a loop that serves forever, leaves the summary
+unknown. The active schema becomes 44 and the cache component
+`native-effects-v44`.
+
 On 2026-12-13 three more helper shapes stop reading as a borrow. A
 method value of a parameter or a local copy, as in `f := c.Close`, hands
 the value off unless the method only borrows its receiver and is not
@@ -459,7 +518,7 @@ different ways, such as a close and a hand-off, guarantee at least a
 hand-off instead of nothing. A receiver summary the walk cannot decide,
 as in recursion, stays unknown. None of these claims a close, so
 `resource-used-after-close` gains no report. The active schema becomes
-43 and the cache component `native-effects-v43`.
+46 and the cache component `native-effects-v46`.
 
 ## Alternatives
 
