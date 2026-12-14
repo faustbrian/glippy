@@ -562,6 +562,41 @@ func TestNativeReceiverEffectsUseStableCrossLoadMethodIdentity(t *testing.T) {
 	}
 }
 
+// TestStandardLibraryReceiverEffectsCloseHTTPServers pins the exact keyed
+// model for (*net/http.Server).Shutdown and Close: each closes its
+// receiver, with or without loaded facts, while another method of the
+// server and a same-named method of another package stay unknown
+// (DEVELOP-7519).
+func TestStandardLibraryReceiverEffectsCloseHTTPServers(t *testing.T) {
+	t.Parallel()
+
+	loaded := newNativeEffectFacts()
+	for _, name := range []string{"Shutdown", "Close"} {
+		method := effectTestMethod("net/http", "Server", name)
+		for _, facts := range []*nativeEffectFacts{nil, loaded} {
+			if summary := facts.ReceiverEffect(method);
+				!summary.GuaranteesAny(rules.ParameterEffectClose) ||
+					summary.GuaranteesAny(rules.ParameterEffectTransfer) {
+				t.Fatalf("%s receiver effect = %#v", method.FullName(), summary)
+			}
+		}
+	}
+	for _, method := range
+		[]*types.Func{
+			effectTestMethod("net/http", "Server", "ListenAndServe"),
+			effectTestMethod("net/http", "Client", "Shutdown"),
+			effectTestMethod("example.com/project/http", "Server", "Shutdown"),
+			effectTestFunction("net/http", "Shutdown"),
+			nil,
+		} {
+		for _, facts := range []*nativeEffectFacts{nil, loaded} {
+			if summary := facts.ReceiverEffect(method); summary.Known {
+				t.Fatalf("%v receiver effect = %#v", method, summary)
+			}
+		}
+	}
+}
+
 func TestConventionalCloseMethodAcceptsBuiltInErrorResult(t *testing.T) {
 	t.Parallel()
 

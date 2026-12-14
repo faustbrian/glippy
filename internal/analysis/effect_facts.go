@@ -21,7 +21,7 @@ import (
 	"golang.org/x/tools/go/packages"
 )
 
-const nativeEffectFactSchemaVersion = 64
+const nativeEffectFactSchemaVersion = 67
 
 type returnStateKey struct {
 	value int
@@ -405,12 +405,40 @@ func (f *nativeEffectFacts) ParameterEffect(
 }
 
 // ReceiverEffect implements rules.EffectFacts using the same stable method
-// identity across independent package loads.
+// identity across independent package loads. A standard library method in
+// standardLibraryReceiverClosers closes its receiver, as its documented
+// contract says, since its body is never summarized.
 func (f *nativeEffectFacts) ReceiverEffect(function *types.Func) rules.ParameterEffectSummary {
-	if f == nil || function == nil {
+	if function == nil {
+		return rules.ParameterEffectSummary{}
+	}
+	if _, closes := standardLibraryReceiverClosers[function.Origin().FullName()]; closes {
+		return rules.ParameterEffectSummary{
+			Known: true,
+			Always: true,
+			Kinds: rules.ParameterEffectClose,
+			GuaranteedKinds: rules.ParameterEffectClose,
+		}
+	}
+	if f == nil {
 		return rules.ParameterEffectSummary{}
 	}
 	return f.receivers[stableFunctionIdentity(function)]
+}
+
+// standardLibraryReceiverClosers holds the standard library methods, keyed
+// by exact full name, whose documented contract ends the receiver as Close
+// does (DEVELOP-7519). The net/http documentation says Close "immediately
+// closes all active net.Listeners and any connections in state StateNew,
+// StateActive, or StateIdle", and Shutdown "gracefully shuts down the
+// server without interrupting any active connections" by "first closing
+// all open listeners, then closing all idle connections"; ListenAndServe
+// says "After Server.Shutdown or Server.Close, the returned error is
+// ErrServerClosed". No other exported standard library Shutdown method
+// exists.
+var standardLibraryReceiverClosers = map[string]struct{}{
+	"(*net/http.Server).Close": {},
+	"(*net/http.Server).Shutdown": {},
 }
 
 // WriterBorrow implements rules.EffectFacts across independent package loads.

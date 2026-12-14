@@ -875,6 +875,21 @@ possible return. Wrappers outside the selected source, such as
 fact. The active schema becomes 64 and the cache component
 `native-effects-v64`.
 
+On 2026-12-14 `(*net/http.Server).Shutdown` and `Close` close their
+receiver under an exact model keyed by full method name, as the net/http
+documentation describes both: they close every listener and idle
+connection, and `ListenAndServe` then returns `ErrServerClosed`. The
+standard library has no other exported `Shutdown` method. The model
+answers every receiver-effect lookup before the stored facts, so a direct
+call, a call promoted from an embedded server whose embedding value gets
+`Close` from the same field, a method expression, a test cleanup and a
+local method or function that forwards to one all end the server, and
+the forwarding summaries change. `resource-used-after-close` treats the
+call as a close but reports nothing more: `ListenAndServe` and `Close`
+after it are not closed-handle operations. No fact field changes, but
+summaries do, so the active schema becomes 67 and the cache component
+`native-effects-v67`.
+
 ## Alternatives
 
 - Load the complete dependency syntax closure with `packages.NeedDeps`:
