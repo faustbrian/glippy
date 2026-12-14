@@ -91,6 +91,7 @@ var ruleWhy = map[string]string{
 	"decompression-without-limit": "a few kilobytes of compressed input can expand into gigabytes and exhaust memory or disk",
 	"deep-equal-errors": "errors that mean the same failure compare unequal once wrapped or carrying different context",
 	"default-case-position": "a default case in the middle is easy to miss and makes the cases after it look unreachable",
+	"defensive-nil-check": "a nil check that the library's nil-error contract already decides guards nothing and hides the checks that matter",
 	"defer-before-error-check": "the deferred cleanup can run on an invalid resource and hide the original acquisition error",
 	"defer-before-parallel-subtests": "deferred cleanup runs before the parallel subtests start, so they use already released state",
 	"parallel-subtests-without-parallel-parent": "parallel subtests of a serial test still run the test alone, and a parallel test with serial subtests runs them in turn",

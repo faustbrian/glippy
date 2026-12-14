@@ -1013,12 +1013,16 @@ func TestNativeReturnStatesReadStandardLibraryModels(t *testing.T) {
 				want: rules.ReturnStateSummary{
 					WhenErrorNil: rules.NilStateNonNil,
 					WhenErrorNonNil: rules.NilStateNil,
+					Modeled: true,
 				},
 			},
 			{function: create, want: configured},
 			{
 				function: lookup("net", "Dial"),
-				want: rules.ReturnStateSummary{WhenErrorNil: rules.NilStateNonNil},
+				want: rules.ReturnStateSummary{
+					WhenErrorNil: rules.NilStateNonNil,
+					Modeled: true,
+				},
 			},
 			{function: lookup("sync", "Map", "Load")},
 		} {
@@ -1052,5 +1056,22 @@ func TestNativeReturnStatesReadStandardLibraryModels(t *testing.T) {
 	want := rules.ReturnStateSummary{WhenErrorNil: rules.NilStateNonNil}
 	if got := facts.ReturnState(open, 0, 1); got != want {
 		t.Fatalf("ReturnState(os.Open) after a later contract = %#v, want %#v", got, want)
+	}
+}
+
+func TestModeledReturnStatesChangeTheEffectDigest(t *testing.T) {
+	t.Parallel()
+
+	key := returnStateKey{value: 0, error: 1}
+	source := newNativeEffectFacts()
+	source.returns["function"] = map[returnStateKey]rules.ReturnStateSummary{
+		key: {WhenErrorNil: rules.NilStateNonNil},
+	}
+	modeled := newNativeEffectFacts()
+	modeled.returns["function"] = map[returnStateKey]rules.ReturnStateSummary{
+		key: {WhenErrorNil: rules.NilStateNonNil, Modeled: true},
+	}
+	if source.digest() == modeled.digest() {
+		t.Fatal("effect fact digest ignored whether a return state is modeled")
 	}
 }

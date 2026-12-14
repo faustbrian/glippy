@@ -1175,10 +1175,13 @@ type TypednessSummary struct {
 
 // ReturnStateSummary relates one nil-capable result to one error result.
 // Each field is independently unknown unless every matching return proves the
-// same state.
+// same state. Modeled reports that a known state rests on a standard library
+// nil-error model, directly or through a delegated return, rather than on
+// analyzed source or a configured contract alone.
 type ReturnStateSummary struct {
 	WhenErrorNil NilState
 	WhenErrorNonNil NilState
+	Modeled bool
 }
 
 // GuaranteesAny reports whether at least one accepted effect is independently

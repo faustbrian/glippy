@@ -84,6 +84,7 @@ decompressed-request-body-without-limit,package,reads its own package and the ex
 decompression-without-limit,package,reads its own package and the exported API of its imports
 deep-equal-errors,package,reads its own package and the exported API of its imports
 default-case-position,file,reads only the file it reports on
+defensive-nil-check,closure,reads dependency syntax or effect facts
 defer-before-error-check,package,reads its own package and the exported API of its imports
 defer-before-parallel-subtests,package,reads its own package and the exported API of its imports
 defer-in-infinite-loop,closure,reads dependency syntax or effect facts
