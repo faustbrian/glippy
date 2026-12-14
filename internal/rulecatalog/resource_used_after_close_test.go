@@ -1265,3 +1265,154 @@ func reacquiredCopy() {
 		}
 	}
 }
+
+// TestResourceUsedAfterCloseReadsShortCircuitClosesAsConditional covers a
+// close on the right of && or || in one control-flow node, which runs
+// only when the left operand does not decide the result, so a later
+// operation may meet an open resource and is not reported. A close on the
+// left, or one behind the resource's own nil guard, still closes it, and
+// a conditional close leaves an already closed resource closed. Only
+// unconditional closes are named as the related close.
+func TestResourceUsedAfterCloseReadsShortCircuitClosesAsConditional(t *testing.T) {
+	t.Parallel()
+
+	input := `package sample
+
+type resource struct{}
+
+func open() (*resource, error) { return &resource{}, nil }
+func (*resource) Close() error { return nil }
+func (*resource) Read([]byte) (int, error) { return 0, nil }
+func (r *resource) Shutdown() bool { return r.Close() == nil }
+func closeResource(r *resource) bool { return r.Close() == nil }
+func use(bool) {}
+
+func andClose(flag bool) error {
+	andValue, err := open()
+	if err != nil { return err }
+	_ = flag && andValue.Close() == nil
+	_, err = andValue.Read(nil)
+	return err
+}
+
+func orClose(flag bool) error {
+	orValue, err := open()
+	if err != nil { return err }
+	_ = flag || orValue.Close() == nil
+	_, err = orValue.Read(nil)
+	return err
+}
+
+func argumentClose(flag bool) error {
+	argumentValue, err := open()
+	if err != nil { return err }
+	use(flag && argumentValue.Close() == nil)
+	_, err = argumentValue.Read(nil)
+	return err
+}
+
+func conditionClose(flag bool) error {
+	conditionValue, err := open()
+	if err != nil { return err }
+	if flag && conditionValue.Close() == nil {
+		_, err = conditionValue.Read(nil)
+	}
+	return err
+}
+
+func helperClose(flag bool) error {
+	helperValue, err := open()
+	if err != nil { return err }
+	_ = flag && closeResource(helperValue)
+	_, err = helperValue.Read(nil)
+	return err
+}
+
+func receiverClose(flag bool) error {
+	receiverValue, err := open()
+	if err != nil { return err }
+	_ = flag && receiverValue.Shutdown()
+	_, err = receiverValue.Read(nil)
+	return err
+}
+
+func otherGuard(other *resource) error {
+	otherValue, err := open()
+	if err != nil { return err }
+	_ = other == nil || otherValue.Close() == nil
+	_, err = otherValue.Read(nil)
+	return err
+}
+
+func leftClose(flag bool) error {
+	leftValue, err := open()
+	if err != nil { return err }
+	_ = leftValue.Close() == nil && flag
+	_, err = leftValue.Read(nil)
+	return err
+}
+
+func nilGuardOr() error {
+	orGuard, err := open()
+	if err != nil { return err }
+	_ = orGuard == nil || orGuard.Close() == nil
+	_, err = orGuard.Read(nil)
+	return err
+}
+
+func nilGuardAnd() error {
+	andGuard, err := open()
+	if err != nil { return err }
+	_ = andGuard != nil && andGuard.Close() == nil
+	_, err = andGuard.Read(nil)
+	return err
+}
+
+func closedThenConditional(flag bool) error {
+	closedFirst, err := open()
+	if err != nil { return err }
+	_ = closedFirst.Close()
+	_ = flag && closedFirst.Close() == nil
+	_, err = closedFirst.Read(nil)
+	return err
+}
+
+func conditionalThenClosed(flag bool) error {
+	closedSecond, err := open()
+	if err != nil { return err }
+	_ = flag && closedSecond.Close() == nil
+	_ = closedSecond.Close()
+	_, err = closedSecond.Read(nil)
+	return err
+}
+`
+	result := runResourceUsedAfterClose(t, input, contracts.Set{})
+	want := []struct {
+		operation string
+		close string
+		occurrence int
+	}{
+		{operation: "leftValue.Read(nil)", close: "leftValue.Close()"},
+		{operation: "orGuard.Read(nil)", close: "orGuard.Close()"},
+		{operation: "andGuard.Read(nil)", close: "andGuard.Close()"},
+		// The conditional close is never the related one.
+		{operation: "closedFirst.Read(nil)", close: "closedFirst.Close()"},
+		{operation: "closedSecond.Read(nil)", close: "closedSecond.Close()", occurrence: 1},
+	}
+	if len(result.Files) != 1 || len(result.Files[0].Diagnostics) != len(want) {
+		t.Fatalf("resource-used-after-close short-circuit result = %#v", result)
+	}
+	for index, expected := range want {
+		diagnostic := result.Files[0].Diagnostics[index]
+		start := strings.Index(input, expected.operation)
+		closeStart := nthIndex(input, expected.close, expected.occurrence)
+		if diagnostic.RuleID != "resource-used-after-close" ||
+			diagnostic.Range.Start != start ||
+			diagnostic.Range.End != start + len(expected.operation) ||
+			len(diagnostic.Related) != 1 ||
+			diagnostic.Related[0].Range.Start != closeStart ||
+			diagnostic.Related[0].Range.End != closeStart + len(expected.close) {
+			t.Fatalf("diagnostic[%d] = %#v", index, diagnostic)
+		}
+	}
+}

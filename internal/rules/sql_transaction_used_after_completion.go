@@ -47,6 +47,9 @@ type sqlTransactionCallKind uint8
 
 const (
 	sqlTransactionCallCompletion sqlTransactionCallKind = iota
+	// sqlTransactionCallMaybeCompletion is a completion on the right of &&
+	// or ||, which runs only on some paths.
+	sqlTransactionCallMaybeCompletion
 	sqlTransactionCallOperation
 	sqlTransactionCallUnknown
 )
@@ -79,6 +82,7 @@ func (sqlTransactionUsedAfterCompletionRule) Metadata() Metadata {
 			"On an sqlx transaction, the embedded *sql.Tx, tx.Tx, and the copy tx.Unsafe() returns are the same transaction. Every *sqlx.Tx method except BindNamed, DriverName, Rebind and Unsafe runs a statement, and so does a package-level sqlx function such as sqlx.Get that receives the transaction as its query interface.",
 			"A finding requires every reaching path to have completed the transaction; conditional completion, aliases, ownership transfer, reassignment, asynchronous use, and unknown helpers become conservative unknown state.",
 			"Deferred calls, including deferred helpers that complete the transaction, are not applied at registration time, and a CFG node containing multiple transaction calls becomes unknown instead of assuming nested evaluation order. A call nested in a deferred call's arguments, or an immediately invoked function literal there, runs at the defer statement and is judged there as an immediate call is, so defer log.Print(tx.Rollback()) completes the transaction there, while a literal that rebinds it or a helper given it becomes unknown. Go likewise evaluates a go statement's arguments at the statement, so go log.Print(tx.Rollback()) completes the transaction there, while a go statement whose call still refers to the transaction, as its function, a function literal, or a value it receives, makes its state unknown.",
+			"A Commit or Rollback, or a helper whose parameter summary completes the transaction, on the right of && or || in any expression, including an if or for condition, as in _ = flag && tx.Commit() == nil, runs only on some paths, so it makes an open transaction unknown and a later statement is not reported, even in an if body that runs only after the Commit, unless the left operand is the transaction's own nil guard, tx == nil || or tx != nil &&. Such a call on a transaction already completed is still reported and leaves it completed, and it is never named as the related completion.",
 			"Generated files and packages with type errors are excluded.",
 		},
 		Examples: []Example{
@@ -259,6 +263,12 @@ func (b *sqlTransactionStateBuilder) transfer(flow sqlTransactionFlowState, node
 				b.addIssue(effect.call)
 			}
 			state = sqlTransactionCompleted
+		case sqlTransactionCallMaybeCompletion:
+			if state == sqlTransactionCompleted {
+				b.addIssue(effect.call)
+			} else {
+				state = sqlTransactionUnknown
+			}
 		case sqlTransactionCallOperation:
 			if state == sqlTransactionCompleted {
 				b.addIssue(effect.call)
@@ -359,7 +369,7 @@ func (b *sqlTransactionStateBuilder) callEffects(node ast.Node) []sqlTransaction
 			method != "" {
 			kind := sqlTransactionCallOperation
 			if method == "Commit" || method == "Rollback" {
-				kind = sqlTransactionCallCompletion
+				kind = b.completionKind(node, call)
 			}
 			result = append(result, sqlTransactionCallEffect{kind: kind, call: call})
 			continue
@@ -394,7 +404,7 @@ func (b *sqlTransactionStateBuilder) callEffects(node ast.Node) []sqlTransaction
 			summary := b.ctx.ParameterEffect(call, index)
 			kind := sqlTransactionCallUnknown
 			if summary.GuaranteesAny(ParameterEffectTransactionComplete) {
-				kind = sqlTransactionCallCompletion
+				kind = b.completionKind(node, call)
 			} else if summary.Known && summary.Kinds == 0 {
 				continue
 			}
@@ -402,6 +412,18 @@ func (b *sqlTransactionStateBuilder) callEffects(node ast.Node) []sqlTransaction
 		}
 	}
 	return result
+}
+
+// completionKind returns the kind of a call in node that completes the
+// transaction; a completion on the right of && or || may not run.
+func (b *sqlTransactionStateBuilder) completionKind(
+	node ast.Node,
+	call *ast.CallExpr,
+) sqlTransactionCallKind {
+	if shortCircuitCall(b.ctx.Info(), node, call, b.candidate.object) {
+		return sqlTransactionCallMaybeCompletion
+	}
+	return sqlTransactionCallCompletion
 }
 
 func sqlTransactionMethodName(info *types.Info, call *ast.CallExpr, object types.Object) string {
@@ -465,9 +487,12 @@ func collectSQLTransactionCompletionCalls(
 				return true
 			}
 			method := sqlTransactionMethodName(ctx.Info(), call, object)
-			if method == "Commit" ||
+			// A completion on the right of && or || may not run, so
+			// it is never the completion a use follows.
+			if (method == "Commit" ||
 				method == "Rollback" ||
-				helperGuaranteesTransactionCompletion(ctx, call, object) {
+				helperGuaranteesTransactionCompletion(ctx, call, object)) &&
+				!ShortCircuitOperand(ctx.Info(), call, stack, object) {
 				result = append(result, call)
 			}
 			return true

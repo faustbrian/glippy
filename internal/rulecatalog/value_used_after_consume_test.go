@@ -533,3 +533,44 @@ func runValueUsedAfterConsumeWithContracts(
 	t.Fatalf("value-used-after-consume result = %#v", result)
 	return result
 }
+
+// TestValueUsedAfterConsumeReadsShortCircuitConsumesAsConditional covers
+// a consuming call on the right of && or ||, which runs only when the
+// left operand does not decide the result, so a later use may meet a live
+// value and is not reported. A value consumed before such a call stays
+// consumed. typestate shares this state machine.
+func TestValueUsedAfterConsumeReadsShortCircuitConsumesAsConditional(t *testing.T) {
+	t.Parallel()
+
+	input := valueConsumeResource +
+		`
+func conditionalClose(flag bool) {
+	conditional, _ := open()
+	_ = flag && conditional.Close() == nil
+	_ = conditional.Peek()
+}
+
+func closedThenConditional(flag bool) {
+	closedFirst, _ := open()
+	_ = closedFirst.Close()
+	_ = flag && closedFirst.Close() == nil
+	_ = closedFirst.Peek()
+}
+`
+	result := runValueUsedAfterConsume(t, "sample.go", input, nil)
+	if len(result.Files) != 1 || len(result.Files[0].Diagnostics) != 1 {
+		t.Fatalf("value-used-after-consume short-circuit result = %#v", result)
+	}
+	// A repeated consuming call is not a use, so only the Peek after it is
+	// reported, and the conditional Close is never the related one.
+	start := strings.Index(input, "closedFirst.Peek()")
+	closed := strings.Index(input, "_ = closedFirst.Close()") + len("_ = ")
+	diagnostic := result.Files[0].Diagnostics[0]
+	if diagnostic.RuleID != "value-used-after-consume" ||
+		diagnostic.Range.Start != start ||
+		diagnostic.Range.End != start + len("closedFirst") ||
+		len(diagnostic.Related) != 1 ||
+		diagnostic.Related[0].Range.Start != closed {
+		t.Fatalf("diagnostic = %#v", diagnostic)
+	}
+}

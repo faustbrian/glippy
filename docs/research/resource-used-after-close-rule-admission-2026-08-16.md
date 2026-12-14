@@ -97,3 +97,19 @@ ordered nested-call effects, nonlocal acquisition, receiver state contracts,
 or concurrency-aware close serialization. Promote the rule only if concrete
 resource contracts make the closed-state claim universal enough for the
 default correctness preset.
+
+## 2026-12-13 Short-Circuit Closes
+
+go/cfg keeps `&&` and `||` in one node, even in an if or for
+condition, so a Close on the right of either operator, as in
+`_ = flag && f.Close() == nil`, closed the resource on every path and a
+later operation was reported, although the Close may not have run
+(DEVELOP-7584). Such a Close, or a call whose parameter or receiver
+summary closes the resource, now makes an open resource unknown, using
+the shared `rules.ShortCircuitOperand` that DEVELOP-7560 introduced. A
+left operand that is the resource's own nil guard, `value == nil ||` or
+`value != nil &&`, still closes it, and a resource already closed stays
+closed. The change only removes reports: a use in an if body that runs
+after `if flag && f.Close() == nil` is no longer reported. The related
+close never names a conditional Close. value-used-after-consume and
+typestate share the state machine and change the same way.
