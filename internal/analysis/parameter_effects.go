@@ -86,6 +86,12 @@ type parameterEffectAnalysis struct {
 	endedFields []string
 	stack []summaryFrame
 	visits int
+	// While markRebounds runs, reboundReader is the summary being
+	// marked, and reboundDependents holds, for each final summary, the
+	// summaries whose walks read it. reboundWalks counts those walks.
+	reboundReader summaryFrame
+	reboundDependents map[summaryFrame]map[summaryFrame]bool
+	reboundWalks int
 	current summaryFrame
 }
 
@@ -217,35 +223,69 @@ func handOffSummary() rules.ParameterEffectSummary {
 // path when the function may lose the value first, so the value it ends
 // may not be the caller's. Marking reads callee summaries, so it runs
 // after every summary is final, where those reads cannot close a cycle
-// in solve, and it repeats until no mark changes: a mark only turns on,
-// and a summary that delegates to a marked one is marked in turn.
+// in solve. A mark only turns on, and a summary that delegates to a
+// marked one may be marked in turn, so each walk records the summary it
+// runs for as a dependent of every summary it reads, and a new mark
+// walks its dependents again. Each summary is walked once, and again
+// only once for each summary it reads that is marked later.
 func (a *parameterEffectAnalysis) markRebounds() {
-	for changed := true; changed && a.ctx.Err() == nil; {
-		changed = false
-		for _, definition := range a.ordered {
-			if definition.withheld {
-				continue
-			}
-			if definition.receiverBuilt {
-				changed = a.markRebound(
-					definition,
-					definition.signature.Recv(),
-					&definition.receiver,
-				) ||
-					changed
-			}
-			for index, summary := range definition.summaries {
-				if a.markRebound(
-					definition,
-					definition.signature.Params().At(index),
-					&summary,
-				) {
-					definition.summaries[index] = summary
-					changed = true
-				}
+	// A withheld definition builds no summary, so it adds no work.
+	work := make([]summaryFrame, 0)
+	for _, definition := range a.ordered {
+		if definition.receiverBuilt {
+			work = append(work, summaryFrame{definition: definition, index: -1})
+		}
+		for index := range definition.signature.Params().Len() {
+			if _, built := definition.summaries[index]; built {
+				work = append(
+					work,
+					summaryFrame{definition: definition, index: index},
+				)
 			}
 		}
 	}
+	a.reboundDependents = make(map[summaryFrame]map[summaryFrame]bool)
+	for len(work) > 0 && a.ctx.Err() == nil {
+		frame := work[len(work) - 1]
+		work = work[:len(work) - 1]
+		if a.markFrameRebound(frame) {
+			for dependent := range a.reboundDependents[frame] {
+				work = append(work, dependent)
+			}
+			delete(a.reboundDependents, frame)
+		}
+	}
+	a.reboundDependents = nil
+}
+
+// markFrameRebound marks the summary frame names while recording the
+// summaries its walk reads, and reports whether the mark is new.
+func (a *parameterEffectAnalysis) markFrameRebound(frame summaryFrame) bool {
+	a.reboundReader = frame
+	definition := frame.definition
+	if frame.index < 0 {
+		return a.markRebound(definition, definition.signature.Recv(), &definition.receiver)
+	}
+	summary := definition.summaries[frame.index]
+	if !a.markRebound(definition, definition.signature.Params().At(frame.index), &summary) {
+		return false
+	}
+	definition.summaries[frame.index] = summary
+	return true
+}
+
+// readRebound records the summary being marked as a dependent of frame,
+// whose final summary its walk reads.
+func (a *parameterEffectAnalysis) readRebound(frame summaryFrame) {
+	if a.reboundDependents == nil {
+		return
+	}
+	dependents := a.reboundDependents[frame]
+	if dependents == nil {
+		dependents = make(map[summaryFrame]bool)
+		a.reboundDependents[frame] = dependents
+	}
+	dependents[a.reboundReader] = true
 }
 
 // markRebound marks one summary and reports whether the mark is new.
@@ -254,10 +294,11 @@ func (a *parameterEffectAnalysis) markRebound(
 	variable types.Object,
 	summary *rules.ParameterEffectSummary,
 ) bool {
-	if summary.Rebound ||
-		!summary.Known ||
-		!summary.Always ||
-		!a.reboundBeforeUse(definition, variable) {
+	if summary.Rebound || !summary.Known || !summary.Always {
+		return false
+	}
+	a.reboundWalks++
+	if !a.reboundBeforeUse(definition, variable) {
 		return false
 	}
 	summary.Rebound = true
@@ -278,9 +319,9 @@ const (
 // give variable another value before it may end the value: it assigns
 // or ranges into the variable, passes its address straight to a call
 // that may write through it, or hands it to a call whose own summary is
-// rebound, after only comparing it and lending it to calls that borrow
-// it. A path on which the variable is nil has no value to lose, so the
-// walk leaves it at the comparison that proves it.
+// rebound, after only comparing it and lending it, or its address, to
+// calls that borrow it. A path on which the variable is nil has no value
+// to lose, so the walk leaves it at the comparison that proves it.
 func (a *parameterEffectAnalysis) reboundBeforeUse(
 	definition *parameterEffectDefinition,
 	variable types.Object,
@@ -393,12 +434,13 @@ func rangeLoopStatement(block *cfg.Block) *ast.RangeStmt {
 	return block.Succs[0].Stmt.(*ast.RangeStmt)
 }
 
-// identifierReboundUse returns what one use of a variable does with it.
-// Only a comparison and a call that borrows the value read it; any use it
-// does not recognize may end it.
+// identifierReboundUse returns what one use of a variable, or of the
+// value a pointer points to, does with it. Only a comparison, a call that
+// borrows the value and an address passed to a call that only borrows
+// through it read it; any use it does not recognize may end it.
 func (a *parameterEffectAnalysis) identifierReboundUse(
 	info *types.Info,
-	identifier *ast.Ident,
+	identifier ast.Expr,
 	stack []ast.Node,
 ) reboundUse {
 	child, parent, outer := unparenthesizedParent(identifier, stack)
@@ -416,10 +458,14 @@ func (a *parameterEffectAnalysis) identifierReboundUse(
 		address, enclosing, _ := unparenthesizedParent(parent, outer)
 		call, _ := enclosing.(*ast.CallExpr)
 		if parent.Op == token.AND && call != nil {
-			if argument := slices.Index(call.Args, address);
-				argument >= 0 &&
-					!a.argumentSummary(info, call, argument).OnlyReadsThrough {
-				return reboundReplaced
+			if argument := slices.Index(call.Args, address); argument >= 0 {
+				summary := a.argumentSummary(info, call, argument)
+				switch {
+				case !summary.OnlyReadsThrough:
+					return reboundReplaced
+				case summary.OnlyBorrowsThrough:
+					return reboundRead
+				}
 			}
 		}
 	case *ast.SelectorExpr:
@@ -492,6 +538,71 @@ func onlyReadsThrough(info *types.Info, body *ast.BlockStmt, parameter *types.Va
 		},
 	)
 	return reads
+}
+
+// markBorrowsThrough marks each final summary of a pointer parameter
+// that is only read through when the function also only borrows the
+// value it points to. Marking reads callee summaries, so like
+// markRebounds it runs after every summary is final. It reads no other
+// borrow mark, and a rebound summary ends its value on every path, so it
+// never borrows whether or not it is marked yet: one pass suffices.
+func (a *parameterEffectAnalysis) markBorrowsThrough() {
+	// A withheld definition builds no summaries of its own.
+	for _, definition := range a.ordered {
+		for index, summary := range definition.summaries {
+			if summary.OnlyReadsThrough {
+				summary.OnlyBorrowsThrough = a.onlyBorrowsThrough(
+					definition,
+					definition.signature.Params().At(index),
+				)
+				definition.summaries[index] = summary
+			}
+		}
+	}
+}
+
+// onlyBorrowsThrough reports whether every dereference of a pointer
+// parameter that is only read through compares the value it points to,
+// lends it to a call that borrows it, or calls a method on it that
+// borrows it, so the function ends that value on no path. A dereference
+// in a function literal may run at any later time and does not borrow.
+// The walk stops descending at the first use that does not borrow.
+func (a *parameterEffectAnalysis) onlyBorrowsThrough(
+	definition *parameterEffectDefinition,
+	parameter *types.Var,
+) bool {
+	info := definition.info
+	borrowed := true
+	ast.PreorderStack(
+		definition.body,
+		nil,
+		func(node ast.Node, stack []ast.Node) bool {
+			// The walk still visits the later siblings of a node that
+			// clears the mark, so a use only ever clears it.
+			if literal, nested := node.(*ast.FuncLit); nested {
+				if expressionUsesObjectForEffects(info, literal.Body, parameter) {
+					borrowed = false
+				}
+				return false
+			}
+			if identifier, ok := node.(*ast.Ident);
+				ok && info.Uses[identifier] == parameter {
+				// Only reading through the parameter makes every use the
+				// operand of a dereference.
+				_, dereference, outer := unparenthesizedParent(identifier, stack)
+				if a.identifierReboundUse(
+					info,
+					dereference.(*ast.StarExpr),
+					outer,
+				) !=
+					reboundRead {
+					borrowed = false
+				}
+			}
+			return borrowed
+		},
+	)
+	return borrowed
 }
 
 // pointeeRead reports whether one use of a pointer only reads the value it
@@ -617,6 +728,7 @@ func (a *parameterEffectAnalysis) buildAll() {
 			a.build(definition, index)
 		}
 	}
+	a.markBorrowsThrough()
 	a.markRebounds()
 }
 
@@ -642,6 +754,7 @@ func (a *parameterEffectAnalysis) buildReceiver(
 		return rules.ParameterEffectSummary{}
 	}
 	if definition.receiverBuilt {
+		a.readRebound(summaryFrame{definition: definition, index: -1})
 		return definition.receiver
 	}
 	return a.solve(
@@ -1028,6 +1141,7 @@ func (a *parameterEffectAnalysis) build(
 		return rules.ParameterEffectSummary{}
 	}
 	if summary, built := definition.summaries[index]; built {
+		a.readRebound(summaryFrame{definition: definition, index: index})
 		return summary
 	}
 	return a.solve(

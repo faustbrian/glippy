@@ -21,7 +21,7 @@ import (
 	"golang.org/x/tools/go/packages"
 )
 
-const nativeEffectFactSchemaVersion = 67
+const nativeEffectFactSchemaVersion = 73
 
 type returnStateKey struct {
 	value int
@@ -63,9 +63,11 @@ type nativeEffectFacts struct {
 	// a new command. Neither the digest nor execCommands carries them.
 	staleExecCommands map[string]struct{}
 	// recoverers holds the functions that call the built-in recover
-	// directly, and recovererFactories those that return such a function.
+	// directly, recovererFactories those that may return such a function,
+	// and certainRecovererFactories those whose every return gives one.
 	recoverers map[string]struct{}
 	recovererFactories map[string]struct{}
+	certainRecovererFactories map[string]struct{}
 	pure map[string]struct{}
 	typedness map[string]rules.TypednessSummary
 	// nilability holds nilability facts by package path and objectpath,
@@ -142,6 +144,7 @@ func newNativeEffectFacts() *nativeEffectFacts {
 		staleExecCommands: make(map[string]struct{}),
 		recoverers: make(map[string]struct{}),
 		recovererFactories: make(map[string]struct{}),
+		certainRecovererFactories: make(map[string]struct{}),
 		pure: make(map[string]struct{}),
 		typedness: make(map[string]rules.TypednessSummary),
 		nilability: make(map[string]nilability.FunctionNilability),
@@ -243,6 +246,7 @@ func cloneNativeEffectFacts(facts *nativeEffectFacts) *nativeEffectFacts {
 	maps.Copy(result.staleExecCommands, facts.staleExecCommands)
 	maps.Copy(result.recoverers, facts.recoverers)
 	maps.Copy(result.recovererFactories, facts.recovererFactories)
+	maps.Copy(result.certainRecovererFactories, facts.certainRecovererFactories)
 	for identity := range facts.pure {
 		result.pure[identity] = struct{}{}
 	}
@@ -405,12 +409,53 @@ func (f *nativeEffectFacts) ParameterEffect(
 }
 
 // ReceiverEffect implements rules.EffectFacts using the same stable method
-// identity across independent package loads.
+// identity across independent package loads. A standard library method in
+// standardLibraryReceiverClosers closes its receiver, as its documented
+// contract says, since its body is never summarized.
 func (f *nativeEffectFacts) ReceiverEffect(function *types.Func) rules.ParameterEffectSummary {
-	if f == nil || function == nil {
+	if function == nil {
+		return rules.ParameterEffectSummary{}
+	}
+	if standardLibraryReceiverCloses(function) {
+		return rules.ParameterEffectSummary{
+			Known: true,
+			Always: true,
+			Kinds: rules.ParameterEffectClose,
+			GuaranteedKinds: rules.ParameterEffectClose,
+		}
+	}
+	if f == nil {
 		return rules.ParameterEffectSummary{}
 	}
 	return f.receivers[stableFunctionIdentity(function)]
+}
+
+// standardLibraryReceiverClosers holds the standard library methods, keyed
+// by exact full name, whose documented contract ends the receiver as Close
+// does (DEVELOP-7519). The net/http documentation says Close "immediately
+// closes all active net.Listeners and any connections in state StateNew,
+// StateActive, or StateIdle", and Shutdown "gracefully shuts down the
+// server without interrupting any active connections" by "first closing
+// all open listeners, then closing all idle connections"; ListenAndServe
+// says "After Server.Shutdown or Server.Close, the returned error is
+// ErrServerClosed". No other exported standard library Shutdown method
+// exists.
+var standardLibraryReceiverClosers = map[string]struct{}{
+	"(*net/http.Server).Close": {},
+	"(*net/http.Server).Shutdown": {},
+}
+
+// standardLibraryReceiverCloses reports whether function is one of
+// standardLibraryReceiverClosers. It checks the method name and package
+// path first, so other methods never build their full name.
+func standardLibraryReceiverCloses(function *types.Func) bool {
+	if function.Name() != "Shutdown" && function.Name() != "Close" ||
+		function.Pkg() == nil ||
+		function.Pkg().Path() != "net/http" {
+		return false
+	}
+	_, closes := standardLibraryReceiverClosers[function.Origin().FullName()]
+	return closes
 }
 
 // WriterBorrow implements rules.EffectFacts across independent package loads.
@@ -606,6 +651,7 @@ func (f *nativeEffectFacts) addModelReturnStates(modelSet models.Resolved) {
 			f.returns[identity][key] = rules.ReturnStateSummary{
 				WhenErrorNil: contractNilState(relation.WhenErrorNil),
 				WhenErrorNonNil: contractNilState(relation.WhenErrorNonNil),
+				Modeled: true,
 			}
 		}
 	}
@@ -1106,6 +1152,68 @@ func (f *nativeEffectFacts) addPurity(analysis *purityAnalysis) []string {
 	return impure
 }
 
+// effectDigestTag opens each record of one fact set in the native effect
+// digest. Every set has its own tag, so records of two sets never share
+// digest bytes. The test of this file requires every tag to be a constant
+// of the block below with a value no other constant has.
+type effectDigestTag byte
+
+// The values of retired tags, such as 9, 10, 11, 15, 16 and 26, are free
+// only because each change bumps nativeEffectFactSchemaVersion; a new set
+// takes the next value after the highest.
+const (
+	effectDigestTagNoReturn effectDigestTag = 0
+	effectDigestTagParameter effectDigestTag = 1
+	effectDigestTagReturnState effectDigestTag = 2
+	effectDigestTagMustUse effectDigestTag = 3
+	effectDigestTagBlocking effectDigestTag = 4
+	effectDigestTagReturnAlias effectDigestTag = 5
+	effectDigestTagCleanupManaged effectDigestTag = 6
+	effectDigestTagReceiver effectDigestTag = 7
+	effectDigestTagResultState effectDigestTag = 8
+	effectDigestTagNoOpClose effectDigestTag = 12
+	effectDigestTagTestingSkip effectDigestTag = 13
+	effectDigestTagTestingFailure effectDigestTag = 14
+	effectDigestTagWriterBorrow effectDigestTag = 17
+	effectDigestTagPure effectDigestTag = 18
+	effectDigestTagTypedness effectDigestTag = 19
+	effectDigestTagHTTPResponse effectDigestTag = 20
+	effectDigestTagHTTPBody effectDigestTag = 21
+	effectDigestTagGlobalState effectDigestTag = 22
+	effectDigestTagForeignWrittenGlobal effectDigestTag = 23
+	effectDigestTagExecCommand effectDigestTag = 24
+	effectDigestTagReceiverCopy effectDigestTag = 25
+	effectDigestTagRecoverer effectDigestTag = 27
+	effectDigestTagRecovererFactory effectDigestTag = 28
+	effectDigestTagProcessExit effectDigestTag = 29
+	effectDigestTagNilability effectDigestTag = 30
+	effectDigestTagCertainRecovererFactory effectDigestTag = 31
+)
+
+// writeEffectDigestTag opens one record of the fact set tag names.
+func writeEffectDigestTag(
+	digest interface {
+		Write([]byte) (int, error)
+	},
+	tag effectDigestTag,
+) {
+	_, _ = digest.Write([]byte{byte(tag)})
+}
+
+// writeEffectDigestFlag writes one boolean field of a record as 1 or 0.
+func writeEffectDigestFlag(
+	digest interface {
+		Write([]byte) (int, error)
+	},
+	value bool,
+) {
+	flag := byte(0)
+	if value {
+		flag = 1
+	}
+	_, _ = digest.Write([]byte{flag})
+}
+
 func (f *nativeEffectFacts) digest() cache.Digest {
 	if f == nil {
 		f = newNativeEffectFacts()
@@ -1123,7 +1231,7 @@ func (f *nativeEffectFacts) digest() cache.Digest {
 	}
 	sort.Strings(identities)
 	for _, identity := range identities {
-		_, _ = digest.Write([]byte{0})
+		writeEffectDigestTag(digest, effectDigestTagNoReturn)
 		binary.BigEndian.PutUint64(version[:], uint64(len(identity)))
 		_, _ = digest.Write(version[:])
 		_, _ = digest.Write([]byte(identity))
@@ -1134,7 +1242,7 @@ func (f *nativeEffectFacts) digest() cache.Digest {
 	}
 	sort.Strings(testingSkips)
 	for _, identity := range testingSkips {
-		_, _ = digest.Write([]byte{13})
+		writeEffectDigestTag(digest, effectDigestTagTestingSkip)
 		writeEffectIdentity(digest, version[:], identity)
 	}
 	testingFailures := make([]string, 0, len(f.testingFailures))
@@ -1143,7 +1251,7 @@ func (f *nativeEffectFacts) digest() cache.Digest {
 	}
 	sort.Strings(testingFailures)
 	for _, identity := range testingFailures {
-		_, _ = digest.Write([]byte{14})
+		writeEffectDigestTag(digest, effectDigestTagTestingFailure)
 		writeEffectIdentity(digest, version[:], identity)
 	}
 	type parameterRecord struct {
@@ -1170,34 +1278,19 @@ func (f *nativeEffectFacts) digest() cache.Digest {
 		},
 	)
 	for _, parameter := range parameters {
-		_, _ = digest.Write([]byte{1})
+		writeEffectDigestTag(digest, effectDigestTagParameter)
 		binary.BigEndian.PutUint64(version[:], uint64(len(parameter.identity)))
 		_, _ = digest.Write(version[:])
 		_, _ = digest.Write([]byte(parameter.identity))
 		binary.BigEndian.PutUint64(version[:], uint64(parameter.index))
 		_, _ = digest.Write(version[:])
-		if parameter.summary.Known {
-			_, _ = digest.Write([]byte{1})
-		} else {
-			_, _ = digest.Write([]byte{0})
-		}
-		if parameter.summary.Always {
-			_, _ = digest.Write([]byte{1})
-		} else {
-			_, _ = digest.Write([]byte{0})
-		}
+		writeEffectDigestFlag(digest, parameter.summary.Known)
+		writeEffectDigestFlag(digest, parameter.summary.Always)
 		_, _ = digest.Write([]byte{byte(parameter.summary.Kinds)})
 		_, _ = digest.Write([]byte{byte(parameter.summary.GuaranteedKinds)})
-		if parameter.summary.Rebound {
-			_, _ = digest.Write([]byte{1})
-		} else {
-			_, _ = digest.Write([]byte{0})
-		}
-		if parameter.summary.OnlyReadsThrough {
-			_, _ = digest.Write([]byte{1})
-		} else {
-			_, _ = digest.Write([]byte{0})
-		}
+		writeEffectDigestFlag(digest, parameter.summary.Rebound)
+		writeEffectDigestFlag(digest, parameter.summary.OnlyReadsThrough)
+		writeEffectDigestFlag(digest, parameter.summary.OnlyBorrowsThrough)
 	}
 	type writerBorrowRecord struct {
 		identity string
@@ -1223,7 +1316,7 @@ func (f *nativeEffectFacts) digest() cache.Digest {
 		},
 	)
 	for _, borrow := range writerBorrows {
-		_, _ = digest.Write([]byte{17})
+		writeEffectDigestTag(digest, effectDigestTagWriterBorrow)
 		writeEffectIdentity(digest, version[:], borrow.identity)
 		binary.BigEndian.PutUint64(version[:], uint64(borrow.index))
 		_, _ = digest.Write(version[:])
@@ -1243,25 +1336,13 @@ func (f *nativeEffectFacts) digest() cache.Digest {
 		},
 	)
 	for _, receiver := range receivers {
-		_, _ = digest.Write([]byte{7})
+		writeEffectDigestTag(digest, effectDigestTagReceiver)
 		writeEffectIdentity(digest, version[:], receiver.identity)
-		if receiver.summary.Known {
-			_, _ = digest.Write([]byte{1})
-		} else {
-			_, _ = digest.Write([]byte{0})
-		}
-		if receiver.summary.Always {
-			_, _ = digest.Write([]byte{1})
-		} else {
-			_, _ = digest.Write([]byte{0})
-		}
+		writeEffectDigestFlag(digest, receiver.summary.Known)
+		writeEffectDigestFlag(digest, receiver.summary.Always)
 		_, _ = digest.Write([]byte{byte(receiver.summary.Kinds)})
 		_, _ = digest.Write([]byte{byte(receiver.summary.GuaranteedKinds)})
-		if receiver.summary.Rebound {
-			_, _ = digest.Write([]byte{1})
-		} else {
-			_, _ = digest.Write([]byte{0})
-		}
+		writeEffectDigestFlag(digest, receiver.summary.Rebound)
 	}
 	noOpCloses := make([]string, 0, len(f.noOpCloses))
 	for identity := range f.noOpCloses {
@@ -1269,7 +1350,7 @@ func (f *nativeEffectFacts) digest() cache.Digest {
 	}
 	sort.Strings(noOpCloses)
 	for _, identity := range noOpCloses {
-		_, _ = digest.Write([]byte{12})
+		writeEffectDigestTag(digest, effectDigestTagNoOpClose)
 		writeEffectIdentity(digest, version[:], identity)
 	}
 	type returnRecord struct {
@@ -1299,7 +1380,7 @@ func (f *nativeEffectFacts) digest() cache.Digest {
 		},
 	)
 	for _, returned := range returns {
-		_, _ = digest.Write([]byte{2})
+		writeEffectDigestTag(digest, effectDigestTagReturnState)
 		binary.BigEndian.PutUint64(version[:], uint64(len(returned.identity)))
 		_, _ = digest.Write(version[:])
 		_, _ = digest.Write([]byte(returned.identity))
@@ -1309,6 +1390,11 @@ func (f *nativeEffectFacts) digest() cache.Digest {
 		_, _ = digest.Write(version[:])
 		_, _ = digest.Write([]byte{byte(returned.summary.WhenErrorNil)})
 		_, _ = digest.Write([]byte{byte(returned.summary.WhenErrorNonNil)})
+		modeled := byte(0)
+		if returned.summary.Modeled {
+			modeled = 1
+		}
+		_, _ = digest.Write([]byte{modeled})
 	}
 	type resultRecord struct {
 		identity string
@@ -1334,7 +1420,7 @@ func (f *nativeEffectFacts) digest() cache.Digest {
 		},
 	)
 	for _, result := range results {
-		_, _ = digest.Write([]byte{8})
+		writeEffectDigestTag(digest, effectDigestTagResultState)
 		writeEffectIdentity(digest, version[:], result.identity)
 		binary.BigEndian.PutUint64(version[:], uint64(result.index))
 		_, _ = digest.Write(version[:])
@@ -1360,7 +1446,7 @@ func (f *nativeEffectFacts) digest() cache.Digest {
 		},
 	)
 	for _, record := range mustUse {
-		_, _ = digest.Write([]byte{3})
+		writeEffectDigestTag(digest, effectDigestTagMustUse)
 		writeEffectIdentity(digest, version[:], record.identity)
 		binary.BigEndian.PutUint64(version[:], uint64(record.index))
 		_, _ = digest.Write(version[:])
@@ -1371,7 +1457,7 @@ func (f *nativeEffectFacts) digest() cache.Digest {
 	}
 	sort.Strings(blocking)
 	for _, identity := range blocking {
-		_, _ = digest.Write([]byte{4})
+		writeEffectDigestTag(digest, effectDigestTagBlocking)
 		writeEffectIdentity(digest, version[:], identity)
 	}
 	type aliasRecord struct {
@@ -1397,15 +1483,15 @@ func (f *nativeEffectFacts) digest() cache.Digest {
 		},
 	)
 	for _, record := range aliases {
-		_, _ = digest.Write([]byte{5})
+		writeEffectDigestTag(digest, effectDigestTagReturnAlias)
 		writeEffectIdentity(digest, version[:], record.identity)
 		binary.BigEndian.PutUint64(version[:], uint64(record.key.result))
 		_, _ = digest.Write(version[:])
 		binary.BigEndian.PutUint64(version[:], uint64(record.key.argument))
 		_, _ = digest.Write(version[:])
 	}
-	writeResultIndexes(digest, version[:], 6, f.cleanupManaged)
-	writeResultIndexes(digest, version[:], 25, f.receiverCopies)
+	writeResultIndexes(digest, version[:], effectDigestTagCleanupManaged, f.cleanupManaged)
+	writeResultIndexes(digest, version[:], effectDigestTagReceiverCopy, f.receiverCopies)
 	httpResponses := make([]indexedRecord, 0)
 	for identity, indexes := range f.httpResponses {
 		for index := range indexes {
@@ -1425,33 +1511,38 @@ func (f *nativeEffectFacts) digest() cache.Digest {
 		},
 	)
 	for _, record := range httpResponses {
-		_, _ = digest.Write([]byte{20})
+		writeEffectDigestTag(digest, effectDigestTagHTTPResponse)
 		writeEffectIdentity(digest, version[:], record.identity)
 		binary.BigEndian.PutUint64(version[:], uint64(record.index))
 		_, _ = digest.Write(version[:])
 	}
 	for _, identity := range slices.Sorted(maps.Keys(f.httpBodies)) {
 		for _, index := range slices.Sorted(maps.Keys(f.httpBodies[identity])) {
-			_, _ = digest.Write([]byte{21, byte(f.httpBodies[identity][index])})
+			writeEffectDigestTag(digest, effectDigestTagHTTPBody)
+			_, _ = digest.Write([]byte{byte(f.httpBodies[identity][index])})
 			writeEffectIdentity(digest, version[:], identity)
 			binary.BigEndian.PutUint64(version[:], uint64(index))
 			_, _ = digest.Write(version[:])
 		}
 	}
 	for _, identity := range slices.Sorted(maps.Keys(f.execCommands)) {
-		_, _ = digest.Write([]byte{24})
+		writeEffectDigestTag(digest, effectDigestTagExecCommand)
 		writeEffectIdentity(digest, version[:], identity)
 	}
 	for _, identity := range slices.Sorted(maps.Keys(f.recoverers)) {
-		_, _ = digest.Write([]byte{27})
+		writeEffectDigestTag(digest, effectDigestTagRecoverer)
 		writeEffectIdentity(digest, version[:], identity)
 	}
 	for _, identity := range slices.Sorted(maps.Keys(f.recovererFactories)) {
-		_, _ = digest.Write([]byte{28})
+		writeEffectDigestTag(digest, effectDigestTagRecovererFactory)
+		writeEffectIdentity(digest, version[:], identity)
+	}
+	for _, identity := range slices.Sorted(maps.Keys(f.certainRecovererFactories)) {
+		writeEffectDigestTag(digest, effectDigestTagCertainRecovererFactory)
 		writeEffectIdentity(digest, version[:], identity)
 	}
 	for _, identity := range slices.Sorted(maps.Keys(f.processExits)) {
-		_, _ = digest.Write([]byte{29})
+		writeEffectDigestTag(digest, effectDigestTagProcessExit)
 		writeEffectIdentity(digest, version[:], identity)
 	}
 	pure := make([]string, 0)
@@ -1460,7 +1551,7 @@ func (f *nativeEffectFacts) digest() cache.Digest {
 	}
 	sort.Strings(pure)
 	for _, identity := range pure {
-		_, _ = digest.Write([]byte{18})
+		writeEffectDigestTag(digest, effectDigestTagPure)
 		writeEffectIdentity(digest, version[:], identity)
 	}
 	typed := make([]string, 0)
@@ -1470,13 +1561,9 @@ func (f *nativeEffectFacts) digest() cache.Digest {
 	sort.Strings(typed)
 	for _, identity := range typed {
 		summary := f.typedness[identity]
-		_, _ = digest.Write([]byte{19})
+		writeEffectDigestTag(digest, effectDigestTagTypedness)
 		writeEffectIdentity(digest, version[:], identity)
-		trivial := byte(0)
-		if summary.Trivial {
-			trivial = 1
-		}
-		_, _ = digest.Write([]byte{trivial})
+		writeEffectDigestFlag(digest, summary.Trivial)
 		binary.BigEndian.PutUint64(version[:], uint64(len(summary.Results)))
 		_, _ = digest.Write(version[:])
 		for _, result := range summary.Results {
@@ -1496,12 +1583,12 @@ func writeResultIndexes(
 		Write([]byte) (int, error)
 	},
 	buffer []byte,
-	tag byte,
+	tag effectDigestTag,
 	facts map[string]map[int]struct{},
 ) {
 	for _, identity := range slices.Sorted(maps.Keys(facts)) {
 		for _, index := range slices.Sorted(maps.Keys(facts[identity])) {
-			_, _ = digest.Write([]byte{tag})
+			writeEffectDigestTag(digest, tag)
 			writeEffectIdentity(digest, buffer, identity)
 			binary.BigEndian.PutUint64(buffer, uint64(index))
 			_, _ = digest.Write(buffer)

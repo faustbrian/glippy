@@ -552,8 +552,10 @@ the copy discharges it. An original and its copies, including copies of
 copies, form one alias group, so closing any member discharges every
 member, and `defer c.Close(); d := c.WithTimeout(t)` does not report
 `d` (DEVELOP-7492). A close counts when it is a direct Close call, one
-inside a function literal that is deferred, launched or called in place,
-on any path through the literal, as in
+inside a function literal that is deferred, launched, called in place
+or passed to an exact testing `Cleanup`, or bound once to a local that
+is then called, deferred, launched or registered that way
+(DEVELOP-7504), on any path through the literal, as in
 `defer func() { if fail { c.Close() } }()`, or a call whose parameter or
 receiver summary guarantees closing the member, and a Close deferred
 before the copy is taken counts when it is registered on every path to
@@ -892,6 +894,94 @@ outside testing assertions, and a local helper that returns such a call
 delegates to them. The active schema becomes 65 and the cache component
 `native-effects-v65`.
 
+On 2026-12-14 `(*net/http.Server).Shutdown` and `Close` close their
+receiver under an exact model keyed by full method name, as the net/http
+documentation describes both: they close every listener and idle
+connection, and `ListenAndServe` then returns `ErrServerClosed`. The
+standard library has no other exported `Shutdown` method. The model
+answers every receiver-effect lookup before the stored facts, so a direct
+call, a call promoted from an embedded server whose embedding value gets
+`Close` from the same field, a method expression, a test cleanup and a
+local method or function that forwards to one all end the server, and
+the forwarding summaries change. The model checks the method name and
+package path before it builds the full name. `resource-used-after-close`
+treats a direct call as a close but reports nothing more, because
+`ListenAndServe` and `Close` after it are not closed-handle operations.
+`value-used-after-consume` treats a direct call as consuming the server,
+so it reports `ListenAndServe` after `Shutdown`, which can only return
+`ErrServerClosed`, and still accepts `Close` after a failed `Shutdown`,
+the documented way to force it. No fact field changes, but summaries do,
+so the active schema becomes 66 and the cache component
+`native-effects-v66`.
+
+On 2026-12-14 nilability facts move from digest tag 21, which HTTP body
+effects also wrote, to tag 30. A body effect writes its state byte before
+its identity, so a body record and a nilability record with aligned
+lengths wrote the same bytes, and facts that differ could reuse one cache
+entry. Every tag is now a named constant of one block, and a test
+requires each to have its own value and every tag write to name one. The
+active schema becomes 68 and the cache component `native-effects-v68`.
+
+On 2026-12-14 a parameter summary that is only read through also
+records whether the function only borrows the value the pointer points
+to: every dereference compares it, lends it to a call that borrows it,
+or calls a borrowing method on it, outside any function literal. The
+mark reads callee summaries, so it is set in one pass after every
+summary is final, beside the rebound marks, and adds no call edges to
+the solver. An address passed to such a callee, as in `peek(&value)`,
+lets the rebound walk continue past the call, so
+`peek(&value); value = other; value.Close()` is rebound, while a callee
+that closes, keeps or hands on the value through the pointer still ends
+the path. The mark travels with the parameter-effect facts and the
+digest binds it. The active schema becomes 69 and the cache component
+`native-effects-v69`.
+
+On 2026-12-14 the recoverer factory fact follows delegation. It is the
+least fixed point over the selected definitions and the imported facts,
+so a factory that returns another factory's result, as in
+`func indirect() func() { return factory() }`, has the fact in any
+declaration order and across packages, while a cycle of factories
+without a recoverer has none. The return states compute the same fixed
+point over their own declarations on first use. A dynamic factory call
+still names no fact. The fact set changes, so the active schema becomes
+70 and the cache component `native-effects-v70`.
+
+On 2026-12-14 the recover handler facts also follow locals and gain a
+certain direction. Only a declaration with one result of function type
+can be a factory. A factory that returns a local bound once to a
+recovering literal, a recoverer's name or a factory's result counts, and
+so does `h := handler; defer h()`. A variable that is rebound, including
+by a range clause, declared without a value, declared outside the body
+or address-taken is ambiguous. Return states drop facts, so they count
+it as recovering when it is address-taken or one of its bindings gives a
+recoverer, as in `h := cleanup; if c { h = handler }`. Cleanup-managed
+results report the caller, so they count it as not recovering. A second
+fact, under its own digest tag, records the factories whose every return
+certainly gives a recoverer, also as a least fixed point, and
+cleanup-managed results read that one, so a factory that returns such an
+ambiguous local, or a handler on only one path, keeps their results
+managed. A literal that calls a handler, as in
+`h := func() { handler() }`, recovers nothing, since recover then has no
+deferred direct caller. Values from parameters, multi-value calls,
+ranges and dynamic calls stay unknown and keep the facts. The fact set
+changes, so the active schema becomes 71 and the cache component
+`native-effects-v71`.
+
+On 2026-12-14 each return-state summary records whether a known state
+rests on a standard library nil-error model. A relation read from a
+model is modeled, a configured `nil_error` contract or a relation that
+analyzed source proves is not, and a local helper is modeled when any
+return it summarizes delegates to a modeled relation, so a helper that
+returns `url.Parse`'s results passes the model on. `nilness` leaves an
+impossible or tautological comparison that a modeled relation helps
+decide to the opt-in restriction rule `defensive-nil-check`, because
+such a check of a `url.Parse` or `http.Client.Do` result is defensive
+rather than a defect; dereferences it proves stay with `nilness`.
+`nil-error-wrap` and `resource-not-closed` read the states and ignore
+the flag, so their findings do not change. The digest binds the flag,
+so the active schema becomes 72 and the cache component
+`native-effects-v72`.
+
 On 2026-12-14 a copy of a range element made in the loop body, as in
 `for _, c := range cs { out = *c }`, is walked in the function around
 the loop rather than in the loop body alone. The body's own graph ends
@@ -911,8 +1001,8 @@ method on it before the copy still counts. A copy that every later
 return replaces, or that is only read, borrows the element; one that
 only some returns hand back still hands it off. A copy made on only
 some iterations, as in `if c.ok { out = *c }`, leaves the summary
-unknown. The active schema becomes 67 and the cache component
-`native-effects-v67`.
+unknown. The active schema becomes 73 and the cache component
+`native-effects-v73`.
 
 ## Alternatives
 

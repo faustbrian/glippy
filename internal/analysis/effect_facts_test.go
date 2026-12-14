@@ -426,6 +426,13 @@ func TestNativeEffectFactDigestIsOrderedAndContentSensitive(t *testing.T) {
 		t.Fatal("effect fact digest ignored a read-only pointer parameter")
 	}
 	changed = cloneNativeEffectFacts(first)
+	summary = changed.parameters["function"][1]
+	summary.OnlyBorrowsThrough = true
+	changed.parameters["function"][1] = summary
+	if first.digest() == changed.digest() {
+		t.Fatal("effect fact digest ignored a borrowed pointee")
+	}
+	changed = cloneNativeEffectFacts(first)
 	summary = changed.receivers["method"]
 	summary.Rebound = true
 	changed.receivers["method"] = summary
@@ -561,6 +568,47 @@ func TestNativeReceiverEffectsUseStableCrossLoadMethodIdentity(t *testing.T) {
 	}
 	if summary := facts.ReceiverEffect(other); summary.Known {
 		t.Fatalf("receiver effect matched another method: %#v", summary)
+	}
+}
+
+// TestStandardLibraryReceiverEffectsCloseHTTPServers pins the exact keyed
+// model for (*net/http.Server).Shutdown and Close: each closes its
+// receiver, with or without loaded facts, while another method of the
+// server and a same-named method of another package stay unknown
+// (DEVELOP-7519).
+func TestStandardLibraryReceiverEffectsCloseHTTPServers(t *testing.T) {
+	t.Parallel()
+
+	loaded := newNativeEffectFacts()
+	for _, name := range []string{"Shutdown", "Close"} {
+		method := effectTestMethod("net/http", "Server", name)
+		for _, facts := range []*nativeEffectFacts{nil, loaded} {
+			if summary := facts.ReceiverEffect(method);
+				!summary.GuaranteesAny(rules.ParameterEffectClose) ||
+					summary.GuaranteesAny(rules.ParameterEffectTransfer) {
+				t.Fatalf("%s receiver effect = %#v", method.FullName(), summary)
+			}
+		}
+	}
+	for _, method := range
+		[]*types.Func{
+			effectTestMethod("net/http", "Server", "ListenAndServe"),
+			effectTestMethod("net/http", "Client", "Shutdown"),
+			effectTestMethod("example.com/project/http", "Server", "Shutdown"),
+			effectTestFunction("net/http", "Shutdown"),
+			types.NewFunc(
+				token.NoPos,
+				nil,
+				"Close",
+				types.NewSignatureType(nil, nil, nil, nil, nil, false),
+			),
+			nil,
+		} {
+		for _, facts := range []*nativeEffectFacts{nil, loaded} {
+			if summary := facts.ReceiverEffect(method); summary.Known {
+				t.Fatalf("%v receiver effect = %#v", method, summary)
+			}
+		}
 	}
 }
 
@@ -965,12 +1013,16 @@ func TestNativeReturnStatesReadStandardLibraryModels(t *testing.T) {
 				want: rules.ReturnStateSummary{
 					WhenErrorNil: rules.NilStateNonNil,
 					WhenErrorNonNil: rules.NilStateNil,
+					Modeled: true,
 				},
 			},
 			{function: create, want: configured},
 			{
 				function: lookup("net", "Dial"),
-				want: rules.ReturnStateSummary{WhenErrorNil: rules.NilStateNonNil},
+				want: rules.ReturnStateSummary{
+					WhenErrorNil: rules.NilStateNonNil,
+					Modeled: true,
+				},
 			},
 			{function: lookup("sync", "Map", "Load")},
 		} {
@@ -1004,5 +1056,22 @@ func TestNativeReturnStatesReadStandardLibraryModels(t *testing.T) {
 	want := rules.ReturnStateSummary{WhenErrorNil: rules.NilStateNonNil}
 	if got := facts.ReturnState(open, 0, 1); got != want {
 		t.Fatalf("ReturnState(os.Open) after a later contract = %#v, want %#v", got, want)
+	}
+}
+
+func TestModeledReturnStatesChangeTheEffectDigest(t *testing.T) {
+	t.Parallel()
+
+	key := returnStateKey{value: 0, error: 1}
+	source := newNativeEffectFacts()
+	source.returns["function"] = map[returnStateKey]rules.ReturnStateSummary{
+		key: {WhenErrorNil: rules.NilStateNonNil},
+	}
+	modeled := newNativeEffectFacts()
+	modeled.returns["function"] = map[returnStateKey]rules.ReturnStateSummary{
+		key: {WhenErrorNil: rules.NilStateNonNil, Modeled: true},
+	}
+	if source.digest() == modeled.digest() {
+		t.Fatal("effect fact digest ignored whether a return state is modeled")
 	}
 }

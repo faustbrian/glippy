@@ -94,6 +94,7 @@ the documented compatibility policy.
 - [decompression-without-limit](#decompression-without-limit)
 - [deep-equal-errors](#deep-equal-errors)
 - [default-case-position](#default-case-position)
+- [defensive-nil-check](#defensive-nil-check)
 - [defer-before-error-check](#defer-before-error-check)
 - [defer-before-parallel-subtests](#defer-before-parallel-subtests)
 - [defer-in-infinite-loop](#defer-in-infinite-loop)
@@ -3410,7 +3411,9 @@ None.
   continuation where that close returned.
 - Receiving from a closed channel is legal and is never reported.
 - Deferred close calls do not close a channel at registration time, and direct reinitialization with
-  make establishes a new open channel.
+  make establishes a new open channel. A call nested in a deferred call's arguments, or an
+  immediately invoked function literal there, runs at the defer statement and is judged there as an
+  immediate call is, so a helper given the channel or its address becomes unknown.
 - Generated files and packages with type errors are excluded.
 
 ### Example: Do not send after closing a channel
@@ -6147,6 +6150,71 @@ case 2:
 	two()
 default:
 	other()
+}
+```
+
+## defensive-nil-check
+
+detects nil checks of standard library results that the library's nil-error contract already decides
+
+Why it matters: a nil check that the library's nil-error contract already decides guards nothing and
+hides the checks that matter.
+
+Standard library functions such as url.Parse and http.Client.Do return a non-nil value whenever
+their error is nil, and os.Open returns a nil file with every error. Glippy records those relations
+as library models, so a check such as `u, err := url.Parse(s); if err != nil || u == nil` compares a
+value whose nilness is already known. The check is correct but defensive, guarding against a
+contract change the library will not make, so the condition is reported here, in the opt-in
+restriction preset, rather than by nilness. A comparison that analyzed source or a configured
+nil_error contract decides on its own stays with nilness, as does every dereference. A local helper
+that returns a modeled call's results, such as a parse helper whose body is `return url.Parse(s)`,
+passes the model on, so a check of its value is reported here too.
+
+- Default severity: `warn`
+- Presets: `restriction`
+- Minimum Go: `1.25`
+- Analysis tier: SSA
+- Node interests: none
+- Dependency syntax: not required
+- Effect facts: required
+- Generated files: excluded
+- Type-error packages: excluded
+- Target matrix: intersection
+- Categories: `maintainability`
+
+### Fixes
+
+None.
+
+### Configuration
+
+None.
+
+### Known limitations
+
+- Only impossible and tautological nil comparisons are reported, with the nilness rule's exceptions:
+  a comparison that a testing failure or skip guards in a test file is not reported, nor is code the
+  analysis proves unreachable.
+- A helper relation counts as modeled when any return it summarizes rests on a model, even when
+  other returns prove the same state in source.
+
+### Example: Nil check of a url.Parse result
+
+**Incorrect**
+
+```go
+u, err := url.Parse(raw)
+if err != nil || u == nil {
+	return err
+}
+```
+
+**Correct**
+
+```go
+u, err := url.Parse(raw)
+if err != nil {
+	return err
 }
 ```
 
@@ -22168,8 +22236,12 @@ None.
   relation its library model records for a value and an error result, as os.Open has a nil file
   beside every error and a non-nil file beside a nil error, while net.Dial, sql.Open and
   DB.QueryContext only promise a non-nil value beside a nil error; a comparison that a testing
-  failure or skip guards in a test file is not reported. Bare returns, dynamic or recursive results,
-  &*x expressions, unknown error construction, aliases, and conflicting returns remain unknown.
+  failure or skip guards in a test file is not reported. An impossible or tautological comparison
+  that a model helps decide, directly or through a local helper that returns the modeled call's
+  results, is defensive rather than a defect, so the opt-in restriction rule defensive-nil-check
+  reports it instead; a dereference the model proves is still reported here. Bare returns, dynamic
+  or recursive results, &*x expressions, unknown error construction, aliases, and conflicting
+  returns remain unknown.
 - Functions marked with //go:cgo_unsafe_args are excluded because their runtime behavior is not
   represented faithfully in SSA.
 - A load, store, field or index address, or array slice of a pointer that an earlier such
@@ -28317,16 +28389,24 @@ None.
   copy with every non-nil error and the error is compared to nil right after the call, the original
   keeps its obligation on the failing branch. An original and its copies, including copies of
   copies, form one alias group: closing any member, directly, inside a function literal that is
-  deferred, launched or called in place, even under a condition inside the literal, as in defer
-  func() { if fail { c.Close() } }(), or through a call whose summary guarantees closing it,
+  deferred, launched, called in place or passed to an exact Cleanup call on *testing.T, testing.TB,
+  *testing.B or *testing.F, even under a condition inside the literal, as in defer func() { if fail
+  { c.Close() } }(), inside such a literal bound with := or var to a local that is never rebound or
+  address-taken and is then called, deferred, launched or passed to such a Cleanup, as in closer :=
+  func() { c.Close() }; defer closer(), or through a call whose summary guarantees closing it,
   discharges every member, a Close deferred on every path before a copy is taken included, and an
   unclosed group reports once, at its first reported member. Handing a member off, making another
-  copy, or closing a copy that its checked call may leave nil does not discharge the others, and a
-  variable that is bound more than once to anything but a copy of itself, counting a parameter,
-  receiver or named result as bound on entry, rebound by a range clause, or address-taken joins no
-  group. A copy made from anything but the receiver, any other use of the copy, a receiver used
-  other than as the copy source or in a nil comparison, and any other field change keep the result
-  an obligation. An integer field holding a handle remains a known limit.
+  copy, closing a copy that its checked call may leave nil, storing a closing literal without
+  calling it, calling it or registering it only on some paths, passing it to any other callee,
+  calling it through another local or through a local that is rebound or address-taken, registering
+  it with Cleanup on any other type, such as an interface embedding testing.TB, and registering it
+  with Cleanup from a goroutine, directly or through a literal the goroutine runs, which may come
+  too late to run, do not discharge the others, and a variable that is bound more than once to
+  anything but a copy of itself, counting a parameter, receiver or named result as bound on entry,
+  rebound by a range clause, or address-taken joins no group. A copy made from anything but the
+  receiver, any other use of the copy, a receiver used other than as the copy source or in a nil
+  comparison, and any other field change keep the result an obligation. An integer field holding a
+  handle remains a known limit.
 - A helper that closes a field of its value, as in value.file.Close(), and returns without ending
   the value hands the value off, unless it assigns that field a non-nil value anywhere in the
   function. A field replaced through an alias of the value, through the field's address, through a
@@ -28335,17 +28415,18 @@ None.
   reported.
 - A method promoted from an embedded field proves its receiver effect for the outer value only when
   it is a concrete method with a known summary and every Close, Release, Commit and Rollback method
-  of the outer value comes through the same embedded field. A method of an embedded interface or of
-  the standard library, which has no summary, proves nothing, so a value ended only by calling a
-  promoted standard library method such as http.Server.Shutdown is still reported, while the
-  method-expression form (*Server).Shutdown(server, ctx) passes the value to a callee without a
-  summary, which hands it off. A promoted local callee whose summary stays unknown, as in a cycle,
-  is skipped the same way, so a method that only calls it still borrows its receiver and passing it
-  as a method value is no hand-off. A method that passes its own receiver to a helper analyzed from
-  source whose parameter summary is unknown, as in func (l *Local) Park() { Keep(l) }, hands it off,
-  as calling the helper directly does. A helper that calls the method back, as in a recursion,
-  leaves the method unknown, so its callers are still reported, and so does a callee without source,
-  such as json.NewEncoder.
+  of the outer value comes through the same embedded field. A method of an embedded interface, or of
+  the standard library other than (*http.Server).Shutdown and Close, has no summary and proves
+  nothing, so a value ended only by calling such a promoted standard library method is still
+  reported, while its method-expression form passes the value to a callee without a summary, which
+  hands it off. Shutdown and Close of an *http.Server close it under an exact model of their
+  documented contract, called directly, promoted or through a forwarding method or function. A
+  promoted local callee whose summary stays unknown, as in a cycle, is skipped the same way, so a
+  method that only calls it still borrows its receiver and passing it as a method value is no
+  hand-off. A method that passes its own receiver to a helper analyzed from source whose parameter
+  summary is unknown, as in func (l *Local) Park() { Keep(l) }, hands it off, as calling the helper
+  directly does. A helper that calls the method back, as in a recursion, leaves the method unknown,
+  so its callers are still reported, and so does a callee without source, such as json.NewEncoder.
 - Dynamic calls, interface dispatch, recursion, local aliases, and helpers outside selected modules
   retain the conservative ownership-transfer behavior when no summary is available.
 - Passing the value to a fmt function, or as an any-typed argument of a log or log/slog function or
@@ -28359,7 +28440,10 @@ None.
   passes its address to a call that may write through it, or hands it to such a method or function.
   A replacement on a path where a comparison proves the value nil, as in if c == nil { c = def },
   still counts as a hand-off, and so does passing the address to a callee that only reads the value
-  through the pointer, as in release(&value) or a callee that copies or stores *p.
+  through the pointer, as in release(&value) or a callee that copies or stores *p. A callee that
+  only compares *p or lends it to calls that borrow it, as in peek(&value), ends nothing, so a later
+  replacement still keeps the cleanup from managing the value; any other read through the pointer,
+  including one in a function literal, counts as ending it.
 - Cleanup and ownership transfer must cover every normally returning path after a conventional
   acquisition guard when one is present. When the acquisition's error is compared with nil right
   after the call, and return-state facts prove the resource nil whenever that error is non-nil, as
@@ -28482,7 +28566,9 @@ None.
   later statements in the same function. A deferred call likewise runs a method value passed
   straight to it only at return, so passing a reopening method value to it leaves the value closed
   until then, while a call nested in the deferred call's arguments runs at the defer statement and
-  may reopen it.
+  may reopen it. Such a nested call, or an immediately invoked function literal there, is judged at
+  the defer statement as an immediate call is, so one given the address of the resource, a literal
+  that refers to it, or a helper given the resource with no proven effect becomes unknown.
 - The rule remains in nursery because a conventional Close method does not standardize every
   concrete resource's post-close behavior, and intentional closed-state contract tests are
   indistinguishable from defective uses without stronger semantic evidence.
@@ -38956,7 +39042,9 @@ None.
   its receiver only through consuming-methods or a proven receiver close effect.
 - Deferred consuming calls run at return and do not consume the value at the defer statement. A
   Reset method value passed straight to a deferred call likewise runs only at return, so a use
-  before the return is still reported.
+  before the return is still reported. A call nested in a deferred call's arguments, or an
+  immediately invoked function literal there, runs at the defer statement and is judged there as an
+  immediate call is.
 - Close on a resource is often tolerant of later use, so the rule is opt-in. Name() string and Err()
   error methods, and a multipart writer's boundary, stay valid after Close and are not reported.
   Test files, which check closed-state errors on purpose, are skipped unless include-tests is set.
@@ -39297,6 +39385,9 @@ None.
 - Aliases, helper calls, closure capture, asynchronous operations, and uncertain evaluation order
   become conservative unknown state.
 - Deferred counter operations are not applied at registration and are not modeled at function exit.
+  A call nested in a deferred call's arguments, or an immediately invoked function literal there,
+  runs at the defer statement and is judged there as an immediate call is, so a helper given the
+  WaitGroup's address or a literal that refers to it becomes unknown.
 - Counts above the bounded exact-state limit become unknown rather than producing a speculative
   finding.
 - Reinitialization after an alias or other unknown use does not reestablish precise state because
