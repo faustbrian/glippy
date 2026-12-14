@@ -211,7 +211,8 @@ the receiver summary hands its obligation to the copy, so an unclosed
 original is reported at its copy, and closing the copy discharges it.
 Closing the original does not discharge the copy, so
 `defer c.Close(); d := c.WithTimeout(t)` still reports `d`, a known
-false positive (DEVELOP-7492). A discarded or unbound copy, as in
+false positive (DEVELOP-7492), which alias groups below remove. A
+discarded or unbound copy, as in
 `_, _ = c.WithTimeout(5)` or `c.WithName("x")`, still discharges the
 original, and nothing reports it (DEVELOP-7493). A copy built from a
 literal or another call, a copy that replaces a pointer field or a
@@ -306,6 +307,40 @@ branch, an `else` return and a close nested in the guard, which stay
 silent, beside an unclosed success branch, another error variable, a
 guard after a use, an unproven constructor and a close under a nested
 condition, which report.
+
+## 2026-12-13 Receiver-Copy Alias Groups
+
+An original and the variables bound to its receiver copies, including
+copies of copies and sibling copies, now form one alias group, so
+closing any member discharges every member. A close counts when it is a
+direct Close call, one inside a function literal such as a deferred
+closure, or a call whose parameter or receiver summary guarantees
+closing the member. A Close registered before a copy is taken counts
+when every path from the function entry to the copy passes it, so
+`defer c.Close(); d := c.WithTimeout(t)` no longer reports `d`, while a
+defer under a condition still does. Handing a member off, as in
+`pin(&c)`, and taking another copy close nothing, so the other members
+stay open, as a copy of a value someone else owns does. An unclosed
+group reports once, at its first reported member: a chain reports its
+last copy, and sibling copies report the first. A copy that replaces the
+pool is not a receiver copy and stays independent, and a copy whose
+receiver is proven unowned stays skipped. A variable bound more than
+once to anything but a copy of itself, rebound by a range clause, or
+address-taken joins no group, so closing one of its values never
+discharges another value's copy. The fixtures cover each case above
+and the acceptance cases of DEVELOP-7492.
+
+A blank or unbound copy joins no group, so it keeps the original open as
+described above. A checked copy shares its original's group, so when the
+failing branch reports the original, the copy adds no second report.
+
+Review narrowed four things. Report-once applies only to grouped
+variables, so each leaked binding of `f, _ = os.Open(name)` reports. A
+copy a checked call may leave nil closes nothing for its group. A
+parameter, receiver or named result counts as bound on entry. A Close
+in a function literal counts only when it is deferred, launched or
+called in place, and then on any path through the literal, as in
+`defer func() { if fail { c.Close() } }()`.
 
 ## Revisit Trigger
 
