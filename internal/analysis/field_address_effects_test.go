@@ -13,7 +13,8 @@ import (
 // TestRunControlFlowFollowsFieldAddressesAndReceiverCopies covers a
 // composite literal that holds only the address of a field, which cannot
 // end the value, and a copy of the value made with *value, which borrows
-// it only when the copy itself is a borrow.
+// it only when the copy itself is a borrow. A copy into a named result
+// that a naked or explicit return hands back hands the value off.
 func TestRunControlFlowFollowsFieldAddressesAndReceiverCopies(t *testing.T) {
 	t.Parallel()
 
@@ -193,6 +194,83 @@ func (current *client) CaptureCopy() func() error {
 	return func() error { return peer.Close() }
 }
 func (current *client) Save() { saved = *current }
+func (current *client) SnapNaked() (out client) {
+	out = *current
+	return
+}
+func (current *client) SnapExplicit() (out client, err error) {
+	out = *current
+	return out, nil
+}
+func (current *client) SnapSometimes(keep bool) (out client) {
+	out = *current
+	if keep { return }
+	return client{}
+}
+func (current *client) SnapReplaced() (out client, err error) {
+	out = *current
+	err = out.send(options{})
+	return client{}, err
+}
+func (current *client) SnapEarly(skip bool) (out client, count int) {
+	if skip { return }
+	out = *current
+	count = len(out.base)
+	return client{}, count
+}
+func (current *client) DeferredAlias() int {
+	var peer client
+	defer func() { peer.Close() }()
+	peer = *current
+	return len(peer.base)
+}
+func (current *client) PointerAlias() error {
+	var peer client
+	alias := &peer
+	peer = *current
+	return alias.Close()
+}
+func (current *client) ResultAlias() (out client, err error) {
+	alias := &out
+	out = *current
+	err = alias.Close()
+	return client{}, err
+}
+func deferredAlias(value *client) int {
+	var peer client
+	defer func() { peer.Close() }()
+	peer = *value
+	return len(peer.base)
+}
+func pointerAlias(value *client) error {
+	var peer client
+	alias := &peer
+	peer = *value
+	return alias.Close()
+}
+func resultAlias(value *client) (out client, err error) {
+	alias := &out
+	out = *value
+	err = alias.Close()
+	return client{}, err
+}
+func (current *client) SnapLoop(n int) (out client) {
+	for i := range n {
+		if i > 0 { return }
+		out = *current
+	}
+	return
+}
+func (current *client) SnapBorrowed() (count int) {
+	peer := *current
+	count = len(peer.base)
+	return
+}
+func (current *client) SnapIntoParameter(peer client) (err error) {
+	peer = *current
+	err = peer.send(options{})
+	return
+}
 func copyRead(value *client) error {
 	peer := *value
 	return peer.send(options{})
@@ -237,6 +315,20 @@ func inspect(value *client) {
 	value.StoreDirect(nil)
 	value.CaptureCopy()
 	value.Save()
+	value.SnapNaked()
+	value.SnapExplicit()
+	value.SnapSometimes(false)
+	value.SnapReplaced()
+	value.SnapEarly(false)
+	value.SnapLoop(2)
+	value.DeferredAlias()
+	value.PointerAlias()
+	value.ResultAlias()
+	deferredAlias(value)
+	pointerAlias(value)
+	resultAlias(value)
+	value.SnapBorrowed()
+	value.SnapIntoParameter(client{})
 	copyRead(value)
 	copyClose(value)
 	configure(value)
@@ -300,6 +392,10 @@ func inspect(value *client) {
 			"CopyAssigned",
 			"CopyPaired",
 			"copyRead",
+			"SnapReplaced",
+			"SnapEarly",
+			"SnapBorrowed",
+			"SnapIntoParameter",
 		} {
 		if summary := summaries[name]; !summary.Known || summary.Kinds != 0 {
 			t.Errorf("%s summary = %#v, want a borrow", name, summary)
@@ -329,6 +425,15 @@ func inspect(value *client) {
 			"StoreDirect",
 			"CaptureCopy",
 			"Save",
+			"SnapNaked",
+			"SnapExplicit",
+			"SnapSometimes",
+			"DeferredAlias",
+			"PointerAlias",
+			"ResultAlias",
+			"deferredAlias",
+			"pointerAlias",
+			"resultAlias",
 			"copyClose",
 		} {
 		summary := summaries[name]
@@ -336,6 +441,14 @@ func inspect(value *client) {
 			summary.Kinds != rules.ParameterEffectTransfer {
 			t.Errorf("%s summary = %#v, want a hand-off", name, summary)
 		}
+	}
+	// SnapLoop copies only when its loop runs, so it may hand the value
+	// off without guaranteeing it.
+	if summary := summaries["SnapLoop"];
+		!summary.Known ||
+			summary.Kinds != rules.ParameterEffectTransfer ||
+			summary.GuaranteesAny(rules.ParameterEffectTransfer) {
+		t.Errorf("SnapLoop summary = %#v, want a possible hand-off", summary)
 	}
 	for _, name := range []string{"Adopt", "CopyAndRebind"} {
 		if summary := summaries[name]; summary.GuaranteesAny(rules.ParameterEffectClose) {
