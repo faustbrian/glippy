@@ -184,7 +184,8 @@ selected local-source packages. It also binds configured must-use
 result indexes, blocking identities, result-to-argument
 aliases, and exact cleanup-managed function result indexes, including
 nil-guarded registrations, inferred from
-selected local-source modules, including bounded exact static delegation. It
+selected local-source modules, including bounded exact static delegation, and
+every receiver-copy method result index inferred from the same modules. It
 also binds every interface-result typedness identity, its triviality, and the
 outer and stored-value nilness of each of its results, every owned HTTP
 response result index inferred from selected local-source modules, every
