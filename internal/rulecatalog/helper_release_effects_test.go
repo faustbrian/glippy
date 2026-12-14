@@ -298,6 +298,140 @@ func readAfterClose() error {
 	assertHelperDiagnostics(t, root, path, sample)
 }
 
+// TestResourceRulesFollowValueClosesPastFieldEnds covers helpers that end
+// a field of their value and then the value itself, which still close the
+// caller's value; helpers that replace the field they closed or close only
+// a local, which hand nothing off; a parenthesized method value in a
+// range; and method values of Release, Commit and Rollback on a type that
+// is neither a pgx pool nor a transaction.
+func TestResourceRulesFollowValueClosesPastFieldEnds(t *testing.T) {
+	t.Parallel()
+
+	root := t.TempDir()
+	writeFixture(t, filepath.Join(root, "go.mod"), "module example.com/fields\n\ngo 1.26.0\n")
+	writeFixture(
+		t,
+		filepath.Join(root, "helper", "helper.go"),
+		`package helper
+
+import "os"
+
+type Server struct{ ln *os.File }
+
+func Listen() (*Server, error) { return &Server{}, nil }
+func (*Server) Close() error { return nil }
+func (*Server) Accept() (int, error) { return 0, nil }
+func (*Server) All(func(int) bool) {}
+
+// Stop closes its listener field and then itself on every path.
+func (server *Server) Stop() error {
+	if err := server.ln.Close(); err != nil {
+		_ = server.Close()
+		return err
+	}
+	return server.Close()
+}
+
+// Drain closes only its listener field, on a path that returns later.
+func (server *Server) Drain() error {
+	if err := server.ln.Close(); err != nil { return err }
+	return nil
+}
+
+// Halt closes its listener field beside a call on itself.
+func (server *Server) Halt() error {
+	err, _ := server.ln.Close(), server.flush()
+	return err
+}
+
+// flush follows Halt, so its summary is built inside the walk of Halt.
+func (*Server) flush() error { return nil }
+
+// Probe closes a file of its own, not a field of its server.
+func Probe(*Server) { file, _ := os.Open("probe"); _ = file.Close() }
+
+// Each ranges over a parenthesized method value that only reads.
+func Each(server *Server) { for range (server.All) {} }
+
+type Releaser interface{ Release() }
+
+type Holder struct{ conn Releaser }
+
+func Hold() (*Holder, error) { return &Holder{}, nil }
+func (*Holder) Close() error { return nil }
+func (*Holder) Read() (int, error) { return 0, nil }
+
+// Finish releases its connection field and then closes itself.
+func (holder *Holder) Finish() error { holder.conn.Release(); return holder.Close() }
+
+type Log struct {
+	file *os.File
+	name string
+}
+
+func OpenLog() (*Log, error) { return &Log{}, nil }
+func (*Log) Close() error { return nil }
+
+// Rotate closes its file and keeps a new one in the same field.
+func (log *Log) Rotate(path string) (err error) {
+	_ = log.file.Close()
+	log.file, err = os.Create(path)
+	return err
+}
+
+// Retire closes its file and assigns another field, or the file field of
+// another log, which leaves its own file closed.
+func (log *Log) Retire(next *Log) { _ = log.file.Close(); log.name = ""; next.file = nil }
+
+type Job struct{}
+
+func Start() (*Job, error) { return &Job{}, nil }
+func (*Job) Close() error { return nil }
+func (*Job) Release() {}
+func (*Job) Commit() error { return nil }
+func (job *Job) Rollback() error { return job.Close() }
+
+func Released(job *Job, run func(func())) { run(job.Release) }
+func Committed(job *Job, run func(func() error)) { run(job.Commit) }
+func RolledBack(job *Job, run func(func() error)) { run(job.Rollback) }
+`,
+	)
+	path := filepath.Join(root, "sample.go")
+	sample := `package sample
+
+import "example.com/fields/helper"
+
+func acceptAfterStop() error {
+	server, err := helper.Listen()
+	if err != nil { return err }
+	_ = server.Stop()
+	_, err = server.Accept() // want resource-used-after-close
+	return err
+}
+
+func readAfterFinish() error {
+	holder, err := helper.Hold()
+	if err != nil { return err }
+	_ = holder.Finish()
+	_, err = holder.Read() // want resource-used-after-close
+	return err
+}
+
+func drain() error { server, _ := helper.Listen(); return server.Drain() }
+func halt() error { server, _ := helper.Listen(); return server.Halt() }
+func retire(next *helper.Log) { log, _ := helper.OpenLog(); log.Retire(next) }
+func rolledBack(run func(func() error)) { job, _ := helper.Start(); helper.RolledBack(job, run) }
+
+func rotate() error { log, _ := helper.OpenLog(); return log.Rotate("next") } // want resource-not-closed
+func probe() { server, _ := helper.Listen(); helper.Probe(server) } // want resource-not-closed
+func each() { server, _ := helper.Listen(); helper.Each(server) } // want resource-not-closed
+func released(run func(func())) { job, _ := helper.Start(); helper.Released(job, run) } // want resource-not-closed
+func committed(run func(func() error)) { job, _ := helper.Start(); helper.Committed(job, run) } // want resource-not-closed
+`
+	writeFixture(t, path, sample)
+	assertHelperDiagnostics(t, root, path, sample)
+}
+
 // TestResourceNotClosedStillReportsPromotedAndForwardedReceivers records
 // the helper shapes an obligation still cannot follow, because a summary
 // for them is missing or unknown. A promoted method is never summarized for
