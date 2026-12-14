@@ -914,6 +914,14 @@ the documented way to force it. No fact field changes, but summaries do,
 so the active schema becomes 66 and the cache component
 `native-effects-v66`.
 
+On 2026-12-14 nilability facts move from digest tag 21, which HTTP body
+effects also wrote, to tag 30. A body effect writes its state byte before
+its identity, so a body record and a nilability record with aligned
+lengths wrote the same bytes, and facts that differ could reuse one cache
+entry. Every tag is now a named constant of one block, and a test
+requires each to have its own value and every tag write to name one. The
+active schema becomes 68 and the cache component `native-effects-v68`.
+
 On 2026-12-14 a parameter summary that is only read through also
 records whether the function only borrows the value the pointer points
 to: every dereference compares it, lends it to a call that borrows it,
