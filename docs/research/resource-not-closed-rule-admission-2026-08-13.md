@@ -286,6 +286,29 @@ original and bound in an if statement, which report, beside failing
 copies closed on the error branch, unproven, unguarded or naming the
 original, and a failing copy of another value, which keep the hand-off.
 
+## 2026-12-13 Nil-Error Guards
+
+An acquisition's obligation started right after the acquiring call and
+moved only past an `err != nil` early return, so
+`d, err := os.Open(p); if err == nil { defer d.Close() }` reported `d`
+although `d` is nil whenever the error is non-nil. When the
+acquisition's error is compared with nil right after the call, and the
+callee's return-state facts, or the standard contract of `os.Open`,
+`os.Create` or `os.OpenFile`, prove the resource nil whenever that error
+is non-nil, the edge where the error is non-nil now carries no
+obligation. This covers `err == nil` and `nil != err` guards, an `else`
+branch, and receiver copies with such facts.
+
+A comparison of another error variable, a comparison after any other
+statement, and a callee whose error comes from a call without
+return-state facts keep the obligation on both branches. The fixtures
+cover `os.Open`, `os.Create`, `os.OpenFile`, a local constructor with
+facts, a `var` declaration, a reversed comparison with an `else`
+branch, an `else` return and a close nested in the guard, which stay
+silent, beside an unclosed success branch, another error variable, a
+guard after a use, an unproven constructor and a close under a nested
+condition, which report.
+
 ## Revisit Trigger
 
 Add interprocedural completion and transfer facts only when real missed-defect

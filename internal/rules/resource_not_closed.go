@@ -53,7 +53,7 @@ func (resourceNotClosedRule) Metadata() Metadata {
 			"Passing the value to a fmt function, or as an any-typed argument of a log or log/slog function or method such as log.Printf, slog.Info or slog.Any, only lends it for formatting and leaves the obligation open; a writer or handler passed to log.New, slog.New or a handler constructor is kept and transfers ownership.",
 			"Pipes returned by os/exec.Cmd are owned by Cmd.Start and Cmd.Wait under the standard-library contract and are not treated as caller-owned closers.",
 			"A cleanup callback whose method or function replaces the value, or passes its address straight to a call, before any other use of it does not manage the value. A replacement after another use, or under a condition, still counts as a hand-off, and so does a call whose own method hands the value to such a method. Passing the address to a callee that only closes or keeps the value through it, as in release(&value), is a known false positive, because no summary says what a callee does through a pointer.",
-			"Cleanup and ownership transfer must cover every normally returning path after a conventional acquisition guard when one is present.",
+			"Cleanup and ownership transfer must cover every normally returning path after a conventional acquisition guard when one is present. When the acquisition's error is compared with nil right after the call, and return-state facts or the standard contract of os.Open, os.Create or os.OpenFile prove the resource nil whenever that error is non-nil, the obligation holds only on the nil-error branch, as in if err == nil { defer file.Close() }. A comparison of another error, one after any other statement, or one without that proof keeps the obligation on both branches.",
 			"Only call results whose static type has Close() error are considered resources; zero-result Close methods are too broad for the initial ownership contract.",
 		},
 		Examples: []Example{
@@ -113,6 +113,7 @@ func (resourceNotClosedRule) RunControlFlow(ctx *ControlFlowContext) ([]Finding,
 						to,
 						candidate.object,
 					) ||
+						acquisitionFails(ctx, candidate, from, to) ||
 						copies.succeeds(from, to, candidate.object)
 				},
 			) {
@@ -136,6 +137,57 @@ func (resourceNotClosedRule) RunControlFlow(ctx *ControlFlowContext) ([]Finding,
 		)
 	}
 	return findings, nil
+}
+
+// acquisitionFails reports whether an edge leaves the nil comparison of
+// the acquisition's error that directly follows the acquiring call on the
+// branch where that error is non-nil, while return-state facts or an exact
+// standard contract prove the resource nil whenever the error is non-nil.
+// The obligation then exists only on the nil-error edge, as after an
+// err != nil early return.
+func acquisitionFails(
+	ctx *ControlFlowContext,
+	candidate localCloserCandidate,
+	from *cfg.Block,
+	to *cfg.Block,
+) bool {
+	if len(from.Nodes) < 2 || from.Nodes[len(from.Nodes) - 2] != candidate.acquisition {
+		return false
+	}
+	info := ctx.Info()
+	errorObject := acquisitionErrorObject(info, candidate.acquisition)
+	if nilness, _ := ExactObjectNilStateOnEdge(info, from, to, errorObject);
+		nilness != NilStateNonNil {
+		return false
+	}
+	acquisition, _ := localCallAcquisitionAtNode(candidate.acquisition)
+	error_ := slices.IndexFunc(
+		acquisition.identifiers,
+		func(identifier *ast.Ident) bool {
+			return info.ObjectOf(identifier) == errorObject
+		},
+	)
+	return standardNilOnError(info, acquisition.call) ||
+		ctx.
+			ReturnState(
+				acquisition.call,
+				slices.Index(acquisition.identifiers, candidate.identifier),
+				error_,
+			).
+			WhenErrorNonNil ==
+			NilStateNil
+}
+
+// standardNilOnError reports whether a call is an exact standard function
+// that documents its file result nil whenever its error is non-nil, as the
+// standard nilability model records for os.Open, os.Create and
+// os.OpenFile. Their only closer result is the file and their only error
+// result is the error.
+func standardNilOnError(info *types.Info, call *ast.CallExpr) bool {
+	callee := staticCalleeFunc(info, call)
+	return exactPackageFunction(callee, "os", "Open") ||
+		exactPackageFunction(callee, "os", "Create") ||
+		exactPackageFunction(callee, "os", "OpenFile")
 }
 
 // receiverCopies decides when a receiver-copy call hands its receiver's
