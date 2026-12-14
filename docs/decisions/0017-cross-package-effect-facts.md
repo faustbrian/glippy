@@ -875,6 +875,23 @@ possible return. Wrappers outside the selected source, such as
 fact. The active schema becomes 64 and the cache component
 `native-effects-v64`.
 
+On 2026-12-14 return-state facts read the nil-error relations of the
+standard library models. A relation between a value and an error result
+gives the callee's return state for that pair, as a configured
+`nil_error` contract does, and a contract that names the pair still
+wins. A relation whose guard is a bool, as for `sync.Map.Load`, relates
+no error and gives none. A model relation rests either on the documented
+contract or on the implementation of the Go release the model file
+names, and its comment says which. So `os.Open`, `os.Create` and
+`os.OpenFile` have a non-nil file beside a nil error and, checked
+against go1.27, a nil file beside every error. `net.Dial`, `sql.Open`
+and `DB.QueryContext` keep only a non-nil value beside a nil error.
+`resource-not-closed` reads the os relations from these facts instead of
+its own list, `nilness` reports comparisons that the relations decide
+outside testing assertions, and a local helper that returns such a call
+delegates to them. The active schema becomes 65 and the cache component
+`native-effects-v65`.
+
 On 2026-12-14 a copy of a range element made in the loop body, as in
 `for _, c := range cs { out = *c }`, is walked in the function around
 the loop rather than in the loop body alone. The body's own graph ends
@@ -894,8 +911,8 @@ method on it before the copy still counts. A copy that every later
 return replaces, or that is only read, borrows the element; one that
 only some returns hand back still hands it off. A copy made on only
 some iterations, as in `if c.ok { out = *c }`, leaves the summary
-unknown. The active schema becomes 66 and the cache component
-`native-effects-v66`.
+unknown. The active schema becomes 67 and the cache component
+`native-effects-v67`.
 
 ## Alternatives
 
