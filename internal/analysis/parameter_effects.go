@@ -69,9 +69,6 @@ type parameterEffectAnalysis struct {
 	// passedUnknown marks a node whose walk passed a receiver call with an
 	// unknown summary.
 	passedUnknown bool
-	// endedField is the field of the value that a node's walk ended, as
-	// in value.file.Close().
-	endedField types.Object
 	stack []summaryFrame
 	visits int
 	current summaryFrame
@@ -708,9 +705,6 @@ type parameterEffectWork struct {
 	// uncertain marks a path past a call on the receiver whose summary is
 	// unknown, which may have ended it.
 	uncertain bool
-	// fieldEnded marks a path past the end of a field of the value that
-	// the function never assigns again.
-	fieldEnded bool
 }
 
 // summaryWalkSteps, when set by a test, receives the block count of each
@@ -727,9 +721,9 @@ func (a *parameterEffectAnalysis) summarizeParameter(
 		return rules.ParameterEffectSummary{}
 	}
 	// Nested walks keep their own record of unknown calls.
-	defer func(passed bool, field types.Object) {
-		a.passedUnknown, a.endedField = passed, field
-	}(a.passedUnknown, a.endedField)
+	defer func(passed bool) {
+		a.passedUnknown = passed
+	}(a.passedUnknown)
 	work := []parameterEffectWork{{block: graph.Blocks[0]}}
 	seen := make(map[parameterEffectWork]bool)
 	known := true
@@ -744,15 +738,6 @@ func (a *parameterEffectAnalysis) summarizeParameter(
 	var tainted, reached []parameterEffectWork
 	var ends map[parameterEffectWork]bool
 	var callers map[parameterEffectWork][]parameterEffectWork
-	end := func(effect, guaranteed rules.ParameterEffectKind) {
-		if !terminal {
-			guaranteedKinds = guaranteed
-		} else {
-			guaranteedKinds = mergeGuaranteedKinds(guaranteedKinds, guaranteed)
-		}
-		terminal = true
-		kinds |= effect
-	}
 	// steps counts the work of the walk for summaryWalkSteps; any loop
 	// added to the walk must count its steps too.
 	steps := 0
@@ -797,7 +782,7 @@ func (a *parameterEffectAnalysis) summarizeParameter(
 					effect, guaranteed = rules.ParameterEffectTransfer, rules.ParameterEffectTransfer
 				}
 			} else {
-				a.passedUnknown, a.endedField = false, nil
+				a.passedUnknown = false
 				effect, guaranteed, partial, ambiguous = a.parameterNodeEffect(
 					info,
 					node,
@@ -805,9 +790,6 @@ func (a *parameterEffectAnalysis) summarizeParameter(
 					receiver,
 				)
 				current.uncertain = current.uncertain || a.passedUnknown
-				current.fieldEnded = current.fieldEnded ||
-					a.endedField != nil &&
-						!assignsField(graph, info, parameter, a.endedField)
 			}
 			kinds |= partial
 			if ambiguous {
@@ -816,17 +798,19 @@ func (a *parameterEffectAnalysis) summarizeParameter(
 				break
 			}
 			if effect != 0 {
-				end(effect, guaranteed)
+				if !terminal {
+					guaranteedKinds = guaranteed
+				} else {
+					guaranteedKinds = mergeGuaranteedKinds(
+						guaranteedKinds,
+						guaranteed,
+					)
+				}
+				terminal = true
+				kinds |= effect
 				pathTerminated = true
 				break
 			}
-		}
-		if !pathTerminated && current.fieldEnded && current.block.Return() != nil {
-			// Ending a part of the value is not ending the value itself,
-			// which may hold more, so a path that returns without its own
-			// end hands the value off.
-			end(rules.ParameterEffectTransfer, rules.ParameterEffectTransfer)
-			pathTerminated = true
 		}
 		if current.uncertain {
 			tainted = append(tainted, state)
@@ -850,11 +834,7 @@ func (a *parameterEffectAnalysis) summarizeParameter(
 			continue
 		}
 		for _, successor := range current.block.Succs {
-			item := parameterEffectWork{
-				block: successor,
-				uncertain: current.uncertain,
-				fieldEnded: current.fieldEnded,
-			}
+			item := parameterEffectWork{block: successor, uncertain: current.uncertain}
 			work = append(work, item)
 			if current.uncertain {
 				callers[item] = append(callers[item], state)
@@ -1051,12 +1031,6 @@ func (a *parameterEffectAnalysis) parameterNodeEffect(
 					guaranteed = effect
 					return false
 				}
-				if field := fieldCompletion(info, current, parameter);
-					field != nil {
-					// The walk goes on to a later end of the value itself.
-					a.endedField = field
-					return false
-				}
 				callee := typeutil.StaticCallee(info, current)
 				receiverObject, receiverArgument := staticCallReceiverArgument(
 					info,
@@ -1232,44 +1206,6 @@ func (a *parameterEffectAnalysis) parameterNodeEffect(
 		},
 	)
 	return effect, guaranteed, partial, ambiguous
-}
-
-// fieldCompletion returns the field of parameter whose value call ends,
-// such as file in value.file.Close(), or nil.
-func fieldCompletion(info *types.Info, call *ast.CallExpr, parameter types.Object) types.Object {
-	selector, _ := ast.Unparen(call.Fun).(*ast.SelectorExpr)
-	if selector == nil || !receiverFieldExpression(info, selector.X, parameter) {
-		return nil
-	}
-	field := directEffectObject(info, selector.X)
-	if directParameterCompletion(info, call, field) == 0 {
-		return nil
-	}
-	return field
-}
-
-// assignsField reports whether the function of graph assigns field of
-// parameter anywhere, as a Rotate that closes a file and keeps a new one
-// in the same field does. Such a close hands nothing off.
-func assignsField(graph *cfg.CFG, info *types.Info, parameter, field types.Object) bool {
-	assigns := false
-	visit := func(current ast.Node) bool {
-		if assignment, ok := current.(*ast.AssignStmt); ok {
-			for _, target := range assignment.Lhs {
-				if receiverFieldExpression(info, target, parameter) &&
-					directEffectObject(info, target) == field {
-					assigns = true
-				}
-			}
-		}
-		return true
-	}
-	for _, block := range graph.Blocks {
-		for _, node := range block.Nodes {
-			ast.Inspect(node, visit)
-		}
-	}
-	return assigns
 }
 
 // endingMethodValue reports whether selector is a method value of

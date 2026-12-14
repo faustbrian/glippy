@@ -524,22 +524,16 @@ closes a chain of values or stores it while replacing it, and only then
 rebinds it, would stop managing a value it does end. The active schema
 becomes 45 and the cache component `native-effects-v45`.
 
-On 2026-12-13 three more helper shapes stop reading as a borrow. A
+On 2026-12-13 two more helper shapes stop reading as a borrow. A
 method value of a parameter or a local copy, as in `f := c.Close`, hands
 the value off unless the method only borrows its receiver and is not
 one the rules end a value with; a method receiver keeps its allowlist. A
-`var alias = c` declaration is ambiguous like `alias := c`. Ending a
-field of the value, as in `c.file.Close()`, does not end the walk: a
-later end of the value itself, as in `return c.Close()`, still decides
-the path, and a path that returns without one hands the value off, since
-the value itself may hold more. A function that assigns that field
-again, as a `Rotate` that opens a new file into it, hands nothing off
-through the field. Two paths that end the value in different ways,
-such as a close and a hand-off, guarantee at least a hand-off instead of
-nothing. A receiver summary the walk cannot decide,
-as in recursion, stays unknown. None of these claims a close, so
-`resource-used-after-close` gains no report. The active schema becomes
-48 and the cache component `native-effects-v48`.
+`var alias = c` declaration is ambiguous like `alias := c`. Two paths
+that end the value in different ways, such as a close and a hand-off,
+guarantee at least a hand-off instead of nothing. A receiver summary the
+walk cannot decide, as in recursion, stays unknown. None of these claims
+a close, so `resource-used-after-close` gains no report. The active
+schema becomes 48 and the cache component `native-effects-v48`.
 
 ## Alternatives
 
