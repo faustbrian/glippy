@@ -28303,6 +28303,12 @@ None.
   known false positive. A copy made from anything but the receiver, any other use of the copy, a
   receiver used other than as the copy source or in a nil comparison, and any other field change
   keep the result an obligation. An integer field holding a handle remains a known limit.
+- A helper that closes a field of its value, as in value.file.Close(), and returns without ending
+  the value hands the value off, unless it assigns that field a non-nil value anywhere in the
+  function. A field replaced through an alias of the value, through the field's address, through a
+  dereferenced value as in (*l).file = f or *l = Log{...}, or by a method such as l.open(path) is
+  not seen, so such a helper still hands the value off and its caller's missing Close is not
+  reported.
 - Receiver effects require a direct method selection; a promoted method does not prove an effect for
   the outer receiver value.
 - Dynamic calls, interface dispatch, recursion, local aliases, and helpers outside selected modules

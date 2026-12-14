@@ -6,6 +6,7 @@ import (
 	"go/token"
 	"go/types"
 	"slices"
+	"strconv"
 
 	"github.com/faustbrian/glippy/internal/rules"
 	"golang.org/x/tools/go/cfg"
@@ -69,6 +70,9 @@ type parameterEffectAnalysis struct {
 	// passedUnknown marks a node whose walk passed a receiver call with an
 	// unknown summary.
 	passedUnknown bool
+	// endedFields holds the field paths of the value that a node's walk
+	// ended, as file in value.file.Close().
+	endedFields []string
 	stack []summaryFrame
 	visits int
 	current summaryFrame
@@ -705,6 +709,9 @@ type parameterEffectWork struct {
 	// uncertain marks a path past a call on the receiver whose summary is
 	// unknown, which may have ended it.
 	uncertain bool
+	// fieldEnded marks a path past the end of a field of the value that
+	// the function never assigns again.
+	fieldEnded bool
 }
 
 // summaryWalkSteps, when set by a test, receives the block count of each
@@ -721,9 +728,9 @@ func (a *parameterEffectAnalysis) summarizeParameter(
 		return rules.ParameterEffectSummary{}
 	}
 	// Nested walks keep their own record of unknown calls.
-	defer func(passed bool) {
-		a.passedUnknown = passed
-	}(a.passedUnknown)
+	defer func(passed bool, fields []string) {
+		a.passedUnknown, a.endedFields = passed, fields
+	}(a.passedUnknown, a.endedFields)
 	work := []parameterEffectWork{{block: graph.Blocks[0]}}
 	seen := make(map[parameterEffectWork]bool)
 	known := true
@@ -738,6 +745,18 @@ func (a *parameterEffectAnalysis) summarizeParameter(
 	var tainted, reached []parameterEffectWork
 	var ends map[parameterEffectWork]bool
 	var callers map[parameterEffectWork][]parameterEffectWork
+	end := func(effect, guaranteed rules.ParameterEffectKind) {
+		if !terminal {
+			guaranteedKinds = guaranteed
+		} else {
+			guaranteedKinds = mergeGuaranteedKinds(guaranteedKinds, guaranteed)
+		}
+		terminal = true
+		kinds |= effect
+	}
+	// assigned holds the field paths of the value that the function gives
+	// a value, built at the first end of a field.
+	var assigned map[string]bool
 	// steps counts the work of the walk for summaryWalkSteps; any loop
 	// added to the walk must count its steps too.
 	steps := 0
@@ -782,7 +801,7 @@ func (a *parameterEffectAnalysis) summarizeParameter(
 					effect, guaranteed = rules.ParameterEffectTransfer, rules.ParameterEffectTransfer
 				}
 			} else {
-				a.passedUnknown = false
+				a.passedUnknown, a.endedFields = false, nil
 				effect, guaranteed, partial, ambiguous = a.parameterNodeEffect(
 					info,
 					node,
@@ -790,6 +809,13 @@ func (a *parameterEffectAnalysis) summarizeParameter(
 					receiver,
 				)
 				current.uncertain = current.uncertain || a.passedUnknown
+				if a.endedFields != nil && assigned == nil {
+					assigned = assignedFieldPaths(graph, info, parameter)
+					steps += len(graph.Blocks)
+				}
+				for _, path := range a.endedFields {
+					current.fieldEnded = current.fieldEnded || !assigned[path]
+				}
 			}
 			kinds |= partial
 			if ambiguous {
@@ -798,19 +824,17 @@ func (a *parameterEffectAnalysis) summarizeParameter(
 				break
 			}
 			if effect != 0 {
-				if !terminal {
-					guaranteedKinds = guaranteed
-				} else {
-					guaranteedKinds = mergeGuaranteedKinds(
-						guaranteedKinds,
-						guaranteed,
-					)
-				}
-				terminal = true
-				kinds |= effect
+				end(effect, guaranteed)
 				pathTerminated = true
 				break
 			}
+		}
+		if !pathTerminated && current.fieldEnded && current.block.Return() != nil {
+			// Ending a part of the value is not ending the value itself,
+			// which may hold more, so a path that returns without its own
+			// end hands the value off.
+			end(rules.ParameterEffectTransfer, rules.ParameterEffectTransfer)
+			pathTerminated = true
 		}
 		if current.uncertain {
 			tainted = append(tainted, state)
@@ -834,7 +858,11 @@ func (a *parameterEffectAnalysis) summarizeParameter(
 			continue
 		}
 		for _, successor := range current.block.Succs {
-			item := parameterEffectWork{block: successor, uncertain: current.uncertain}
+			item := parameterEffectWork{
+				block: successor,
+				uncertain: current.uncertain,
+				fieldEnded: current.fieldEnded,
+			}
 			work = append(work, item)
 			if current.uncertain {
 				callers[item] = append(callers[item], state)
@@ -1031,6 +1059,11 @@ func (a *parameterEffectAnalysis) parameterNodeEffect(
 					guaranteed = effect
 					return false
 				}
+				if path := fieldCompletion(info, current, parameter); path != "" {
+					// The walk goes on to a later end of the value itself.
+					a.endedFields = append(a.endedFields, path)
+					return false
+				}
 				callee := typeutil.StaticCallee(info, current)
 				receiverObject, receiverArgument := staticCallReceiverArgument(
 					info,
@@ -1206,6 +1239,74 @@ func (a *parameterEffectAnalysis) parameterNodeEffect(
 		},
 	)
 	return effect, guaranteed, partial, ambiguous
+}
+
+// fieldCompletion returns the path of the field of parameter whose value
+// call ends, as fieldPath gives it, or "".
+func fieldCompletion(info *types.Info, call *ast.CallExpr, parameter types.Object) string {
+	selector, _ := ast.Unparen(call.Fun).(*ast.SelectorExpr)
+	if selector == nil {
+		return ""
+	}
+	if directParameterCompletion(info, call, directEffectObject(info, selector.X)) == 0 {
+		return ""
+	}
+	return fieldPath(info, selector.X, parameter)
+}
+
+// fieldPath returns the field indexes expression selects from parameter,
+// as "0.1." for the second field of its first field, so value.primary.file
+// and value.backup.file differ while a promoted field and its explicit path
+// match. It returns "" when expression is no field of parameter.
+func fieldPath(info *types.Info, expression ast.Expr, parameter types.Object) string {
+	selector, _ := ast.Unparen(expression).(*ast.SelectorExpr)
+	if selector == nil {
+		return ""
+	}
+	prefix := ""
+	if identifier, direct := ast.Unparen(selector.X).(*ast.Ident);
+		!direct || info.ObjectOf(identifier) != parameter {
+		if prefix = fieldPath(info, selector.X, parameter); prefix == "" {
+			return ""
+		}
+	}
+	// A qualified identifier, which has no selection, starts at a package
+	// name and so never reaches here.
+	for _, index := range info.Selections[selector].Index() {
+		prefix += strconv.Itoa(index) + "."
+	}
+	return prefix
+}
+
+// assignedFieldPaths returns the paths of the fields of parameter that the
+// function of graph assigns a value other than nil, as a Rotate that
+// closes a file and keeps a new one in the same field does. A close of
+// such a field hands nothing off, while a close that clears the field
+// does.
+func assignedFieldPaths(graph *cfg.CFG, info *types.Info, parameter types.Object) map[string]bool {
+	assigned := make(map[string]bool)
+	visit := func(current ast.Node) bool {
+		assignment, ok := current.(*ast.AssignStmt)
+		if !ok {
+			return true
+		}
+		for index, target := range assignment.Lhs {
+			if len(assignment.Lhs) == len(assignment.Rhs) &&
+				info.Types[assignment.Rhs[index]].IsNil() {
+				continue
+			}
+			if path := fieldPath(info, target, parameter); path != "" {
+				assigned[path] = true
+			}
+		}
+		return true
+	}
+	for _, block := range graph.Blocks {
+		for _, node := range block.Nodes {
+			ast.Inspect(node, visit)
+		}
+	}
+	return assigned
 }
 
 // endingMethodValue reports whether selector is a method value of
