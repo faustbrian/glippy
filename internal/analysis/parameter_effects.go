@@ -641,6 +641,10 @@ type parameterEffectWork struct {
 	uncertain bool
 }
 
+// summaryWalkSteps, when set by a test, receives the block count of each
+// summarized graph and the steps its walk took.
+var summaryWalkSteps func(blocks, steps int)
+
 func (a *parameterEffectAnalysis) summarizeParameter(
 	graph *cfg.CFG,
 	info *types.Info,
@@ -668,12 +672,14 @@ func (a *parameterEffectAnalysis) summarizeParameter(
 	var tainted, reached []parameterEffectWork
 	var ends map[parameterEffectWork]bool
 	var callers map[parameterEffectWork][]parameterEffectWork
+	steps := 0
 	for len(work) > 0 {
 		if a.ctx.Err() != nil {
 			return rules.ParameterEffectSummary{}
 		}
 		current := work[len(work) - 1]
 		work = work[:len(work) - 1]
+		steps++
 		if current.block == nil || !current.block.Live || seen[current] {
 			continue
 		}
@@ -770,6 +776,7 @@ func (a *parameterEffectAnalysis) summarizeParameter(
 		state := reached[len(reached) - 1]
 		reached = reached[:len(reached) - 1]
 		for _, caller := range callers[state] {
+			steps++
 			if !ends[caller] {
 				ends[caller], reached = true, append(reached, caller)
 			}
@@ -777,6 +784,9 @@ func (a *parameterEffectAnalysis) summarizeParameter(
 	}
 	for _, state := range tainted {
 		known = known && ends[state]
+	}
+	if summaryWalkSteps != nil {
+		summaryWalkSteps(len(graph.Blocks), steps)
 	}
 	if !known {
 		return rules.ParameterEffectSummary{}
