@@ -259,13 +259,16 @@ func TestReturnStateAnalysisTreatsNamedRecoverHandlersAsRecovering(t *testing.T)
 	cloned.recoverers["example.com/fixture.other"] = struct{}{}
 	factories := cloneNativeEffectFacts(facts)
 	factories.recovererFactories["example.com/fixture.other"] = struct{}{}
+	// A recoverer and a factory of the same function digest differently,
+	// so the two sets cannot stand in for each other. This does not pin
+	// tag uniqueness against the other fact sets.
 	onlyRecoverer, onlyFactory := newNativeEffectFacts(), newNativeEffectFacts()
 	onlyRecoverer.recoverers["example.com/fixture.other"] = struct{}{}
 	onlyFactory.recovererFactories["example.com/fixture.other"] = struct{}{}
 	if cloned.digest() == facts.digest() ||
 		factories.digest() == facts.digest() ||
 		onlyRecoverer.digest() == onlyFactory.digest() {
-		t.Fatal("effect fact digest ignored or confused a recover fact")
+		t.Fatal("effect fact digest ignored a recover fact or confused recoverers with factories")
 	}
 	var missing *nativeEffectFacts
 	handler, _ := package_.Types.Scope().Lookup("handler").(*types.Func)
