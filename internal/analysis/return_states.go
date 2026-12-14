@@ -615,9 +615,9 @@ func namedResultMayChangeAfterReturn(
 				return false
 			case *ast.UnaryExpr:
 				risky = node.Op == token.AND &&
-					directSyntaxObject(node.X, info) == result
+					writtenStorageObject(node.X, info) == result
 			case *ast.SelectorExpr:
-				risky = directSyntaxObject(node.X, info) == result &&
+				risky = writtenStorageObject(node.X, info) == result &&
 					methodTakesOperandAddress(node, info)
 			}
 			return !risky
@@ -641,8 +641,8 @@ func methodTakesOperandAddress(selector *ast.SelectorExpr, info *types.Info) boo
 	return pointerReceiver && !selection.Indirect()
 }
 
-// objectAssignedInBody reports whether an assignment or range clause in
-// body writes object. A result
+// objectAssignedInBody reports whether an assignment, range clause,
+// increment or decrement in body writes the storage of object. A result
 // that only return statements write holds its zero value or a returned
 // value whenever a deferred recover handler returns it.
 func objectAssignedInBody(body *ast.BlockStmt, object types.Object, info *types.Info) bool {
@@ -659,14 +659,42 @@ func objectAssignedInBody(body *ast.BlockStmt, object types.Object, info *types.
 				targets = node.Lhs
 			case *ast.RangeStmt:
 				targets = []ast.Expr{node.Key, node.Value}
+			case *ast.IncDecStmt:
+				targets = []ast.Expr{node.X}
 			}
 			for _, target := range targets {
-				found = found || directSyntaxObject(target, info) == object
+				found = found || writtenStorageObject(target, info) == object
 			}
 			return !found
 		},
 	)
 	return found
+}
+
+// writtenStorageObject returns the variable whose own storage a write to
+// target changes: the variable target names, or the one holding the
+// field or array element it selects. A write through a pointer, slice or
+// map leaves the variable that holds the reference unchanged, and on its
+// nil zero value it panics, so such a target yields nil.
+func writtenStorageObject(target ast.Expr, info *types.Info) types.Object {
+	for {
+		switch expression := ast.Unparen(target).(type) {
+		case *ast.SelectorExpr:
+			selection := info.Selections[expression]
+			if selection == nil || selection.Indirect() {
+				return nil
+			}
+			target = expression.X
+		case *ast.IndexExpr:
+			switch info.TypeOf(expression.X).Underlying().(type) {
+			case *types.Pointer, *types.Slice, *types.Map:
+				return nil
+			}
+			target = expression.X
+		default:
+			return directSyntaxObject(expression, info)
+		}
+	}
 }
 
 // functionHasRecoverHandler reports whether a function literal declared

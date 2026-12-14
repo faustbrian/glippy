@@ -548,10 +548,26 @@ as a call result, a field or an index, even a cleanup-managed call
 result written inline, as in `newTestClient(t).WithTimeout(d)`. When the
 function owns the receiver, the receiver summary hands its obligation to
 the copy, so an unclosed original is reported at its copy, and closing
-the copy discharges it. Closing the original does not discharge the
-copy, so `defer c.Close(); d := c.WithTimeout(t)` still reports `d`, a
-known false positive (DEVELOP-7492). The hand-off holds only when
-something takes the copy over: a binding other than the blank
+the copy discharges it. An original and its copies, including copies of
+copies, form one alias group, so closing any member discharges every
+member, and `defer c.Close(); d := c.WithTimeout(t)` does not report
+`d` (DEVELOP-7492). A close counts when it is a direct Close call, one
+inside a function literal that is deferred, launched or called in place,
+on any path through the literal, as in
+`defer func() { if fail { c.Close() } }()`, or a call whose parameter or
+receiver summary guarantees closing the member, and a Close deferred
+before the copy is taken counts when it is registered on every path to
+the copy. Handing a member off, making
+another copy, or closing a copy that its checked call may leave nil
+closes nothing, so the other members stay open, as a copy of a value
+someone else owns does. An unclosed group reports once, at its first
+reported member, and a variable outside every group reports each leaked
+binding. A variable bound more than once to anything but a copy of
+itself, counting a parameter, receiver or named result as bound on
+entry, rebound by a range clause, or address-taken joins no group, so
+closing one of its
+values never discharges another value's copy. The hand-off holds only
+when something takes the copy over: a binding other than the blank
 identifier, a `Close` call on it, or a callee parameter or method
 receiver that closes or keeps it or has no summary. A copy used inline,
 discarded, or lent to a formatting call or a borrowing callee or method,
@@ -690,6 +706,18 @@ the summary unknown and `Start() { time.AfterFunc(d, c.stop) }` keeps
 its hand-off. The active schema becomes 54 and the cache component
 `native-effects-v54`.
 
+On 2026-12-14 a field, element or increment write counts like an
+assignment when a recover handler may return a named result. A write
+to a field of the result, as in `res.ptr = nil`, to an element of an
+array result, as in `res[0] = x`, or by `res++` or `res--` changes the
+result's own storage, so the result gives no facts and is never
+cleanup-managed, and `resource-not-closed` reports callers of such a
+helper. A write through a pointer, slice, map or embedded pointer, as in
+`res.next = nil` on a pointer result, leaves the result's own value
+alone and panics on its nil zero value, so it keeps the facts, as do
+reads of the result and writes to other variables. The active schema
+becomes 55 and the cache component `native-effects-v55`.
+
 On 2026-12-14 a copy of the value stored into a named result hands the
 value off when a naked return reaches the copy, as in
 `func (v *R) Snap() (out R) { out = *v; return }`, since the naked
@@ -706,8 +734,8 @@ returned on only some paths still hands the value off. A copy of a
 range element into a named result, as in
 `for _, c := range cs { out = *c }`, is still read as a borrow, whether
 a naked or an explicit return follows the loop, since the element walk
-covers only the loop body. The active schema becomes 55 and the cache
-component `native-effects-v55`.
+covers only the loop body. The active schema becomes 56 and the cache
+component `native-effects-v56`.
 
 ## Alternatives
 
