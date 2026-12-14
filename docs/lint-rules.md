@@ -94,6 +94,7 @@ the documented compatibility policy.
 - [decompression-without-limit](#decompression-without-limit)
 - [deep-equal-errors](#deep-equal-errors)
 - [default-case-position](#default-case-position)
+- [defensive-nil-check](#defensive-nil-check)
 - [defer-before-error-check](#defer-before-error-check)
 - [defer-before-parallel-subtests](#defer-before-parallel-subtests)
 - [defer-in-infinite-loop](#defer-in-infinite-loop)
@@ -6147,6 +6148,71 @@ case 2:
 	two()
 default:
 	other()
+}
+```
+
+## defensive-nil-check
+
+detects nil checks of standard library results that the library's nil-error contract already decides
+
+Why it matters: a nil check that the library's nil-error contract already decides guards nothing and
+hides the checks that matter.
+
+Standard library functions such as url.Parse and http.Client.Do return a non-nil value whenever
+their error is nil, and os.Open returns a nil file with every error. Glippy records those relations
+as library models, so a check such as `u, err := url.Parse(s); if err != nil || u == nil` compares a
+value whose nilness is already known. The check is correct but defensive, guarding against a
+contract change the library will not make, so the condition is reported here, in the opt-in
+restriction preset, rather than by nilness. A comparison that analyzed source or a configured
+nil_error contract decides stays with nilness, as does every dereference. A local helper that
+returns a modeled call's results, such as a parse helper whose body is `return url.Parse(s)`, passes
+the model on, so a check of its value is reported here too.
+
+- Default severity: `warn`
+- Presets: `restriction`
+- Minimum Go: `1.25`
+- Analysis tier: SSA
+- Node interests: none
+- Dependency syntax: not required
+- Effect facts: required
+- Generated files: excluded
+- Type-error packages: excluded
+- Target matrix: intersection
+- Categories: `correctness`
+
+### Fixes
+
+None.
+
+### Configuration
+
+None.
+
+### Known limitations
+
+- Only impossible and tautological nil comparisons are reported, with the nilness rule's exceptions:
+  a comparison that a testing failure or skip guards in a test file is not reported, nor is code the
+  analysis proves unreachable.
+- A helper relation counts as modeled when any return it summarizes rests on a model, even when
+  other returns prove the same state in source.
+
+### Example: Nil check of a url.Parse result
+
+**Incorrect**
+
+```go
+u, err := url.Parse(raw)
+if err != nil || u == nil {
+	return err
+}
+```
+
+**Correct**
+
+```go
+u, err := url.Parse(raw)
+if err != nil {
+	return err
 }
 ```
 
@@ -22168,8 +22234,12 @@ None.
   relation its library model records for a value and an error result, as os.Open has a nil file
   beside every error and a non-nil file beside a nil error, while net.Dial, sql.Open and
   DB.QueryContext only promise a non-nil value beside a nil error; a comparison that a testing
-  failure or skip guards in a test file is not reported. Bare returns, dynamic or recursive results,
-  &*x expressions, unknown error construction, aliases, and conflicting returns remain unknown.
+  failure or skip guards in a test file is not reported. An impossible or tautological comparison
+  that only such a model decides, directly or through a local helper that returns the modeled call's
+  results, is defensive rather than a defect, so the opt-in restriction rule defensive-nil-check
+  reports it instead; a dereference the model proves is still reported here. Bare returns, dynamic
+  or recursive results, &*x expressions, unknown error construction, aliases, and conflicting
+  returns remain unknown.
 - Functions marked with //go:cgo_unsafe_args are excluded because their runtime behavior is not
   represented faithfully in SSA.
 - A load, store, field or index address, or array slice of a pointer that an earlier such

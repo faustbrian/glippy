@@ -21,7 +21,7 @@ import (
 	"golang.org/x/tools/go/packages"
 )
 
-const nativeEffectFactSchemaVersion = 66
+const nativeEffectFactSchemaVersion = 70
 
 type returnStateKey struct {
 	value int
@@ -647,6 +647,7 @@ func (f *nativeEffectFacts) addModelReturnStates(modelSet models.Resolved) {
 			f.returns[identity][key] = rules.ReturnStateSummary{
 				WhenErrorNil: contractNilState(relation.WhenErrorNil),
 				WhenErrorNonNil: contractNilState(relation.WhenErrorNonNil),
+				Modeled: true,
 			}
 		}
 	}
@@ -1350,6 +1351,11 @@ func (f *nativeEffectFacts) digest() cache.Digest {
 		_, _ = digest.Write(version[:])
 		_, _ = digest.Write([]byte{byte(returned.summary.WhenErrorNil)})
 		_, _ = digest.Write([]byte{byte(returned.summary.WhenErrorNonNil)})
+		modeled := byte(0)
+		if returned.summary.Modeled {
+			modeled = 1
+		}
+		_, _ = digest.Write([]byte{modeled})
 	}
 	type resultRecord struct {
 		identity string

@@ -951,7 +951,7 @@ func (a *returnStateAnalysis) summarizeReturnStates(
 				) {
 				continue
 			}
-			whenNil := a.aggregateReturnState(
+			whenNil, nilModeled := a.aggregateReturnState(
 				returns,
 				results.Len(),
 				valueIndex,
@@ -961,7 +961,7 @@ func (a *returnStateAnalysis) summarizeReturnStates(
 				true,
 				guards,
 			)
-			whenNonNil := a.aggregateReturnState(
+			whenNonNil, nonNilModeled := a.aggregateReturnState(
 				returns,
 				results.Len(),
 				valueIndex,
@@ -982,6 +982,7 @@ func (a *returnStateAnalysis) summarizeReturnStates(
 			summaries[returnStateKey{value: valueIndex, error: errorIndex}] = rules.ReturnStateSummary{
 				WhenErrorNil: whenNil,
 				WhenErrorNonNil: whenNonNil,
+				Modeled: nilModeled || nonNilModeled,
 			}
 		}
 	}
@@ -1014,13 +1015,14 @@ func (a *returnStateAnalysis) aggregateReturnState(
 	errorType types.Type,
 	errorIsNil bool,
 	guards *errorGuards,
-) rules.NilState {
+) (rules.NilState, bool) {
 	info := guards.info
 	state := rules.NilStateUnknown
 	found := false
+	modeled := false
 	for _, returned := range returns {
 		if returned == nil || len(returned.Results) == 0 {
-			return rules.NilStateUnknown
+			return rules.NilStateUnknown, false
 		}
 		valueState := rules.NilStateUnknown
 		switch {
@@ -1032,7 +1034,7 @@ func (a *returnStateAnalysis) aggregateReturnState(
 				errorState = rules.NilStateNonNil
 			}
 			if errorState == rules.NilStateUnknown {
-				return rules.NilStateUnknown
+				return rules.NilStateUnknown, false
 			}
 			if (errorState == rules.NilStateNil) != errorIsNil {
 				continue
@@ -1053,22 +1055,23 @@ func (a *returnStateAnalysis) aggregateReturnState(
 			} else {
 				valueState = summary.WhenErrorNonNil
 			}
+			modeled = modeled || summary.Modeled
 		default:
-			return rules.NilStateUnknown
+			return rules.NilStateUnknown, false
 		}
 		if valueState == rules.NilStateUnknown {
-			return rules.NilStateUnknown
+			return rules.NilStateUnknown, false
 		}
 		if found && state != valueState {
-			return rules.NilStateUnknown
+			return rules.NilStateUnknown, false
 		}
 		state = valueState
 		found = true
 	}
 	if !found {
-		return rules.NilStateUnknown
+		return rules.NilStateUnknown, false
 	}
-	return state
+	return state, modeled
 }
 
 // errorGuards records, for each return statement, which local error

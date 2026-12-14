@@ -914,6 +914,21 @@ the documented way to force it. No fact field changes, but summaries do,
 so the active schema becomes 66 and the cache component
 `native-effects-v66`.
 
+On 2026-12-14 each return-state summary records whether a known state
+rests on a standard library nil-error model. A relation read from a
+model is modeled, a configured `nil_error` contract or a relation that
+analyzed source proves is not, and a local helper is modeled when any
+return it summarizes delegates to a modeled relation, so a helper that
+returns `url.Parse`'s results passes the model on. `nilness` leaves an
+impossible or tautological comparison that only a modeled relation
+decides to the opt-in restriction rule `defensive-nil-check`, because
+such a check of a `url.Parse` or `http.Client.Do` result is defensive
+rather than a defect; dereferences it proves stay with `nilness`.
+`nil-error-wrap` and `resource-not-closed` read the states and ignore
+the flag, so their findings do not change. The digest binds the flag,
+so the active schema becomes 70 and the cache component
+`native-effects-v70`.
+
 ## Alternatives
 
 - Load the complete dependency syntax closure with `packages.NeedDeps`:
