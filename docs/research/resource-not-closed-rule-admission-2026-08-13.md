@@ -432,6 +432,50 @@ continue, in the same or another package, so such a cleanup reports
 again, while `release(&value)`, a callee that keeps `*p`, and a peek
 followed by a close stay managed.
 
+## 2026-12-14 Conditional Closes In Literals
+
+Receiver-copy groups counted a Close inside a literal that runs when it
+closed a member on any path through the literal, while cleanup-managed
+results required the callback to close or hand off the value on every
+normally returning path (DEVELOP-7561). The two now share one rule for
+nil: a path that exists only while the value is nil needs no close. They
+keep different rules for every other condition, and the trade-off is
+deliberate.
+
+A cleanup-managed result needs a close or hand-off on every path on
+which the value may be non-nil. The callback walk prunes an edge on
+which a direct `value == nil` or `value != nil` comparison proves the
+value nil, as the rebound walk of DEVELOP-7494 does. So
+`t.Cleanup(func() { if file != nil { file.Close() } })` and an early
+`if file == nil { return }` manage the result; before, every caller that
+relied on such a helper reported its result, a false positive. A close
+under any other condition, as in `if keep { file.Close() }`, still
+leaves the result unmanaged, so its caller must close it. This catches a
+callback that forgets the close on a non-nil branch. The cost is a
+report when the condition is deliberate, such as an already-closed
+flag.
+
+A receiver-copy group still counts a Close inside a literal that is
+deferred, launched, called in place or registered with an exact
+`Cleanup` on any path through the literal. The common shape is a close
+on failure while success hands the value on, as in
+`defer func() { if err != nil { c.Close() } }()`, and requiring every
+path there would report a copy that shares the handed-off value's
+resources. The cost is a false negative: a literal that forgets the
+close on one branch discharges the group. The literal itself must still
+run, or be registered, on every normally returning path.
+
+Callers of nil-guarded callbacks stop reporting. The pruning also works
+the other way: a close counted only on a path that a nil comparison
+proves nil no longer manages the result, so
+`if value != nil { panic(err) }; value.Close()` in a callback becomes
+unmanaged and its callers report. `conditionallyManaged(t, false)` still
+reports. New fixtures pin the nil wrap and the nil early return as
+managed, a close on a flag and a close only on the nil branch as
+unmanaged, and, for copy groups, a conditional `Cleanup` and a deferred
+close on failure as silent. The effect fact set changes, so the schema
+becomes 74.
+
 ## Revisit Trigger
 
 Add interprocedural completion and transfer facts only when real missed-defect

@@ -39,3 +39,18 @@ in `[lint.rules]`. A comparison that analyzed source or a configured
 `nil_error` contract decides on its own is still reported by `nilness`.
 The native effect cache component becomes `native-effects-v72`, so
 cached entries from earlier versions miss once and are rebuilt.
+
+## Nil-Guarded Cleanup Callbacks
+
+`resource-not-closed` now treats a test helper's result as managed when
+its `Cleanup` callback closes the value on every path on which the value
+may be non-nil, judged by a direct `value == nil` or `value != nil`
+comparison, as in
+`t.Cleanup(func() { if file != nil { file.Close() } })` or an early
+`if file == nil { return }`. Callers of such a helper no longer report
+the result. A close under any other condition, including a negated,
+`switch` or `||` nil check, still leaves the result to its caller, and a
+callback that closes only on a path proven nil, as in
+`if file != nil { panic(err) }; file.Close()`, no longer manages it. The
+native effect cache component becomes `native-effects-v74`, so cached
+entries from earlier versions miss once and are rebuilt.

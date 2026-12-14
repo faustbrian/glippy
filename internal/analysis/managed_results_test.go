@@ -191,6 +191,97 @@ func FromLookalike(t CleanupOnly) *Resource {
 	}
 }
 
+func TestManagedResultAnalysisSkipsNilPathsInCallbacks(t *testing.T) {
+	t.Parallel()
+
+	package_ := returnStateTestPackage(
+		t,
+		`package fixture
+
+import "testing"
+
+type Resource struct{}
+
+func (*Resource) Close() error { return nil }
+
+func NilGuarded(t *testing.T) *Resource {
+	value := &Resource{}
+	t.Cleanup(func() {
+		if value != nil { _ = value.Close() }
+	})
+	return value
+}
+
+func NilReturn(t *testing.T) *Resource {
+	value := &Resource{}
+	t.Cleanup(func() {
+		if value == nil { return }
+		_ = value.Close()
+	})
+	return value
+}
+
+func Conditional(t *testing.T, keep bool) *Resource {
+	value := &Resource{}
+	t.Cleanup(func() {
+		if keep { _ = value.Close() }
+	})
+	return value
+}
+
+func NonNilOnly(t *testing.T) *Resource {
+	value := &Resource{}
+	t.Cleanup(func() {
+		if value != nil { return }
+		_ = value.Close()
+	})
+	return value
+}
+
+func Late(t *testing.T, skip bool) *Resource {
+	value := &Resource{}
+	t.Cleanup(func() {
+		if skip { return }
+		_ = value.Close()
+	})
+	return value
+}
+
+func AfterPanic(t *testing.T) *Resource {
+	value := &Resource{}
+	t.Cleanup(func() {
+		panic("stop")
+		_ = value.Close()
+	})
+	return value
+}
+`,
+	)
+	ctx := context.Background()
+	noReturns := newNoReturnAnalysis(ctx, []*packages.Package{package_}, nil)
+	analysis := newManagedResultAnalysis(
+		ctx,
+		[]*packages.Package{package_},
+		nil,
+		noReturns,
+		newReturnStateAnalysis(ctx, nil, nil, noReturns),
+	)
+	analysis.buildAll()
+
+	// A path that exists only while the value is nil needs no close.
+	for _, name := range []string{"NilGuarded", "NilReturn"} {
+		if !managedResultForTest(analysis, package_, name, 0) {
+			t.Fatalf("%s result is not cleanup-managed", name)
+		}
+	}
+	// Every other path must still close the value.
+	for _, name := range []string{"Conditional", "NonNilOnly", "Late", "AfterPanic"} {
+		if managedResultForTest(analysis, package_, name, 0) {
+			t.Fatalf("%s result is unexpectedly cleanup-managed", name)
+		}
+	}
+}
+
 func managedResultForTest(
 	analysis *managedResultAnalysis,
 	package_ *packages.Package,

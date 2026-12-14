@@ -1001,6 +1001,11 @@ func testingCleanupReceiverType(type_ types.Type) bool {
 	}
 }
 
+// callbackGuaranteesClose reports whether the callback closes or hands
+// off the value on every normally returning path on which the value may
+// be non-nil. Edges a nil comparison of the value proves nil are pruned,
+// while a close under any other condition leaves its other path open
+// (DEVELOP-7561).
 func (a *managedResultAnalysis) callbackGuaranteesClose(
 	info *types.Info,
 	callback *ast.FuncLit,
@@ -1040,7 +1045,13 @@ func (a *managedResultAnalysis) callbackGuaranteesClose(
 		if block.Return() != nil {
 			return false
 		}
-		work = append(work, block.Succs...)
+		for _, successor := range block.Succs {
+			// A path that exists only while the value is nil holds nothing
+			// to close, as in if value != nil { value.Close() }.
+			if !edgeProvesNil(info, block, successor, object, nil) {
+				work = append(work, successor)
+			}
+		}
 	}
 	return closedPath
 }

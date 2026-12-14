@@ -1004,6 +1004,20 @@ some iterations, as in `if c.ok { out = *c }`, leaves the summary
 unknown. The active schema becomes 73 and the cache component
 `native-effects-v73`.
 
+On 2026-12-14 a cleanup-managed result's `Cleanup` callback still needs
+a close or hand-off on every normally returning path, but a path on
+which a direct `value == nil` or `value != nil` comparison proves the
+value nil is pruned, as the rebound walk of DEVELOP-7494 prunes it. A
+nil guard, as in `t.Cleanup(func() { if file != nil { file.Close() } })`
+or an early `if file == nil { return }`, therefore manages its result,
+while a close under any other condition still does not. Receiver-copy
+groups keep counting a close on any path through a literal that runs.
+Pruning works both ways: a close counted only on a path that a nil
+comparison proves nil no longer manages the result, so
+`if value != nil { panic(err) }; value.Close()` in a callback becomes
+unmanaged, and its callers report again. The fact set changes, so the
+active schema becomes 74 and the cache component `native-effects-v74`.
+
 ## Alternatives
 
 - Load the complete dependency syntax closure with `packages.NeedDeps`:
