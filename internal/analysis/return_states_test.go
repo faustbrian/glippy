@@ -12,6 +12,7 @@ import (
 	"testing"
 
 	"github.com/faustbrian/glippy/internal/rules"
+	"golang.org/x/tools/go/cfg"
 	"golang.org/x/tools/go/packages"
 )
 
@@ -616,6 +617,79 @@ func TestReturnStateAnalysisTracksAtMostOneWordOfErrorGuards(t *testing.T) {
 	if got := returnStateForTest(analysis, package_, "Guards65");
 		got != (rules.ReturnStateSummary{}) {
 		t.Fatalf("Guards65 summary = %#v, want unknown", got)
+	}
+}
+
+func TestErrorGuardsProveOnlyTheConditionOfTheTrueBranch(t *testing.T) {
+	t.Parallel()
+
+	package_ := returnStateTestPackage(
+		t,
+		`package fixture
+
+type Value struct{}
+
+var open func() (*Value, error)
+
+func Guarded() (*Value, error) {
+	value, err := open()
+	if err != nil { return nil, err }
+	for err != nil { return nil, err }
+	switch { case err != nil: return nil, err }
+	if err == nil { return value, nil }
+	return nil, err
+}
+`,
+	)
+	function := package_.Syntax[0].Decls[len(package_.Syntax[0].Decls) - 1].(*ast.FuncDecl)
+	guards := newErrorGuards(
+		function,
+		explicitFunctionReturns(function.Body),
+		2,
+		[]int{1},
+		package_.TypesInfo,
+	)
+	if_ := function.Body.List[1].(*ast.IfStmt)
+	for_ := function.Body.List[2].(*ast.ForStmt)
+	clause := function.Body.List[3].(*ast.SwitchStmt).Body.List[0].(*ast.CaseClause)
+	equal := function.Body.List[4].(*ast.IfStmt)
+	// A copy proves the same variable but is no statement's condition.
+	copied := *if_.Cond.(*ast.BinaryExpr)
+	other := &copied
+	for _, test := range
+		[]struct {
+			name string
+			kind cfg.BlockKind
+			statement ast.Stmt
+			condition ast.Expr
+			want uint64
+			// falseWant is what the false edge proves; only err == nil
+			// proves anything there.
+			falseWant uint64
+		}{
+			{"if", cfg.KindIfThen, if_, if_.Cond, 1, 0},
+			{"if else", cfg.KindIfElse, if_, if_.Cond, 0, 0},
+			{"if other condition", cfg.KindIfThen, if_, other, 0, 0},
+			{"for", cfg.KindForBody, for_, for_.Cond, 1, 0},
+			{"for done", cfg.KindForDone, for_, for_.Cond, 0, 0},
+			{"for other condition", cfg.KindForBody, for_, other, 0, 0},
+			{"case", cfg.KindSwitchCaseBody, clause, clause.List[0], 1, 0},
+			{"next case", cfg.KindSwitchNextCase, clause, clause.List[0], 0, 0},
+			{"case other condition", cfg.KindSwitchCaseBody, clause, other, 0, 0},
+			{"range", cfg.KindRangeBody, &ast.RangeStmt{}, if_.Cond, 0, 0},
+			{"equal if", cfg.KindIfThen, equal, equal.Cond, 0, 1},
+			{"equal if else", cfg.KindIfElse, equal, equal.Cond, 0, 0},
+		} {
+		block := &cfg.Block{
+			Nodes: []ast.Node{test.condition},
+			Succs: []*cfg.Block{{Kind: test.kind, Stmt: test.statement}, {}},
+		}
+		if got := guards.exit(block, 0, 0, nil); got != test.want {
+			t.Errorf("%s true edge = %b, want %b", test.name, got, test.want)
+		}
+		if got := guards.exit(block, 0, 1, nil); got != test.falseWant {
+			t.Errorf("%s false edge = %b, want %b", test.name, got, test.falseWant)
+		}
 	}
 }
 
