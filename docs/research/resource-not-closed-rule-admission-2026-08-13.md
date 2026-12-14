@@ -169,11 +169,18 @@ comparison of the result, or a comparison of the error defined beside
 it, when the constructor's return-state facts prove the result nil
 whenever that error is non-nil, discharges a path. Registration under
 an unrelated condition, a constructor that returns a value beside an
-error, and a reassigned or address-taken error still report. Fixtures
-cover each guard, the full helper shape with a direct caller, and the
-reporting boundaries; `resource-used-after-close` gains no report on
-them. A caller that rebinds the result through a method returning the
-address of a receiver copy is still reported; DEVELOP-7480 covers it.
+error, a constructor whose deferred function may write its named
+results after a return, and a reassigned or address-taken error still
+report. The error guard has facts only when every error return of the
+constructor is literal nil or a call to `errors.New` or `fmt.Errorf`,
+so a constructor that propagates `if err != nil { return nil, err }`
+gives none, and a same-package configured `nil_error` contract yields
+to the empty local summary. Fixtures cover each guard, the full helper
+shape with a direct caller, the reporting boundaries and a constructor,
+helper and caller in three packages; `resource-used-after-close` gains
+no report on them. A caller that rebinds the result through a method
+returning the address of a receiver copy is still reported;
+DEVELOP-7480 covers it.
 
 ## Revisit Trigger
 

@@ -815,9 +815,18 @@ func NewClient(fail bool) (*Client, error) {
 }
 
 func NewPartialClient(fail bool) (*Client, error) {
-	client := &Client{pool: &pool{}}
-	if fail { return client, errors.New("partial") }
-	return client, nil
+	if fail { return &Client{pool: &pool{}}, errors.New("partial") }
+	return &Client{pool: &pool{}}, nil
+}
+
+var handshakeFails bool
+
+func NewHandshakeClient(fail bool) (client *Client, err error) {
+	defer func() {
+		if err == nil && handshakeFails { err = errors.New("handshake") }
+	}()
+	if fail { return nil, errors.New("unavailable") }
+	return &Client{pool: &pool{}}, nil
 }
 
 func (c *Client) Close() error { return c.pool.Close() }
@@ -861,6 +870,14 @@ func partialErrorGuarded(t *testing.T, fail bool) (*Client, error) {
 	return native, err
 }
 
+func deferredErrorGuarded(t *testing.T, fail bool) (*Client, error) {
+	native, err := NewHandshakeClient(fail)
+	if err == nil {
+		t.Cleanup(func() { _ = native.Close() })
+	}
+	return native, err
+}
+
 func unrelatedGuard(t *testing.T, register bool) (*Client, error) {
 	native, err := NewClient(false)
 	if register {
@@ -884,6 +901,8 @@ func use(t *testing.T) {
 	_ = guarded.Ping()
 	partial, _ := partialErrorGuarded(t, false)
 	_ = partial.Ping()
+	deferred, _ := deferredErrorGuarded(t, false)
+	_ = deferred.Ping()
 	unrelated, _ := unrelatedGuard(t, false)
 	_ = unrelated.Ping()
 }
@@ -913,7 +932,7 @@ func use(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(result.Files) != 1 || len(result.Files[0].Diagnostics) != 3 {
+	if len(result.Files) != 1 || len(result.Files[0].Diagnostics) != 4 {
 		t.Fatalf("nil-guarded cleanup-managed result diagnostics = %#v", result)
 	}
 	want := map[int]string{
@@ -921,6 +940,7 @@ func use(t *testing.T) {
 		// are not recognized yet: DEVELOP-7480.
 		strings.Index(input, "rebound, err = rebound.WithOrigin"): "rebound",
 		strings.Index(input, "partial, _ := partialErrorGuarded"): "partial",
+		strings.Index(input, "deferred, _ := deferredErrorGuarded"): "deferred",
 		strings.Index(input, "unrelated, _ := unrelatedGuard"): "unrelated",
 	}
 	for _, diagnostic := range result.Files[0].Diagnostics {
@@ -934,6 +954,121 @@ func use(t *testing.T) {
 	}
 	if len(want) != 0 {
 		t.Fatalf("missing nil-guarded cleanup-managed diagnostics = %#v", want)
+	}
+}
+
+func TestResourceNotClosedAcceptsNilGuardedCleanupAcrossPackages(t *testing.T) {
+	t.Parallel()
+
+	root := t.TempDir()
+	writeFixture(
+		t,
+		filepath.Join(root, "go.mod"),
+		"module example.com/crosscleanup\n\ngo 1.26.0\n",
+	)
+	writeFixture(
+		t,
+		filepath.Join(root, "client", "client.go"),
+		`package client
+
+import "errors"
+
+type Client struct{}
+
+func (*Client) Close() error { return nil }
+
+var handshakeFails bool
+
+func New(fail bool) (*Client, error) {
+	if fail { return nil, errors.New("unavailable") }
+	return &Client{}, nil
+}
+
+func NewChecked(fail bool) (client *Client, err error) {
+	defer func() {
+		if err == nil && handshakeFails { err = errors.New("handshake") }
+	}()
+	if fail { return nil, errors.New("unavailable") }
+	return &Client{}, nil
+}
+`,
+	)
+	writeFixture(
+		t,
+		filepath.Join(root, "helper", "helper.go"),
+		`package helper
+
+import (
+	"testing"
+
+	"example.com/crosscleanup/client"
+)
+
+func NonNil(t *testing.T) (*client.Client, error) {
+	value, err := client.New(false)
+	if value != nil { t.Cleanup(func() { _ = value.Close() }) }
+	return value, err
+}
+
+func ErrorGuarded(t *testing.T) (*client.Client, error) {
+	value, err := client.New(false)
+	if err == nil { t.Cleanup(func() { _ = value.Close() }) }
+	return value, err
+}
+
+func Checked(t *testing.T) (*client.Client, error) {
+	value, err := client.NewChecked(false)
+	if err == nil { t.Cleanup(func() { _ = value.Close() }) }
+	return value, err
+}
+`,
+	)
+	input := `package caller
+
+import (
+	"testing"
+
+	"example.com/crosscleanup/helper"
+)
+
+func use(t *testing.T) {
+	direct, _ := helper.NonNil(t)
+	_ = direct
+	guarded, _ := helper.ErrorGuarded(t)
+	_ = guarded
+	checked, _ := helper.Checked(t)
+	_ = checked
+}
+`
+	writeFixture(t, filepath.Join(root, "caller", "caller.go"), input)
+	registry, err := rulecatalog.NewRegistry()
+	if err != nil {
+		t.Fatal(err)
+	}
+	result, err := runFixturePackages(
+		context.Background(),
+		registry,
+		analysis.RunOptions{
+			Presets: []rules.Preset{},
+			Overrides: map[string]rules.Severity{
+				"resource-not-closed": rules.SeverityWarn,
+			},
+			SourceGoVersion: "go1.26",
+		},
+		analysis.PackageLoadOptions{
+			Dir: root,
+			Patterns: []string{"./caller"},
+			ModuleMode: analysis.ModuleReadonly,
+		},
+	)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(result.Files) != 1 ||
+		len(result.Files[0].Diagnostics) != 1 ||
+		result.Files[0].Diagnostics[0].Range.Start !=
+			strings.Index(input, "checked, _ := helper.Checked") {
+		t.Fatalf("cross-package nil-guarded cleanup diagnostics = %#v", result)
 	}
 }
 

@@ -459,8 +459,20 @@ facts prove the result nil whenever the error is non-nil, and only when
 that error is never reassigned or address-taken. Return states of the
 same layer are built on demand before the managed results, so a helper
 and its constructor in one package agree. A registration under any
-other condition still counts for no path. The refinement only removes
-reports. The active schema becomes 44 and the cache component
+other condition still counts for no path. The error guard has a
+relation to read only when every return of the callee writes literal
+nil or a call to `errors.New` or `fmt.Errorf` as its error, so a
+constructor that propagates `if err != nil { return nil, err }` gives
+none, and a configured `nil_error` contract for a callee in the same
+package yields to its empty local summary; both stay conservative.
+Return states now also skip a value and error pair when a deferred
+function or an address may write either named result after a return,
+as result states already did: a deferred handshake check or a
+`recover` can turn `return value, nil` into a non-nil value beside a
+non-nil error. `nilness` and `nil-error-wrap` read the same relation,
+so they draw nothing from such functions and can only lose reports that
+rested on a state a deferred write could falsify. The refinement only
+removes reports. The active schema becomes 44 and the cache component
 `native-effects-v44`.
 
 ## Alternatives

@@ -28265,10 +28265,13 @@ None.
   the result may be non-nil: a return of literal nil, a direct result == nil or result != nil guard,
   or an err == nil or err != nil guard on the error defined beside the result by one static call
   whose return-state facts prove the result nil whenever that error is non-nil, discharges a path.
-  Recursive or dynamic delegation, copied testing values, named interfaces embedding testing.TB,
-  registration or closure under any other condition, a reassigned or address-taken error,
-  asynchronous or nested closure, reassignment, aliases, and non-testing cleanup APIs remain
-  conservative.
+  Return-state facts exist only when every error return of that callee is literal nil or a call to
+  errors.New or fmt.Errorf and no deferred function or address may write its named results, so a
+  propagated error gives none, and a configured nil_error contract for a callee in the same package
+  yields to its empty local summary. Recursive or dynamic delegation, copied testing values, named
+  interfaces embedding testing.TB, registration or closure under any other condition, a reassigned
+  or address-taken error, asynchronous or nested closure, reassignment, aliases, and non-testing
+  cleanup APIs remain conservative.
 - Receiver effects require a direct method selection; a promoted method does not prove an effect for
   the outer receiver value.
 - Dynamic calls, interface dispatch, recursion, local aliases, and helpers outside selected modules

@@ -766,7 +766,19 @@ func (a *returnStateAnalysis) summarizeReturnStates(
 	summaries := make(map[returnStateKey]rules.ReturnStateSummary)
 	for _, valueIndex := range valueIndexes {
 		for _, errorIndex := range errorIndexes {
-			if valueIndex == errorIndex {
+			// A deferred write to either named result may replace what a
+			// return statement set, so no return proves the pair.
+			if valueIndex == errorIndex ||
+				namedResultMayChangeAfterReturn(
+					function.Body,
+					results.At(valueIndex),
+					info,
+				) ||
+				namedResultMayChangeAfterReturn(
+					function.Body,
+					results.At(errorIndex),
+					info,
+				) {
 				continue
 			}
 			whenNil := a.aggregateReturnState(

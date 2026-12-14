@@ -222,8 +222,27 @@ func Open(fail bool) (*Resource, error) {
 }
 
 func OpenPartial(fail bool) (*Resource, error) {
-	value := &Resource{}
-	if fail { return value, errors.New("partial") }
+	if fail { return &Resource{}, errors.New("partial") }
+	return &Resource{}, nil
+}
+
+func (*Resource) handshake() error { return nil }
+
+func OpenDeferred(fail bool) (value *Resource, err error) {
+	defer func() {
+		if err == nil && value.handshake() != nil { err = errors.New("handshake") }
+	}()
+	if fail { return nil, errors.New("unavailable") }
+	return &Resource{}, nil
+}
+
+func OpenRecovered(fail bool) (value *Resource, err error) {
+	defer func() {
+		if recover() != nil { err = errors.New("panic") }
+	}()
+	if fail { return nil, errors.New("unavailable") }
+	value = &Resource{}
+	_ = value.handshake()
 	return value, nil
 }
 
@@ -266,6 +285,32 @@ func ErrorEarlyReturn(t *testing.T) (*Resource, error) {
 
 func PartialErrorGuard(t *testing.T) (*Resource, error) {
 	value, err := OpenPartial(true)
+	if err == nil { t.Cleanup(func() { _ = value.Close() }) }
+	return value, err
+}
+
+func OpenReplaced(fail bool) (value *Resource, err error) {
+	defer func() {
+		if value == nil { value = &Resource{} }
+	}()
+	if fail { return nil, errors.New("unavailable") }
+	return &Resource{}, nil
+}
+
+func ReplacedErrorGuard(t *testing.T) (*Resource, error) {
+	value, err := OpenReplaced(false)
+	if err == nil { t.Cleanup(func() { _ = value.Close() }) }
+	return value, err
+}
+
+func DeferredErrorGuard(t *testing.T) (*Resource, error) {
+	value, err := OpenDeferred(false)
+	if err == nil { t.Cleanup(func() { _ = value.Close() }) }
+	return value, err
+}
+
+func RecoveredErrorGuard(t *testing.T) (*Resource, error) {
+	value, err := OpenRecovered(false)
 	if err == nil { t.Cleanup(func() { _ = value.Close() }) }
 	return value, err
 }
@@ -360,6 +405,9 @@ func CountedDefinition(t *testing.T) *Resource {
 	for _, name := range
 		[]string{
 			"PartialErrorGuard",
+			"DeferredErrorGuard",
+			"RecoveredErrorGuard",
+			"ReplacedErrorGuard",
 			"UnrelatedGuard",
 			"OtherNilGuard",
 			"ReassignedError",
