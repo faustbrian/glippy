@@ -718,6 +718,19 @@ alone and panics on its nil zero value, so it keeps the facts, as do
 reads of the result and writes to other variables. The active schema
 becomes 55 and the cache component `native-effects-v55`.
 
+On 2026-12-14 a receiver passed as an argument to a statically
+resolved helper whose parameter summary is unknown is handed off at
+that call, as calling the helper directly with the value is. So
+`func (l *Local) Park() { Keep(l) }`, where `Keep` passes its value to
+a function variable, is a hand-off instead of unknown, and callers of
+`Park` no longer report the value. Only the receiver walk does this: a
+plain parameter passed to such a helper stays unknown, which callers
+already read as a hand-off. A helper that is unknown because it calls
+the method back, as in `func again(c *conn) { c.Retry() }` with
+`func (c *conn) Retry() { again(c) }`, is in the receiver's cycle, so
+the receiver stays unknown and callers still report it. The active
+schema becomes 58 and the cache component `native-effects-v58`.
+
 ## Alternatives
 
 - Load the complete dependency syntax closure with `packages.NeedDeps`:

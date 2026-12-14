@@ -538,10 +538,9 @@ func probe() { server, _ := helper.Listen(); helper.Probe(server) } // want reso
 // the embedding value, whether the embedded type is in another package or
 // the standard library, so a promoted Shutdown that closes it leaves the
 // caller reported, directly or through a method that forwards to it
-// (DEVELOP-7481). A method that forwards its receiver to a helper with an
-// unknown summary is unknown itself and leaves its caller reported, while
-// calling that helper directly hands the value off (DEVELOP-7482). Each
-// such report is a known false positive.
+// (DEVELOP-7481). Each such report is a known false positive. A method
+// that forwards its receiver to a helper with an unknown summary hands the
+// value off, as calling that helper directly does (DEVELOP-7482).
 func TestResourceNotClosedStillReportsPromotedAndForwardedReceivers(t *testing.T) {
 	t.Parallel()
 
@@ -637,9 +636,9 @@ func kept() {
 	helper.Keep(value)
 }
 
-// DEVELOP-7482: Park forwards to Keep, whose summary is unknown.
+// Park forwards to Keep, whose summary is unknown.
 func parked() {
-	value, err := helper.OpenLocal() // want resource-not-closed
+	value, err := helper.OpenLocal()
 	if err != nil { return }
 	value.Park()
 }

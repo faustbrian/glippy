@@ -1246,6 +1246,17 @@ func (a *parameterEffectAnalysis) parameterNodeEffect(
 					}
 					summary := a.summary(callee, parameterIndex)
 					if !summary.Known {
+						// A caller reads a helper whose summary is unknown
+						// as taking the value, so a receiver passed to one
+						// is handed off there. A helper that is unknown
+						// because it reaches this receiver back, as in a
+						// recursion, is in its cycle, which solve leaves
+						// unknown.
+						if receiver {
+							effect = rules.ParameterEffectTransfer
+							guaranteed = effect
+							return false
+						}
 						ambiguous = true
 						return false
 					}
