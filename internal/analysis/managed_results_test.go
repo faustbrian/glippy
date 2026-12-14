@@ -447,13 +447,20 @@ func TestManagedResultAnalysisAcceptsResourceSharingReceiverCopies(t *testing.T)
 		t,
 		`package fixture
 
-import "errors"
+import (
+	"errors"
+	"unsafe"
+)
+
+type Inner struct{ depth int }
 
 type Resource struct {
+	Inner
 	name string
 	count int
 	next *Resource
 	handle uintptr
+	raw unsafe.Pointer
 }
 
 func (*Resource) Close() error { return nil }
@@ -575,6 +582,18 @@ func (r Resource) ReassignedParameter(count int) *Resource {
 	return &peer
 }
 
+func (r Resource) Raw(raw unsafe.Pointer) *Resource {
+	peer := r
+	peer.raw = raw
+	return &peer
+}
+
+func (r Resource) Promoted(depth int) *Resource {
+	peer := r
+	peer.depth = depth
+	return &peer
+}
+
 func (r Resource) Handle(handle uintptr) *Resource {
 	peer := r
 	peer.handle = handle
@@ -635,6 +654,8 @@ func (r Resource) Handle(handle uintptr) *Resource {
 			"Blank",
 			"ReassignedParameter",
 			"Handle",
+			"Raw",
+			"Promoted",
 		} {
 		if managed(name) {
 			t.Fatalf("%s result is unexpectedly a resource-sharing receiver copy", name)
