@@ -643,6 +643,20 @@ through an alias, through its address, through `(*l).file`, by `*l =`
 or by a method is not seen. The active schema becomes 50 and the cache
 component `native-effects-v50`.
 
+On 2026-12-14 parameter and receiver summaries read a receiver-copy
+call by what happens to its copy, as `resource-not-closed` does for an
+obligation. A copy used inline, discarded, formatted or lent to a
+borrowing callee or method leaves the parameter or receiver borrowed, so
+`func ping(c *Client) error { return c.WithName("x").Ping() }` no
+longer ends a caller's `c`. A copy that is bound, closed, returned,
+handed to a callee or method that closes or keeps it, or used in any
+other way still hands the value off. A copy method of the same layer is
+judged from its source, since its fact is recorded only after the
+summaries; a build-variant method whose facts no caller reads is not
+read as a copy within its own layer, so its unknown receiver summary
+decides as before. The active
+schema becomes 51 and the cache component `native-effects-v51`.
+
 ## Alternatives
 
 - Load the complete dependency syntax closure with `packages.NeedDeps`:
