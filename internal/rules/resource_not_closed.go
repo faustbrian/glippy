@@ -46,7 +46,7 @@ func (resourceNotClosedRule) Metadata() Metadata {
 			"A statically resolved helper in a selected local-source module that provably borrows the resource leaves the obligation open; guaranteed closure or transfer must cover every normally returning helper path.",
 			"An exact returned-alias contract preserves the obligation when the result is assigned back to the same resource variable; new alias bindings remain outside the tracked ownership identity.",
 			"Cleanup-managed results require one stable direct local result, or bounded exact static delegation from one, plus an exact Cleanup call on *testing.T, testing.TB, *testing.B, or *testing.F with a function-literal callback and direct Close, or parameter-effect or receiver-effect proven Close or hand-off, on every normally returning callback path. Registration must cover every return on which the result may be non-nil: a return of literal nil, a direct result == nil or result != nil guard, or an err == nil or err != nil guard on the error defined beside the result by one static call whose return-state facts prove the result nil whenever that error is non-nil, discharges a path. Return-state facts come from error returns that are literal nil, errors.New, fmt.Errorf, or a delegated static call that itself has facts, so a propagated error variable gives none; any closure reference to a named result, or taking its address, drops them, and drops the helper's own result the same way. A configured nil_error contract applies only to a callee analyzed outside the caller's pass, a dependency or an earlier layer; a callee analyzed in the same pass, a same-package callee or, in an editor package session, another root package, yields to its own summary. Recursive or dynamic delegation, copied testing values, named interfaces embedding testing.TB, registration or closure under any other condition, a reassigned, closure-referenced or address-taken error, asynchronous or nested closure, reassignment, aliases, and non-testing cleanup APIs remain conservative.",
-			"A method result that is nil or the address of one local copy of its receiver, made by peer := receiver or peer := *receiver and changed only by assigning a never-reassigned parameter or a literal to a direct basic-typed field other than uintptr or unsafe.Pointer, shares the receiver's resources: it takes over the receiver's obligation when the function owns the receiver or the receiver is not a plain variable, such as a call result, a field or an index, even a cleanup-managed call result written inline, so an unclosed original is reported at its copy, and is no obligation when the receiver is a variable the function does not own, as for a cleanup-managed result held in a variable or a parameter. A discarded or unbound copy, as in _, _ = c.WithTimeout(5) or c.WithName(\"x\"), still discharges the original, and nothing reports it. Closing the original does not discharge a copy taken from it, so the copy still needs its own close. A copy made from anything but the receiver, any other use of the copy, a receiver used other than as the copy source or in a nil comparison, and any other field change keep the result an obligation. An integer field holding a handle remains a known limit.",
+			"A method result that is nil or the address of one local copy of its receiver, made by peer := receiver or peer := *receiver and changed only by assigning a never-reassigned parameter or a literal to a direct basic-typed field other than uintptr or unsafe.Pointer, shares the receiver's resources. Such a copy is skipped only when its receiver is proven unowned: a parameter, receiver, package variable or captured variable the function never rebinds, or a local bound once to a cleanup-managed result or to a skipped copy. Every other copy is an obligation, including one of an alias, a type-assertion or parallel-assignment local, a field read, or any receiver that is not a plain variable, even a cleanup-managed call result written inline, so an unclosed original is reported at its copy. A discarded or unbound copy, as in _, _ = c.WithTimeout(5) or c.WithName(\"x\"), still discharges the original, and nothing reports it. Closing the original does not discharge a copy taken from it, so the copy still needs its own close. A copy made from anything but the receiver, any other use of the copy, a receiver used other than as the copy source or in a nil comparison, and any other field change keep the result an obligation. An integer field holding a handle remains a known limit.",
 			"Receiver effects require a direct method selection; a promoted method does not prove an effect for the outer receiver value.",
 			"Dynamic calls, interface dispatch, recursion, local aliases, and helpers outside selected modules retain the conservative ownership-transfer behavior when no summary is available.",
 			"Passing the value to a fmt function, or as an any-typed argument of a log or log/slog function or method such as log.Printf, slog.Info or slog.Any, only lends it for formatting and leaves the obligation open; a writer or handler passed to log.New, slog.New or a handler constructor is kept and transfers ownership.",
@@ -132,48 +132,97 @@ func (resourceNotClosedRule) RunControlFlow(ctx *ControlFlowContext) ([]Finding,
 }
 
 // resourceNotClosedCandidates returns the acquisitions the function owns.
-// A receiver copy shares the receiver's resources, so it is a new
-// obligation only when the receiver is one: the receiver summary then
-// hands the receiver's obligation to the copy. Only a copy of a plain
-// variable the function does not own, such as one holding a
-// cleanup-managed result, owns nothing; any other receiver, such as a call
-// result or a field, keeps the obligation.
 func resourceNotClosedCandidates(ctx *ControlFlowContext) []localCloserCandidate {
-	owned := make(map[types.Object]bool)
-	for {
-		// skipped holds the receivers of copies treated as unowned, so a
-		// later pass is needed only when one of them turns out owned.
-		skipped := make(map[types.Object]bool)
-		candidates := localCloserCandidates(
-			ctx.Info(),
-			ctx.PackageSyntax(),
-			ctx.Body(),
-			ctx.ReturnAliasesArgument,
-			func(call *ast.CallExpr, result int) bool {
-				if ctx.CleanupManagedResult(call, result) {
+	return localCloserCandidates(
+		ctx.Info(),
+		ctx.PackageSyntax(),
+		ctx.Body(),
+		ctx.ReturnAliasesArgument,
+		unownedResults(ctx),
+		ctx.NoOpCloser,
+		true,
+	)
+}
+
+// unownedResults reports the call results the function does not own: a
+// cleanup-managed result, and a receiver copy whose receiver is proven
+// unowned. That receiver is a parameter, receiver, package variable or
+// captured variable the body never rebinds, or a local the body binds once
+// to such a result; rebinding a variable to one keeps it unowned. Every
+// other copy shares resources the function may own, so it stays an
+// obligation, as on main.
+func unownedResults(ctx *ControlFlowContext) func(*ast.CallExpr, int) bool {
+	info, body := ctx.Info(), ctx.Body()
+	locals := make(map[types.Object]bool)
+	rebound := make(map[types.Object]bool)
+	receiverUnowned := func(object types.Object) bool {
+		_, variable := object.(*types.Var)
+		return variable &&
+			!rebound[object] &&
+			(locals[object] || object.Pos() < body.Pos() || object.Pos() >= body.End())
+	}
+	unowned := func(call *ast.CallExpr, result int) bool {
+		receiver, _ := staticReceiverArgument(info, call)
+		return ctx.CleanupManagedResult(call, result) ||
+			ctx.ReceiverCopyResult(call, result) && receiverUnowned(receiver)
+	}
+	ast.Inspect(
+		body,
+		func(node ast.Node) bool {
+			switch node := node.(type) {
+			case *ast.AssignStmt:
+				call, _ := ast.Unparen(node.Rhs[0]).(*ast.CallExpr)
+				receiver, _ := staticReceiverArgument(info, call)
+				for index, target := range node.Lhs {
+					object := info.Uses[plainIdentifier(target)]
+					keeps := len(node.Rhs) == 1 &&
+						call != nil &&
+						(ctx.CleanupManagedResult(call, index) ||
+							receiver == object &&
+								ctx.ReceiverCopyResult(call, index))
+					rebound[object] = rebound[object] || !keeps
+				}
+			case *ast.UnaryExpr:
+				object := directObject(info, node.X)
+				rebound[object] = rebound[object] || node.Op == token.AND
+			case *ast.RangeStmt:
+				rebound[directObject(info, node.Key)] = true
+				rebound[directObject(info, node.Value)] = true
+			}
+			return true
+		},
+	)
+	for grown := true; grown; {
+		grown = false
+		ast.Inspect(
+			body,
+			func(node ast.Node) bool {
+				assignment, _ := node.(*ast.AssignStmt)
+				if assignment == nil ||
+					assignment.Tok != token.DEFINE ||
+					len(assignment.Rhs) != 1 {
 					return true
 				}
-				// Only a copy of a plain variable the function does not
-				// own is skipped; any other receiver keeps the obligation.
-				receiver, _ := staticReceiverArgument(ctx.Info(), call)
-				if !ctx.ReceiverCopyResult(call, result) || receiver == nil {
-					return false
+				call, _ := ast.Unparen(assignment.Rhs[0]).(*ast.CallExpr)
+				for index, target := range assignment.Lhs {
+					object := info.Defs[plainIdentifier(target)]
+					if object != nil &&
+						call != nil &&
+						!locals[object] &&
+						unowned(call, index) {
+						locals[object], grown = true, true
+					}
 				}
-				skipped[receiver] = !owned[receiver]
-				return !owned[receiver]
+				return true
 			},
-			ctx.NoOpCloser,
-			true,
 		)
-		grown := false
-		for _, candidate := range candidates {
-			grown = grown || skipped[candidate.object] && !owned[candidate.object]
-			owned[candidate.object] = true
-		}
-		if !grown {
-			return candidates
-		}
 	}
+	return unowned
+}
+
+func plainIdentifier(expression ast.Expr) *ast.Ident {
+	identifier, _ := ast.Unparen(expression).(*ast.Ident)
+	return identifier
 }
 
 func edgeProvesResourceNil(

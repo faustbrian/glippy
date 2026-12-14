@@ -181,32 +181,9 @@ same-package callee or, in an editor package session, another root
 package, yields to its own summary. Fixtures cover each guard, the full
 helper shape with a direct caller, the reporting boundaries and a
 constructor, helper and caller in three packages;
-`resource-used-after-close` gains no report on them.
-
-A caller that rebinds such a result through a method returning the
-address of a copy of its receiver was still reported: the copy shares
-the receiver's connection pool, so it holds no resource of its own. The
-corpus run over private application modules showed 7 more false
-positives of this shape on top of the nil-guard change. A method result
-that is nil or the address of one copy made from the receiver, changed
-only by assigning a never-reassigned parameter or a literal to a direct
-basic-typed field other than `uintptr` or `unsafe.Pointer`, is now its
-own receiver-copy fact. A copy of a plain variable the function does not
-own starts no obligation; a copy of one it owns takes over the
-receiver's obligation, so an original that is never closed still
-reports, at its copy, and so does a copy of any receiver that is not a
-plain variable, such as a call result, a field or an index, even a
-cleanup-managed call result written inline, as in
-`newTestClient(t).WithTimeout(d)`. A discarded or unbound copy, as in
-`_, _ = c.WithTimeout(5)` or `c.WithName("x")`, still discharges the
-original, and nothing reports it (DEVELOP-7493). A copy built from a
-literal or another call, a copy that replaces a pointer field, any other
-use of the copy, and a receiver used other than as the copy source or in
-a nil comparison still report. An integer field holding a handle stays a
-known limit. The fixtures cover rebinding through a value-receiver copy
-and through a pointer-receiver `*c` copy, unclosed originals behind
-both, a generic receiver, and copies that swap in a new pool or come
-from a literal, another call or a blank receiver.
+`resource-used-after-close` gains no report on them. A caller that
+rebinds the result through a method returning the address of a receiver
+copy is still reported; DEVELOP-7480 covers it.
 
 ## 2026-12-13 Cleanups That Lose The Value
 

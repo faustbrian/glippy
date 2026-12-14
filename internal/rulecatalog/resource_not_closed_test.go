@@ -881,7 +881,22 @@ func (_ Client) Blank() *Client {
 	return &peer
 }
 
-func copies(c *Client) {
+type Box[T any] struct {
+	pool *pool
+	label string
+}
+
+func (b *Box[T]) Close() error { return b.pool.Close() }
+
+func (b *Box[T]) Labeled(label string) *Box[T] {
+	peer := *b
+	peer.label = label
+	return &peer
+}
+
+var global = NewOnly()
+
+func copies(c *Client, box *Box[int]) {
 	original, err := NewClient(false)
 	if err != nil { return }
 	copied, _ := original.WithTimeout(5)
@@ -927,6 +942,25 @@ func copies(c *Client) {
 	_ = held.Ping()
 	dereferenced, _ := (*NewOnly()).WithOrigin("https://origin.example")
 	_ = dereferenced.Ping()
+	alias, err := NewClient(false)
+	if err != nil { return }
+	alt := alias
+	aliased, _ := alt.WithTimeout(5)
+	_ = aliased.Ping()
+	field := NewHolder().Client
+	fielded, _ := field.WithTimeout(5)
+	_ = fielded.Ping()
+	var resource any = global
+	asserted := resource.(*Client)
+	viaAssertion, _ := asserted.WithTimeout(5)
+	_ = viaAssertion.Ping()
+	left, right := NewOnly(), 1
+	parallel, _ := left.WithTimeout(right)
+	_ = parallel.Ping()
+	labeled := box.Labeled("copy")
+	_ = labeled
+	fromGlobal, _ := global.WithTimeout(5)
+	_ = fromGlobal.Ping()
 	for range 2 {
 		looped, err := NewClient(false)
 		if err != nil { return }
@@ -1018,6 +1052,11 @@ func use(t *testing.T) {
 	// An inline managed receiver is not a variable, so its copy is owned.
 	inline, _ := managedOnly(t).WithTimeout(5)
 	_ = inline.Ping()
+	captured, _ := newTestClient(t, false)
+	t.Run("copy", func(t *testing.T) {
+		inner, _ := captured.WithTimeout(5)
+		_ = inner.Ping()
+	})
 }
 `
 	writeFixture(t, filepath.Join(root, "sample.go"), input)
@@ -1055,6 +1094,10 @@ func use(t *testing.T) {
 		strings.Index(input, "chained, _ :="): "chained",
 		strings.Index(input, "chainedExpression, _ :="): "chainedExpression",
 		strings.Index(input, "held, _ :="): "held",
+		strings.Index(input, "aliased, _ :="): "aliased",
+		strings.Index(input, "fielded, _ :="): "fielded",
+		strings.Index(input, "viaAssertion, _ :="): "viaAssertion",
+		strings.Index(input, "parallel, _ :="): "parallel",
 		strings.Index(input, "dereferenced, _ :="): "dereferenced",
 		strings.Index(input, "inline, _ :="): "inline",
 		strings.Index(input, "loose, _ :="): "loose",
