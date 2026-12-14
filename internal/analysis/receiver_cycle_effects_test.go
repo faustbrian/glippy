@@ -4,9 +4,10 @@ import (
 	"fmt"
 	"slices"
 	"strings"
+	"sync"
 	"testing"
-	"time"
 
+	"github.com/faustbrian/glippy/internal/analysis"
 	"github.com/faustbrian/glippy/internal/rules"
 )
 
@@ -227,11 +228,20 @@ func inspect(w *walker) {
 }
 
 // TestReceiverSummariesSolveDenseCyclesOnce covers twelve methods that all
-// dispatch to each other: each summary is computed once, so the component
-// is solved quickly, and every member is unknown.
+// dispatch to each other: each summary is computed once, so the number of
+// walks stays linear in the methods, and every member is unknown. It is not
+// parallel because the step hook is package-wide.
 func TestReceiverSummariesSolveDenseCyclesOnce(t *testing.T) {
-	t.Parallel()
-
+	var mutex sync.Mutex
+	walks := 0
+	restore := analysis.SetSummaryWalkSteps(
+		func(int, int) {
+			mutex.Lock()
+			defer mutex.Unlock()
+			walks++
+		},
+	)
+	defer restore()
 	var source strings.Builder
 	source.WriteString(
 		"package project\n\ntype conn struct{}\n\nfunc (*conn) Close() error { return nil }\n",
@@ -244,10 +254,10 @@ func TestReceiverSummariesSolveDenseCyclesOnce(t *testing.T) {
 		source.WriteString("\t}\n}\n")
 	}
 	source.WriteString("func inspect(c *conn) {\n\tc.m0(1)\n\tc.m11(1)\n}\n")
-	started := time.Now()
 	summaries := receiverEffects(t, source.String())
-	if elapsed := time.Since(started); elapsed > 30 * time.Second {
-		t.Errorf("dense cycle took %s", elapsed)
+	t.Logf("dense cycle took %d walks", walks)
+	if walks > 4 * 14 {
+		t.Errorf("dense cycle took %d walks, want at most four per function", walks)
 	}
 	for _, name := range []string{"m0", "m11"} {
 		if summary := summaries[name]; summary.Known {
@@ -258,11 +268,25 @@ func TestReceiverSummariesSolveDenseCyclesOnce(t *testing.T) {
 
 // TestReceiverSummariesFollowLongTaintedPathsLinearly covers a method that
 // passes an unknown call, runs through a long chain of branches and then
-// closes its receiver: the path still ends, and checking that is linear in
-// the number of blocks.
+// closes its receiver: the path still ends, and every walk takes a number
+// of steps linear in its blocks. It is not parallel because the step hook
+// is package-wide.
 func TestReceiverSummariesFollowLongTaintedPathsLinearly(t *testing.T) {
-	t.Parallel()
-
+	var mutex sync.Mutex
+	var largest, largestSteps int
+	restore := analysis.SetSummaryWalkSteps(
+		func(blocks, steps int) {
+			mutex.Lock()
+			defer mutex.Unlock()
+			if steps > 8 * blocks {
+				t.Errorf("walk of %d blocks took %d steps", blocks, steps)
+			}
+			if blocks > largest {
+				largest, largestSteps = blocks, steps
+			}
+		},
+	)
+	defer restore()
 	var source strings.Builder
 	source.WriteString(
 		"package project\n\ntype conn struct{ count int }\n\n" +
@@ -270,16 +294,15 @@ func TestReceiverSummariesFollowLongTaintedPathsLinearly(t *testing.T) {
 			"func (c *conn) drain() {\n\tif c.count > 0 { c.drain() }\n}\n" +
 			"func (c *conn) Finish() error {\n\tc.drain()\n",
 	)
-	for branch := range 20000 {
+	for branch := range 2000 {
 		fmt.Fprintf(&source, "\tif c.count > %d { c.count-- }\n", branch)
 	}
 	source.WriteString("\treturn c.Close()\n}\nfunc inspect(c *conn) {\n\tc.Finish()\n}\n")
-	started := time.Now()
 	summaries := receiverEffects(t, source.String())
-	t.Logf("tainted chain took %s", time.Since(started))
-	if elapsed := time.Since(started); elapsed > 10 * time.Second {
-		t.Errorf("tainted chain took %s", elapsed)
+	if largest < 2000 {
+		t.Fatalf("largest walk covered %d blocks, want the whole chain", largest)
 	}
+	t.Logf("walk of %d blocks took %d steps", largest, largestSteps)
 	if summary := summaries["Finish"]; !summary.GuaranteesAny(rules.ParameterEffectClose) {
 		t.Errorf("Finish summary = %#v, want a close", summary)
 	}
