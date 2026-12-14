@@ -166,11 +166,12 @@ func inspect(p pool, r registry, s stream, b *buffer, raw bytes) {
 // TestPooledReleaseMethodValuesDoNotEndTheReceiver covers a method value
 // of a pooled connection's Release or Hijack on a type that also has a
 // Close callable without arguments: as with a direct call, it does not end
-// the value, so the receiver is not handed off when Release's own summary
-// borrows. Release with an unknown summary, as on an interface, still
-// hands the receiver off, and a Close that needs an argument does not keep
-// Release from ending the value. A Release without the pgxpool shape is
-// judged by its summary alone.
+// the value, so the receiver is not handed off, also from a copy, even
+// though pgxpool's Release here hands its receiver on, as an unknown
+// summary would without pgxpool's source. An interface Release with an
+// unknown summary still hands the receiver off, and a Close that needs an
+// argument does not keep Release from ending the value. A Release without
+// the pgxpool shape is judged by its summary alone.
 func TestPooledReleaseMethodValuesDoNotEndTheReceiver(t *testing.T) {
 	t.Parallel()
 
@@ -195,7 +196,9 @@ func TestPooledReleaseMethodValuesDoNotEndTheReceiver(t *testing.T) {
 		t,
 		filepath.Join(root, "pgx", "pgxpool", "pgxpool.go"),
 		"package pgxpool\n\nimport \"github.com/jackc/pgx/v5\"\n\ntype Conn struct{}\n\n" +
-			"func (*Conn) Release() {}\nfunc (*Conn) Hijack() *pgx.Conn { return nil }\n",
+			"var Keep func(*Conn)\n\n" +
+			"func (conn *Conn) Release() { Keep(conn) }\n" +
+			"func (conn *Conn) Hijack() *pgx.Conn { Keep(conn); return nil }\n",
 	)
 	writeTypesFixture(
 		t,
@@ -245,12 +248,35 @@ func (*streamed) Close(...bool) error { return nil }
 func (value *streamed) StreamedReleaseLater(ctx context.Context) { context.AfterFunc(ctx, value.Release) }
 func (value *streamed) StreamedDone() { value.Release() }
 
+type pooledValue struct{ *pgxpool.Conn }
+
+func (pooledValue) Close() error { return nil }
+func (value *pooledValue) CopyRelease(ctx context.Context) {
+	copy := *value
+	context.AfterFunc(ctx, copy.Release)
+}
+
+type cycled struct{}
+
+func keep(func() error) {}
+func (value *cycled) Close() error { value.CloseLater(); return nil }
+func (value *cycled) CloseLater() { keep(value.Close) }
+
 type plain struct{}
 
 func (*plain) Release() {}
 func (value *plain) PlainReleaseLater(ctx context.Context) { context.AfterFunc(ctx, value.Release) }
 
-func inspect(value *pooled, other *bare, leased *leased, valved *valved, streamed *streamed, plain *plain) {
+func inspect(
+	value *pooled,
+	other *bare,
+	leased *leased,
+	valved *valved,
+	streamed *streamed,
+	plain *plain,
+	copyValue *pooledValue,
+	cycled *cycled,
+) {
 	value.ReleaseLater(nil)
 	value.DoneLater(nil)
 	other.BareReleaseLater(nil)
@@ -263,12 +289,20 @@ func inspect(value *pooled, other *bare, leased *leased, valved *valved, streame
 	streamed.StreamedReleaseLater(nil)
 	streamed.StreamedDone()
 	plain.PlainReleaseLater(nil)
+	copyValue.CopyRelease(nil)
+	cycled.CloseLater()
 }
 `,
 	)
 	summaries := loadedReceiverEffects(t, root)
 	for _, name := range
-		[]string{"ReleaseLater", "DoneLater", "StreamedReleaseLater", "PlainReleaseLater"} {
+		[]string{
+			"ReleaseLater",
+			"DoneLater",
+			"StreamedReleaseLater",
+			"PlainReleaseLater",
+			"CopyRelease",
+		} {
 		if summary := summaries[name]; !summary.Known || summary.Kinds != 0 {
 			t.Errorf("%s summary = %#v, want a borrow", name, summary)
 		}
@@ -299,6 +333,10 @@ func inspect(value *pooled, other *bare, leased *leased, valved *valved, streame
 		map[string]rules.ParameterEffectSummary{
 			"HijackLater": borrowSummary,
 			"BareHijackLater": handOffSummary,
+			// The Close method value ends the receiver by name, so its
+			// summary is never read and the cycle through Close does not
+			// leave CloseLater unknown.
+			"CloseLater": handOffSummary,
 		},
 	)
 }

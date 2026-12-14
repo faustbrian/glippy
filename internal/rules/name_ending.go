@@ -52,16 +52,23 @@ func Closable(type_ types.Type) bool {
 // only borrows a receiver of type receiver: the method must not end it by
 // name, and summary, which returns the method's receiver summary, must be
 // known with no effect. On a Closable receiver a release in the summary
-// does not count, as with a pooled Release itself. summary is not called
-// when the name alone ends the receiver.
+// does not count, as with a pooled Release itself, and the Release or
+// Hijack that pgxpool declares borrows it outright, as a direct call does:
+// pgxpool's own summary is often unknown, since its source may not be
+// loaded. A Release declared on an interface still needs its summary.
+// summary is not called when the name alone decides.
 func MethodBorrows(
 	method *types.Func,
 	arguments int,
 	receiver types.Type,
 	summary func() ParameterEffectSummary,
 ) bool {
-	if _, ends := NameEnding(method, arguments, receiver); ends {
+	kind, ends := NameEnding(method, arguments, receiver)
+	if ends {
 		return false
+	}
+	if kind == ParameterEffectRelease && method.Pkg().Path() == pgxpoolPackagePath {
+		return true
 	}
 	effects := summary()
 	if Closable(receiver) {

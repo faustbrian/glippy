@@ -48,6 +48,11 @@ type Odd interface {
 
 type Returning interface{ Release() error }
 
+type Closing interface {
+	Release()
+	Close() error
+}
+
 type Local struct{}
 
 func (*Local) Release() {}
@@ -205,10 +210,11 @@ func TestClosableNeedsCloseWithoutArguments(t *testing.T) {
 }
 
 // TestMethodBorrowsReadsTheSummaryUnlessTheNameEndsTheReceiver checks that
-// a method ending its receiver by name never borrows, without reading its
-// summary, that any other method borrows only with a known summary without
-// effects, and that a release in the summary is ignored on a closable
-// receiver.
+// a method ending its receiver by name never borrows and pgxpool's own
+// Release or Hijack on a closable receiver always does, both without
+// reading the summary, that any other method borrows only with a known
+// summary without effects, and that a release in the summary is ignored
+// on a closable receiver.
 func TestMethodBorrowsReadsTheSummaryUnlessTheNameEndsTheReceiver(t *testing.T) {
 	t.Parallel()
 
@@ -220,10 +226,20 @@ func TestMethodBorrowsReadsTheSummaryUnlessTheNameEndsTheReceiver(t *testing.T) 
 	}{
 		{"Plain", "Close", ParameterEffectSummary{Known: true}, false, false},
 		{"Bare", "Release", ParameterEffectSummary{Known: true}, false, false},
-		{"Plain", "Release", ParameterEffectSummary{Known: true}, true, true},
-		{"Plain", "Release", ParameterEffectSummary{}, true, false},
+		// pgxpool's own Release and Hijack borrow a closable receiver
+		// without a summary, which pgxpool's source may not provide.
+		{"Plain", "Release", ParameterEffectSummary{}, false, true},
 		{
 			"Plain",
+			"Hijack",
+			ParameterEffectSummary{Known: true, Kinds: ParameterEffectTransfer},
+			false,
+			true,
+		},
+		{"Closing", "Release", ParameterEffectSummary{Known: true}, true, true},
+		{"Closing", "Release", ParameterEffectSummary{}, true, false},
+		{
+			"Closing",
 			"Release",
 			ParameterEffectSummary{Known: true, Kinds: ParameterEffectRelease},
 			true,
@@ -237,7 +253,7 @@ func TestMethodBorrowsReadsTheSummaryUnlessTheNameEndsTheReceiver(t *testing.T) 
 			false,
 		},
 		{
-			"Plain",
+			"Closing",
 			"Release",
 			ParameterEffectSummary{Known: true, Kinds: ParameterEffectTransfer},
 			true,

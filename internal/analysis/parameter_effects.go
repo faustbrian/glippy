@@ -1434,14 +1434,13 @@ func (a *parameterEffectAnalysis) parameterNodeEffect(
 					guaranteed = effect
 					return false
 				}
-				if completion := directParameterCompletion(
+				if completion, ends := directParameterCompletion(
 					info,
 					current,
 					parameter,
 				);
 					completion != 0 {
-					if completion == rules.ParameterEffectRelease &&
-						rules.Closable(parameter.Type()) {
+					if !ends {
 						// A value that is also rules.Closable may still be
 						// closed after Release, so Release does not end
 						// the path.
@@ -1669,7 +1668,12 @@ func fieldCompletion(info *types.Info, call *ast.CallExpr, parameter types.Objec
 	if selector == nil {
 		return ""
 	}
-	if directParameterCompletion(info, call, directEffectObject(info, selector.X)) == 0 {
+	if completion, _ := directParameterCompletion(
+		info,
+		call,
+		directEffectObject(info, selector.X),
+	);
+		completion == 0 {
 		return ""
 	}
 	return fieldPath(info, selector.X, parameter)
@@ -1951,22 +1955,25 @@ func staticCallReceiverArgument(info *types.Info, call *ast.CallExpr) (types.Obj
 	return nil, -1
 }
 
+// directParameterCompletion returns the effect a direct method call on
+// parameter has whatever the method's body does, and whether it ends the
+// value, as rules.NameEnding decides for the operand's type.
 func directParameterCompletion(
 	info *types.Info,
 	call *ast.CallExpr,
 	parameter types.Object,
-) rules.ParameterEffectKind {
+) (rules.ParameterEffectKind, bool) {
 	if info == nil || call == nil || len(call.Args) > 1 {
-		return 0
+		return 0, false
 	}
 	selector, _ := ast.Unparen(call.Fun).(*ast.SelectorExpr)
 	if selector == nil || ownedEffectObject(info, selector.X) != parameter {
-		return 0
+		return 0, false
 	}
 	selection := info.Selections[selector]
 	function, _ := selectionObjectForEffects(selection).(*types.Func)
 	if function == nil {
-		return 0
+		return 0, false
 	}
 	// pgx closes rows itself once Next returns false, so a helper that
 	// iterates pgx.Rows takes over the obligation to finish them.
@@ -1975,10 +1982,9 @@ func directParameterCompletion(
 		function.Pkg() != nil &&
 		function.Pkg().Path() == "github.com/jackc/pgx/v5" &&
 		types.TypeString(parameter.Type(), nil) == "github.com/jackc/pgx/v5.Rows" {
-		return rules.ParameterEffectTransfer
+		return rules.ParameterEffectTransfer, true
 	}
-	kind, _ := rules.NameEnding(function, callArguments(call), info.TypeOf(selector.X))
-	return kind
+	return rules.NameEnding(function, callArguments(call), info.TypeOf(selector.X))
 }
 
 // callArguments counts a call's arguments, where a spread variadic slice,

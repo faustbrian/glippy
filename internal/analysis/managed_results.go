@@ -1046,8 +1046,8 @@ func (a *managedResultAnalysis) nodeClosesObject(
 			if !ok {
 				return true
 			}
-			if directParameterCompletion(info, call, object) ==
-				rules.ParameterEffectClose {
+			if completion, _ := directParameterCompletion(info, call, object);
+				completion == rules.ParameterEffectClose {
 				closed = true
 				return false
 			}
