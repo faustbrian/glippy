@@ -592,6 +592,26 @@ either branch of an error comparison as an impossible or tautological
 condition. The active schema becomes 47 and the cache component
 `native-effects-v47`.
 
+On 2026-12-14 two more forms count as changing a result after a return.
+Any function literal at the top level of the body, deferred or not, that
+calls the built-in `recover` directly counts as a handler. A recovered
+panic returns zero unnamed results, or what a return already set, so the
+function keeps its nil states and its value state for a non-nil error,
+and drops only a non-nil result state and a non-nil value state for a
+nil error. A named result that an assignment or range clause of the
+body writes may return that value instead, so it gives no facts and is
+never cleanup-managed. A recover inside a nested literal or in a called
+function counts for nothing, and a named function deferred as a
+handler, as in `defer handler()`, is not seen yet. A pointer-receiver
+method value or call on a named result, as in `defer values.reset()`,
+takes its address implicitly and counts like `&values`, unless the
+receiver is reached through an embedded pointer. `nilness` and
+`nil-error-wrap` lose only reports that rested on a falsified state,
+`unchecked-writer-error` and `writer-not-finalized` keep reading a nil
+`Write` error state, and `resource-not-closed` reports callers of a
+helper whose result such code may replace. The active schema becomes
+48 and the cache component `native-effects-v48`.
+
 ## Alternatives
 
 - Load the complete dependency syntax closure with `packages.NeedDeps`:
