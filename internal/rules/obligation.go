@@ -335,8 +335,9 @@ func objectObligationEffect(
 // ShortCircuitOperand reports whether the node lies in the right operand
 // of && or || within the stack of nodes enclosing it, outermost first, so
 // it runs only when the left operand does not decide the result. go/cfg
-// splits these operators only in a condition, so a plain expression, an
-// assignment's right-hand side or a call argument keeps them in one node.
+// does not split these operators: an if or for condition, a plain
+// expression, an assignment's right-hand side, a return or a call argument
+// keeps them in one node.
 // An operator whose left operand is the object's own nil guard runs its
 // right operand whenever the object holds a value, so it counts as
 // running it.
