@@ -587,6 +587,12 @@ func TestStandardLibraryReceiverEffectsCloseHTTPServers(t *testing.T) {
 			effectTestMethod("net/http", "Client", "Shutdown"),
 			effectTestMethod("example.com/project/http", "Server", "Shutdown"),
 			effectTestFunction("net/http", "Shutdown"),
+			types.NewFunc(
+				token.NoPos,
+				nil,
+				"Close",
+				types.NewSignatureType(nil, nil, nil, nil, nil, false),
+			),
 			nil,
 		} {
 		for _, facts := range []*nativeEffectFacts{nil, loaded} {

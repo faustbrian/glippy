@@ -884,10 +884,15 @@ answers every receiver-effect lookup before the stored facts, so a direct
 call, a call promoted from an embedded server whose embedding value gets
 `Close` from the same field, a method expression, a test cleanup and a
 local method or function that forwards to one all end the server, and
-the forwarding summaries change. `resource-used-after-close` treats the
-call as a close but reports nothing more: `ListenAndServe` and `Close`
-after it are not closed-handle operations. No fact field changes, but
-summaries do, so the active schema becomes 67 and the cache component
+the forwarding summaries change. The model checks the method name and
+package path before it builds the full name. `resource-used-after-close`
+treats a direct call as a close but reports nothing more, because
+`ListenAndServe` and `Close` after it are not closed-handle operations.
+`value-used-after-consume` treats a direct call as consuming the server,
+so it reports `ListenAndServe` after `Shutdown`, which can only return
+`ErrServerClosed`, and still accepts `Close` after a failed `Shutdown`,
+the documented way to force it. No fact field changes, but summaries do,
+so the active schema becomes 67 and the cache component
 `native-effects-v67`.
 
 ## Alternatives

@@ -934,9 +934,11 @@ func parked() {
 // never shut down, shut down on one path only, or whose embedding value
 // declares its own Close is still reported. A Shutdown method of another
 // package named Server proves nothing. ListenAndServe after Shutdown
-// returns ErrServerClosed under the documented contract, and Close after
-// a failed Shutdown is the documented way to force it, so neither is a
-// resource-used-after-close report (DEVELOP-7519).
+// returns ErrServerClosed under the documented contract, so it is no
+// resource-used-after-close report, but value-used-after-consume, which
+// treats Shutdown as consuming, reports it. Close after a failed Shutdown
+// is the documented way to force it, so neither rule reports it, on the
+// server itself or promoted (DEVELOP-7519).
 func TestResourceNotClosedEndsHTTPServersAtShutdown(t *testing.T) {
 	t.Parallel()
 
@@ -1103,17 +1105,26 @@ func lookalike(ctx context.Context) error {
 	return server.Shutdown(ctx)
 }
 
-// ListenAndServe after Shutdown returns ErrServerClosed by contract.
+// ListenAndServe after Shutdown returns ErrServerClosed by contract, which
+// is no closed-handle operation but does use the consumed server.
 func serveAfterShutdown(ctx context.Context) error {
 	server, err := helper.NewRaw()
 	if err != nil { return err }
 	_ = server.Shutdown(ctx)
-	return server.ListenAndServe()
+	return server.ListenAndServe() // want value-used-after-consume
 }
 
 // Close forces a Shutdown whose context expired.
 func closeAfterShutdown(ctx context.Context) error {
 	server, err := helper.NewServer()
+	if err != nil { return err }
+	if err := server.Shutdown(ctx); err != nil { return server.Close() }
+	return nil
+}
+
+// The same on the server itself, whose Shutdown both rules follow.
+func closeAfterRawShutdown(ctx context.Context) error {
+	server, err := helper.NewRaw()
 	if err != nil { return err }
 	if err := server.Shutdown(ctx); err != nil { return server.Close() }
 	return nil

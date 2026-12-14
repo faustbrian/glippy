@@ -412,7 +412,7 @@ func (f *nativeEffectFacts) ReceiverEffect(function *types.Func) rules.Parameter
 	if function == nil {
 		return rules.ParameterEffectSummary{}
 	}
-	if _, closes := standardLibraryReceiverClosers[function.Origin().FullName()]; closes {
+	if standardLibraryReceiverCloses(function) {
 		return rules.ParameterEffectSummary{
 			Known: true,
 			Always: true,
@@ -439,6 +439,19 @@ func (f *nativeEffectFacts) ReceiverEffect(function *types.Func) rules.Parameter
 var standardLibraryReceiverClosers = map[string]struct{}{
 	"(*net/http.Server).Close": {},
 	"(*net/http.Server).Shutdown": {},
+}
+
+// standardLibraryReceiverCloses reports whether function is one of
+// standardLibraryReceiverClosers. It checks the method name and package
+// path first, so other methods never build their full name.
+func standardLibraryReceiverCloses(function *types.Func) bool {
+	if function.Name() != "Shutdown" && function.Name() != "Close" ||
+		function.Pkg() == nil ||
+		function.Pkg().Path() != "net/http" {
+		return false
+	}
+	_, closes := standardLibraryReceiverClosers[function.Origin().FullName()]
+	return closes
 }
 
 // WriterBorrow implements rules.EffectFacts across independent package loads.
