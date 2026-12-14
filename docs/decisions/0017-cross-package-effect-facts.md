@@ -573,7 +573,9 @@ function's control-flow graph: an `err != nil` true edge or an
 `err == nil` false edge proves the variable, also through `!`, the true
 edge of `&&`, the false edge of `||` and a tagless switch case, and any
 assignment to it, including a range or select target, parenthesized or
-not, ends the proof. A tagged switch case proves nothing.
+not, ends the proof. Each guard edge is checked against the graph: the
+true successor must be the then block, loop body or case body of the
+statement whose condition it is. A tagged switch case proves nothing.
 Only a variable of interface type declared in the function counts, since
 a named slice, map, channel or function type may have a pointer method
 that rewrites the variable through its implicit address, and only while
