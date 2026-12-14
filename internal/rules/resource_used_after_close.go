@@ -25,6 +25,9 @@ const (
 
 type resourceUseFlowState struct {
 	values map[types.Object]resourceUseState
+	// links pairs objects that hold the same resources on every reaching
+	// path, such as a receiver and the copy a receiver-copy method returned.
+	links map[types.Object]map[types.Object]struct{}
 }
 
 type resourceUseIssue struct {
@@ -47,6 +50,15 @@ type resourceUseBuilder struct {
 	issues map[token.Pos]resourceUseIssue
 	record bool
 	consume *consumeSpec
+	// copies maps each acquisition node to the receiver-copy results it
+	// assigns and the tracked receivers they copy.
+	copies map[ast.Node]map[types.Object]types.Object
+	// copyCalls holds those receiver-copy calls, which leave the receiver
+	// unchanged.
+	copyCalls map[*ast.CallExpr]types.Object
+	// aliases holds, for each object in a copy pair, every object it may
+	// share resources with, so a related close may come from any of them.
+	aliases map[types.Object][]types.Object
 }
 
 // consumeSpec turns the closed-resource state machine into a use-after-consume
@@ -128,6 +140,7 @@ func (resourceUsedAfterCloseRule) Metadata() Metadata {
 			"The initial contract tracks direct local call results whose static type has Close() error and a curated set of I/O, file, deadline, synchronization, and accept operations.",
 			"An exact selected-module Close() error method whose complete body only returns a field reached directly from its receiver is treated as a no-op closer. Returning nil or another expression, mutation, calls, additional statements, unavailable source, and package-variant disagreement retain ordinary tracking.",
 			"An open/closed branch join, alias, escape, asynchronous close, unknown helper, reassignment, reinitializer, observer, or arbitrary method becomes unknown instead of producing a speculative finding.",
+			"A local copy returned by a receiver-copy method, one whose body proves the copy holds exactly its receiver's resources, shares closed state with that receiver, so closing either one closes both, including copies of copies. The link holds only while both variables keep those values on every reaching path; reassignment, escape, or unknown state on either side ends it. A copy or receiver that the function writes through a field, index or dereference, increments, decrements, assigns from a range clause, takes the address of, or refers to from a closure stays independent, as does a copy of a receiver with no proven state; a discarded copy leaves its receiver unknown, and a copy that rebinds its own receiver starts open. A Close that consults a basic field the copy method sets, such as a handle or a closed flag, is not distinguished, so a copy whose Close releases only its own handle can be misread as closing its receiver.",
 			"A CFG node containing multiple tracked calls becomes unknown because AST preorder does not by itself prove Go evaluation order for every nested call shape.",
 			"A statically resolved helper parameter or direct method receiver with a proven close effect establishes closed state; every other helper use becomes unknown because ownership borrowing does not prove resource state preservation.",
 			"Receiver effects require a direct method selection; dynamic dispatch and promoted methods on an outer receiver remain unknown.",
@@ -231,8 +244,12 @@ func runResourceUseAnalysis(
 		issues: make(map[token.Pos]resourceUseIssue),
 		consume: consume,
 	}
+	if consume == nil {
+		builder.collectReceiverCopies()
+	}
 	initial := resourceUseFlowState{
 		values: make(map[types.Object]resourceUseState, len(objects)),
+		links: make(map[types.Object]map[types.Object]struct{}),
 	}
 	for _, object := range objects {
 		initial.values[object] = resourceUseUntracked
@@ -319,13 +336,21 @@ func collectResourceUseCandidates(
 func cloneResourceUseFlowState(state resourceUseFlowState) resourceUseFlowState {
 	result := resourceUseFlowState{
 		values: make(map[types.Object]resourceUseState, len(state.values)),
+		links: make(map[types.Object]map[types.Object]struct{}, len(state.links)),
 	}
 	for object, value := range state.values {
 		result.values[object] = value
 	}
+	for object, partners := range state.links {
+		for partner := range partners {
+			linkResourceUse(result, object, partner)
+		}
+	}
 	return result
 }
 
+// mergeResourceUseFlowState joins the possible states of each object and
+// keeps only the links that hold on both paths.
 func mergeResourceUseFlowState(existing *resourceUseFlowState, incoming resourceUseFlowState) bool {
 	changed := false
 	for object, incomingValue := range incoming.values {
@@ -336,25 +361,183 @@ func mergeResourceUseFlowState(existing *resourceUseFlowState, incoming resource
 			changed = true
 		}
 	}
+	for object, partners := range existing.links {
+		for partner := range partners {
+			if _, kept := incoming.links[object][partner]; !kept {
+				delete(partners, partner)
+				changed = true
+			}
+		}
+	}
 	return changed
 }
 
+func linkResourceUse(state resourceUseFlowState, object types.Object, partner types.Object) {
+	partners := state.links[object]
+	if partners == nil {
+		partners = make(map[types.Object]struct{})
+		state.links[object] = partners
+	}
+	partners[partner] = struct{}{}
+}
+
+func unlinkResourceUse(state resourceUseFlowState, object types.Object) {
+	for partner := range state.links[object] {
+		delete(state.links[partner], object)
+	}
+	delete(state.links, object)
+}
+
+// collectReceiverCopies records acquisitions that assign a tracked object a
+// receiver-copy result of a call on another tracked object. Such a copy
+// shares every resource its receiver holds, so closing either one closes
+// both. A pinned copy or receiver stays independent.
+func (b *resourceUseBuilder) collectReceiverCopies() {
+	tracked := make(map[types.Object]struct{}, len(b.objects))
+	for _, object := range b.objects {
+		tracked[object] = struct{}{}
+	}
+	pinned := pinnedResourceObjects(b.ctx.Info(), b.ctx.Body())
+	b.copies = make(map[ast.Node]map[types.Object]types.Object)
+	b.copyCalls = make(map[*ast.CallExpr]types.Object)
+	b.aliases = make(map[types.Object][]types.Object)
+	for node, objects := range b.acquisitions {
+		acquisition, _ := localCallAcquisitionAtNode(node)
+		receiver, _ := staticReceiverArgument(b.ctx.Info(), acquisition.call)
+		_, found := tracked[receiver]
+		// A receiver the same assignment rebinds no longer holds what
+		// the copy shares.
+		if _, rebound := objects[receiver]; !found || rebound || pinned[receiver] {
+			continue
+		}
+		for index, identifier := range acquisition.identifiers {
+			object := b.ctx.Info().ObjectOf(identifier)
+			if _, acquired := objects[object];
+				!acquired ||
+					pinned[object] ||
+					!b.ctx.ReceiverCopyResult(acquisition.call, index) {
+				continue
+			}
+			b.joinAliases(object, receiver)
+			if b.copies[node] == nil {
+				b.copies[node] = make(map[types.Object]types.Object)
+			}
+			b.copies[node][object] = receiver
+			b.copyCalls[acquisition.call] = receiver
+		}
+	}
+}
+
+// joinAliases merges the alias groups of left and right.
+func (b *resourceUseBuilder) joinAliases(left types.Object, right types.Object) {
+	group := make([]types.Object, 0, 2)
+	seen := make(map[types.Object]struct{})
+	for _, object := range []types.Object{left, right} {
+		members, found := b.aliases[object]
+		if !found {
+			members = []types.Object{object}
+		}
+		for _, member := range members {
+			if _, duplicate := seen[member]; !duplicate {
+				seen[member] = struct{}{}
+				group = append(group, member)
+			}
+		}
+	}
+	for _, member := range group {
+		b.aliases[member] = group
+	}
+}
+
+// pinnedResourceObjects returns the variables of body whose value may
+// change outside the tracked flow: a write through a field, index or
+// dereference rooted at the variable, an increment or decrement, a range
+// assignment, an address taken of it, or a closure that refers to it.
+func pinnedResourceObjects(info *types.Info, body *ast.BlockStmt) map[types.Object]bool {
+	pinned := make(map[types.Object]bool)
+	ast.Inspect(
+		body,
+		func(node ast.Node) bool {
+			switch node := node.(type) {
+			case *ast.AssignStmt:
+				for _, target := range node.Lhs {
+					if _, plain := ast.Unparen(target).(*ast.Ident); !plain {
+						pinned[expressionRootObject(info, target)] = true
+					}
+				}
+			case *ast.IncDecStmt:
+				pinned[expressionRootObject(info, node.X)] = true
+			case *ast.RangeStmt:
+				// A range clause rebinds even a plain variable on each
+				// iteration without an assignment the flow sees.
+				pinned[expressionRootObject(info, node.Key)] = true
+				pinned[expressionRootObject(info, node.Value)] = true
+			case *ast.UnaryExpr:
+				if node.Op == token.AND {
+					pinned[expressionRootObject(info, node.X)] = true
+				}
+			case *ast.FuncLit:
+				ast.Inspect(
+					node.Body,
+					func(inner ast.Node) bool {
+						if identifier, ok := inner.(*ast.Ident); ok {
+							pinned[info.Uses[identifier]] = true
+						}
+						return true
+					},
+				)
+			}
+			return true
+		},
+	)
+	return pinned
+}
+
 func (b *resourceUseBuilder) transfer(state resourceUseFlowState, node ast.Node) bool {
+	closed := make([]types.Object, 0)
 	for _, object := range b.objects {
 		if b.acquires(node, object) {
+			unlinkResourceUse(state, object)
 			state.values[object] = resourceUseOpen
 			continue
 		}
-		b.transferObject(state, node, object)
+		if b.transferObject(state, node, object) {
+			closed = append(closed, object)
+		}
+		if state.values[object] == resourceUseUnknown {
+			unlinkResourceUse(state, object)
+		}
+	}
+	for _, object := range closed {
+		for partner := range state.links[object] {
+			state.values[partner] = closeResourceUseState(state.values[partner])
+		}
+	}
+	for copied, receiver := range b.copies[node] {
+		value := state.values[receiver]
+		// A copy of a receiver with no proven state stays open, as any
+		// other acquisition does.
+		if value & (resourceUseUntracked | resourceUseUnknown) != 0 {
+			continue
+		}
+		state.values[copied] = value
+		for partner := range state.links[receiver] {
+			linkResourceUse(state, copied, partner)
+			linkResourceUse(state, partner, copied)
+		}
+		linkResourceUse(state, copied, receiver)
+		linkResourceUse(state, receiver, copied)
 	}
 	return true
 }
 
+// transferObject applies node to object and reports whether node closes it;
+// a close that leaves the state unknown also unlinks the object.
 func (b *resourceUseBuilder) transferObject(
 	state resourceUseFlowState,
 	node ast.Node,
 	object types.Object,
-) {
+) bool {
 	value := state.values[object]
 	if b.consume != nil && value == resourceUseClosed {
 		if use := b.consumedUse(node, object); use != nil {
@@ -370,13 +553,15 @@ func (b *resourceUseBuilder) transferObject(
 	effects := b.callEffects(node, object)
 	if len(effects) > 1 {
 		state.values[object] = resourceUseUnknown
-		return
+		return false
 	}
+	closes := false
 	if len(effects) == 1 {
 		effect := effects[0]
 		switch effect.kind {
 		case resourceCallClose:
 			value = closeResourceUseState(value)
+			closes = true
 		case resourceCallOperation:
 			if value == resourceUseClosed {
 				b.addIssue(
@@ -397,14 +582,14 @@ func (b *resourceUseBuilder) transferObject(
 	}
 	if deferred, ok := node.(*ast.DeferStmt); ok && deferred.Call != nil {
 		state.values[object] = value
-		return
+		return closes
 	}
 	if asynchronous, ok := node.(*ast.GoStmt);
 		ok &&
 			asynchronous.Call != nil &&
 			expressionUsesObject(b.ctx.Info(), asynchronous.Call, object) {
 		state.values[object] = resourceUseUnknown
-		return
+		return false
 	}
 	effect := objectObligationEffect(
 		b.ctx.Info(),
@@ -423,6 +608,7 @@ func (b *resourceUseBuilder) transferObject(
 		value = resourceUseUnknown
 	}
 	state.values[object] = value
+	return closes
 }
 
 // restore reopens consumed objects on the branch of a two-way condition that
@@ -456,6 +642,9 @@ func (b *resourceUseBuilder) acquires(node ast.Node, object types.Object) bool {
 func (b *resourceUseBuilder) callEffects(node ast.Node, object types.Object) []resourceCallEffect {
 	result := make([]resourceCallEffect, 0, 1)
 	for _, call := range callsInLockNode(node) {
+		if b.copyCalls[call] == object {
+			continue
+		}
 		if b.consume != nil && b.consume.consumes(call, object) ||
 			b.consume == nil && closeCallUsesObject(b.ctx.Info(), call, object) {
 			result = append(
@@ -627,15 +816,21 @@ func helperGuaranteesResourceClose(
 }
 
 func (b *resourceUseBuilder) unambiguousClose(object types.Object, before token.Pos) *ast.CallExpr {
+	group, found := b.aliases[object]
+	if !found {
+		group = []types.Object{object}
+	}
 	var result *ast.CallExpr
-	for _, call := range b.closeCalls[object] {
-		if call.Pos() >= before {
-			break
+	for _, member := range group {
+		for _, call := range b.closeCalls[member] {
+			if call.Pos() >= before {
+				break
+			}
+			if result != nil {
+				return nil
+			}
+			result = call
 		}
-		if result != nil {
-			return nil
-		}
-		result = call
 	}
 	return result
 }
