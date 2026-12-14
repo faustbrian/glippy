@@ -21,7 +21,7 @@ import (
 	"golang.org/x/tools/go/packages"
 )
 
-const nativeEffectFactSchemaVersion = 42
+const nativeEffectFactSchemaVersion = 43
 
 type returnStateKey struct {
 	value int
@@ -1845,7 +1845,8 @@ func addEffectLayer(
 		return err
 	}
 	facts.addWriterBorrows(writerBorrows)
-	managedResults := newManagedResultAnalysis(ctx, layer, facts, analysis)
+	returnStates := newReturnStateAnalysis(ctx, layer, facts, analysis)
+	managedResults := newManagedResultAnalysis(ctx, layer, facts, analysis, returnStates)
 	managedResults.buildAll()
 	if err := ctx.Err(); err != nil {
 		return err
@@ -1858,7 +1859,6 @@ func addEffectLayer(
 	httpResponses.buildAll()
 	facts.addHTTPResponseResults(httpResponses)
 	facts.addExecCommandResults(layer)
-	returnStates := newReturnStateAnalysis(ctx, layer, facts, analysis)
 	returnStates.buildAll()
 	facts.addReturnStates(returnStates)
 	facts.addResultStates(returnStates)

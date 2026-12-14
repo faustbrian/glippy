@@ -27,6 +27,7 @@ type managedResultAnalysis struct {
 	definitionsByFunction map[*types.Func]*managedResultDefinition
 	effects *nativeEffectFacts
 	noReturns *noReturnAnalysis
+	returnStates *returnStateAnalysis
 	summaries map[*types.Func]map[int]struct{}
 	summariesBuilt map[*types.Func]bool
 	summariesStarted map[*types.Func]bool
@@ -38,6 +39,7 @@ func newManagedResultAnalysis(
 	packages_ []*packages.Package,
 	effects *nativeEffectFacts,
 	noReturns *noReturnAnalysis,
+	returnStates *returnStateAnalysis,
 ) *managedResultAnalysis {
 	analysis := &managedResultAnalysis{
 		ctx: ctx,
@@ -45,6 +47,7 @@ func newManagedResultAnalysis(
 		definitionsByFunction: make(map[*types.Func]*managedResultDefinition),
 		effects: effects,
 		noReturns: noReturns,
+		returnStates: returnStates,
 		summaries: make(map[*types.Func]map[int]struct{}),
 		summariesBuilt: make(map[*types.Func]bool),
 		summariesStarted: make(map[*types.Func]bool),
@@ -168,6 +171,14 @@ func (a *managedResultAnalysis) summarizeDefinition(
 	graph := a.graphFor(definition.declaration, definition.declaration.Body, definition.info)
 	summaries := make(map[int]struct{})
 	for result := range definition.signature.Results().Len() {
+		// A closure or an address may write a named result after a return.
+		if namedResultMayChangeAfterReturn(
+			definition.declaration.Body,
+			definition.signature.Results().At(result),
+			definition.info,
+		) {
+			continue
+		}
 		object, found := stableReturnedLocalObject(
 			graph,
 			definition.declaration.Body,
@@ -186,7 +197,13 @@ func (a *managedResultAnalysis) summarizeDefinition(
 				definition.info,
 				object,
 			) &&
-			a.cleanupRegisteredBeforeEveryReturn(graph, definition.info, object) {
+			a.cleanupRegisteredBeforeEveryReturn(
+				graph,
+				definition.declaration.Body,
+				definition.info,
+				object,
+				result,
+			) {
 			summaries[result] = struct{}{}
 			continue
 		}
@@ -301,6 +318,9 @@ func stableReturnedLocalObject(
 		}
 		if len(returned.Results) != resultCount {
 			return nil, false
+		}
+		if isNilExpression(returned.Results[result], info) {
+			continue
 		}
 		object := directEffectObject(info, returned.Results[result])
 		if object == nil || returnedObject != nil && returnedObject != object {
@@ -549,14 +569,21 @@ type cleanupManagedWork struct {
 	managed bool
 }
 
+// cleanupRegisteredBeforeEveryReturn reports whether every normal return
+// either returns nil for result or follows a cleanup registration for
+// object. A path on which a guard proves object nil needs no cleanup, since
+// object is never reassigned and a nil value holds nothing to close.
 func (a *managedResultAnalysis) cleanupRegisteredBeforeEveryReturn(
 	graph *cfg.CFG,
+	body *ast.BlockStmt,
 	info *types.Info,
 	object types.Object,
+	result int,
 ) bool {
 	if graph == nil || len(graph.Blocks) == 0 || info == nil || object == nil {
 		return false
 	}
+	errorObject := a.nilOnErrorObject(body, info, object)
 	work := []cleanupManagedWork{{block: graph.Blocks[0]}}
 	seen := make(map[cleanupManagedWork]bool)
 	foundReturn := false
@@ -576,18 +603,116 @@ func (a *managedResultAnalysis) cleanupRegisteredBeforeEveryReturn(
 				managed = true
 			}
 		}
-		if current.block.Return() != nil {
+		if returned := current.block.Return(); returned != nil {
 			foundReturn = true
-			if !managed {
+			if !managed && !isNilExpression(returned.Results[result], info) {
 				return false
 			}
 			continue
 		}
 		for _, successor := range current.block.Succs {
-			work = append(work, cleanupManagedWork{block: successor, managed: managed})
+			work = append(
+				work,
+				cleanupManagedWork{
+					block: successor,
+					managed: managed ||
+						edgeProvesNil(
+							info,
+							current.block,
+							successor,
+							object,
+							errorObject,
+						),
+				},
+			)
 		}
 	}
 	return foundReturn
+}
+
+// edgeProvesNil reports whether the edge from one block to the next proves
+// object nil, either by comparing object with nil or by comparing with nil
+// an error that is non-nil only when object is nil.
+func edgeProvesNil(
+	info *types.Info,
+	from *cfg.Block,
+	to *cfg.Block,
+	object types.Object,
+	errorObject types.Object,
+) bool {
+	if state, proven := rules.ExactObjectNilStateOnEdge(info, from, to, object); proven {
+		return state == rules.NilStateNil
+	}
+	state, proven := rules.ExactObjectNilStateOnEdge(info, from, to, errorObject)
+	return proven && state == rules.NilStateNonNil
+}
+
+// nilOnErrorObject returns the error defined beside object by one
+// value, err := call(...) statement when call's facts prove the value nil
+// whenever the error is non-nil, and no assignment, closure or address
+// can change the error, so a non-nil error proves object nil.
+func (a *managedResultAnalysis) nilOnErrorObject(
+	body *ast.BlockStmt,
+	info *types.Info,
+	object types.Object,
+) types.Object {
+	var found types.Object
+	ast.Inspect(
+		body,
+		func(node ast.Node) bool {
+			if assignment, ok := node.(*ast.AssignStmt); ok && found == nil {
+				found = a.definedNilOnError(info, assignment, object)
+			}
+			return found == nil
+		},
+	)
+	errorVariable, _ := found.(*types.Var)
+	if errorVariable == nil ||
+		localObjectIsReassigned(body, info, found) ||
+		namedResultMayChangeAfterReturn(body, errorVariable, info) {
+		return nil
+	}
+	return found
+}
+
+func (a *managedResultAnalysis) definedNilOnError(
+	info *types.Info,
+	assignment *ast.AssignStmt,
+	object types.Object,
+) types.Object {
+	if assignment.Tok != token.DEFINE || len(assignment.Rhs) != 1 {
+		return nil
+	}
+	call, _ := ast.Unparen(assignment.Rhs[0]).(*ast.CallExpr)
+	if call == nil {
+		return nil
+	}
+	function := typeutil.StaticCallee(info, call)
+	if function == nil {
+		return nil
+	}
+	value := -1
+	for index, target := range assignment.Lhs {
+		identifier, _ := target.(*ast.Ident)
+		if info.Defs[identifier] == object {
+			value = index
+		}
+	}
+	if value < 0 {
+		return nil
+	}
+	for index, target := range assignment.Lhs {
+		identifier, _ := target.(*ast.Ident)
+		errorObject := info.Defs[identifier]
+		if index == value || errorObject == nil || !isBuiltinError(errorObject.Type()) {
+			continue
+		}
+		if a.returnStates.returnState(function, value, index).WhenErrorNonNil ==
+			rules.NilStateNil {
+			return errorObject
+		}
+	}
+	return nil
 }
 
 func (a *managedResultAnalysis) nodeRegistersCleanup(
