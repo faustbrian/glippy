@@ -308,6 +308,189 @@ func TestReceiverSummariesFollowLongTaintedPathsLinearly(t *testing.T) {
 	}
 }
 
+// TestReceiverSummariesEndTaintedPathsOnlyAtProcessExits covers a method's
+// own receiver passing an unknown call and then stopping. Only a call that
+// ends the process ends the path, and it records a possible hand-off, so
+// a method value of such a method is not a borrow; leaving the goroutine
+// or the test, any panic and a range-body branch without a target leave
+// the summary unknown.
+func TestReceiverSummariesEndTaintedPathsOnlyAtProcessExits(t *testing.T) {
+	t.Parallel()
+
+	summaries := receiverEffects(
+		t,
+		`package project
+
+import (
+	"log"
+	"os"
+	"runtime"
+	"syscall"
+	"testing"
+	"time"
+)
+
+type conn struct {
+	count int
+	logger *log.Logger
+}
+
+func (c *conn) drain() {
+	if c.count > 0 { c.drain() }
+}
+func (c *conn) FinishByExit() {
+	c.drain()
+	os.Exit(1)
+}
+func (c *conn) FinishByPanic() {
+	c.drain()
+	panic("stop")
+}
+func (*conn) Close() error { return nil }
+func (c *conn) CloseThenExit() {
+	c.drain()
+	_ = c.Close()
+	os.Exit(1)
+}
+func (c *conn) ScheduleExit() { time.AfterFunc(time.Second, c.FinishByExit) }
+func (c *conn) FinishBySyscallExit() {
+	c.drain()
+	syscall.Exit(1)
+}
+func (c *conn) FinishByFatal() {
+	c.drain()
+	if c.count > 0 { log.Fatal("stop") }
+	log.Fatalf("stop %d", c.count)
+}
+func (c *conn) FinishByLoggerFatal() {
+	c.drain()
+	c.logger.Fatalln("stop")
+}
+func (c *conn) ExitOrReturn(stop bool) {
+	c.drain()
+	if stop { os.Exit(1) }
+}
+func (c *conn) ServeWithPid() {
+	for {
+		c.drain()
+		os.Getpid()
+	}
+}
+func (c *conn) FinishByGoexit() {
+	c.drain()
+	runtime.Goexit()
+}
+func (c *conn) FailNowWith(t *testing.T) {
+	c.drain()
+	t.FailNow()
+}
+func (c *conn) SkipWith(t *testing.T) {
+	c.drain()
+	t.Skip("stop")
+}
+func (c *conn) FatalWith(t *testing.T) {
+	c.drain()
+	t.Fatal("stop")
+}
+func (c *conn) PanicRecovered() {
+	defer func() { _ = recover() }()
+	c.drain()
+	panic("stop")
+}
+func (c *conn) PanicDeferred() {
+	defer log.Println("stopped")
+	c.drain()
+	panic("stop")
+}
+func (c *conn) FinishByLogPanic() {
+	c.drain()
+	log.Panic("stop")
+}
+
+type group []*conn
+
+func (g group) DrainBreak() {
+	for _, item := range g {
+		item.drain()
+		break
+	}
+}
+func (g group) DrainContinue() {
+	for _, item := range g {
+		item.drain()
+		continue
+	}
+}
+
+func inspect(c *conn, t *testing.T) {
+	c.FinishByExit()
+	c.FinishByPanic()
+	c.ScheduleExit()
+	c.CloseThenExit()
+	c.FinishBySyscallExit()
+	c.FinishByFatal()
+	c.FinishByLoggerFatal()
+	c.ExitOrReturn(true)
+	c.ServeWithPid()
+	c.FinishByGoexit()
+	c.FailNowWith(t)
+	c.SkipWith(t)
+	c.FatalWith(t)
+	c.PanicRecovered()
+	c.PanicDeferred()
+	c.FinishByLogPanic()
+	group(nil).DrainBreak()
+	group(nil).DrainContinue()
+}
+`,
+	)
+	exit := rules.ParameterEffectSummary{Known: true, Kinds: rules.ParameterEffectTransfer}
+	for _, name := range
+		[]string{
+			"FinishByExit",
+			"FinishBySyscallExit",
+			"FinishByFatal",
+			"FinishByLoggerFatal",
+		} {
+		if summary := summaries[name]; summary != exit {
+			t.Errorf("%s summary = %#v, want a possible hand-off", name, summary)
+		}
+	}
+	if summary := summaries["CloseThenExit"];
+		summary !=
+			(rules.ParameterEffectSummary{
+				Known: true,
+				Always: true,
+				Kinds: rules.ParameterEffectClose,
+				GuaranteedKinds: rules.ParameterEffectClose,
+			}) {
+		t.Errorf("CloseThenExit summary = %#v, want only a close", summary)
+	}
+	if summary := summaries["ScheduleExit"];
+		!summary.GuaranteesAny(rules.ParameterEffectTransfer) {
+		t.Errorf("ScheduleExit summary = %#v, want a hand-off", summary)
+	}
+	for _, name := range
+		[]string{
+			"FinishByPanic",
+			"ExitOrReturn",
+			"ServeWithPid",
+			"FinishByGoexit",
+			"FailNowWith",
+			"SkipWith",
+			"FatalWith",
+			"PanicRecovered",
+			"PanicDeferred",
+			"FinishByLogPanic",
+			"DrainBreak",
+			"DrainContinue",
+		} {
+		if summary := summaries[name]; summary.Known {
+			t.Errorf("%s summary = %#v, want unknown", name, summary)
+		}
+	}
+}
+
 // TestReceiverSummariesScanAssignedFieldsOnce covers a method that closes a
 // field of its receiver in each of a long chain of branches and then closes
 // the receiver: the walk scans the method for assigned fields once, not at
