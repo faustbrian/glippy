@@ -48,6 +48,10 @@ func forget(value *resource) {
 func replace(value **resource) { *value = nil }
 func release(value **resource) { _ = (*value).Close() }
 func peek(value **resource) { _ = *value == nil }
+func lendThrough(value **resource) { lend(*value) }
+func pingThrough(value **resource) { (*value).Ping() }
+func keepThrough(value **resource) { keep(*value) }
+func keepWith(value *resource, _ func()) { kept = value }
 `
 
 func TestReboundBeforeUseFollowsEveryPathToAnEnd(t *testing.T) {
@@ -74,11 +78,23 @@ func TestReboundBeforeUseFollowsEveryPathToAnEnd(t *testing.T) {
 		"kept first": {body: "keep(value); value = nil", want: false},
 		"closed first": {body: "_ = value.Close(); value = nil", want: false},
 		"read-only address": {body: "release(&value); value = nil", want: false},
-		// A read-only peek counts like a releasing read, DEVELOP-7524.
 		"read-only peek": {
 			body: "peek(&value); value = other; _ = value.Close()",
+			want: true,
+		},
+		"lent through an address": {
+			body: "lendThrough(&value); value = other; _ = value.Close()",
+			want: true,
+		},
+		"pinged through an address": {
+			body: "pingThrough(&value); value = other; _ = value.Close()",
+			want: true,
+		},
+		"peek then close": {
+			body: "peek(&value); _ = value.Close(); value = nil",
 			want: false,
 		},
+		"kept through an address": {body: "keepThrough(&value); value = nil", want: false},
 		"stored address": {body: "p := &value; _ = p; value = nil", want: false},
 		"stored while replaced": {body: "value, kept = nil, value", want: false},
 		"assigned elsewhere": {body: "alias := value; _ = alias; value = nil", want: false},
@@ -257,6 +273,122 @@ func TestParameterSummariesMarkPointersOnlyReadThrough(t *testing.T) {
 							got != test.want {
 							t.Fatalf(
 								"%s OnlyReadsThrough = %v, want %v",
+								test.declaration,
+								got,
+								test.want,
+							)
+						}
+						return
+					}
+				}
+				t.Fatal("target not found")
+			},
+		)
+	}
+}
+
+// TestParameterSummariesMarkPointeesOnlyBorrowedThrough covers pointer
+// parameters that only compare the value they point to or lend it to
+// calls that borrow it, apart from those that may end it.
+func TestParameterSummariesMarkPointeesOnlyBorrowedThrough(t *testing.T) {
+	t.Parallel()
+
+	cases := map[string]struct {
+		declaration string
+		want bool
+	}{
+		"unused": {declaration: "func target(*resource) {}", want: true},
+		"compared": {
+			declaration: "func target(value **resource) { _ = *value == nil }",
+			want: true,
+		},
+		"lent": {declaration: "func target(value **resource) { lend(*value) }", want: true},
+		"pinged": {
+			declaration: "func target(value **resource) { (*value).Ping() }",
+			want: true,
+		},
+		"value method": {
+			declaration: "func target(value *plain) { (*value).Read() }",
+			want: true,
+		},
+		"value": {declaration: "func target(value resource) {}", want: false},
+		"closed": {
+			declaration: "func target(value **resource) { _ = (*value).Close() }",
+			want: false,
+		},
+		"kept": {
+			declaration: "func target(value **resource) { keep(*value) }",
+			want: false,
+		},
+		"forgotten": {
+			declaration: "func target(value **resource) { forget(*value) }",
+			want: false,
+		},
+		"dynamic": {
+			declaration: "func target(value **resource) { dynamic(*value) }",
+			want: false,
+		},
+		"copied": {
+			declaration: "func target(value **resource) { copied := *value; lend(copied) }",
+			want: false,
+		},
+		"field": {
+			declaration: "func target(value **resource) { _ = (*value).next }",
+			want: false,
+		},
+		"method value": {
+			declaration: "func target(value **resource) { ping := (*value).Ping; ping() }",
+			want: false,
+		},
+		"returned": {
+			declaration: "func target(value **resource) *resource { return *value }",
+			want: false,
+		},
+		"captured": {
+			declaration: "func target(value **resource) { func() { _ = *value == nil }() }",
+			want: false,
+		},
+		"written": {
+			declaration: "func target(value **resource) { _ = *value == nil; *value = nil }",
+			want: false,
+		},
+		"kept then compared": {
+			declaration: "func target(value **resource) { keep(*value); _ = *value == nil }",
+			want: false,
+		},
+		"captured then compared": {
+			declaration: "func target(value **resource) { func() { lend(*value) }(); _ = *value == nil }",
+			want: false,
+		},
+		"kept beside a literal": {
+			declaration: "func target(value **resource) { keepWith(*value, func() {}) }",
+			want: false,
+		},
+		"kept then literal": {
+			declaration: "func target(value **resource) { keep(*value); func() {}() }",
+			want: false,
+		},
+	}
+	for name, test := range cases {
+		t.Run(
+			name,
+			func(t *testing.T) {
+				t.Parallel()
+
+				analysis, definition, _ := reboundFixture(
+					t,
+					test.declaration + "\n",
+					"",
+				)
+				target := definition.signature
+				for function, candidate := range analysis.definitions {
+					if candidate.signature == target {
+						if got := analysis.
+							summary(function, 0).
+							OnlyBorrowsThrough;
+							got != test.want {
+							t.Fatalf(
+								"%s OnlyBorrowsThrough = %v, want %v",
 								test.declaration,
 								got,
 								test.want,

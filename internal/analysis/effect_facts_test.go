@@ -426,6 +426,13 @@ func TestNativeEffectFactDigestIsOrderedAndContentSensitive(t *testing.T) {
 		t.Fatal("effect fact digest ignored a read-only pointer parameter")
 	}
 	changed = cloneNativeEffectFacts(first)
+	summary = changed.parameters["function"][1]
+	summary.OnlyBorrowsThrough = true
+	changed.parameters["function"][1] = summary
+	if first.digest() == changed.digest() {
+		t.Fatal("effect fact digest ignored a borrowed pointee")
+	}
+	changed = cloneNativeEffectFacts(first)
 	summary = changed.receivers["method"]
 	summary.Rebound = true
 	changed.receivers["method"] = summary

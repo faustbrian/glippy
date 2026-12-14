@@ -914,6 +914,28 @@ the documented way to force it. No fact field changes, but summaries do,
 so the active schema becomes 66 and the cache component
 `native-effects-v66`.
 
+On 2026-12-14 nilability facts move from digest tag 21, which HTTP body
+effects also wrote, to tag 30. A body effect writes its state byte before
+its identity, so a body record and a nilability record with aligned
+lengths wrote the same bytes, and facts that differ could reuse one cache
+entry. Every tag is now a named constant of one block, and a test
+requires each to have its own value and every tag write to name one. The
+active schema becomes 68 and the cache component `native-effects-v68`.
+
+On 2026-12-14 a parameter summary that is only read through also
+records whether the function only borrows the value the pointer points
+to: every dereference compares it, lends it to a call that borrows it,
+or calls a borrowing method on it, outside any function literal. The
+mark reads callee summaries, so it is set in one pass after every
+summary is final, beside the rebound marks, and adds no call edges to
+the solver. An address passed to such a callee, as in `peek(&value)`,
+lets the rebound walk continue past the call, so
+`peek(&value); value = other; value.Close()` is rebound, while a callee
+that closes, keeps or hands on the value through the pointer still ends
+the path. The mark travels with the parameter-effect facts and the
+digest binds it. The active schema becomes 69 and the cache component
+`native-effects-v69`.
+
 On 2026-12-14 each return-state summary records whether a known state
 rests on a standard library nil-error model. A relation read from a
 model is modeled, a configured `nil_error` contract or a relation that
@@ -926,8 +948,8 @@ such a check of a `url.Parse` or `http.Client.Do` result is defensive
 rather than a defect; dereferences it proves stay with `nilness`.
 `nil-error-wrap` and `resource-not-closed` read the states and ignore
 the flag, so their findings do not change. The digest binds the flag,
-so the active schema becomes 70 and the cache component
-`native-effects-v70`.
+so the active schema becomes 72 and the cache component
+`native-effects-v72`.
 
 ## Alternatives
 

@@ -37,5 +37,5 @@ but defensive, so `nilness` no longer reports it. The new restriction
 rule `defensive-nil-check` reports those comparisons; enable it by ID
 in `[lint.rules]`. A comparison that analyzed source or a configured
 `nil_error` contract decides on its own is still reported by `nilness`.
-The native effect cache component becomes `native-effects-v70`, so
+The native effect cache component becomes `native-effects-v72`, so
 cached entries from earlier versions miss once and are rebuilt.

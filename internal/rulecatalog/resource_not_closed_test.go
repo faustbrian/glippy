@@ -3044,6 +3044,187 @@ func use(t *testing.T) {
 	}
 }
 
+// TestResourceNotClosedCleanupFollowsPeeksThroughAddresses covers an
+// address passed to a callee that only compares the value it points to
+// or lends it to a borrowing call, in the same and another package. The
+// rebound walk continues past such a call, so a later replacement keeps
+// the cleanup from managing the value, while a callee that closes or
+// keeps the value through the pointer still ends the walk.
+func TestResourceNotClosedCleanupFollowsPeeksThroughAddresses(t *testing.T) {
+	t.Parallel()
+
+	root := t.TempDir()
+	writeFixture(
+		t,
+		filepath.Join(root, "go.mod"),
+		"module example.com/cleanuppeek\n\ngo 1.26.0\n",
+	)
+	writeFixture(
+		t,
+		filepath.Join(root, "lib", "lib.go"),
+		`package lib
+
+type Resource struct{}
+
+func (*Resource) Close() error { return nil }
+
+func (*Resource) Ping() {}
+
+func Peek(value **Resource) bool { return *value == nil }
+
+func Release(value **Resource) { _ = (*value).Close() }
+`,
+	)
+	input := `package sample
+
+import (
+	"testing"
+
+	"example.com/cleanuppeek/lib"
+)
+
+var (
+	fallback = &lib.Resource{}
+	stored *lib.Resource
+)
+
+func peek(value **lib.Resource) { _ = *value == nil }
+
+func pingThrough(value **lib.Resource) { (*value).Ping() }
+
+func keepThrough(value **lib.Resource) { stored = *value }
+
+func peekThenSwap(value *lib.Resource) {
+	peek(&value)
+	value = fallback
+	_ = value.Close()
+}
+
+func pingThenSwap(value *lib.Resource) {
+	pingThrough(&value)
+	value = fallback
+	_ = value.Close()
+}
+
+func importedPeekThenSwap(value *lib.Resource) {
+	if lib.Peek(&value) {
+		return
+	}
+	value = fallback
+	_ = value.Close()
+}
+
+func peekThenClose(value *lib.Resource) {
+	peek(&value)
+	_ = value.Close()
+}
+
+func importedReleaseThenSwap(value *lib.Resource) {
+	lib.Release(&value)
+	value = fallback
+}
+
+func keepThenSwap(value *lib.Resource) {
+	keepThrough(&value)
+	value = fallback
+	_ = value.Close()
+}
+
+func peekedUnmanaged(t *testing.T) *lib.Resource {
+	value := &lib.Resource{}
+	t.Cleanup(func() { peekThenSwap(value) })
+	return value
+}
+
+func pingedUnmanaged(t *testing.T) *lib.Resource {
+	value := &lib.Resource{}
+	t.Cleanup(func() { pingThenSwap(value) })
+	return value
+}
+
+func importedPeekUnmanaged(t *testing.T) *lib.Resource {
+	value := &lib.Resource{}
+	t.Cleanup(func() { importedPeekThenSwap(value) })
+	return value
+}
+
+func peekedClosedManaged(t *testing.T) *lib.Resource {
+	value := &lib.Resource{}
+	t.Cleanup(func() { peekThenClose(value) })
+	return value
+}
+
+func importedReleaseManaged(t *testing.T) *lib.Resource {
+	value := &lib.Resource{}
+	t.Cleanup(func() { importedReleaseThenSwap(value) })
+	return value
+}
+
+func keptManaged(t *testing.T) *lib.Resource {
+	value := &lib.Resource{}
+	t.Cleanup(func() { keepThenSwap(value) })
+	return value
+}
+
+func use(t *testing.T) {
+	peeked := peekedUnmanaged(t)
+	_ = peeked
+	pinged := pingedUnmanaged(t)
+	_ = pinged
+	importedPeek := importedPeekUnmanaged(t)
+	_ = importedPeek
+	peekedClosed := peekedClosedManaged(t)
+	_ = peekedClosed
+	importedRelease := importedReleaseManaged(t)
+	_ = importedRelease
+	kept := keptManaged(t)
+	_ = kept
+}
+`
+	writeFixture(t, filepath.Join(root, "sample.go"), input)
+	registry, err := rulecatalog.NewRegistry()
+	if err != nil {
+		t.Fatal(err)
+	}
+	result, err := runFixturePackages(
+		context.Background(),
+		registry,
+		analysis.RunOptions{
+			Presets: []rules.Preset{},
+			Overrides: map[string]rules.Severity{
+				"resource-not-closed": rules.SeverityWarn,
+			},
+			SourceGoVersion: "go1.26",
+		},
+		analysis.PackageLoadOptions{
+			Dir: root,
+			Patterns: []string{"."},
+			ModuleMode: analysis.ModuleReadonly,
+		},
+	)
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := map[int]string{
+		strings.Index(input, "peeked := peekedUnmanaged"): "peeked",
+		strings.Index(input, "pinged := pingedUnmanaged"): "pinged",
+		strings.Index(input, "importedPeek := importedPeekUnmanaged"): "importedPeek",
+	}
+	if len(result.Files) != 1 || len(result.Files[0].Diagnostics) != len(want) {
+		t.Fatalf("cleanup peek diagnostics = %#v", result)
+	}
+	for _, diagnostic := range result.Files[0].Diagnostics {
+		name, found := want[diagnostic.Range.Start]
+		if !found || diagnostic.Range.End != diagnostic.Range.Start + len(name) {
+			t.Fatalf("cleanup peek diagnostic = %#v", diagnostic)
+		}
+		delete(want, diagnostic.Range.Start)
+	}
+	if len(want) != 0 {
+		t.Fatalf("missing cleanup peek diagnostics = %#v", want)
+	}
+}
+
 func TestResourceNotClosedUsesGuaranteedDirectReceiverEffects(t *testing.T) {
 	t.Parallel()
 
