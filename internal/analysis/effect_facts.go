@@ -1378,11 +1378,11 @@ func (f *nativeEffectFacts) digest() cache.Digest {
 		writeEffectIdentity(digest, version[:], identity)
 	}
 	for _, identity := range slices.Sorted(maps.Keys(f.recoverers)) {
-		_, _ = digest.Write([]byte{25})
+		_, _ = digest.Write([]byte{27})
 		writeEffectIdentity(digest, version[:], identity)
 	}
 	for _, identity := range slices.Sorted(maps.Keys(f.recovererFactories)) {
-		_, _ = digest.Write([]byte{26})
+		_, _ = digest.Write([]byte{28})
 		writeEffectIdentity(digest, version[:], identity)
 	}
 	pure := make([]string, 0)

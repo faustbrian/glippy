@@ -3265,44 +3265,49 @@ func recoveringGuarded(t *testing.T) (*Client, error) {
 
 func handler() { _ = recover() }
 
-func NewHandledClient(fail bool) (client *Client, err error) {
+// A recovered step panic returns the client beside the error, so a
+// caller that registers the cleanup only for a nil error leaks it.
+func NewHandledClient() (client *Client, err error) {
 	defer handler()
-	client = nil
-	if fail { return nil, errors.New("unavailable") }
-	return &Client{}, nil
+	client = &Client{}
+	err = errors.New("unavailable")
+	step(true)
+	return nil, errors.New("unavailable")
 }
 
-func NewReportedClient(fail bool) (client *Client, err error) {
+func NewReportedClient() (client *Client, err error) {
 	defer report.Recover()
-	client = nil
-	if fail { return nil, errors.New("unavailable") }
-	return &Client{}, nil
+	client = &Client{}
+	err = errors.New("unavailable")
+	step(true)
+	return nil, errors.New("unavailable")
 }
 
 var mu sync.Mutex
 
-func NewUnlockedClient(fail bool) (client *Client, err error) {
+func NewUnlockedClient() (client *Client, err error) {
 	mu.Lock()
 	defer mu.Unlock()
-	client = nil
-	if fail { return nil, errors.New("unavailable") }
-	return &Client{}, nil
+	client = &Client{}
+	err = errors.New("unavailable")
+	step(true)
+	return nil, errors.New("unavailable")
 }
 
 func handledGuarded(t *testing.T) (*Client, error) {
-	native, err := NewHandledClient(false)
+	native, err := NewHandledClient()
 	if err == nil { t.Cleanup(func() { _ = native.Close() }) }
 	return native, err
 }
 
 func reportedGuarded(t *testing.T) (*Client, error) {
-	native, err := NewReportedClient(false)
+	native, err := NewReportedClient()
 	if err == nil { t.Cleanup(func() { _ = native.Close() }) }
 	return native, err
 }
 
 func unlockedGuarded(t *testing.T) (*Client, error) {
-	native, err := NewUnlockedClient(false)
+	native, err := NewUnlockedClient()
 	if err == nil { t.Cleanup(func() { _ = native.Close() }) }
 	return native, err
 }

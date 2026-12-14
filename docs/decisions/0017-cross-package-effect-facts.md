@@ -773,9 +773,15 @@ without the fact, as in `defer mu.Unlock()`, `defer cancel()` or
 `defer body.Close()`, keeps the facts, as do a deferred interface
 method, a deferred dynamic call and a call that a deferred literal
 makes, since `recover` stops a panic only when the deferred function
-calls it. Cleanup-managed results still look only for handler
-literals. The active schema becomes 61 and the cache component
-`native-effects-v61`.
+calls it. The rule tiers record the facts of their own packages too,
+so a root handler defined in a build-variant file counts in a package
+session as it does in a cold run. Only direct forms count. A factory
+that delegates, as in `func indirect() func() { return factory() }`, a
+handler held in a variable, as in `h := func() { recover() }; return h`
+or `h := handler; defer h()`, and other value forms keep the facts, so
+callers of such code can still see facts a recovered panic breaks.
+Cleanup-managed results still look only for handler literals. The
+active schema becomes 61 and the cache component `native-effects-v61`.
 
 ## Alternatives
 

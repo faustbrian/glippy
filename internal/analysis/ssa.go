@@ -84,6 +84,7 @@ func RunSSA(
 		effects.noteBuildVariants(ssaInputs)
 	}
 	if loaded.effectFacts != nil && !loaded.rootEffects {
+		effects.addRecoverHandlers(ssaInputs)
 		returnStates := newReturnStateAnalysis(ctx, ssaInputs, effects, noReturns)
 		returnStates.buildAll()
 		effects.addReturnStates(returnStates)
