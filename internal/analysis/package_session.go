@@ -543,7 +543,7 @@ func newPackageSessionEntry(
 		directoryNames: directoryNames,
 		controlFiles: controlFiles,
 		accountedBytes: accounted,
-	}, true
+	}, !retainsStaleRootCopy(variants)
 }
 
 func (entry packageSessionEntry) refreshed(
@@ -649,7 +649,7 @@ func (entry packageSessionEntry) refreshed(
 	entry.variants = variants
 	entry.effectFacts = cloneNativeEffectFacts(loaded.effectFacts)
 	entry.accountedBytes = accounted
-	return entry, true
+	return entry, !retainsStaleRootCopy(variants)
 }
 
 // packageSessionAccount adds weight to the bytes an entry accounts for,
@@ -2793,4 +2793,34 @@ func packageSessionPathWithin(root, path string) bool {
 	return err == nil &&
 		relative != ".." &&
 		!strings.HasPrefix(relative, ".." + string(filepath.Separator))
+}
+
+// retainsStaleRootCopy reports whether a package the roots reach, other
+// than a root, imports a root, as a helper that a root's test recompiles
+// (helper [p.test]) or a helper that p's external test imports does. A
+// session re-type-checks only the roots after a root edit, so such a
+// package would keep the root from before the edit, with its types and
+// facts. A session with one is not kept, so every run loads in full
+// (DEVELOP-7454).
+func retainsStaleRootCopy(variants []packageSessionVariant) bool {
+	roots := make(map[string]bool, len(variants))
+	for _, variant := range variants {
+		roots[variant.root.ID] = true
+	}
+	stale := false
+	for index := range variants {
+		packages.Visit(
+			[]*packages.Package{&variants[index].root},
+			nil,
+			func(pkg *packages.Package) {
+				if roots[pkg.ID] {
+					return
+				}
+				for _, dependency := range pkg.Imports {
+					stale = stale || roots[dependency.ID]
+				}
+			},
+		)
+	}
+	return stale
 }

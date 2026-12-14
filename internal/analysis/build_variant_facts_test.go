@@ -17,6 +17,7 @@ import (
 
 	"golang.org/x/tools/go/packages"
 
+	"github.com/faustbrian/glippy/internal/contracts"
 	"github.com/faustbrian/glippy/internal/rules"
 )
 
@@ -281,7 +282,13 @@ func checkNilabilityVariants(
 		return
 	}
 	facts := newNativeEffectFacts()
-	err := addNilabilityFacts(context.Background(), []*packages.Package{package_}, facts, nil)
+	err := addNilabilityFacts(
+		context.Background(),
+		[]*packages.Package{package_},
+		facts,
+		contracts.NewFieldOwners(),
+		nil,
+	)
 	if err != nil {
 		t.Fatal(err)
 	}

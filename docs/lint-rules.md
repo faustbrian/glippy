@@ -19047,25 +19047,44 @@ None.
   function, or a Reset, a Truncate(0) or an assignment of a value not built from it to the buffer or
   to a value that holds it, in any function other than the outermost one that holds the loop, drops
   the candidate, whether or not the loop's function calls that function. A variable of another
-  package that its own package aliases or resets is still reported. When a goto jumps back to a
-  label after the loop and the span from the label to the goto holds the digest, the whole span is
-  searched for resets, because the goto can run them before the digest runs again. A sort in place
-  of the sink, or of a slice that shares its backing array, after the loop ends the search:
-  slices.Sort, SortFunc or SortStableFunc, also with explicit type arguments, or sort.Slice,
-  SliceStable, Sort, Stable, Strings, Ints or Float64s, applied to the sink, a slice of it,
-  buf.Bytes(), a conversion of one, such as byteOrder(b), sort.Reverse of one, or a variable
-  assigned one after the loop. A sort of only part of the buffer ends the search too, although the
-  rest keeps the iteration order. A sort of a copy, such as slices.Clone(b), is not a reset, and a
-  sort in the loop body is not followed. A variable assigned a view before the loop counts only
-  where the search passes its assignment before the sort, as it does when it searches the whole body
-  of an enclosing loop or a deferred function literal; elsewhere a sort of it is not followed and
-  the digest is still reported. Any other call that takes the buffer by value, a []byte or
-  buf.Bytes() is not treated as a reset, although it can rewrite the contents in place through the
-  shared backing array, so such a digest is still reported. A method with a pointer receiver on a
-  value that holds the sink, such as h.rebuild() for the sink h.log, takes the address of that
-  value, so a function that calls one anywhere is not reported, as for &h; a method with a value
-  receiver, and a method of the sink itself other than Reset or Truncate(0), are not treated as a
-  reset. Flows through other functions, fields, channels or later copies are not followed.
+  package, or a field of one, is not reported, because only the loop's own package is searched and
+  that package may alias or reset it in its own code. A call after the loop, also in a defer or go
+  statement, of a variable that the loop's function declares with a function literal and never
+  assigns again or takes the address of, such as normalize := func() { buf.Reset() } before the
+  loop, searches the literal's body for resets where the call is; a literal that is not called after
+  the loop does not count, and a variable assigned again, a parameter or a result is not followed. A
+  literal written after the loop counts where it is called, in place or in a defer or go statement,
+  or passed to another function, which may call it; one that is only written there and never called
+  or passed does not count. A literal called in place or held by a called variable is searched for
+  digests as well as resets, as code written there would be. When a goto jumps back to a label after
+  the loop and the span from the label to the goto holds the digest, the whole span is searched for
+  resets, because the goto can run them before the digest runs again. A sort in place of the sink,
+  or of a slice that shares its backing array, after the loop ends the search: slices.Sort, SortFunc
+  or SortStableFunc, also with explicit type arguments, or sort.Slice, SliceStable, Sort, Stable,
+  Strings, Ints or Float64s, applied to the sink, a slice of it, buf.Bytes(), a conversion of one,
+  such as byteOrder(b), sort.Reverse of one, or a variable assigned one after the loop. A sort of
+  only part of the buffer ends the search too, although the rest keeps the iteration order. A sort
+  of a copy, such as slices.Clone(b), is not a reset. clear of the sink, or of a slice that shares
+  its backing array, after the loop zeroes the contents in place and ends the search like a sort; a
+  clear of a copy does not. A loop that builds the buffer across entries and whose body ends, in the
+  last statement that names the buffer, a value that holds it or a variable the body assigns or
+  declares from it, or from another such variable, with a sort of the whole buffer, of buf.Bytes(),
+  or of a slice-to-slice conversion or sort.Reverse of one, holds its contents in sorted order after
+  every entry and is not reported, provided the body has no goto, no labeled break or continue, no
+  break that ends the range and no continue before that sort; a buffer reset for each entry, a sort
+  of a slice of the buffer, a sort under a condition or a later write still reports. A conversion
+  through a string, such as []byte(string(b)), copies, so neither a sort nor a clear of it is a
+  reset. Sorts are assumed to order the bytes totally; a comparator that calls distinct bytes equal
+  keeps some of the iteration order. A variable assigned a view before the loop counts only where
+  the search passes its assignment before the sort, as it does when it searches the whole body of an
+  enclosing loop or a deferred function literal; elsewhere a sort of it is not followed and the
+  digest is still reported. Any other call that takes the buffer by value, a []byte or buf.Bytes()
+  is not treated as a reset, although it can rewrite the contents in place through the shared
+  backing array, so such a digest is still reported. A method with a pointer receiver on a value
+  that holds the sink, such as h.rebuild() for the sink h.log, takes the address of that value, so a
+  function that calls one anywhere is not reported, as for &h; a method with a value receiver, and a
+  method of the sink itself other than Reset or Truncate(0), are not treated as a reset. Flows
+  through other functions, fields, channels or later copies are not followed.
 - A map range is a range over a value whose type is a map, or over maps.All, maps.Keys or
   maps.Values of one. A range over a type parameter whose type set holds only maps is not
   recognized.

@@ -770,3 +770,137 @@ and reset.
 Reverting the expansion reports all seven candidates and misses the
 positive digested under the other spelling. Keeping the expansion but
 not reversing it, so the fields run inner to outer, reports six.
+
+## 2026-12-13: Sorts In The Loop And Clears
+
+DEVELOP-7456 and DEVELOP-7458 reported two more shapes that make the
+buffer deterministic before the digest.
+
+### A sort at the end of every entry
+
+```go
+var tags []byte
+for k := range m {
+	tags = append(tags, k...)
+	slices.Sort(tags)
+}
+sum := sha256.Sum256(tags)
+```
+
+The sort leaves the whole buffer sorted after every entry, so after the
+loop it holds every key's bytes in sorted order, whatever the map order.
+A loop is no longer reported when the last statement of its body that
+mentions the buffer is a sort of all of it: the buffer itself,
+`buf.Bytes()` for a `bytes.Buffer`, a conversion of one, or
+`sort.Reverse` of one, with the reorderers that end the search after
+the loop. Every entry must reach that sort, so a body with a goto, a
+labeled break or continue, a break out of the range, or a continue
+before the sort is still reported, as for a reset per entry. A sort of
+a slice of the buffer, such as `tags[1:]`, a sort under a condition, a
+sort of what another function returns, and a write after the sort still
+report. The last statement is the last that names the buffer, a value
+that holds it, such as `s` for `s.log`, or a variable the body assigns
+or declares from it, or from another such variable, so a write through
+`alias := tags`, `var alias = tags` or an alias of an alias after the
+sort still reports. A buffer reset for each entry and then sorted holds only the
+last entry, sorted, which depends on the order, so it is reported as
+before. A conversion is followed only from one slice type to another,
+so `[]byte(string(tags))`, which copies, is neither a sort nor a clear
+of the buffer. Sorts are assumed to order the bytes totally.
+
+### `clear` is a reset
+
+`clear(tags)` after the loop zeroes every byte in place, so the digest
+no longer depends on the order. The search after the loop now ends at
+`clear` of the buffer or of a slice that shares its backing array,
+including `buf.Bytes()`, as it does at an in-place sort. `clear` of a
+copy, such as `slices.Clone(tags)`, still reports.
+
+### Fixtures
+
+Near misses: a `[]byte` sorted with `slices.Sort` at the end of every
+entry, a `bytes.Buffer` sorted through
+`sort.Reverse(byteOrder(buf.Bytes()))` at the end of every entry,
+`clear` of a `[]byte`, of `tail[:]` and of `buf.Bytes()` after the
+loop. Positives: a sort of `part[1:]` in the loop, a sort under an
+`if`, a sort followed by a write, a sort after a `continue` guard, a
+sort of `view(viewed)`, a loop whose last mention of the buffer is not
+a sort, a `[]byte` and a `bytes.Buffer` reset for each entry and then
+sorted, a sort of `[]byte(string(b))` in the loop, a write after the
+sort through an alias, a `var` alias and an alias of an alias, `clear(slices.Clone(copied))` and
+`clear([]byte(string(b)))`. Removing either change reports the near
+misses again.
+
+## 2026-12-13: Other Packages' Sinks And Called Literals
+
+DEVELOP-7457 and DEVELOP-7459 reported two places where a reset of the
+sink was not searched.
+
+### Another package's variable
+
+The search for aliases and resets of a package-level sink reads only the
+files of the loop's own package. A sink that is a variable of another
+package, such as `other.Buf`, or a field of one, may be aliased or reset
+by that package's own code, as in `other.Normalize()`, which the search
+cannot see. Such a candidate is now dropped. A local variable of a type
+from another package, such as `var held other.Holder`, is the loop
+function's own and is still searched as before. Reading the other
+package's sources would keep more reports, but the rule has no corpus
+hit in this shape, so the cheaper, sound choice was taken.
+
+### A literal called after the loop
+
+```go
+normalize := func() { buf.Reset() }
+for k := range m {
+	buf.WriteString(k)
+}
+normalize()
+sum := sha256.Sum256(buf.Bytes())
+```
+
+A literal called directly after the loop, as in `func() { tags = nil }()`,
+was already searched, since the search walked into every literal after
+the loop. That also counted a literal that was only written there and
+never called, so the search now enters a literal only where it can run:
+written in place and called, passed to another function, which may
+call it, held by a variable that is called, or called in a defer or go
+statement. A literal called in place, passed on or held by a called
+variable is searched for digests as well as resets, as code written
+there would be; a deferred or started one is searched for resets only,
+as before. A literal held by a variable was defined before the loop and
+never reached; where the search after the loop meets a call of a
+variable that the loop's function declares with a function literal, by
+`:=` or `var`, and never assigns again or takes the address of, it now
+searches that literal's body at the call, once per literal and mode
+however often it is called. The literal is written in the variable's
+own declaration, so it cannot name the variable and call itself, and
+the search cannot recurse; a parameter, named result or variable
+assigned again, which can hold a literal that calls it, is not
+followed. A literal that is written but never called or passed on, before
+or after the loop, does not count. A digest found inside a called literal is placed at
+the call, so a backward goto whose span holds the call still searches
+the span for resets.
+
+### Fixtures
+
+Near misses: a loop writing `other.Buf`, a local literal resetting the
+buffer and called after the loop, the same declared with `var`, a
+deferred call of one, a literal called directly that assigns `nil`,
+a literal passed to another function that resets the buffer, and a
+called literal that digests the buffer inside a backward-goto span
+that resets it. Positives: a field of a local `other.Holder`, a literal
+that resets the buffer but is never called after the loop, a variable
+holding such a literal and then reassigned, a called literal that only
+reads the buffer, called twice, a literal called in place that digests
+the buffer, a called variable's literal that digests it, a called literal that resets another
+buffer, a literal written after the loop that resets the buffer but is
+never called, a
+literal whose variable a pointer assigns again, a literal assigned to
+the blank identifier, alone in its function, before a conversion
+digest, and a recursive literal
+held by a parameter and by a named result, which the search must not
+follow forever.
+Without the change, `other.Buf` and the buffer reset by `normalize()`
+are reported.
+
