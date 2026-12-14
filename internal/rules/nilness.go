@@ -45,7 +45,7 @@ func (nilnessRule) Metadata() Metadata {
 			"Code after a testing.TB method call that never returns, such as Fatal, FailNow or SkipNow, is not reported, even when the value is a type that embeds testing.TB and overrides the method to return.",
 			"Code nil-flow proves unreachable is not reported: past a call whose model or contract cannot hold, such as require.Nil on a value made by new, past a dereference of a value found nil, and on a branch whose condition contradicts a known value. A discarded testify assert call continues when it fails, so it rules nothing out.",
 			"Generated files and packages with type errors are excluded.",
-			"An impossible return-state comparison in a _test.go file is treated as an intentional contract assertion when it is the condition of an if statement without an else, or an operand reached from that condition through parentheses, || and &&, and the branch only calls testing failure or skip methods (Error, Errorf, Fail, FailNow, Fatal, Fatalf, Skip, Skipf, SkipNow on testing.T, B, F or TB), optionally followed by a bare return. Receivers must be side-effect free; arguments must be side-effect free or fmt.Sprint, Sprintf or Sprintln of such values. A comparison under !, inside a call, or guarding any other statement still reports.",
+			"An impossible return-state comparison in a _test.go file is treated as an intentional contract assertion when it is the condition of an if statement without an else, or an operand reached from that condition through parentheses, || and &&, and the branch only calls testing failure or skip methods (Error, Errorf, Fail, FailNow, Fatal, Fatalf, Skip, Skipf, SkipNow on testing.T, B, F or TB), optionally followed by a bare return. Receivers must be side-effect free; arguments must be side-effect free, a binary or non-receive unary expression of such values such as value != nil or !ok, or fmt.Sprint, Sprintf or Sprintln of such arguments. A comparison under !, inside a call, or guarding any other statement still reports.",
 		},
 		Examples: []Example{
 			{
@@ -1130,8 +1130,9 @@ func directTestingFailure(info *types.Info, body *ast.BlockStmt) bool {
 
 // testingFailureOnlyBranch reports whether a branch only fails or skips
 // the test: one or more testing failure or skip calls whose receiver is
-// side-effect free and whose arguments are side-effect free or fmt.Sprint
-// formatting of such values, optionally followed by a bare return.
+// side-effect free and whose arguments are side-effect free values, binary
+// or non-receive unary expressions over such values, or fmt.Sprint
+// formatting of them, optionally followed by a bare return.
 func testingFailureOnlyBranch(info *types.Info, body *ast.BlockStmt) bool {
 	if len(body.List) == 0 {
 		return false
@@ -1194,11 +1195,12 @@ func testingCallStatement(
 		methods[method.Name()]
 }
 
-// testingAssertionArgumentIsPure accepts a side-effect-free operand or a
+// testingAssertionArgumentIsPure accepts a side-effect-free operand, a
+// binary or non-receive unary expression over pure operands, or a
 // fmt.Sprint, fmt.Sprintf or fmt.Sprintln call whose arguments are
 // themselves pure.
 func testingAssertionArgumentIsPure(info *types.Info, expression ast.Expr) bool {
-	if testingFailureOperandIsSideEffectFree(info, expression) {
+	if testingAssertionOperandIsPure(info, expression) {
 		return true
 	}
 	call, _ := ast.Unparen(expression).(*ast.CallExpr)
@@ -1224,6 +1226,23 @@ func testingAssertionArgumentIsPure(info *types.Info, expression ast.Expr) bool 
 		}
 	}
 	return true
+}
+
+// testingAssertionOperandIsPure accepts a side-effect-free operand, or a
+// binary or unary expression other than a receive whose operands are
+// themselves pure, such as value != nil, !ok or total + extra. A call
+// anywhere inside the expression disqualifies it.
+func testingAssertionOperandIsPure(info *types.Info, expression ast.Expr) bool {
+	switch expression := ast.Unparen(expression).(type) {
+	case *ast.BinaryExpr:
+		return testingAssertionOperandIsPure(info, expression.X) &&
+			testingAssertionOperandIsPure(info, expression.Y)
+	case *ast.UnaryExpr:
+		return expression.Op != token.ARROW &&
+			testingAssertionOperandIsPure(info, expression.X)
+	default:
+		return testingFailureOperandIsSideEffectFree(info, expression)
+	}
 }
 
 func testingFailureOperandIsSideEffectFree(info *types.Info, expression ast.Expr) bool {

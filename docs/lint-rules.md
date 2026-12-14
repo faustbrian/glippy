@@ -22189,8 +22189,9 @@ None.
   that condition through parentheses, || and &&, and the branch only calls testing failure or skip
   methods (Error, Errorf, Fail, FailNow, Fatal, Fatalf, Skip, Skipf, SkipNow on testing.T, B, F or
   TB), optionally followed by a bare return. Receivers must be side-effect free; arguments must be
-  side-effect free or fmt.Sprint, Sprintf or Sprintln of such values. A comparison under !, inside a
-  call, or guarding any other statement still reports.
+  side-effect free, a binary or non-receive unary expression of such values such as value != nil or
+  !ok, or fmt.Sprint, Sprintf or Sprintln of such arguments. A comparison under !, inside a call, or
+  guarding any other statement still reports.
 
 ### Example: Dereference in a nil branch
 
