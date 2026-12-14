@@ -205,19 +205,21 @@ symbol = "net/http.Client.Do"
 nil-error = [{ value = 0, error = 1, when-error-nil = "non-nil" }]
 
 # Documented: "If successful, methods on the returned file can be used for
-# reading ... If there is an error, it will be of type *PathError."
+# reading". Checked against go1.27: Open returns OpenFile's results, and
+# OpenFile returns nil with every error.
 [[functions]]
 symbol = "os.Open"
 nil-error = [{ value = 0, error = 1, when-error-nil = "non-nil", when-error-non-nil = "nil" }]
 
 # Documented: "If successful, methods on the returned File can be used for
-# I/O ... If there is an error, it will be of type *PathError."
+# I/O". Checked against go1.27: Create returns OpenFile's results, and
+# OpenFile returns nil with every error.
 [[functions]]
 symbol = "os.Create"
 nil-error = [{ value = 0, error = 1, when-error-nil = "non-nil", when-error-non-nil = "nil" }]
 
 # Documented: "If successful, methods on the returned File can be used for
-# I/O. If there is an error, it will be of type *PathError."
+# I/O." Checked against go1.27: OpenFile returns nil with every error.
 [[functions]]
 symbol = "os.OpenFile"
 nil-error = [{ value = 0, error = 1, when-error-nil = "non-nil", when-error-non-nil = "nil" }]

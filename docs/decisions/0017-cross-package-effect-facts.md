@@ -764,15 +764,17 @@ standard library models. A relation between a value and an error result
 gives the callee's return state for that pair, as a configured
 `nil_error` contract does, and a contract that names the pair still
 wins. A relation whose guard is a bool, as for `sync.Map.Load`, relates
-no error and gives none. So `os.Open`, `os.Create` and `os.OpenFile`
-have a nil file beside every error and a non-nil file beside a nil
-error, and `net.Dial`, `sql.Open` and `DB.QueryContext` only a non-nil
-value beside a nil error, since their documentation does not say what
-they return beside an error. `resource-not-closed` reads the first three
-from these facts instead of its own list, `nilness` reports comparisons
-that the relations decide outside testing assertions, and a local helper
-that returns such a call delegates to them. The active schema becomes 61
-and the cache component `native-effects-v61`.
+no error and gives none. A model relation rests either on the documented
+contract or on the implementation of the Go release the model file
+names, and its comment says which. So `os.Open`, `os.Create` and
+`os.OpenFile` have a non-nil file beside a nil error and, checked
+against go1.27, a nil file beside every error. `net.Dial`, `sql.Open`
+and `DB.QueryContext` keep only a non-nil value beside a nil error.
+`resource-not-closed` reads the os relations from these facts instead of
+its own list, `nilness` reports comparisons that the relations decide
+outside testing assertions, and a local helper that returns such a call
+delegates to them. The active schema becomes 61 and the cache component
+`native-effects-v61`.
 
 ## Alternatives
 

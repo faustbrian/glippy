@@ -18,9 +18,6 @@ type localCloserCandidate struct {
 	acquisition ast.Node
 	acquisitionGuard *ast.IfStmt
 	guard *ast.IfStmt
-	// successGuards are the returning guards before an err != nil guard
-	// whose bodies run only while the acquisition's error is nil.
-	successGuards []*ast.IfStmt
 }
 
 // NewResourceNotClosedRule constructs the local closer-ownership rule for
@@ -57,7 +54,7 @@ func (resourceNotClosedRule) Metadata() Metadata {
 			"Passing the value to a fmt function, or as an any-typed argument of a log or log/slog function or method such as log.Printf, slog.Info or slog.Any, only lends it for formatting and leaves the obligation open; a writer or handler passed to log.New, slog.New or a handler constructor is kept and transfers ownership.",
 			"Pipes returned by os/exec.Cmd are owned by Cmd.Start and Cmd.Wait under the standard-library contract and are not treated as caller-owned closers.",
 			"A cleanup callback whose method or function replaces the value, or passes its address straight to a call, before any other use of it does not manage the value. A replacement after another use, or under a condition, still counts as a hand-off, and so does a call whose own method hands the value to such a method. Passing the address to a callee that only closes or keeps the value through it, as in release(&value), is a known false positive, because no summary says what a callee does through a pointer.",
-			"Cleanup and ownership transfer must cover every normally returning path after a conventional acquisition guard when one is present. When the acquisition's error is compared with nil right after the call, and return-state facts prove the resource nil whenever that error is non-nil, as the standard library models do for os.Open, os.Create and os.OpenFile, the obligation holds only on the nil-error branch, as in if err == nil { defer file.Close() }. A comparison of another error, one after any other statement, or one without that proof keeps the obligation on both branches, as for net.Dial, sql.Open and DB.QueryContext, whose documentation does not say what they return beside an error. Returning guards on the acquisition's error that come before an err != nil guard are skipped, except one whose condition is err == nil or an && chain containing it, whose body must close or transfer the resource, as in if err == nil && cached { return nil }. A condition such as errors.Is(err, fs.ErrNotExist) or err == nil || cached does not prove the error nil, so its body is not checked.",
+			"Cleanup and ownership transfer must cover every normally returning path after a conventional acquisition guard when one is present. When the acquisition's error is compared with nil right after the call, and return-state facts prove the resource nil whenever that error is non-nil, as the standard library models do for os.Open, os.Create and os.OpenFile, the obligation holds only on the nil-error branch, as in if err == nil { defer file.Close() }. A comparison of another error, one after any other statement, or one without that proof keeps the obligation on both branches, as for net.Dial, sql.Open and DB.QueryContext, whose documentation does not say what they return beside an error.",
 			"Only call results whose static type has Close() error are considered resources; zero-result Close methods are too broad for the initial ownership contract.",
 		},
 		Examples: []Example{
@@ -85,59 +82,50 @@ func (resourceNotClosedRule) RunControlFlow(ctx *ControlFlowContext) ([]Finding,
 	copies := newReceiverCopies(ctx)
 	groups := newReceiverCopyGroups(ctx, copies.failures)
 	for _, candidate := range resourceNotClosedCandidates(ctx) {
-		leaks := func(start obligationStart) bool {
-			return !groups.dischargedBefore(candidate.object, start) &&
-				obligationReachesOpenReturnWithEdgeDischarge(
-					start,
-					func(node ast.Node) obligationEffect {
-						failure := copies.failures[node]
-						if failure != nil &&
-							failure.receiver == candidate.object {
-							return obligationOpen
-						}
-						return groups.extend(
-							candidate.object,
-							node,
-							objectObligationEffect(
-								ctx.Info(),
-								node,
-								candidate.object,
-								func(call *ast.CallExpr) bool {
-									return closeCallUsesObject(
-										ctx.Info(),
-										call,
-										candidate.object,
-									)
-								},
-								copies.receiverEffect,
-								ctx.ParameterEffect,
-								ParameterEffectClose |
-									ParameterEffectTransfer,
-								ctx.ReturnAliasesArgument,
-							),
-						)
-					},
-					func(from, to *cfg.Block) bool {
-						return edgeProvesResourceNil(
-							ctx.Info(),
-							from,
-							to,
-							candidate.object,
-						) ||
-							acquisitionFails(
-								ctx,
-								candidate,
-								from,
-								to,
-							) ||
-							copies.succeeds(from, to, candidate.object)
-					},
-				)
-		}
-		starts, found := localCloserObligationStarts(ctx.Graph(), ctx.Info(), candidate)
+		start, found := localCloserObligationStart(ctx.Graph(), ctx.Info(), candidate)
 		if !found ||
 			groups.reportedBefore(candidate.object) ||
-			!slices.ContainsFunc(starts, leaks) {
+			groups.dischargedBefore(candidate.object, start) ||
+			!obligationReachesOpenReturnWithEdgeDischarge(
+				start,
+				func(node ast.Node) obligationEffect {
+					failure := copies.failures[node]
+					if failure != nil && failure.receiver == candidate.object {
+						return obligationOpen
+					}
+					return groups.extend(
+						candidate.object,
+						node,
+						objectObligationEffect(
+							ctx.Info(),
+							node,
+							candidate.object,
+							func(call *ast.CallExpr) bool {
+								return closeCallUsesObject(
+									ctx.Info(),
+									call,
+									candidate.object,
+								)
+							},
+							copies.receiverEffect,
+							ctx.ParameterEffect,
+							ParameterEffectClose |
+								ParameterEffectTransfer,
+							ctx.ReturnAliasesArgument,
+						),
+					)
+				},
+				func(from, to *cfg.Block) bool {
+					return edgeProvesResourceNil(
+						ctx.Info(),
+						from,
+						to,
+						candidate.object,
+					) ||
+						acquisitionFails(ctx, candidate, from, to) ||
+						copies.succeeds(from, to, candidate.object)
+				},
+			) {
 			continue
 		}
 		range_, err := ctx.Range(candidate.identifier)
@@ -531,7 +519,7 @@ func localCloserCandidates(
 							block.List,
 							statementIndex,
 						)
-						guard, successGuards := followingAcquisitionErrorGuard(
+						guard := followingAcquisitionErrorGuard(
 							info,
 							block.List[statementIndex + 1:],
 							acquisition.node,
@@ -544,7 +532,6 @@ func localCloserCandidates(
 								acquisition: acquisition.node,
 								acquisitionGuard: acquisitionGuard,
 								guard: guard,
-								successGuards: successGuards,
 							},
 						)
 					}
@@ -771,58 +758,29 @@ func immediateFollowingGuard(statements []ast.Stmt, index int) *ast.IfStmt {
 	return guard
 }
 
-// followingAcquisitionErrorGuard returns the err != nil guard among the
-// returning guards on the acquisition's error that directly follow it, or
-// else the first of those guards. With an err != nil guard it also returns
-// the earlier guards whose bodies run only while the error is nil, which
-// the obligation must cover although it starts after the err != nil guard.
 func followingAcquisitionErrorGuard(
 	info *types.Info,
 	statements []ast.Stmt,
 	acquisition ast.Node,
-) (*ast.IfStmt, []*ast.IfStmt) {
+) *ast.IfStmt {
 	errorObject := acquisitionErrorObject(info, acquisition)
 	if errorObject == nil {
-		return nil, nil
+		return nil
 	}
 	var first *ast.IfStmt
-	var successGuards []*ast.IfStmt
 	for _, statement := range statements {
 		guard, ok := statement.(*ast.IfStmt)
 		if !ok || !returningErrorBranch(info, guard, errorObject) {
-			return first, nil
+			return first
 		}
 		if first == nil {
 			first = guard
 		}
 		if returningNonNilErrorGuard(info, guard, errorObject) {
-			return guard, successGuards
-		}
-		if conditionRequiresNilObject(info, guard.Cond, errorObject) {
-			successGuards = append(successGuards, guard)
+			return guard
 		}
 	}
-	return first, nil
-}
-
-// conditionRequiresNilObject reports whether a condition holds only while
-// object is nil: a direct object == nil comparison, possibly one operand
-// of a chain of && conditions.
-func conditionRequiresNilObject(info *types.Info, condition ast.Expr, object types.Object) bool {
-	comparison, _ := ast.Unparen(condition).(*ast.BinaryExpr)
-	if comparison == nil {
-		return false
-	}
-	if comparison.Op == token.LAND {
-		return conditionRequiresNilObject(info, comparison.X, object) ||
-			conditionRequiresNilObject(info, comparison.Y, object)
-	}
-	nilObject := types.Universe.Lookup("nil")
-	return comparison.Op == token.EQL &&
-		(directObject(info, comparison.X) == object &&
-			directObject(info, comparison.Y) == nilObject ||
-			directObject(info, comparison.Y) == object &&
-				directObject(info, comparison.X) == nilObject)
+	return first
 }
 
 func returningErrorBranch(info *types.Info, guard *ast.IfStmt, errorObject types.Object) bool {
@@ -840,45 +798,28 @@ func returningErrorBranch(info *types.Info, guard *ast.IfStmt, errorObject types
 	return returns
 }
 
-// localCloserObligationStarts returns where a candidate's obligation
-// starts: after its err != nil guard, when one follows the acquisition,
-// and at the body of each earlier guard that runs only while the error is
-// nil, or else right after the acquisition.
-func localCloserObligationStarts(
+func localCloserObligationStart(
 	graph *cfg.CFG,
 	info *types.Info,
 	candidate localCloserCandidate,
-) ([]obligationStart, bool) {
+) (obligationStart, bool) {
 	if constructionFailureProvesNil(graph, info, candidate.acquisitionGuard, candidate.object) {
-		return nil, false
+		return obligationStart{}, false
 	}
 	errorObject := acquisitionErrorObject(info, candidate.acquisition)
 	if successfulAcquisitionTransfers(info, candidate.guard, errorObject, candidate.object) {
-		return nil, false
+		return obligationStart{}, false
 	}
 	if errorObject != nil && returningNonNilErrorGuard(info, candidate.guard, errorObject) {
-		var starts []obligationStart
-		done := false
 		for _, block := range graph.Blocks {
-			if !block.Live {
-				continue
+			if block.Live &&
+				block.Kind == cfg.KindIfDone &&
+				block.Stmt == candidate.guard {
+				return obligationStartAt(block), true
 			}
-			if block.Kind == cfg.KindIfDone && block.Stmt == candidate.guard {
-				done = true
-				starts = append(starts, obligationStartAt(block))
-			}
-			if guard, _ := block.Stmt.(*ast.IfStmt);
-				block.Kind == cfg.KindIfThen &&
-					slices.Contains(candidate.successGuards, guard) {
-				starts = append(starts, obligationStartAt(block))
-			}
-		}
-		if done {
-			return starts, true
 		}
 	}
-	start, found := obligationStartAfter(graph, candidate.acquisition)
-	return []obligationStart{start}, found
+	return obligationStartAfter(graph, candidate.acquisition)
 }
 
 func constructionFailureProvesNil(

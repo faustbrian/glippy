@@ -21783,7 +21783,8 @@ None.
 - Path proof covers literal nil, direct nil SSA values, exact nil comparisons whose nil outcome edge
   dominates the call, exact static helper results proven nil on every explicit normal return, and
   exact sibling-result states that contradict every non-nil-error return from a selected local
-  helper.
+  helper or from the nil-error relation a standard library model records, such as the nil file
+  os.Open returns beside every error.
 - Unconditional result proof requires a direct SSA call or tuple extraction; exact static delegation
   may cross selected local-source packages through a bounded recursion-rejecting summary. Phis,
   dynamic calls, recursive helper cycles, typed nil errors, captured or address-taken named results,
@@ -24937,9 +24938,6 @@ None.
   when it calls Release or Hijack on it anywhere in its body, even conditionally, though overwriting
   the connection still reports; connections acquired in case bodies and if init statements are
   followed too.
-- A returning guard before the err != nil check whose condition is err == nil, or an && chain
-  containing it, must release the connection in its body, as in if err == nil && cached { return nil
-  }; any other earlier returning guard on the error is skipped.
 - Generated files and packages with type errors are excluded.
 
 ### Example: Release an acquired connection
@@ -25073,9 +25071,7 @@ None.
   stored Next result no longer counts once the rows variable is assigned again.
 - Only err != nil and err == nil comparisons prove that the acquisition failed; guards such as
   errors.As(err, &target), errors.Is(err, target) or a switch on err are not recognized, so rows
-  checked only through them before the nil check are reported. A returning guard before the err !=
-  nil check whose condition is err == nil, or an && chain containing it, must close the rows in its
-  body, as in if err == nil && cached { return nil }.
+  checked only through them before the nil check are reported.
 - Passing the rows together with the unchanged acquisition error to one call hands them off when the
   callee's summary is unknown or closes or transfers the rows on some path; a known summary that
   never closes them leaves the obligation open.
@@ -28358,11 +28354,7 @@ None.
   on the nil-error branch, as in if err == nil { defer file.Close() }. A comparison of another
   error, one after any other statement, or one without that proof keeps the obligation on both
   branches, as for net.Dial, sql.Open and DB.QueryContext, whose documentation does not say what
-  they return beside an error. Returning guards on the acquisition's error that come before an err
-  != nil guard are skipped, except one whose condition is err == nil or an && chain containing it,
-  whose body must close or transfer the resource, as in if err == nil && cached { return nil }. A
-  condition such as errors.Is(err, fs.ErrNotExist) or err == nil || cached does not prove the error
-  nil, so its body is not checked.
+  they return beside an error.
 - Only call results whose static type has Close() error are considered resources; zero-result Close
   methods are too broad for the initial ownership contract.
 

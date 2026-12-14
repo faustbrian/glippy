@@ -7,6 +7,7 @@ import (
 	"slices"
 	"testing"
 
+	"github.com/faustbrian/glippy/internal/contracts"
 	"github.com/faustbrian/glippy/internal/rules"
 	"golang.org/x/tools/go/packages"
 )
@@ -864,5 +865,29 @@ func TestNativeReturnStatesReadStandardLibraryModels(t *testing.T) {
 	}
 	if got := facts.returns[stableFunctionIdentity(open)][other]; got != configured {
 		t.Fatalf("model relation replaced another pair: %#v", got)
+	}
+	// A contract a later effect layer binds still wins over the model.
+	set, err := contracts.ParseFiles(
+		[]contracts.File{
+			{
+				Path: "contracts.toml",
+				Bytes: []byte(
+					"version = 1\n[[functions]]\nsymbol = \"os.Open\"\n" +
+						"nil-error = [{ value = 0, error = 1, when-error-nil = \"non-nil\" }]\n",
+				),
+			},
+		},
+	)
+	if err != nil {
+		t.Fatal(err)
+	}
+	resolved, err := contracts.Resolve(set, []*types.Package{open.Pkg()})
+	if err != nil {
+		t.Fatal(err)
+	}
+	facts.addContracts(resolved)
+	want := rules.ReturnStateSummary{WhenErrorNil: rules.NilStateNonNil}
+	if got := facts.ReturnState(open, 0, 1); got != want {
+		t.Fatalf("ReturnState(os.Open) after a later contract = %#v, want %#v", got, want)
 	}
 }
