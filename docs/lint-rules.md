@@ -6164,9 +6164,9 @@ as library models, so a check such as `u, err := url.Parse(s); if err != nil || 
 value whose nilness is already known. The check is correct but defensive, guarding against a
 contract change the library will not make, so the condition is reported here, in the opt-in
 restriction preset, rather than by nilness. A comparison that analyzed source or a configured
-nil_error contract decides stays with nilness, as does every dereference. A local helper that
-returns a modeled call's results, such as a parse helper whose body is `return url.Parse(s)`, passes
-the model on, so a check of its value is reported here too.
+nil_error contract decides on its own stays with nilness, as does every dereference. A local helper
+that returns a modeled call's results, such as a parse helper whose body is `return url.Parse(s)`,
+passes the model on, so a check of its value is reported here too.
 
 - Default severity: `warn`
 - Presets: `restriction`
@@ -6178,7 +6178,7 @@ the model on, so a check of its value is reported here too.
 - Generated files: excluded
 - Type-error packages: excluded
 - Target matrix: intersection
-- Categories: `correctness`
+- Categories: `maintainability`
 
 ### Fixes
 
@@ -22235,7 +22235,7 @@ None.
   beside every error and a non-nil file beside a nil error, while net.Dial, sql.Open and
   DB.QueryContext only promise a non-nil value beside a nil error; a comparison that a testing
   failure or skip guards in a test file is not reported. An impossible or tautological comparison
-  that only such a model decides, directly or through a local helper that returns the modeled call's
+  that a model helps decide, directly or through a local helper that returns the modeled call's
   results, is defensive rather than a defect, so the opt-in restriction rule defensive-nil-check
   reports it instead; a dereference the model proves is still reported here. Bare returns, dynamic
   or recursive results, &*x expressions, unknown error construction, aliases, and conflicting

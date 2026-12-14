@@ -221,7 +221,7 @@ dominance keeps loop back-edges conservative. Dynamic calls, phis, delegated
 results, conflicting summaries, and unavailable dependency facts do not
 report.
 
-A nil comparison that only a standard library nil-error model decides,
+A nil comparison that a standard library nil-error model helps decide,
 such as `u == nil` after `url.Parse` returned a nil error, is correct but
 defensive, so `nilness` leaves it to the opt-in restriction rule
 `defensive-nil-check`. A corpus run found 17 such checks, 16 of `url.Parse`

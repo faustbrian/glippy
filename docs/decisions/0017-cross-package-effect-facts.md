@@ -920,8 +920,8 @@ model is modeled, a configured `nil_error` contract or a relation that
 analyzed source proves is not, and a local helper is modeled when any
 return it summarizes delegates to a modeled relation, so a helper that
 returns `url.Parse`'s results passes the model on. `nilness` leaves an
-impossible or tautological comparison that only a modeled relation
-decides to the opt-in restriction rule `defensive-nil-check`, because
+impossible or tautological comparison that a modeled relation helps
+decide to the opt-in restriction rule `defensive-nil-check`, because
 such a check of a `url.Parse` or `http.Client.Do` result is defensive
 rather than a defect; dereferences it proves stay with `nilness`.
 `nil-error-wrap` and `resource-not-closed` read the states and ignore

@@ -2602,9 +2602,12 @@ func TestDefensiveNilCheckTakesConditionsOnlyModelsDecide(t *testing.T) {
 	// error only through their standard library models, so a defensive
 	// nil check of that value, directly or through a local helper that
 	// returns url.Parse's results, even beside a return of its own,
-	// belongs to defensive-nil-check. The load helper proves the same
-	// relation in source, and the dereference of a nil os.Open file is a
-	// defect, so both stay with nilness.
+	// belongs to defensive-nil-check. So does a helper whose source return
+	// proves the same state as its url.Parse return, because the model
+	// still helps decide it. The load helper proves the relation in source
+	// alone, the dereference of a nil os.Open file is a defect, and x/tools
+	// decides a repeated check of the same url.Parse result on its own,
+	// so all three stay with nilness, and nilness reports the repeat once.
 	input := `package sample
 
 import (
@@ -2651,6 +2654,24 @@ func mixed(raw string) bool {
 	return checked != nil
 }
 
+func parseOrEmpty(raw string) (*url.URL, error) {
+	if raw == "" { return &url.URL{}, nil }
+	return url.Parse(raw)
+}
+
+func emptyOrParsed(raw string) bool {
+	either, err := parseOrEmpty(raw)
+	return err == nil && either != nil
+}
+
+func parseTwice(raw string) bool {
+	twice, err := url.Parse(raw)
+	if err != nil { return false }
+	if twice == nil { return false }
+	if twice == nil { return true }
+	return true
+}
+
 type config struct{ name string }
 
 func load(name string) (*config, error) {
@@ -2685,6 +2706,10 @@ func opened(path string) {
 	source := []string{
 		at("nilness", "value == nil", "value ", "impossible condition: non-nil == nil"),
 		at("nilness", "*file", "", "nil dereference in load"),
+		fmt.Sprintf(
+			"nilness:%d:impossible condition: non-nil == nil",
+			strings.LastIndex(input, "twice == nil") + len("twice "),
+		),
 	}
 	modeled := []string{
 		at("defensive-nil-check", "u == nil", "u ", "impossible condition: non-nil == nil"),
@@ -2711,6 +2736,18 @@ func opened(path string) {
 			"checked != nil",
 			"checked ",
 			"tautological condition: non-nil != nil",
+		),
+		at(
+			"defensive-nil-check",
+			"either != nil",
+			"either ",
+			"tautological condition: non-nil != nil",
+		),
+		at(
+			"defensive-nil-check",
+			"twice == nil",
+			"twice ",
+			"impossible condition: non-nil == nil",
 		),
 	}
 	registry, err := rules.NewRegistry(
@@ -2785,6 +2822,13 @@ func TestNilnessRulesRejectAnIncompleteSSAContext(t *testing.T) {
 		t.Fatal("nilness is not registered")
 	}
 	for _, rule := range []rules.Rule{nilness, rules.NewDefensiveNilCheckRule()} {
+		if rule.Metadata().ID == "defensive-nil-check" &&
+			!slices.Equal(
+				rule.Metadata().Categories,
+				[]rules.Category{rules.CategoryMaintainability},
+			) {
+			t.Fatalf("defensive-nil-check categories = %v", rule.Metadata().Categories)
+		}
 		findings, err := rule.(rules.SSARule).RunSSA(nil)
 		if err == nil || findings != nil {
 			t.Fatalf("%s RunSSA(nil) = %#v, %v", rule.Metadata().ID, findings, err)
