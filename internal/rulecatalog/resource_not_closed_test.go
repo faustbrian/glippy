@@ -3592,3 +3592,124 @@ func ownedCopy() error {
 		t.Fatalf("missing helper copy diagnostics = %#v", want)
 	}
 }
+
+func TestResourceNotClosedReportsHelpersRecoveredWritesChange(t *testing.T) {
+	t.Parallel()
+
+	root := t.TempDir()
+	writeFixture(
+		t,
+		filepath.Join(root, "go.mod"),
+		"module example.com/recoveredwrites\n\ngo 1.26.0\n",
+	)
+	input := `package sample
+
+import "testing"
+
+type Client struct{}
+
+func (*Client) Close() error { return nil }
+
+type Session struct{ client *Client }
+
+func (Session) Close() error { return nil }
+func (Session) Ping() error { return nil }
+
+type Sessions [1]*Client
+
+func (Sessions) Close() error { return nil }
+func (Sessions) Ping() error { return nil }
+
+type Handle int
+
+func (Handle) Close() error { return nil }
+func (Handle) Ping() error { return nil }
+
+func fieldWritten(t *testing.T) (session Session) {
+	defer func() { _ = recover() }()
+	session.client = &Client{}
+	native := Session{}
+	t.Cleanup(func() { _ = native.Close() })
+	return native
+}
+
+func indexWritten(t *testing.T) (sessions Sessions) {
+	defer func() { _ = recover() }()
+	sessions[0] = &Client{}
+	native := Sessions{}
+	t.Cleanup(func() { _ = native.Close() })
+	return native
+}
+
+func incremented(t *testing.T) (handle Handle) {
+	defer func() { _ = recover() }()
+	handle++
+	native := Handle(0)
+	t.Cleanup(func() { _ = native.Close() })
+	return native
+}
+
+func fieldRead(t *testing.T) (session Session) {
+	defer func() { _ = recover() }()
+	_ = session.client
+	native := Session{}
+	t.Cleanup(func() { _ = native.Close() })
+	return native
+}
+
+func use(t *testing.T) {
+	written := fieldWritten(t)
+	_ = written.Ping()
+	indexed := indexWritten(t)
+	_ = indexed.Ping()
+	counted := incremented(t)
+	_ = counted.Ping()
+	read := fieldRead(t)
+	_ = read.Ping()
+}
+`
+	writeFixture(t, filepath.Join(root, "sample.go"), input)
+	registry, err := rulecatalog.NewRegistry()
+	if err != nil {
+		t.Fatal(err)
+	}
+	result, err := runFixturePackages(
+		context.Background(),
+		registry,
+		analysis.RunOptions{
+			Presets: []rules.Preset{},
+			Overrides: map[string]rules.Severity{
+				"resource-not-closed": rules.SeverityWarn,
+			},
+			SourceGoVersion: "go1.26",
+		},
+		analysis.PackageLoadOptions{
+			Dir: root,
+			Patterns: []string{"."},
+			ModuleMode: analysis.ModuleReadonly,
+		},
+	)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(result.Files) != 1 {
+		t.Fatalf("recovered write result = %#v", result)
+	}
+	want := map[int]string{
+		strings.Index(input, "written := fieldWritten"): "written",
+		strings.Index(input, "indexed := indexWritten"): "indexed",
+		strings.Index(input, "counted := incremented"): "counted",
+	}
+	for _, diagnostic := range result.Files[0].Diagnostics {
+		name, found := want[diagnostic.Range.Start]
+		if diagnostic.RuleID != "resource-not-closed" ||
+			!found ||
+			diagnostic.Range.End != diagnostic.Range.Start + len(name) {
+			t.Fatalf("recovered write diagnostic = %#v", diagnostic)
+		}
+		delete(want, diagnostic.Range.Start)
+	}
+	if len(want) != 0 {
+		t.Fatalf("missing recovered write diagnostics = %#v", want)
+	}
+}
