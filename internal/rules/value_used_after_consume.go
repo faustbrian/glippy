@@ -5,6 +5,7 @@ import (
 	"go/ast"
 	"go/token"
 	"go/types"
+	"slices"
 	"sort"
 	"strings"
 
@@ -76,7 +77,7 @@ func (valueUsedAfterConsumeRule) Metadata() Metadata {
 			"A branch join of consumed and live states, an alias, an escape, a goroutine capture, an unknown helper or a reassignment stops tracking instead of guessing.",
 			"Closed-state inference reads same-package method bodies only. A method in another package consumes its receiver only through consuming-methods or a proven receiver close effect.",
 			"Deferred consuming calls run at return and do not consume the value at the defer statement. A Reset method value passed straight to a deferred call likewise runs only at return, so a use before the return is still reported. A call nested in a deferred call's arguments, or an immediately invoked function literal there, runs at the defer statement and is judged there as an immediate call is.",
-			"An immediately invoked function literal that assigns the variable in a plain assignment before any other reference to it, on every path that returns, reads only the new value. Go leaves unspecified whether another operand of its statement reads the variable before or after the literal runs, so no reference in that statement is a use. This holds in place, in a deferred or go call's arguments and for a deferred or go literal itself, whose goroutine reads its own write unless another goroutine races with it. A literal that reads the variable first, assigns it on only some paths, or assigns it only through a nested literal or a call is still a use.",
+			"An immediately invoked function literal that does not take the variable as an argument and assigns it in a plain assignment before any other reference to it, on every path that returns, reads only the new value. This holds in place, in a deferred or go call's arguments and for a deferred or go literal itself, whose goroutine reads its own write unless another goroutine races with it. Go runs calls in lexical order, so a reference inside a call before the literal is still judged, and one inside a call after it is not a use. Two references in the literal's statement are skipped although they may read the consumed value: a variable operand outside any call, as in run(w, fresh()), whose read Go leaves unordered against the literal, and any reference after a literal on the right of && or ||, which may not run. A literal that reads the variable first, takes it as an argument, assigns it on only some paths, or assigns it only through a stored literal or a call is still a use.",
 			"Close on a resource is often tolerant of later use, so the rule is opt-in. Name() string and Err() error methods, and a multipart writer's boundary, stay valid after Close and are not reported. Test files, which check closed-state errors on purpose, are skipped unless include-tests is set. It overlaps resource-used-after-close, which reports only a curated set of I/O operations.",
 		},
 		Examples: []Example{
@@ -473,9 +474,7 @@ func consumableCandidates(
 // consumedUse returns the first reference to object in one CFG node that
 // counts as a use of a consumed value.
 func (b *resourceUseBuilder) consumedUse(node ast.Node, object types.Object) ast.Node {
-	if b.replacedByInvokedLiteral(node, object) {
-		return nil
-	}
+	replacement := b.invokedReplacement(node, object)
 	var use ast.Node
 	info := b.ctx.Info()
 	ast.PreorderStack(
@@ -488,6 +487,9 @@ func (b *resourceUseBuilder) consumedUse(node ast.Node, object types.Object) ast
 				info.Uses[identifier] != object ||
 				len(stack) == 0 {
 				return use == nil
+			}
+			if replacement != nil && !callBefore(stack, replacement) {
+				return false
 			}
 			child := ast.Node(identifier)
 			depth := len(stack) - 1
@@ -554,35 +556,83 @@ func (b *resourceUseBuilder) observesSelection(
 	return false
 }
 
-// replacedByInvokedLiteral reports whether node holds an immediately
-// invoked function literal, outside any literal that is not invoked in
-// place, that assigns object before reading it on every path that
-// returns. The literal then reads only the new value, and Go leaves
-// unspecified whether another operand of the statement reads object
-// before or after the literal runs, so no reference in node is a use.
-func (b *resourceUseBuilder) replacedByInvokedLiteral(node ast.Node, object types.Object) bool {
-	replaced := false
-	invoked := make(map[*ast.FuncLit]bool)
+// invokedReplacement returns the first immediately invoked function
+// literal call in node, outside any other literal, that does not take
+// object as an argument, which Go evaluates before the body, and whose
+// literal assigns object before reading it on every path that returns.
+// The literal then reads only the new value. Go evaluates calls in
+// lexical order, so a call that ends before it reads the consumed value
+// and one after it the new value, but it leaves unspecified when a
+// variable operand outside any call is read.
+func (b *resourceUseBuilder) invokedReplacement(node ast.Node, object types.Object) *ast.CallExpr {
+	info := b.ctx.Info()
+	var replacement *ast.CallExpr
 	ast.Inspect(
 		node,
 		func(current ast.Node) bool {
-			if replaced {
+			if replacement != nil {
 				return false
 			}
 			switch current := current.(type) {
-			case *ast.CallExpr:
-				// A call is visited before the literal it invokes.
-				if literal, ok := ast.Unparen(current.Fun).(*ast.FuncLit); ok {
-					invoked[literal] = true
-					replaced = b.literalReplacesBeforeRead(literal, object)
-				}
 			case *ast.FuncLit:
-				return invoked[current]
+				return false
+			case *ast.CallExpr:
+				literal, invoked := ast.Unparen(current.Fun).(*ast.FuncLit)
+				if invoked &&
+					!slices.ContainsFunc(
+						current.Args,
+						func(argument ast.Expr) bool {
+							return expressionUsesObject(
+								info,
+								argument,
+								object,
+							)
+						},
+					) &&
+					b.literalReplacesBeforeRead(literal, object) {
+					replacement = current
+				}
 			}
-			return !replaced
+			return true
 		},
 	)
-	return replaced
+	return replacement
+}
+
+// replacedByInvokedLiteral reports whether node replaces object through an
+// immediately invoked literal before any call earlier in node reads it.
+func (b *resourceUseBuilder) replacedByInvokedLiteral(node ast.Node, object types.Object) bool {
+	replacement := b.invokedReplacement(node, object)
+	if replacement == nil {
+		return false
+	}
+	info := b.ctx.Info()
+	read := false
+	ast.PreorderStack(
+		node,
+		nil,
+		func(current ast.Node, stack []ast.Node) bool {
+			identifier, ok := current.(*ast.Ident)
+			read = read ||
+				ok &&
+					info.Uses[identifier] == object &&
+					callBefore(stack, replacement)
+			return !read
+		},
+	)
+	return !read
+}
+
+// callBefore reports whether stack holds a call that ends before
+// replacement starts, and so runs before it.
+func callBefore(stack []ast.Node, replacement *ast.CallExpr) bool {
+	return slices.ContainsFunc(
+		stack,
+		func(node ast.Node) bool {
+			call, ok := node.(*ast.CallExpr)
+			return ok && call.End() <= replacement.Pos()
+		},
+	)
 }
 
 // literalReplacesBeforeRead reports whether every path through literal
@@ -606,7 +656,8 @@ func (b *resourceUseBuilder) literalReplacesBeforeRead(
 		seen[block] = true
 		replaced := false
 		for _, node := range block.Nodes {
-			if assignmentOnlyReplaces(info, node, object) {
+			if assignmentOnlyReplaces(info, node, object) ||
+				b.replacedByInvokedLiteral(node, object) {
 				replaced = true
 				break
 			}
