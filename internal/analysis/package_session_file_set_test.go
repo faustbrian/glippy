@@ -250,11 +250,9 @@ func TestPackageSessionReloadsTestVariantsInOneFileSet(t *testing.T) {
 // dereferences as a cold run of the edited tree.
 func TestPackageSessionReloadsRootImportedThroughTestHelper(t *testing.T) {
 	t.Parallel()
-	// The retained helper [p.test] still imports the old p [p.test], which
-	// a reload of p alone does not replace, so the reload stops on
-	// "package analysis graph has conflicting package ID
-	// \"example.com/m/p [example.com/m/p.test]\"".
-	t.Skip("DEVELOP-7454: a root-only reload leaves the test helper on the old test variant")
+	// A retained helper [p.test] would still import the old p [p.test],
+	// which a reload of p alone does not replace, so the session keeps no
+	// entry for such a tree and loads it in full again (DEVELOP-7454).
 
 	const config = "package p\n\ntype T struct{ F int }\n\n" +
 		maybe +
@@ -286,8 +284,9 @@ func TestPackageSessionReloadsRootImportedThroughTestHelper(t *testing.T) {
 		configPath: []byte(config + "\nfunc Other() int {\n\treturn Maybe(false).F\n}\n"),
 	}
 	after := runSessionFileSetTree(t, root, "./p", edited, session)
-	if statistics := session.Statistics(); statistics.IncrementalLoads != 1 {
-		t.Fatalf("session statistics = %#v, want an incremental reload", statistics)
+	if statistics := session.Statistics();
+		statistics.IncrementalLoads != 0 || statistics.FullLoads != 2 {
+		t.Fatalf("session statistics = %#v, want two full loads", statistics)
 	}
 	want := []string{"config.go:13", "config.go:17", "x_test.go:12"}
 	if !slices.Equal(after, want) {
