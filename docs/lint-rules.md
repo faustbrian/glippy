@@ -28317,8 +28317,11 @@ None.
   dereferenced value as in (*l).file = f or *l = Log{...}, or by a method such as l.open(path) is
   not seen, so such a helper still hands the value off and its caller's missing Close is not
   reported.
-- Receiver effects require a direct method selection; a promoted method does not prove an effect for
-  the outer receiver value.
+- A method promoted from an embedded field proves its receiver effect for the outer value only when
+  it is a concrete method with a known summary and every Close, Release, Commit and Rollback method
+  of the outer value comes through the same embedded field. A method of an embedded interface or of
+  the standard library, which has no summary, proves nothing, so a value ended only through a
+  promoted standard library method such as http.Server.Shutdown is still reported.
 - Dynamic calls, interface dispatch, recursion, local aliases, and helpers outside selected modules
   retain the conservative ownership-transfer behavior when no summary is available.
 - Passing the value to a fmt function, or as an any-typed argument of a log or log/slog function or

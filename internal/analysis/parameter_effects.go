@@ -1187,6 +1187,14 @@ func (a *parameterEffectAnalysis) parameterNodeEffect(
 					info,
 					current,
 				)
+				// A promoted callee without a known summary, such as a
+				// standard library method, is skipped, so it cannot turn
+				// a borrow into an unknown summary.
+				if receiverObject == parameter &&
+					rules.PromotedMethodCall(info, current) &&
+					!a.receiverSummary(callee).Known {
+					receiverObject, receiverArgument = nil, -1
+				}
 				if receiverObject == parameter {
 					if callee == nil {
 						if receiver {

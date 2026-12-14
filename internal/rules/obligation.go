@@ -165,6 +165,7 @@ func objectObligationEffect(
 				receiverObject, receiverArgument := summaryReceiverArgument(
 					info,
 					current,
+					receiverEffect,
 				)
 				if receiverObject == object && receiverEffect != nil {
 					summary := receiverEffect(current)
@@ -364,9 +365,28 @@ func staticReceiverArgument(info *types.Info, call *ast.CallExpr) (types.Object,
 
 // summaryReceiverArgument is staticReceiverArgument that also maps a
 // concrete method promoted from an embedded field to the embedding value,
-// so the callee's receiver summary applies to that value.
-func summaryReceiverArgument(info *types.Info, call *ast.CallExpr) (types.Object, int) {
-	return receiverArgument(info, call, true)
+// so the callee's receiver summary applies to that value. A promoted call
+// whose callee has no known receiver summary, such as a standard library
+// method, stays unmapped, so its arguments are read as before.
+func summaryReceiverArgument(
+	info *types.Info,
+	call *ast.CallExpr,
+	receiverEffect func(*ast.CallExpr) ParameterEffectSummary,
+) (types.Object, int) {
+	object, argument := receiverArgument(info, call, true)
+	if object != nil &&
+		PromotedMethodCall(info, call) &&
+		(receiverEffect == nil || !receiverEffect(call).Known) {
+		return nil, -1
+	}
+	return object, argument
+}
+
+// PromotedMethodCall reports whether a call that passes a receiver selects
+// a method promoted from an embedded field.
+func PromotedMethodCall(info *types.Info, call *ast.CallExpr) bool {
+	selector := ast.Unparen(call.Fun).(*ast.SelectorExpr)
+	return len(info.Selections[selector].Index()) > 1
 }
 
 func receiverArgument(info *types.Info, call *ast.CallExpr, promoted bool) (types.Object, int) {

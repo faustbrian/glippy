@@ -733,9 +733,12 @@ a direct promoted call the same way, while `resource-used-after-close`
 keeps reading only methods of the value's own type as closing it. A
 method of an embedded interface has no static callee and stays unmapped,
 and a promoted pointer method still never counts as taking the address
-of the embedding value. The standard library has no summaries, so a
-promoted `*http.Server` `Shutdown` still ends nothing. The active schema
-becomes 57 and the cache component `native-effects-v57`.
+of the embedding value. A promoted callee without a known summary, such
+as a standard library method, is skipped as before, so a promoted
+`*http.Server` `Shutdown` still ends nothing and a method that only
+calls `ListenAndServe` through an embedded `*http.Server` still borrows
+its receiver. The active schema becomes 57 and the cache component
+`native-effects-v57`.
 
 ## Alternatives
 

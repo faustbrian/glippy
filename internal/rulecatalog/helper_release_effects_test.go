@@ -540,7 +540,10 @@ func probe() { server, _ := helper.Listen(); helper.Probe(server) } // want reso
 // borrows leaves the caller reported, as does one whose value gets Close
 // from itself or from another field (DEVELOP-7481). The standard library
 // has no summaries, so Shutdown on an *http.Server leaves its caller
-// reported whether it is promoted or not, a known false positive. A method
+// reported whether it is promoted or not, a known false positive, and a
+// promoted standard library call is skipped as before: a method that only
+// calls one still borrows its receiver, so passing it as a method value is
+// no hand-off. A method
 // that forwards its receiver to a helper with an unknown summary is
 // unknown itself and leaves its caller reported, while calling that
 // helper directly hands the value off (DEVELOP-7482), another known false
@@ -598,6 +601,9 @@ func Keep(local *Local) { Sink(local) }
 // Park forwards its receiver to Keep.
 func (local *Local) Park() { Keep(local) }
 
+// Rest calls Park, whose summary is unknown, so Rest is unknown too.
+func (local *Local) Rest() error { local.Park(); return nil }
+
 // Owned declares its own Close, which a promoted Shutdown never calls.
 type Owned struct{ *base.Base }
 
@@ -633,6 +639,9 @@ func OpenPipe() (*Pipe, error) { return &Pipe{Base: &base.Base{}}, nil }
 
 func (pipe *Pipe) Read(data []byte) (int, error) { return pipe.Source.Read(data) }
 
+// Stop forwards to the promoted Shutdown.
+func (pipe *Pipe) Stop() error { return pipe.Shutdown() }
+
 // Stream embeds an interface, whose methods have no static callee.
 type Stream struct{ io.ReadCloser }
 
@@ -657,6 +666,28 @@ func NewServer() (*Server, error) { return &Server{Server: &http.Server{}}, nil 
 
 // Stop forwards to a promoted method of a standard library type.
 func (server *Server) Stop(ctx context.Context) error { return server.Shutdown(ctx) }
+
+// Serve calls a promoted standard library method, which has no fact.
+func (server *Server) Serve() error { return server.ListenAndServe() }
+
+// inner is summarized in the same pass as Outer.
+type inner struct{}
+
+func (*inner) Close() error { return nil }
+
+func (value *inner) Shutdown() error { return value.Close() }
+
+type Outer struct{ *inner }
+
+func OpenOuterLocal() (*Outer, error) { return &Outer{inner: &inner{}}, nil }
+
+// Stop forwards to a promoted method of the same package.
+func (outer *Outer) Stop() error { return outer.Shutdown() }
+
+// Group runs functions later.
+type Group struct{}
+
+func (*Group) Go(func() error) {}
 `,
 	)
 	path := filepath.Join(root, "sample.go")
@@ -739,6 +770,50 @@ func managed(t *testing.T) string {
 }
 
 // A promoted Shutdown ends the embedded value, not the reader Read uses.
+// A forwarded close ends the value, as a promoted Close does on main.
+func forwardedReadAfterStop() error {
+	pipe, err := helper.OpenPipe()
+	if err != nil { return err }
+	if err := pipe.Stop(); err != nil { return err }
+	_, err = pipe.Read(nil) // want resource-used-after-close
+	return err
+}
+
+// An unknown method value hands the value off.
+func rested(group *helper.Group) {
+	value, err := helper.OpenLocal()
+	if err != nil { return }
+	group.Go(value.Rest)
+}
+
+// DEVELOP-7482, as for a direct call of Park.
+func parkedExpression() {
+	value, err := helper.OpenLocal() // want resource-not-closed
+	if err != nil { return }
+	(*helper.Local).Park(value)
+}
+
+func samePackage() error {
+	outer, err := helper.OpenOuterLocal()
+	if err != nil { return err }
+	return outer.Stop()
+}
+
+// A borrowing method value is no hand-off.
+func served(group *helper.Group) error {
+	server, err := helper.NewServer() // want resource-not-closed
+	if err != nil { return err }
+	group.Go(server.Serve)
+	return nil
+}
+
+// A promoted standard library method expression proves nothing.
+func expressedExternal(ctx context.Context) error {
+	server, err := helper.NewServer()
+	if err != nil { return err }
+	return (*helper.Server).Shutdown(server, ctx)
+}
+
 func readAfterShutdown() error {
 	pipe, err := helper.OpenPipe()
 	if err != nil { return err }
