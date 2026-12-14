@@ -4836,3 +4836,96 @@ func peeked() (int, error) {
 		t.Fatalf("missing named result copy diagnostics = %#v", want)
 	}
 }
+
+// resourceNotClosedNames runs resource-not-closed over one sample file
+// and returns the names it reports, in source order.
+func resourceNotClosedNames(t *testing.T, input string) []string {
+	t.Helper()
+	root := t.TempDir()
+	writeFixture(
+		t,
+		filepath.Join(root, "go.mod"),
+		"module example.com/standardmodels\n\ngo 1.26.0\n",
+	)
+	writeFixture(t, filepath.Join(root, "sample.go"), input)
+	registry, err := rulecatalog.NewRegistry()
+	if err != nil {
+		t.Fatal(err)
+	}
+	result, err := runFixturePackages(
+		context.Background(),
+		registry,
+		analysis.RunOptions{
+			Presets: []rules.Preset{},
+			Overrides: map[string]rules.Severity{
+				"resource-not-closed": rules.SeverityWarn,
+			},
+			SourceGoVersion: "go1.26",
+		},
+		analysis.PackageLoadOptions{
+			Dir: root,
+			Patterns: []string{"."},
+			ModuleMode: analysis.ModuleReadonly,
+		},
+	)
+	if err != nil {
+		t.Fatal(err)
+	}
+	names := make([]string, 0)
+	for _, file := range result.Files {
+		for _, diagnostic := range file.Diagnostics {
+			if diagnostic.RuleID != "resource-not-closed" {
+				t.Fatalf("unexpected diagnostic = %#v", diagnostic)
+			}
+			names = append(names, input[diagnostic.Range.Start:diagnostic.Range.End])
+		}
+	}
+	return names
+}
+
+func TestResourceNotClosedReadsStandardNilErrorModels(t *testing.T) {
+	t.Parallel()
+
+	// The standard models prove os.Open, os.Create and os.OpenFile nil
+	// beside every error. net.Dial, sql.Open and DB.QueryContext do not
+	// document their value beside an error, so a close only under
+	// err == nil keeps the obligation on the failing branch.
+	input := `package sample
+
+import (
+	"context"
+	"database/sql"
+	"net"
+	"os"
+)
+
+func standard(path string) {
+	file, err := os.Open(path)
+	if err == nil { defer file.Close() }
+	output, err := os.Create(path)
+	if err == nil { defer output.Close() }
+	appended, err := os.OpenFile(path, os.O_APPEND, 0)
+	if err == nil { defer appended.Close() }
+}
+
+func dial(address string) {
+	conn, err := net.Dial("tcp", address)
+	if err == nil { defer conn.Close() }
+}
+
+func connect(ctx context.Context) {
+	db, err := sql.Open("driver", "source")
+	if err == nil { defer db.Close() }
+	pool, err := sql.Open("driver", "source")
+	if err != nil { return }
+	defer pool.Close()
+	rows, err := pool.QueryContext(ctx, "select 1")
+	if err == nil { defer rows.Close() }
+}
+`
+	got := resourceNotClosedNames(t, input)
+	want := []string{"conn", "db", "rows"}
+	if !reflect.DeepEqual(got, want) {
+		t.Fatalf("standard model diagnostics = %#v, want %#v", got, want)
+	}
+}

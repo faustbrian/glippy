@@ -3,9 +3,11 @@ package analysis
 import (
 	"go/token"
 	"go/types"
+	"runtime"
 	"slices"
 	"testing"
 
+	"github.com/faustbrian/glippy/internal/contracts"
 	"github.com/faustbrian/glippy/internal/rules"
 	"golang.org/x/tools/go/packages"
 )
@@ -901,4 +903,106 @@ func effectTestCloseMethod(packagePath string, typeName string) *types.Func {
 	)
 	signature := types.NewSignatureType(receiver, nil, nil, nil, results, false)
 	return types.NewFunc(token.NoPos, package_, "Close", signature)
+}
+
+func TestNativeReturnStatesReadStandardLibraryModels(t *testing.T) {
+	t.Parallel()
+
+	loaded, err := packages.Load(
+		&packages.Config{
+			Mode: packages.NeedName | packages.NeedTypes | packages.NeedModule,
+		},
+		"net",
+		"os",
+		"sync",
+	)
+	if err != nil {
+		t.Fatal(err)
+	}
+	lookup := func(path string, names ...string) *types.Func {
+		t.Helper()
+		for _, package_ := range loaded {
+			if package_.PkgPath != path {
+				continue
+			}
+			object := package_.Types.Scope().Lookup(names[0])
+			if len(names) == 2 {
+				object, _, _ = types.LookupFieldOrMethod(
+					types.NewPointer(object.Type()),
+					true,
+					package_.Types,
+					names[1],
+				)
+			}
+			return object.(*types.Func)
+		}
+		t.Fatalf("package %s is not loaded", path)
+		return nil
+	}
+	modelSet, err := resolveNilabilityModelsFor(runtime.Version(), loaded)
+	if err != nil {
+		t.Fatal(err)
+	}
+	open := lookup("os", "Open")
+	create := lookup("os", "Create")
+	configured := rules.ReturnStateSummary{WhenErrorNil: rules.NilStateNil}
+	other := returnStateKey{value: 1, error: 0}
+	facts := newNativeEffectFacts()
+	facts.returns[stableFunctionIdentity(create)] = map[returnStateKey]rules.ReturnStateSummary{
+		{value: 0, error: 1}: configured,
+	}
+	facts.returns[stableFunctionIdentity(open)] = map[returnStateKey]rules.ReturnStateSummary{
+		other: configured,
+	}
+	facts.addModelReturnStates(modelSet)
+	for _, check := range
+		[]struct {
+			function *types.Func
+			want rules.ReturnStateSummary
+		}{
+			{
+				function: open,
+				want: rules.ReturnStateSummary{
+					WhenErrorNil: rules.NilStateNonNil,
+					WhenErrorNonNil: rules.NilStateNil,
+				},
+			},
+			{function: create, want: configured},
+			{
+				function: lookup("net", "Dial"),
+				want: rules.ReturnStateSummary{WhenErrorNil: rules.NilStateNonNil},
+			},
+			{function: lookup("sync", "Map", "Load")},
+		} {
+		if got := facts.ReturnState(check.function, 0, 1); got != check.want {
+			t.Errorf("ReturnState(%s) = %#v, want %#v", check.function, got, check.want)
+		}
+	}
+	if got := facts.returns[stableFunctionIdentity(open)][other]; got != configured {
+		t.Fatalf("model relation replaced another pair: %#v", got)
+	}
+	// A contract a later effect layer binds still wins over the model.
+	set, err := contracts.ParseFiles(
+		[]contracts.File{
+			{
+				Path: "contracts.toml",
+				Bytes: []byte(
+					"version = 1\n[[functions]]\nsymbol = \"os.Open\"\n" +
+						"nil-error = [{ value = 0, error = 1, when-error-nil = \"non-nil\" }]\n",
+				),
+			},
+		},
+	)
+	if err != nil {
+		t.Fatal(err)
+	}
+	resolved, err := contracts.Resolve(set, []*types.Package{open.Pkg()})
+	if err != nil {
+		t.Fatal(err)
+	}
+	facts.addContracts(resolved)
+	want := rules.ReturnStateSummary{WhenErrorNil: rules.NilStateNonNil}
+	if got := facts.ReturnState(open, 0, 1); got != want {
+		t.Fatalf("ReturnState(os.Open) after a later contract = %#v, want %#v", got, want)
+	}
 }
