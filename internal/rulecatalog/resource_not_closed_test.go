@@ -4155,3 +4155,187 @@ func use(t *testing.T) {
 		t.Fatalf("missing recovered write diagnostics = %#v", want)
 	}
 }
+
+func TestResourceNotClosedReadsNamedResultCopiesAsHandOffs(t *testing.T) {
+	t.Parallel()
+
+	root := t.TempDir()
+	writeFixture(
+		t,
+		filepath.Join(root, "go.mod"),
+		"module example.com/namedcopies\n\ngo 1.26.0\n",
+	)
+	input := `package sample
+
+type pool struct{}
+
+func (*pool) Close() error { return nil }
+
+type Client struct {
+	pool *pool
+	name string
+}
+
+func NewClient() (*Client, error) { return &Client{pool: &pool{}}, nil }
+
+func (c *Client) Close() error { return c.pool.Close() }
+
+func (c *Client) Snap() (out Client) {
+	out = *c
+	return
+}
+
+func (c *Client) SnapExplicit() (out Client) {
+	out = *c
+	return out
+}
+
+func (c *Client) SnapIf(keep bool) (out Client) {
+	out = *c
+	if keep { return }
+	return Client{}
+}
+
+func (c *Client) Check(skip bool) (out Client, size int) {
+	if skip { return }
+	out = *c
+	size = len(out.name)
+	return Client{}, size
+}
+
+func (c *Client) Verify() int {
+	peer := *c
+	_, size := peer.Check(false)
+	return size
+}
+
+func drain(c *Client) int {
+	var peer Client
+	defer func() { peer.Close() }()
+	peer = *c
+	return len(peer.name)
+}
+
+func release(c *Client) error {
+	var peer Client
+	alias := &peer
+	peer = *c
+	return alias.Close()
+}
+
+func retire(c *Client) (out Client, err error) {
+	alias := &out
+	out = *c
+	err = alias.Close()
+	return Client{}, err
+}
+
+func (c *Client) Peek() (size int) {
+	peer := *c
+	size = len(peer.name)
+	return
+}
+
+func naked() error {
+	snapped, err := NewClient()
+	if err != nil { return err }
+	copied := snapped.Snap()
+	return copied.Close()
+}
+
+func explicit() error {
+	returned, err := NewClient()
+	if err != nil { return err }
+	copied := returned.SnapExplicit()
+	return copied.Close()
+}
+
+func sometimes() error {
+	kept, err := NewClient()
+	if err != nil { return err }
+	copied := kept.SnapIf(true)
+	return copied.Close()
+}
+
+func checked() (int, error) {
+	early, err := NewClient()
+	if err != nil { return 0, err }
+	_, size := early.Check(false)
+	return size, nil
+}
+
+func verified() (int, error) {
+	verifiedEarly, err := NewClient()
+	if err != nil { return 0, err }
+	return verifiedEarly.Verify(), nil
+}
+
+func drained() (int, error) {
+	deferred, err := NewClient()
+	if err != nil { return 0, err }
+	return drain(deferred), nil
+}
+
+func released() error {
+	pointed, err := NewClient()
+	if err != nil { return err }
+	return release(pointed)
+}
+
+func retired() error {
+	resulted, err := NewClient()
+	if err != nil { return err }
+	_, err = retire(resulted)
+	return err
+}
+
+func peeked() (int, error) {
+	borrowed, err := NewClient()
+	if err != nil { return 0, err }
+	return borrowed.Peek(), nil
+}
+`
+	writeFixture(t, filepath.Join(root, "sample.go"), input)
+	registry, err := rulecatalog.NewRegistry()
+	if err != nil {
+		t.Fatal(err)
+	}
+	result, err := runFixturePackages(
+		context.Background(),
+		registry,
+		analysis.RunOptions{
+			Presets: []rules.Preset{},
+			Overrides: map[string]rules.Severity{
+				"resource-not-closed": rules.SeverityWarn,
+			},
+			SourceGoVersion: "go1.26",
+		},
+		analysis.PackageLoadOptions{
+			Dir: root,
+			Patterns: []string{"."},
+			ModuleMode: analysis.ModuleReadonly,
+		},
+	)
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := make(map[int]string)
+	for _, name := range []string{"early", "verifiedEarly", "borrowed"} {
+		want[strings.Index(input, name + ", err := NewClient")] = name
+	}
+	for _, file := range result.Files {
+		for _, diagnostic := range file.Diagnostics {
+			name, found := want[diagnostic.Range.Start]
+			if diagnostic.RuleID != "resource-not-closed" ||
+				!found ||
+				diagnostic.Range.End != diagnostic.Range.Start + len(name) {
+				t.Errorf("named result copy diagnostic = %#v", diagnostic)
+				continue
+			}
+			delete(want, diagnostic.Range.Start)
+		}
+	}
+	if len(want) != 0 {
+		t.Fatalf("missing named result copy diagnostics = %#v", want)
+	}
+}
