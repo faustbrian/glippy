@@ -1274,6 +1274,139 @@ func use(t *testing.T) {
 	}
 }
 
+func TestResourceNotClosedAcceptsCleanupOverGuardedErrorPropagation(t *testing.T) {
+	t.Parallel()
+
+	root := t.TempDir()
+	writeFixture(
+		t,
+		filepath.Join(root, "go.mod"),
+		"module example.com/guardedcleanup\n\ngo 1.26.0\n",
+	)
+	writeFixture(
+		t,
+		filepath.Join(root, "client", "client.go"),
+		`package client
+
+import "os"
+
+type Client struct{ file *os.File }
+
+func (c *Client) Close() error { return c.file.Close() }
+
+var wrap = func(err error) error { return err }
+
+func Open(name string) (*Client, error) {
+	file, err := os.Open(name)
+	if err != nil { return nil, err }
+	return &Client{file: file}, nil
+}
+
+func OpenPartial(name string) (*Client, error) {
+	file, err := os.Open(name)
+	if err != nil { return &Client{file: file}, err }
+	return &Client{file: file}, nil
+}
+
+func OpenWrapped(name string) (*Client, error) {
+	file, err := os.Open(name)
+	if err != nil {
+		err = wrap(err)
+		return nil, err
+	}
+	return &Client{file: file}, nil
+}
+`,
+	)
+	writeFixture(
+		t,
+		filepath.Join(root, "helper", "helper.go"),
+		`package helper
+
+import (
+	"testing"
+
+	"example.com/guardedcleanup/client"
+)
+
+func Open(t *testing.T) (*client.Client, error) {
+	value, err := client.Open("name")
+	if err == nil { t.Cleanup(func() { _ = value.Close() }) }
+	return value, err
+}
+
+func Partial(t *testing.T) (*client.Client, error) {
+	value, err := client.OpenPartial("name")
+	if err == nil { t.Cleanup(func() { _ = value.Close() }) }
+	return value, err
+}
+
+func Wrapped(t *testing.T) (*client.Client, error) {
+	value, err := client.OpenWrapped("name")
+	if err == nil { t.Cleanup(func() { _ = value.Close() }) }
+	return value, err
+}
+`,
+	)
+	input := `package caller
+
+import (
+	"testing"
+
+	"example.com/guardedcleanup/helper"
+)
+
+func use(t *testing.T) {
+	opened, _ := helper.Open(t)
+	_ = opened
+	partial, _ := helper.Partial(t)
+	_ = partial
+	wrapped, _ := helper.Wrapped(t)
+	_ = wrapped
+}
+`
+	writeFixture(t, filepath.Join(root, "caller", "caller.go"), input)
+	registry, err := rulecatalog.NewRegistry()
+	if err != nil {
+		t.Fatal(err)
+	}
+	result, err := runFixturePackages(
+		context.Background(),
+		registry,
+		analysis.RunOptions{
+			Presets: []rules.Preset{},
+			Overrides: map[string]rules.Severity{
+				"resource-not-closed": rules.SeverityWarn,
+			},
+			SourceGoVersion: "go1.26",
+		},
+		analysis.PackageLoadOptions{
+			Dir: root,
+			Patterns: []string{"./caller"},
+			ModuleMode: analysis.ModuleReadonly,
+		},
+	)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(result.Files) != 1 || len(result.Files[0].Diagnostics) != 2 {
+		t.Fatalf("guarded propagation cleanup diagnostics = %#v", result)
+	}
+	want := map[int]string{
+		strings.Index(input, "partial, _ := helper.Partial"): "partial",
+		strings.Index(input, "wrapped, _ := helper.Wrapped"): "wrapped",
+	}
+	for _, diagnostic := range result.Files[0].Diagnostics {
+		name, found := want[diagnostic.Range.Start]
+		if diagnostic.RuleID != "resource-not-closed" ||
+			!found ||
+			diagnostic.Range.End != diagnostic.Range.Start + len(name) {
+			t.Fatalf("guarded propagation cleanup diagnostic = %#v", diagnostic)
+		}
+		delete(want, diagnostic.Range.Start)
+	}
+}
+
 func TestResourceNotClosedRequiresGuaranteedReceiverCleanupEffects(t *testing.T) {
 	t.Parallel()
 
