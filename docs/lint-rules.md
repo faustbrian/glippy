@@ -28456,7 +28456,10 @@ None.
 - Receiver effects require a direct method selection; dynamic dispatch and promoted methods on an
   outer receiver remain unknown.
 - Deferred close calls do not close the resource at registration time and therefore do not affect
-  later statements in the same function.
+  later statements in the same function. A deferred call likewise runs a method value passed
+  straight to it only at return, so passing a reopening method value to it leaves the value closed
+  until then, while a call nested in the deferred call's arguments runs at the defer statement and
+  may reopen it.
 - The rule remains in nursery because a conventional Close method does not standardize every
   concrete resource's post-close behavior, and intentional closed-state contract tests are
   indistinguishable from defective uses without stronger semantic evidence.
@@ -38894,7 +38897,8 @@ effect facts or a closes contract prove closed. Any later reference to the value
 every reaching state is consumed is reported: a method call, a field read, passing it on, returning
 it or storing it. Comparing it with nil, a repeated consuming call, reassignment and putting it in a
 sync.Pool are not uses, and a Reset call, which compress writers and similar types document for
-reuse, stops tracking.
+reuse, stops tracking. A method value passed to a call is judged as a direct call of that method,
+since the callee may call it.
 
 - Default severity: `warn`
 - Presets: `restriction`
@@ -38927,7 +38931,9 @@ None.
   helper or a reassignment stops tracking instead of guessing.
 - Closed-state inference reads same-package method bodies only. A method in another package consumes
   its receiver only through consuming-methods or a proven receiver close effect.
-- Deferred consuming calls run at return and do not consume the value at the defer statement.
+- Deferred consuming calls run at return and do not consume the value at the defer statement. A
+  Reset method value passed straight to a deferred call likewise runs only at return, so a use
+  before the return is still reported.
 - Close on a resource is often tolerant of later use, so the rule is opt-in. Name() string and Err()
   error methods, and a multipart writer's boundary, stay valid after Close and are not reported.
   Test files, which check closed-state errors on purpose, are skipped unless include-tests is set.
