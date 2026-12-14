@@ -620,6 +620,17 @@ receiver is reached through an embedded pointer. `nilness` and
 helper whose result such code may replace. The active schema becomes
 48 and the cache component `native-effects-v48`.
 
+On 2026-12-14 two more helper shapes stop reading as a borrow. A
+method value of a parameter or a local copy, as in `f := c.Close`, hands
+the value off unless the method only borrows its receiver and is not
+one the rules end a value with; a method receiver keeps its allowlist. A
+`var alias = c` declaration is ambiguous like `alias := c`. Two paths
+that end the value in different ways, such as a close and a hand-off,
+guarantee at least a hand-off instead of nothing. A receiver summary the
+walk cannot decide, as in recursion, stays unknown. None of these claims
+a close, so `resource-used-after-close` gains no report. The active
+schema becomes 49 and the cache component `native-effects-v49`.
+
 ## Alternatives
 
 - Load the complete dependency syntax closure with `packages.NeedDeps`:
