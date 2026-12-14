@@ -28276,12 +28276,11 @@ None.
   != nil or err == nil guard proves non-nil on every path to the return while it is never reassigned
   there, referenced by a closure or address-taken; any closure reference to a named result, or
   taking its address, drops them, and drops the helper's own result the same way. A configured
-  nil_error contract applies only to a callee analyzed outside the caller's pass, a dependency or an
-  earlier layer; a callee analyzed in the same pass, a same-package callee or, in an editor package
-  session, another root package, yields to its own summary. Recursive or dynamic delegation, copied
-  testing values, named interfaces embedding testing.TB, registration or closure under any other
-  condition, a reassigned, closure-referenced or address-taken error, asynchronous or nested
-  closure, reassignment, aliases, and non-testing cleanup APIs remain conservative.
+  nil_error contract wins over the callee's own summary for the pair it names, wherever the callee
+  is analyzed. Recursive or dynamic delegation, copied testing values, named interfaces embedding
+  testing.TB, registration or closure under any other condition, a reassigned, closure-referenced or
+  address-taken error, asynchronous or nested closure, reassignment, aliases, and non-testing
+  cleanup APIs remain conservative.
 - A method result that is nil or the address of one local copy of its receiver, made by peer :=
   receiver or peer := *receiver and changed only by assigning a never-reassigned parameter or a
   literal to a direct basic-typed field other than uintptr or unsafe.Pointer, shares the receiver's
@@ -28419,6 +28418,16 @@ None.
 - An open/closed branch join, alias, escape, asynchronous close, unknown helper, reassignment,
   reinitializer, observer, or arbitrary method becomes unknown instead of producing a speculative
   finding.
+- A local copy returned by a receiver-copy method, one whose body proves the copy holds exactly its
+  receiver's resources, shares closed state with that receiver, so closing either one closes both,
+  including copies of copies. The link holds only while both variables keep those values on every
+  reaching path; reassignment, escape, or unknown state on either side ends it. A copy or receiver
+  that the function writes through a field, index or dereference, increments, decrements, assigns
+  from a range clause, takes the address of, or refers to from a closure stays independent, as does
+  a copy of a receiver with no proven state; a discarded copy leaves its receiver unknown, and a
+  copy that rebinds its own receiver starts open. A Close that consults a basic field the copy
+  method sets, such as a handle or a closed flag, is not distinguished, so a copy whose Close
+  releases only its own handle can be misread as closing its receiver.
 - A CFG node containing multiple tracked calls becomes unknown because AST preorder does not by
   itself prove Go evaluation order for every nested call shape.
 - A statically resolved helper parameter or direct method receiver with a proven close effect
