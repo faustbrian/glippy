@@ -146,7 +146,7 @@ func objectObligationEffect(
 	ast.PreorderStack(
 		node,
 		nil,
-		func(current ast.Node, _ []ast.Node) bool {
+		func(current ast.Node, stack []ast.Node) bool {
 			if effect != obligationOpen {
 				return false
 			}
@@ -158,7 +158,8 @@ func objectObligationEffect(
 			}
 			switch current := current.(type) {
 			case *ast.CallExpr:
-				if complete != nil && complete(current) {
+				conditional := ShortCircuitOperand(info, current, stack, object)
+				if complete != nil && !conditional && complete(current) {
 					effect = obligationCompleted
 					return false
 				}
@@ -170,8 +171,14 @@ func objectObligationEffect(
 				if receiverObject == object && receiverEffect != nil {
 					summary := receiverEffect(current)
 					if summary.GuaranteesAny(acceptedEffects) {
-						effect = obligationCompleted
-						return false
+						effect = guaranteedCallEffect(
+							conditional,
+							summary,
+							acceptedEffects,
+						)
+						if effect != obligationOpen {
+							return false
+						}
 					}
 				}
 				for index, argument := range current.Args {
@@ -211,8 +218,16 @@ func objectObligationEffect(
 									acceptedEffects &
 										^ParameterEffectTransfer,
 								) {
-									effect = obligationCompleted
-									return false
+									effect = guaranteedCallEffect(
+										conditional,
+										summary,
+										acceptedEffects,
+									)
+									if effect !=
+										obligationOpen {
+										return false
+									}
+									continue
 								}
 								if aliasReturned {
 									continue
@@ -220,8 +235,15 @@ func objectObligationEffect(
 								if summary.GuaranteesAny(
 									acceptedEffects,
 								) {
-									effect = obligationCompleted
-									return false
+									effect = guaranteedCallEffect(
+										conditional,
+										summary,
+										acceptedEffects,
+									)
+									if effect !=
+										obligationOpen {
+										return false
+									}
 								}
 								continue
 							}
@@ -306,6 +328,70 @@ func objectObligationEffect(
 			}
 			return obligationLost
 		}
+	}
+	return obligationOpen
+}
+
+// ShortCircuitOperand reports whether the node lies in the right operand
+// of && or || within the stack of nodes enclosing it, outermost first, so
+// it runs only when the left operand does not decide the result. go/cfg
+// splits these operators only in a condition, so a plain expression, an
+// assignment's right-hand side or a call argument keeps them in one node.
+// An operator whose left operand is the object's own nil guard runs its
+// right operand whenever the object holds a value, so it counts as
+// running it.
+func ShortCircuitOperand(
+	info *types.Info,
+	node ast.Node,
+	stack []ast.Node,
+	object types.Object,
+) bool {
+	for _, ancestor := range stack {
+		binary, ok := ancestor.(*ast.BinaryExpr)
+		if ok &&
+			(binary.Op == token.LAND || binary.Op == token.LOR) &&
+			node.Pos() >= binary.Y.Pos() &&
+			!ShortCircuitNilGuard(info, binary, object) {
+			return true
+		}
+	}
+	return false
+}
+
+// ShortCircuitNilGuard reports whether the operator's left operand is
+// exactly object == nil for || or object != nil for &&, so its right
+// operand runs whenever the object is not nil.
+func ShortCircuitNilGuard(info *types.Info, binary *ast.BinaryExpr, object types.Object) bool {
+	comparison, _ := ast.Unparen(binary.X).(*ast.BinaryExpr)
+	if comparison == nil {
+		return false
+	}
+	guard := token.NEQ
+	if binary.Op == token.LOR {
+		guard = token.EQL
+	}
+	identifier, _ := ast.Unparen(comparison.X).(*ast.Ident)
+	return comparison.Op == guard &&
+		identifier != nil &&
+		info.ObjectOf(identifier) == object &&
+		info.Types[comparison.Y].IsNil()
+}
+
+// guaranteedCallEffect returns the effect of a call whose summary
+// guarantees an accepted effect. A call in a short-circuit operand may not
+// run, so it ends nothing, but one whose callee may hand the value off is
+// read as a hand-off, as any unknown use is, so the walk never reports a
+// value another owner may hold.
+func guaranteedCallEffect(
+	conditional bool,
+	summary ParameterEffectSummary,
+	accepted ParameterEffectKind,
+) obligationEffect {
+	if !conditional {
+		return obligationCompleted
+	}
+	if summary.Kinds & accepted & ParameterEffectTransfer != 0 {
+		return obligationTransferred
 	}
 	return obligationOpen
 }
