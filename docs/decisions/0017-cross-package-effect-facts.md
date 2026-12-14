@@ -448,6 +448,17 @@ the receiver first: a range or increment target or a pointer-receiver
 method selected on a value receiver. The active schema becomes 41 and
 the cache component `native-effects-v41`.
 
+On 2026-12-14 the receiver allowlist also follows `len`, `cap`, an index
+read with a pointer-free element and a receive, also through a pointer
+receiver, and a self-rewrite such as `*r = append(*r, x)` or `*r = T{}`;
+`*r = f()` still hands the receiver off. A method value of a pooled
+Release, or of a method that only ends with one, does not end the
+receiver on a type that also has Close. A direct call is judged by its
+own argument count and a method value by the fewest arguments it can be
+called with, where a spread variadic slice, as in `Close(options...)`,
+may be empty. The active schema becomes 42 and the cache component
+`native-effects-v42`.
+
 On 2026-12-13 a cleanup-managed result needs its cleanup registered only
 on the paths on which the result may be non-nil, since a nil value holds
 nothing to close and the result is never reassigned. A return of literal
@@ -475,8 +486,8 @@ closure or an address may write is never cleanup-managed either.
 `nilness` and `nil-error-wrap` read the same relation, so they draw
 nothing from such functions and can only lose reports that rested on a
 state a deferred write could falsify. The refinement only removes
-reports. The active schema becomes 44 and the cache component
-`native-effects-v44`.
+reports. The active schema becomes 43 and the cache component
+`native-effects-v43`.
 
 On 2026-12-13 a new fact kind records method results that return a copy
 of the receiver. A result counts when every return of it is nil or
