@@ -93,7 +93,11 @@ func (p pool) Close() error { return nil }
 func (p pool) Len() int { return len(p) }
 func (p pool) Cap() int { return cap(p) }
 func (p pool) First() *os.File { return p[0] }
-func (p pool) Drop() { delete(map[*os.File]bool{}, p[0]) }
+
+type registry map[string]*os.File
+
+func (r registry) Close() error { return nil }
+func (r registry) Drop(key string) { delete(r, key) }
 
 type bytes []byte
 
@@ -121,12 +125,12 @@ func (b *buffer) Restore() { *b = defaultBuffer() }
 func (b *buffer) Replace(other buffer) { *b = other }
 func (b *buffer) Swap(other *buffer) { *b, *other = *other, *b }
 
-func inspect(p pool, s stream, b *buffer, raw bytes) {
+func inspect(p pool, r registry, s stream, b *buffer, raw bytes) {
 	raw.At(0)
 	p.Len()
 	p.Cap()
 	p.First()
-	p.Drop()
+	r.Drop("")
 	s.Next()
 	b.Write(nil)
 	b.Reset()
@@ -151,13 +155,19 @@ func inspect(p pool, s stream, b *buffer, raw bytes) {
 			t.Errorf("%s summary = %#v, want a hand-off", name, summary)
 		}
 	}
+	// delete may drop the last reference to a resource the map holds.
+	expectSummaries(
+		t,
+		summaries,
+		map[string]rules.ParameterEffectSummary{"Drop": handOffSummary},
+	)
 }
 
-// TestReceiverSummariesKeepPooledReleaseMethodValuesPartial covers a method
-// value of a pooled connection's Release on a type that also has Close: as
-// with a direct Release call, it does not end the value, so the receiver
+// TestPooledReleaseMethodValuesDoNotEndTheReceiver covers a method value
+// of a pooled connection's Release or Hijack on a type that also has
+// Close: as with a direct call, it does not end the value, so the receiver
 // is not handed off.
-func TestReceiverSummariesKeepPooledReleaseMethodValuesPartial(t *testing.T) {
+func TestPooledReleaseMethodValuesDoNotEndTheReceiver(t *testing.T) {
 	t.Parallel()
 
 	root := t.TempDir()
@@ -174,8 +184,14 @@ func TestReceiverSummariesKeepPooledReleaseMethodValuesPartial(t *testing.T) {
 	)
 	writeTypesFixture(
 		t,
+		filepath.Join(root, "pgx", "pgx.go"),
+		"package pgx\n\ntype Conn struct{}\n",
+	)
+	writeTypesFixture(
+		t,
 		filepath.Join(root, "pgx", "pgxpool", "pgxpool.go"),
-		"package pgxpool\n\ntype Conn struct{}\n\nfunc (*Conn) Release() {}\n",
+		"package pgxpool\n\nimport \"github.com/jackc/pgx/v5\"\n\ntype Conn struct{}\n\n" +
+			"func (*Conn) Release() {}\nfunc (*Conn) Hijack() *pgx.Conn { return nil }\n",
 	)
 	writeTypesFixture(
 		t,
@@ -185,6 +201,7 @@ func TestReceiverSummariesKeepPooledReleaseMethodValuesPartial(t *testing.T) {
 import (
 	"context"
 
+	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 )
 
@@ -194,18 +211,22 @@ func (*pooled) Close() error { return nil }
 func (value *pooled) ReleaseLater(ctx context.Context) { context.AfterFunc(ctx, value.Release) }
 func (value *pooled) Done() { value.Release() }
 func (value *pooled) DoneLater(ctx context.Context) { context.AfterFunc(ctx, value.Done) }
+func (value *pooled) HijackLater() func() *pgx.Conn { return value.Hijack }
 
 type bare struct{ *pgxpool.Conn }
 
 func (value *bare) BareReleaseLater(ctx context.Context) { context.AfterFunc(ctx, value.Release) }
 func (value *bare) Done() { value.Release() }
 func (value *bare) BareDoneLater(ctx context.Context) { context.AfterFunc(ctx, value.Done) }
+func (value *bare) BareHijackLater() func() *pgx.Conn { return value.Hijack }
 
 func inspect(value *pooled, other *bare) {
 	value.ReleaseLater(nil)
 	value.DoneLater(nil)
 	other.BareReleaseLater(nil)
 	other.BareDoneLater(nil)
+	value.HijackLater()
+	other.BareHijackLater()
 }
 `,
 	)
@@ -221,4 +242,116 @@ func inspect(value *pooled, other *bare) {
 			t.Errorf("%s summary = %#v, want a hand-off", name, summary)
 		}
 	}
+	expectSummaries(
+		t,
+		summaries,
+		map[string]rules.ParameterEffectSummary{
+			"HijackLater": borrowSummary,
+			"BareHijackLater": handOffSummary,
+		},
+	)
+}
+
+var (
+	borrowSummary = rules.ParameterEffectSummary{Known: true}
+	handOffSummary = rules.ParameterEffectSummary{
+		Known: true,
+		Always: true,
+		Kinds: rules.ParameterEffectTransfer,
+		GuaranteedKinds: rules.ParameterEffectTransfer,
+	}
+)
+
+// expectSummaries checks each named method's exact receiver summary.
+func expectSummaries(
+	t *testing.T,
+	summaries map[string]rules.ParameterEffectSummary,
+	want map[string]rules.ParameterEffectSummary,
+) {
+	t.Helper()
+	for name, expected := range want {
+		if summary, found := summaries[name]; !found || summary != expected {
+			t.Errorf("%s summary = %#v, want %#v", name, summary, expected)
+		}
+	}
+}
+
+// TestReceiverSummariesJudgeElementsAndSelfRewritesExactly pins the
+// summary of reads whose element type decides the outcome and of
+// assignments through the receiver that are not self-rewrites. A map value
+// or element that may hold a resource, and any rewrite not built only from
+// the receiver itself, hands the receiver off; ranging out a map's keys is
+// not followed, so its summary stays unknown.
+func TestReceiverSummariesJudgeElementsAndSelfRewritesExactly(t *testing.T) {
+	t.Parallel()
+
+	summaries := receiverEffects(
+		t,
+		`package project
+
+import "os"
+
+type registry map[string]*os.File
+
+func (r registry) Close() error { return nil }
+func (r registry) Get(key string) *os.File { return r[key] }
+func (r registry) Keys() []string {
+	var keys []string
+	for key := range r {
+		keys = append(keys, key)
+	}
+	return keys
+}
+
+type counts map[*os.File]int
+
+func (c counts) Close() error { return nil }
+func (c counts) Count(file *os.File) int { return c[file] }
+
+type list[T any] []T
+
+func (l list[T]) Close() error { return nil }
+func (l list[T]) Element(index int) T { return l[index] }
+
+type values []any
+
+func (v values) Close() error { return nil }
+func (v values) Value(index int) any { return v[index] }
+
+type buffer []byte
+
+func (*buffer) Close() error { return nil }
+func (b *buffer) Capacity() int { return cap(*b) }
+func (b *buffer) AppendOther(other buffer) { *b = append(other, 1) }
+func (b *buffer) Truncate() { *b = append((*b)[:0], 1) }
+func (b *buffer) Double() { *b = append(*b, *b...) }
+
+func inspect(r registry, c counts, l list[int], v values, b *buffer) {
+	r.Get("")
+	r.Keys()
+	c.Count(nil)
+	l.Element(0)
+	v.Value(0)
+	b.Capacity()
+	b.AppendOther(nil)
+	b.Truncate()
+	b.Double()
+}
+`,
+	)
+	expectSummaries(
+		t,
+		summaries,
+		map[string]rules.ParameterEffectSummary{
+			"Get": handOffSummary,
+			"Keys": {},
+			"Count": borrowSummary,
+			"Element": handOffSummary,
+			"Value": handOffSummary,
+			"Capacity": borrowSummary,
+			"AppendOther": handOffSummary,
+			"Truncate": handOffSummary,
+			"Double": handOffSummary,
+		},
+	)
 }

@@ -96,7 +96,7 @@ func writtenAfterClose() error {
 		t.Fatal(err)
 	}
 	if len(result.Files) != 1 || result.Files[0].Path != path {
-		t.Fatalf("cycle source ownership = %#v", result.Files)
+		t.Fatalf("analyzed files = %#v, want only the sample", result.Files)
 	}
 	physical, found := result.Sources.Lookup(path)
 	if !found {
@@ -111,6 +111,6 @@ func writtenAfterClose() error {
 		got[diagnostic.RuleID] = append(got[diagnostic.RuleID], position.Line)
 	}
 	if !reflect.DeepEqual(got, want) {
-		t.Fatalf("cycle diagnostics = %#v, want %#v", got, want)
+		t.Fatalf("reading method diagnostics = %#v, want %#v", got, want)
 	}
 }
