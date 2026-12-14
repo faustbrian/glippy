@@ -448,6 +448,17 @@ the receiver first: a range or increment target or a pointer-receiver
 method selected on a value receiver. The active schema becomes 41 and
 the cache component `native-effects-v41`.
 
+On 2026-12-14 the receiver allowlist also follows `len`, `cap`, an index
+read with a pointer-free element and a receive, also through a pointer
+receiver, and a self-rewrite such as `*r = append(*r, x)` or `*r = T{}`;
+`*r = f()` still hands the receiver off. A method value of a pooled
+Release, or of a method that only ends with one, does not end the
+receiver on a type that also has Close. A direct call is judged by its
+own argument count and a method value by the fewest arguments it can be
+called with, where a spread variadic slice, as in `Close(options...)`,
+may be empty. The active schema becomes 42 and the cache component
+`native-effects-v42`.
+
 ## Alternatives
 
 - Load the complete dependency syntax closure with `packages.NeedDeps`:
