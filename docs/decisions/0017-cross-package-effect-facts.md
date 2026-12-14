@@ -737,6 +737,28 @@ a naked or an explicit return follows the loop, since the element walk
 covers only the loop body. The active schema becomes 56 and the cache
 component `native-effects-v56`.
 
+On 2026-12-14 parameter and receiver summaries follow a call of a
+concrete method promoted from an embedded field. The callee's receiver
+summary applies to the embedding value, whether the field holds the
+embedded type by pointer or by value, since every step of the selection
+is a field of that value. That ends the embedding value only when its
+`Close`, `Release`, `Commit` and `Rollback` methods, where it has them,
+come through the same field: a value that declares its own `Close`, or
+gets it from another embedded field, stays open. So a `Stop` method that
+returns `l.Shutdown()`, where `Shutdown` comes from an embedded `*Base`
+and closes it, ends `l` instead of reading as a borrow, and a cleanup
+that calls such a method manages its result. `resource-not-closed` maps
+a direct promoted call the same way, while `resource-used-after-close`
+keeps reading only methods of the value's own type as closing it. A
+method of an embedded interface has no static callee and stays unmapped,
+and a promoted pointer method still never counts as taking the address
+of the embedding value. A promoted callee without a known summary, such
+as a standard library method, is skipped as before, so a promoted
+`*http.Server` `Shutdown` still ends nothing and a method that only
+calls `ListenAndServe` through an embedded `*http.Server` still borrows
+its receiver. The active schema becomes 57 and the cache component
+`native-effects-v57`.
+
 ## Alternatives
 
 - Load the complete dependency syntax closure with `packages.NeedDeps`:
