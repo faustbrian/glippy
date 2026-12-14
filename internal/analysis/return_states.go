@@ -587,23 +587,13 @@ func resultFactCallMayReturn(
 	return !isAuthoritativeNoReturn(function) && (effects == nil || !effects.noReturn(function))
 }
 
-// namedResultMayChangeAfterReturn reports whether code may write the
+// namedResultMayChangeUnderRecover reports whether code may write the
 // named result after a return statement set it: a closure that refers to
 // it, an explicit or implicit address of it, such as a pointer-receiver
 // method on the value, or a recover handler that turns a panic into a
 // normal return of whatever an assignment left in the result. A recover
 // handler returns no local variable, so only a variable declared outside
-// body counts.
-func namedResultMayChangeAfterReturn(
-	body *ast.BlockStmt,
-	result *types.Var,
-	info *types.Info,
-) bool {
-	return namedResultMayChangeUnderRecover(body, result, info, functionHasRecoverHandler)
-}
-
-// namedResultMayChangeUnderRecover is namedResultMayChangeAfterReturn
-// with recovers telling whether a body has a recover handler.
+// body counts. recovers tells whether a body has a recover handler.
 func namedResultMayChangeUnderRecover(
 	body *ast.BlockStmt,
 	result *types.Var,
