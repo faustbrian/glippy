@@ -837,7 +837,7 @@ handler the same way. A result an assignment writes before a
 cleanup-managed, since the recovered call returns that value and its
 cleanup never registered. A deferred call without the recover fact,
 such as `defer cleanup()`, keeps the result managed. The active
-schema becomes 65 and the cache component `native-effects-v65`.
+schema becomes 62 and the cache component `native-effects-v62`.
 
 ## Alternatives
 
