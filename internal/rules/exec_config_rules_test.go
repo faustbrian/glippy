@@ -53,24 +53,35 @@ func execMismatchedTypesContext(t *testing.T, input string) (*rules.TypesContext
 func TestExecOutputAfterRedirectReportsContextErrors(t *testing.T) {
 	t.Parallel()
 
-	rule := rules.NewExecOutputAfterRedirectRule().(rules.TypesRule)
-	if findings, err := rule.RunTypes(nil, nil); err == nil || findings != nil {
-		t.Fatalf("RunTypes(nil) = %#v, %v", findings, err)
+	rule := rules.NewExecOutputAfterRedirectRule().(rules.ControlFlowRule)
+	if findings, err := rule.RunControlFlow(nil); err == nil || findings != nil {
+		t.Fatalf("RunControlFlow(nil) = %#v, %v", findings, err)
 	}
-	ctx, syntax := execMismatchedTypesContext(
+	typesContext, syntax := execMismatchedTypesContext(
 		t,
 		"package sample\n\nimport (\n\t\"os\"\n\t\"os/exec\"\n)\n\nfunc run() ([]byte, error) {\n\tcommand := exec.Command(\"true\")\n\tcommand.Stdout = os.Stdout\n\treturn command.Output()\n}\n",
 	)
 	function := syntax.Decls[1].(*ast.FuncDecl)
-	if findings, err := rule.RunTypes(ctx, function.Body); err == nil || findings != nil {
-		t.Fatalf("RunTypes(block) = %#v, %v", findings, err)
-	}
-	if findings, err := rule.RunTypes(ctx, function); err == nil || findings != nil {
-		t.Fatalf("RunTypes(mismatched source) = %#v, %v", findings, err)
-	}
-	declaration := &ast.FuncDecl{Name: ast.NewIdent("external"), Type: function.Type}
-	if findings, err := rule.RunTypes(ctx, declaration); err != nil || len(findings) != 0 {
-		t.Fatalf("RunTypes(no body) = %#v, %v", findings, err)
+	for _, body := range []*ast.BlockStmt{nil, function.Body} {
+		ctx := rules.NewControlFlowContext(
+			typesContext,
+			function,
+			body,
+			nil,
+			nil,
+			nil,
+			nil,
+			nil,
+			nil,
+		)
+		if findings, err := rule.RunControlFlow(ctx); err == nil || findings != nil {
+			t.Fatalf(
+				"RunControlFlow(body %v, mismatched source) = %#v, %v",
+				body,
+				findings,
+				err,
+			)
+		}
 	}
 }
 

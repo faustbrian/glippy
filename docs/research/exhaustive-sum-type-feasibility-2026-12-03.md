@@ -475,11 +475,12 @@ in export data.
 
 A read-only run of missing-enum-switch-case and missing-enum-map-key
 over the Golib modules and nine private application modules on the
-merged head finds one finding that main does not: go-
-config/yaml/yaml.go:204, a switch on libyaml.Kind missing DocumentNode
-and StreamNode. The switch names AliasNode, MappingNode, SequenceNode
-and ScalarNode and has a default clause, which does not count unless
-default-signifies-exhaustive is enabled. libyaml is an internal package
-of go.yaml.in/yaml/v4 that the module reaches only through export data,
-so main saw only part of its members. The finding is correct under the
-rule's contract. The other 1235 findings are unchanged.
+merged head finds one finding that main does not:
+go-config/yaml/yaml.go:204, a switch on libyaml.Kind missing
+DocumentNode and StreamNode. The switch names AliasNode, MappingNode,
+SequenceNode and ScalarNode and has a default clause, which does not
+count unless default-signifies-exhaustive is enabled. libyaml is an
+internal package of go.yaml.in/yaml/v4 that the module reaches only
+through export data, so main saw only part of its members. The finding
+is correct under the rule's contract. The other 1235 findings are
+unchanged.

@@ -241,3 +241,132 @@ the pointer. Positives: the `AppendText` value type and the
 specific to `json`. Dropping `AppendText` from the list reports both
 `AppendText` fixtures, and dropping `MarshalJSONTo` reports both
 `MarshalJSONTo` fixtures.
+
+## 2026-12-13: JSON Map Keys By API
+
+DEVELOP-7421. The map-key exemption followed `encoding/json/v2`, so a
+key the v1 API writes as a number was not reported when its type had a
+method only v2 honors. A probe built with Go 1.27.5 marshaled maps keyed
+by integer types holding 1, through `json.Marshal` and
+`json.NewEncoder(w).Encode` from `encoding/json`, which printed the
+same, and through `encoding/json/v2`:
+
+| Key type | v1 | v1, `nojsonv2` | v2 | v2 with v1 options |
+| --- | --- | --- | --- | --- |
+| no methods | `{"1":1}` | `{"1":1}` | `{"1":1}` | `{"1":1}` |
+| `MarshalJSON` | `{"1":1}` | `{"1":1}` | `{"j":1}` | `{"1":1}` |
+| `MarshalJSONTo` | `{"1":1}` | not built | `{"jt":1}` | `{"1":1}` |
+| `MarshalText` on the pointer | `{"1":1}` | `{"1":1}` | `{"p":1}` | `{"1":1}` |
+| `MarshalText` on the value | `{"t":1}` | `{"t":1}` | not run | not run |
+| `AppendText` on the pointer | `{"1":1}` | `{"1":1}` | `{"q":1}` | `{"1":1}` |
+| `AppendText` on the value | `{"a":1}` | `{"1":1}` | `{"a":1}` | `{"a":1}` |
+
+"v2 with v1 options" passed `json.DefaultOptionsV1()` or
+`json.CallMethodsWithLegacySemantics(true)` from `encoding/json` to the
+v2 `Marshal`; both printed the same. The `MarshalJSONTo` type needs
+`encoding/json/jsontext`, which a `nojsonv2` build cannot import.
+
+The rule reports struct fields, not calls, so it needs evidence that
+the v1 API writes the struct. A package-wide signal, any v1 encoder
+call in the struct's package, reports correct code: a package that
+migrates incrementally keeps v1 for other values while this struct is
+written only through v2. The chosen signal is a v1 write of the struct
+itself. A key of a field is judged by the v1 rules when the field's
+package, in a non-test file, passes `Marshal` or `MarshalIndent` from
+`encoding/json`, or `Encode` of its `Encoder`, an argument whose static
+type reaches the field. Reaching follows pointers, slices, arrays, map
+values and the struct fields v1 encodes. Those follow v1's field rules:
+untagged embedded structs are flattened level by level, fields tagged
+`json:"-"`, unexported non-embedded fields and unexported embedded
+non-structs are skipped, and among fields with one JSON name the
+shallowest wins, else the one shallowest field whose tag names it, else
+none, as when a struct is embedded twice at one level. The legacy
+encoder rejects a tag name that its `isValidTag` refuses, such as
+`a'b`, and files the field under its Go name, so a struct being
+flattened with such a name yields no fields, and its keys keep the v2
+exemption in both builds. The walk stops
+at a type with `MarshalJSON`, `MarshalJSONTo`, `MarshalText` or
+`AppendText` on it or its pointer, including a method an unnamed struct
+promotes from an embedded field, whose output it cannot see, and at a
+type it already followed, so recursive types such as
+`type Tree map[string]Tree` end.
+
+Under the v1 rules a key is exempt only when its type has
+`MarshalText` on the value, or `AppendText` on the value when the v1
+API is built on v2. Map keys are never addressable, so how the struct
+is passed does not matter. Every other field keeps the v2 exemption.
+
+Such a call proves that the v1 API writes the keys as numbers, so the
+report is correct whatever else the package does. A v2 call on the
+same type does not stop it: the v1 output still depends on the
+constants' order. That also makes the `encoding/json/v2` and
+`github.com/go-json-experiment/json` calls irrelevant to the decision.
+
+Whether the v1 API is built on v2 is read from the type information of
+the imported `encoding/json`: the v2-based package declares
+`DefaultOptionsV1`, and the legacy package of a build without the
+jsonv2 experiment does not. A probe that refers to
+`json.DefaultOptionsV1` passes `go vet` in the default Go 1.27.5 build
+and fails with `undefined: json.DefaultOptionsV1` under
+`GOEXPERIMENT=nojsonv2`. This follows the build the code is analyzed
+with, so the legacy encoder's `AppendText` case is reported only in
+such a build.
+
+Missed cases remain: a value passed to the v1 API as an interface, such
+as an `any` parameter, a write from another package, a struct reached
+only through a type with a json method, a key in an embedded field,
+v2 called with v1 options, and the encoders of other packages.
+
+Fixtures, in a module whose packages share one payload of seven map
+keys. `legacy` (`json.Marshal` of a one-payload array), `streaming`
+(`json.NewEncoder(w).Encode(&p)`), `indented` (`json.MarshalIndent` of
+a struct that embeds a pointer to an unexported struct holding a map of
+slices of payload pointers and a pointer to itself) and `mixed`
+(`json.Marshal` and v2 `Marshal` of the payload) report the plain,
+`MarshalJSON`, `MarshalJSONTo`, pointer `MarshalText` and pointer
+`AppendText` keys, and not the value `MarshalText` and value
+`AppendText` keys. These report only the plain key: `unrelated` (v1
+`Marshal` of a `map[string]int`, v2 `Marshal` of the payload), `hidden`
+(v1 `Marshal` of structs holding the payload under `json:"-"`, in an
+unexported field, behind `MarshalJSON` and in an embedded unexported
+map type, and of an `any` parameter), `modern` (v2 only) and `decoded`
+(v1 `Unmarshal` and `Decoder.Decode` of the payload). Loading `legacy`
+with `GOEXPERIMENT=nojsonv2` also reports the value `AppendText` key.
+
+`hidden` also passes v1 `Marshal` values of `map[string]Tree`-style
+recursive types (`map`, slice, pointer and slice-of-pointer recursion),
+which end; an unnamed struct embedding a `MarshalJSON` type beside a
+`MarshalJSON` key field, which is not reported; a `MarshalJSON` key
+field hidden by a shallower untagged field of the same JSON name, which
+is not reported; an embedded struct with a name tag, written as its own
+object, whose key field is reported beside an outer field with the same
+JSON name; a tagged key field that wins over an untagged one at the same
+depth, which is reported, while the untagged one is not; two tagged
+fields that tie, and a field of a struct embedded twice at one level,
+neither reported; a key field shadowed under `nojsonv2` by a field
+whose tag name `a'b` the legacy encoder rejects, not reported; a
+finding on `a, B` anchored and labelled at `B`; and unexported fields
+under `json` and `db` tags, no longer reported for any tag because the
+standard library and the common encoders do not write them. A tool
+that does, such as tinylib/msgp with `-unexported`, is a missed case.
+
+Counterfactuals, each failing the fixtures: judging every field of a
+package with a v1 call by the v1 rules; keeping the v2 exemption
+everywhere; matching v1 methods on the pointer; accepting value
+`AppendText` regardless of the build; rejecting it in every build;
+dropping `Encode`, `Marshal` or `MarshalIndent`; counting any
+`encoding/json` call; following `json:"-"` fields, unexported fields
+or embedded non-struct types; skipping unexported embedded structs;
+looking through types with json methods; and not following pointers,
+slices, arrays or map values. For the review fixes: no type memo hangs;
+dropping the promoted-method stop, letting every same-name field win,
+ignoring tags or depth in the tie break, marking a struct visited
+within its own level, flattening a tagged embedded struct, skipping
+unexported embedded structs, following unexported embedded non-structs
+or `json:"-"`, checking unexported fields, accepting rejected tag
+names, refusing punctuation or letters in tag names, and anchoring on
+the first name each fail the fixtures.
+
+A read-only run of persisted-iota-enum over the Golib modules and nine
+private application modules found 14 findings, the same as main, with
+no new or dropped finding.

@@ -1,6 +1,9 @@
 package nilability
 
-import "testing"
+import (
+	"go/types"
+	"testing"
+)
 
 // TestPassthroughKeepsCalleeResults covers returning a callee's results
 // directly: a result the callee may return nil beside a passing guard stays
@@ -917,5 +920,309 @@ func reportedErrorPassed() int {
 		if sinks := Analyze(pkg.Func(name), solved).Sinks(); len(sinks) != 1 {
 			t.Errorf("%s: %v, want one finding", name, sinkLabels(sinks))
 		}
+	}
+}
+
+// TestPassthroughWrittenElement covers an element written between a
+// passthrough's call and its return: a nil written there may be nil
+// whatever the returned ok is, while a non-nil write or an unrelated call
+// keeps the callee's guard (DEVELOP-7447).
+func TestPassthroughWrittenElement(t *testing.T) {
+	solved, pkg := solveTest(
+		t,
+		`
+var dummy bool
+func inner() ([]*int, bool) { return []*int{new(int)}, dummy }
+func p() ([]*int, bool) {
+	s, ok := inner()
+	s[0] = nil
+	return s, ok
+}
+func reportedP() {
+	if s, ok := p(); ok {
+		_ = *s[0]
+	}
+}
+func elementNilOnFalse() ([]*int, bool) {
+	s := make([]*int, 1)
+	if dummy {
+		s[0] = new(int)
+		return s, true
+	}
+	s[0] = nil
+	return s, false
+}
+func elementNilOnTrue() ([]*int, bool) {
+	s := make([]*int, 1)
+	if dummy {
+		s[0] = nil
+		return s, true
+	}
+	s[0] = new(int)
+	return s, false
+}
+func nilOverGuarded() ([]*int, bool) {
+	s, ok := elementNilOnFalse()
+	s[0] = nil
+	return s, ok
+}
+func reportedNilOverGuarded() {
+	if s, ok := nilOverGuarded(); ok {
+		_ = *s[0]
+	}
+}
+func nonNilWrite() ([]*int, bool) {
+	s, ok := elementNilOnFalse()
+	s[0] = new(int)
+	return s, ok
+}
+func silentNonNilWrite() {
+	if s, ok := nonNilWrite(); ok {
+		_ = *s[0]
+	}
+}
+var calls int
+func unrelated() { calls++ }
+func failedBranch() ([]*int, bool) {
+	s, ok := elementNilOnFalse()
+	if !ok {
+		unrelated()
+		return s, ok
+	}
+	return s, ok
+}
+func silentFailedBranch() {
+	if s, ok := failedBranch(); ok {
+		_ = *s[0]
+	}
+}
+func plainAcrossCall() ([]*int, bool) {
+	s, ok := elementNilOnFalse()
+	unrelated()
+	return s, ok
+}
+func invertedAcrossCall() ([]*int, bool) {
+	s, ok := elementNilOnTrue()
+	unrelated()
+	return s, ok
+}
+func silentPlainAcrossCall() {
+	if s, ok := plainAcrossCall(); ok {
+		_ = *s[0]
+	}
+}
+func reportedPlainAcrossCall() {
+	if s, ok := plainAcrossCall(); !ok {
+		_ = *s[0]
+	}
+}
+func silentInvertedAcrossCall() {
+	if s, ok := invertedAcrossCall(); !ok {
+		_ = *s[0]
+	}
+}
+func reportedInvertedAcrossCall() {
+	if s, ok := invertedAcrossCall(); ok {
+		_ = *s[0]
+	}
+}
+`,
+		Config{},
+	)
+	elementOf := func(name string) (Result, bool) {
+		summary := summaryOf(t, solved, pkg, name)
+		if len(summary.Shapes) == 0 {
+			return Result{}, false
+		}
+		return summary.Shapes[0].entry(elementPath)
+	}
+	// A nil written after the call may be nil whatever ok is.
+	for _, name := range []string{"p", "nilOverGuarded"} {
+		if entry, found := elementOf(name); !found || entry.State != ResultMayNil {
+			t.Errorf("%s elements = %+v (found %v), want may-nil", name, entry, found)
+		}
+	}
+	// A non-nil write or an unrelated call keeps the callee's guard, in
+	// its polarity, also on a return where ok is known false.
+	for _, test := range
+		[]struct {
+			name string
+			inverted uint64
+		}{
+			{"nonNilWrite", 0},
+			{"failedBranch", 0},
+			{"plainAcrossCall", 0},
+			{"invertedAcrossCall", 1 << 1},
+		} {
+		if entry, found := elementOf(test.name);
+			!found ||
+				entry.State != ResultNilWithError ||
+				entry.Guards != 1 << 1 ||
+				entry.Inverted != test.inverted {
+			t.Errorf(
+				"%s elements = %+v (found %v), want nil-with-error on g2, inverted %b",
+				test.name,
+				entry,
+				found,
+				test.inverted,
+			)
+		}
+	}
+	for _, name := range
+		[]string{
+			"silentNonNilWrite",
+			"silentFailedBranch",
+			"silentPlainAcrossCall",
+			"silentInvertedAcrossCall",
+		} {
+		if sinks := Analyze(pkg.Func(name), solved).Sinks(); len(sinks) != 0 {
+			t.Errorf("%s: %v, want none", name, sinkLabels(sinks))
+		}
+	}
+	for _, name := range
+		[]string{
+			"reportedP",
+			"reportedNilOverGuarded",
+			"reportedPlainAcrossCall",
+			"reportedInvertedAcrossCall",
+		} {
+		if sinks := Analyze(pkg.Func(name), solved).Sinks(); len(sinks) != 1 {
+			t.Errorf("%s: %v, want one finding", name, sinkLabels(sinks))
+		}
+	}
+}
+
+// TestPassthroughKeepsInvertedGuardInRecursion covers a refined
+// passthrough inside a recursive component: a check of v for nil before
+// the return keeps the callee's inverted guard there too (DEVELOP-7446).
+func TestPassthroughKeepsInvertedGuardInRecursion(t *testing.T) {
+	solved, pkg := solveTest(
+		t,
+		`
+var dummy bool
+func refinedA(n int) (*int, bool) {
+	if n == 0 {
+		return nil, true
+	}
+	if dummy {
+		return new(int), false
+	}
+	v, ok := refinedB(n - 1)
+	if v == nil {
+		return v, ok
+	}
+	return v, ok
+}
+func refinedB(n int) (*int, bool) { return refinedA(n) }
+func reportedRefinedChecked() int {
+	if v, ok := refinedA(1); ok {
+		return *v
+	}
+	return 0
+}
+func silentRefinedChecked() int {
+	if v, ok := refinedA(1); !ok {
+		return *v
+	}
+	return 0
+}
+func spinA() (*int, bool) {
+	v, ok := spinB()
+	if v == nil {
+		return v, ok
+	}
+	return v, ok
+}
+func spinB() (*int, bool) { return spinA() }
+`,
+		Config{},
+	)
+	for _, name := range []string{"refinedA", "refinedB"} {
+		result := summaryOf(t, solved, pkg, name).Results[0]
+		if result.State != ResultNilWithError ||
+			result.Guards != 1 << 1 ||
+			result.Inverted != 1 << 1 {
+			t.Errorf(
+				"%s result 0 = %+v, want nil-with-error on g2 inverted",
+				name,
+				result,
+			)
+		}
+	}
+	// A cycle that never returns normally stays at Bottom while it solves
+	// and settles as never returning.
+	for _, name := range []string{"spinA", "spinB"} {
+		if state := summaryOf(t, solved, pkg, name).Results[0].State;
+			state != ResultNonNil {
+			t.Errorf("%s result 0 = %v, want non-nil", name, state)
+		}
+	}
+	if sinks := Analyze(pkg.Func("reportedRefinedChecked"), solved).Sinks(); len(sinks) != 1 {
+		t.Errorf("reportedRefinedChecked: %v, want one finding", sinkLabels(sinks))
+	}
+	if sinks := Analyze(pkg.Func("silentRefinedChecked"), solved).Sinks(); len(sinks) != 0 {
+		t.Errorf("silentRefinedChecked: %v, want none", sinkLabels(sinks))
+	}
+}
+
+// TestNeverReturningFieldEffectExports covers a field written from a
+// cycle that never returns: its effect settles as never returning, as its
+// results do, so the package's facts still export (DEVELOP-7446).
+func TestNeverReturningFieldEffectExports(t *testing.T) {
+	solved, _ := solveTest(
+		t,
+		`
+type U struct{ f *int }
+func Store(p *U) *int { p.f = loop(p); return nil }
+func loop(p *U) *int { Store(p); return loop(p) }
+`,
+		Config{},
+	)
+	if _, err := solved.Export(); err != nil {
+		t.Errorf("Export: %v", err)
+	}
+	checkFixedPoint(t, 0, solved)
+}
+
+// TestDeclaredNeverReturningKeepsFixedPoint covers a declared function in
+// a cycle that never returns: the declaration keeps the results it does
+// not name unreached, so the cycle stays a fixed point, and a result it
+// names is the declaration's (DEVELOP-7446).
+func TestDeclaredNeverReturningKeepsFixedPoint(t *testing.T) {
+	declare := func(results map[int]Result) Config {
+		return Config{
+			Declared: func(function *types.Func) (Declared, bool) {
+				if function.Name() != "spinD" {
+					return Declared{}, false
+				}
+				return Declared{Results: results, WritesNothing: true}, true
+			},
+		}
+	}
+	body := `
+func spinA() (*int, bool) {
+	v, ok := spinD()
+	if v == nil {
+		return v, ok
+	}
+	return v, ok
+}
+func spinD() (*int, bool) { return spinA() }
+`
+	solved, pkg := solveTest(t, body, declare(nil))
+	checkFixedPoint(t, 0, solved)
+	summary, _ := solved.Summary(pkg.Func("spinD").Object().(*types.Func))
+	// The bool result is never Bottom, so only v is unreached.
+	if summary.unreached != 1 {
+		t.Errorf("spinD unreached = %b, want 1", summary.unreached)
+	}
+	solved, pkg = solveTest(t, body, declare(map[int]Result{0: {State: ResultMayNil}}))
+	checkFixedPoint(t, 1, solved)
+	summary, _ = solved.Summary(pkg.Func("spinD").Object().(*types.Func))
+	if summary.unreached != 0 {
+		t.Errorf("spinD unreached = %b, want 0", summary.unreached)
+	}
+	if state := summaryOf(t, solved, pkg, "spinA").Results[0].State; state != ResultMayNil {
+		t.Errorf("spinA result 0 = %v, want may-nil through the declared result", state)
 	}
 }

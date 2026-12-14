@@ -164,7 +164,7 @@ loaded-graph input.
 Every native entry MUST include the `nilability-models-v1` component, the
 SHA-256 digest of the paths and bytes of the library nilability model files
 embedded in the binary, so an entry computed with different models never
-hits. An effect-aware native entry MUST include the `native-effects-v37` component.
+hits. An effect-aware native entry MUST include the `native-effects-v40` component.
 Its digest binds the effect schema version, canonically ordered no-return
 identities, testing-skip identities, testing-failure identities, and every
 exported parameter-effect identity, parameter index,
@@ -186,7 +186,8 @@ aliases, and exact cleanup-managed function result indexes inferred from
 selected local-source modules, including bounded exact static delegation. It
 also binds every interface-result typedness identity, its triviality, and the
 outer and stored-value nilness of each of its results, every owned HTTP
-response result index inferred from selected local-source modules, and, when
+response result index inferred from selected local-source modules, every
+identity of a function that always returns a new `*exec.Cmd`, and, when
 a selected rule requires nilability facts, every nilability fact's package
 path, objectpath and canonical encoding, and the package path and
 objectpath of every exported package variable recorded non-nil after
@@ -197,7 +198,7 @@ testing-failure classification, ownership transfer,
 returned relationship, receiver effect, no-op close classification,
 unconditionally nil in-memory Write result, synchronous writer-borrow result, must-use
 requirement, blocking contract, unconditional result state, alias,
-cleanup-managed result, or owned HTTP response result MUST therefore invalidate the native result even when
+cleanup-managed result, owned HTTP response result, or new command result MUST therefore invalidate the native result even when
 the root source and registry are unchanged.
 
 This proves cold population, independent-load hits, source invalidation,

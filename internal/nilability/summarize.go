@@ -99,12 +99,6 @@ func summarize(result *analyzed) Summary {
 		summary.NilErrorOnlyIf = result.flow.nilErrorConditions()
 	}
 	summary.analyzed = true
-	for index, value := range summary.Results {
-		if value.State == ResultBottom {
-			// A function that never returns normally.
-			summary.Results[index] = Result{State: ResultNonNil}
-		}
-	}
 	summary.FieldDemands = fieldDemandsOf(result.fieldDemands)
 	summary.Besides = besides.besides()
 	summary.ResultAliases = summarizeAliases(aliases, returns)
@@ -196,6 +190,16 @@ func (f *flow) stateContribution(
 	state Value,
 	current *facts,
 ) Result {
+	// A callee's result returned directly, as the callee has not
+	// returned it yet, gives nothing yet: a member of this function's
+	// recursive component in an early round has not. A check before the
+	// return would otherwise refine it to nil or non-nil whatever the
+	// callee returns, and the summary join would keep that once the
+	// callee's own guard arrives (DEVELOP-7446). Where the callee never
+	// returns, neither does this return.
+	if f.calleeNotReturned(ret.Results[index]) {
+		return Result{}
+	}
 	switch state.State {
 	case Bottom:
 		return Result{}
@@ -280,6 +284,17 @@ func (f *flow) stateContribution(
 		// whatever ok is.
 		if passthrough && !written && f.invertedOn(definition, ret.Results[guard]) {
 			guarded = definition
+			continue
+		}
+		// Where its elements were written since the call, a may-nil
+		// state at the return holds a written value the callee's guard
+		// does not cover: that nil is nil whatever ok is, so the plain
+		// guard would hide it where ok is true (DEVELOP-7447). Not where
+		// ok is known false: the failed guard alone makes the state
+		// may-nil there, which the plain guard covers.
+		if written &&
+			state.State == MayNil &&
+			!f.guardKnownFailing(ret.Results[guard], current) {
 			continue
 		}
 		// A value nil only where the returned bool is true keeps that
@@ -500,9 +515,10 @@ func (f *flow) guardKnownFailing(guard ssa.Value, current *facts) bool {
 // at the call, without the arguments that are only this function's
 // parameters. A result nil only where such a parameter is keeps its guard
 // and that parameter instead, as a recursive passthrough of a guarded
-// result does. It reports whether the elements, for the element path, may have
-// been written since the call, and false where the definition does not
-// decide, as for a field written after the call.
+// result does. It reports whether the elements, for the element path, may
+// have been written since the call, also where the definition does not
+// decide, as for a callee without an element entry, and whether the
+// definition decides, false as for a field written after the call.
 func (f *flow) passthroughDefinition(
 	ret *ssa.Return,
 	index int,
@@ -513,9 +529,10 @@ func (f *flow) passthroughDefinition(
 	if !isCall {
 		return Value{}, false, false
 	}
+	elementsWritten = path == elementPath && f.resultElementsWritten(call, root, ret)
 	callee, known := f.resolver.Resolve(&call.Call)
 	if !known {
-		return Value{}, false, false
+		return Value{}, elementsWritten, false
 	}
 	var entry Result
 	switch {
@@ -526,11 +543,10 @@ func (f *flow) passthroughDefinition(
 		entry, found = callee.Summary.Shapes[result].entry(path)
 		// A field written after the call holds what was written.
 		if !found || path != elementPath && f.resultPathWritten(call, root, path, ret) {
-			return Value{}, false, false
+			return Value{}, elementsWritten, false
 		}
-		elementsWritten = path == elementPath && f.resultElementsWritten(call, root, ret)
 	default:
-		return Value{}, false, false
+		return Value{}, elementsWritten, false
 	}
 	// The facts just before the call, not at the return: a check after
 	// the call refines its result without changing what the callee returns.
@@ -540,7 +556,7 @@ func (f *flow) passthroughDefinition(
 	// the return's, which the summary reaches only when it is reachable.
 	entryFacts := f.entry[call.Block().Index]
 	if entryFacts == nil {
-		return Value{}, false, false
+		return Value{}, elementsWritten, false
 	}
 	atCall := entryFacts.clone()
 	for _, instruction := range f.instructions(call.Block()) {
@@ -556,12 +572,29 @@ func (f *flow) passthroughDefinition(
 		}
 		// Nil only where every argument is, so only where this one is.
 		if entry.AllParams {
-			return Value{}, false, false
+			return Value{}, elementsWritten, false
 		}
 		bit, _ := paramBit(param)
 		entry.Params &^= bit
 	}
 	return f.instantiate(call, entry, Origin{Kind: CalleeResult}, atCall), elementsWritten, true
+}
+
+// calleeNotReturned reports whether value is a callee's result, through
+// conversions, that no normal return of the callee has reached: still
+// Bottom while its component solves, or marked unreached once it settled.
+func (f *flow) calleeNotReturned(value ssa.Value) bool {
+	call, result, isCall := callRoot(stripConversions(value))
+	if !isCall {
+		return false
+	}
+	callee, known := f.resolver.Resolve(&call.Call)
+	if !known || result >= len(callee.Summary.Results) {
+		return false
+	}
+	bit, fits := guardBit(result)
+	return callee.Summary.Results[result].State == ResultBottom ||
+		fits && callee.Summary.unreached & bit != 0
 }
 
 // resultElementsWritten reports whether something between a call and at

@@ -82,6 +82,11 @@ func (value *resource) ViaAddress() error {
 	return value.Close()
 }
 func retain(**resource) {}
+func (value *resource) CopyRead() int { copied := *value; return copied.read() }
+func (value *resource) ViaCopiedMethodValue() error { c := *value; f := c.Close; return f() }
+func (value *resource) CopyEscapes() *resource { copied := *value; return &copied }
+func (value *resource) TupleCopy() int { a, b := *value, *value; f := a.Close; _ = f; return b.read() }
+func (value *resource) CopyDeclared() int { var copied = *value; return copied.read() }
 func (value *resource) ViaDereference() error {
 	copied := *value
 	return copied.Close()
@@ -215,6 +220,11 @@ func inspect(
 	value.ViaAlias()
 	value.ViaAddress()
 	value.ViaDereference()
+	value.CopyRead()
+	value.ViaCopiedMethodValue()
+	value.CopyEscapes()
+	value.TupleCopy()
+	value.CopyDeclared()
 	value.ViaParenthesizedMethodValue()
 	number.ShutdownReset()
 	number.ShutdownNext()
@@ -297,6 +307,9 @@ func inspect(
 			"ViaAlias",
 			"ViaAddress",
 			"ViaDereference",
+			"ViaCopiedMethodValue",
+			"CopyEscapes",
+			"TupleCopy",
 			"ViaMethodArgument",
 			"ViaLiteral",
 			"ViaGoroutine",
@@ -320,7 +333,8 @@ func inspect(
 			t.Errorf("%s summary = %#v, want a close or a hand-off", name, summary)
 		}
 	}
-	for _, name := range []string{"Observe", "Switched", "Checked"} {
+	for _, name := range
+		[]string{"Observe", "Switched", "Checked", "CopyRead", "CopyDeclared"} {
 		if summary := summaries[name]; !summary.Known || summary.Kinds != 0 {
 			t.Errorf("%s summary = %#v, want a borrow", name, summary)
 		}
