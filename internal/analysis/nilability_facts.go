@@ -15,6 +15,7 @@ import (
 	"golang.org/x/tools/go/ssa"
 	"golang.org/x/tools/go/types/objectpath"
 
+	"github.com/faustbrian/glippy/internal/contracts"
 	"github.com/faustbrian/glippy/internal/nilability"
 )
 
@@ -31,6 +32,7 @@ func addNilabilityFacts(
 	ctx context.Context,
 	packages_ []*packages.Package,
 	facts *nativeEffectFacts,
+	fieldOwners *contracts.FieldOwners,
 	noReturn func(*types.Func) bool,
 ) error {
 	facts.noteTestVariants(packages_)
@@ -40,6 +42,11 @@ func addNilabilityFacts(
 	// package's identity; solving it would join a test's view into the
 	// facts its ordinary importers read.
 	packages_ = slices.DeleteFunc(slices.Clone(packages_), recompiledForTest)
+	// The caller's index spans its whole solve, so each declaring package
+	// is walked once however many waves read it (DEVELOP-7389).
+	declaredField := func(field *types.Var) (nilability.State, bool) {
+		return facts.NilabilityField(fieldOwners, field)
+	}
 	for _, wave := range purityWaves(packages_) {
 		if err := ctx.Err(); err != nil {
 			return err
@@ -57,7 +64,8 @@ func addNilabilityFacts(
 					Dependency: facts.Nilability,
 					Declared: facts.NilabilityDeclared,
 					DependencyGlobal: facts.DependencyGlobalState,
-					DeclaredField: facts.NilabilityField,
+					WrittenElsewhere: facts.WrittenElsewhere,
+					DeclaredField: declaredField,
 					BuildVariant: facts.BuildVariant,
 					BuildVariantFile: facts.BuildVariantFile,
 				},
@@ -95,8 +103,10 @@ func rootGlobalWrites(roots []*packages.Package, prefixes []string) []string {
 }
 
 // localGlobalIdentities keys, sorted and once each, the variables of the
-// local packages within prefixes, which the layers solve. Test variants'
-// variables are left out.
+// local packages within prefixes. A test variant's variables are kept,
+// keyed by the variant: the variant's own summaries read them as Unknown
+// only while a write exists, so a session that adds or removes such a
+// write must load its facts again (DEVELOP-7439).
 func (f *nativeEffectFacts) localGlobalIdentities(
 	variables []*types.Var,
 	prefixes []string,
@@ -104,10 +114,7 @@ func (f *nativeEffectFacts) localGlobalIdentities(
 	encoder := new(objectpath.Encoder)
 	identities := make([]string, 0, len(variables))
 	for _, variable := range variables {
-		// A test variant's variables are solved only inside that test
-		// build, never by the layers.
-		if !effectPathWithinModules(variable.Pkg().Path(), prefixes) ||
-			f.variantPrefix(variable.Pkg()) != "" {
+		if !effectPathWithinModules(variable.Pkg().Path(), prefixes) {
 			continue
 		}
 		if identity, named := f.variantIdentity(variable, encoder); named {
@@ -333,6 +340,21 @@ func (f *nativeEffectFacts) DependencyGlobalState(variable *types.Var) (nilabili
 		return state, true
 	}
 	return nilability.Unknown, false
+}
+
+// WrittenElsewhere reports whether a loaded package stores into a package
+// variable, or takes its address, from outside the package that declares
+// it, as noteForeignGlobalWrites records. The declaring package's own
+// summaries then read it as Unknown, as its readers in other packages do
+// (DEVELOP-7439).
+func (f *nativeEffectFacts) WrittenElsewhere(variable *types.Var) bool {
+	if f == nil || variable == nil || variable.Pkg() == nil {
+		return false
+	}
+	f.nilabilityMutex.Lock()
+	defer f.nilabilityMutex.Unlock()
+	identity, named := f.variantIdentity(variable, new(objectpath.Encoder))
+	return named && f.foreignWrittenGlobals[identity]
 }
 
 // buildNilabilityWave builds the SSA packages of one wave in dependency

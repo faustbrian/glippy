@@ -87,7 +87,7 @@ func mapOrderHashMetadata() Metadata {
 			[]string{
 				"A hash is a value with Sum, Reset and BlockSize methods, such as a hash.Hash. A write is its Write or WriteString method, or fmt.Fprint, Fprintf, Fprintln, io.WriteString or binary.Write to it. The hash must be a variable declared outside the range statement, or a field of one; an element of a slice or map of hashes, such as hashes[key], is a hash per entry and is not reported.",
 				"A loop that calls Reset on the same hash anywhere in its body hashes each entry on its own and is not reported, even when the per-entry digests are then combined in a way that depends on order. Sum, Sum32 and Sum64 without Reset read a digest of every entry written so far, so a loop that only reads them is reported.",
-				"A buffer built in map order is a *strings.Builder or *bytes.Buffer written in the loop, or a []byte variable that the loop assigns from its own contents, as in x = append(x, ...), x = strconv.AppendInt(x, ...) or x, err = encode(x), declared outside the loop and not reset in it: a Reset of the buffer, a Truncate(0) of a bytes.Buffer, or an assignment of x[:0], of append(x[:0], ...) whose appended values do not mention x, or of a value that does not mention the []byte, such as nil, a fresh literal or make, builds each entry on its own. Such a buffer digested after the loop holds only the last entry, and is reported only when the last reset is a statement of the loop body itself rather than inside a condition, a write that mentions the range's key or value, or a variable the loop defines from them, follows that reset, and the body has no goto, no labeled break or continue, no break that ends the range itself and no continue to it before the reset: a reset under a condition or after a continue guard picks a chosen entry, such as the highest key, and breaking at a chosen entry would be deterministic too. Sinks are identified by their full path, such as s.log, not only their root variable, and the path includes the embedded fields that a promoted field implies, so h.log for a log promoted from an embedded Inner and h.Inner.log are the same sink for writes, resets, pointer methods, addresses and package-level changes. It is reported when a call that can run after the loop completes, in the same function and before any Reset or Truncate(0) of the buffer, assignment to it of a value not built from it, or expression that passes on a pointer to it or to a value that holds it, or a value that reaches it through a pointer field, such as canonicalize(&buf), a *bytes.Buffer variable passed as an argument, a pointer to the struct whose field it is or that struct by value when the field is a pointer, other than as the writer of fmt.Fprint, Fprintf, Fprintln, io.WriteString or binary.Write, passes an expression that mentions it to a Sum function of crypto/md5, crypto/sha1, crypto/sha256, crypto/sha512 or crypto/sha3, to Write on a hash, or to ed25519.Sign, rsa.SignPKCS1v15, rsa.SignPSS, ecdsa.Sign or ecdsa.SignASN1. Such a call is one in a statement that follows the loop, or a statement that encloses it, in its block or clause; a break or continue resumes after the statement it leaves, and a return, goto or fallthrough ends the search. The arguments of a defer or go statement, which are evaluated at once, count, but the deferred or started call itself and the function literals in it are not searched for digests, and neither are the else branch of an if whose then branch holds the loop, another clause of the switch or select that holds it, or earlier statements of an enclosing loop that run again on its next iteration. Resets are searched more widely than digests: in the function literals of defer and go statements, and anywhere in an enclosing loop that the search leaves, other than the map range itself, because that loop may run its body again before the digest. An assignment of append(y[:0], ...) counts as a reset of the []byte it assigns and as a write to it for any y, not only for that []byte itself. A write that copies another sink the loop writes without a reset for each entry, as in x = append(x[:0], acc...) after acc = append(acc, k...), counts as building x in iteration order. A function that has a goto back to a label before the loop, or that takes the address of the buffer or of a value that holds it anywhere other than as the writer of those write functions, as in w := &buf before the loop, is not reported, because the goto can rerun a reset the search does not follow and the pointer can reset it under another name. For a package-level buffer, or a field of one, every top-level declaration of the package that mentions it is searched too, in every file: an address of it or of a value that holds it, in a package-level initializer such as var w = &buf or in any function, or a Reset, a Truncate(0) or an assignment of a value not built from it to the buffer or to a value that holds it, in any function other than the outermost one that holds the loop, drops the candidate, whether or not the loop's function calls that function. A variable of another package that its own package aliases or resets is still reported. When a goto jumps back to a label after the loop and the span from the label to the goto holds the digest, the whole span is searched for resets, because the goto can run them before the digest runs again. A sort in place of the sink, or of a slice that shares its backing array, after the loop ends the search: slices.Sort, SortFunc or SortStableFunc, also with explicit type arguments, or sort.Slice, SliceStable, Sort, Stable, Strings, Ints or Float64s, applied to the sink, a slice of it, buf.Bytes(), a conversion of one, such as byteOrder(b), sort.Reverse of one, or a variable assigned one after the loop. A sort of only part of the buffer ends the search too, although the rest keeps the iteration order. A sort of a copy, such as slices.Clone(b), is not a reset, and a sort in the loop body is not followed. A variable assigned a view before the loop counts only where the search passes its assignment before the sort, as it does when it searches the whole body of an enclosing loop or a deferred function literal; elsewhere a sort of it is not followed and the digest is still reported. Any other call that takes the buffer by value, a []byte or buf.Bytes() is not treated as a reset, although it can rewrite the contents in place through the shared backing array, so such a digest is still reported. A method with a pointer receiver on a value that holds the sink, such as h.rebuild() for the sink h.log, takes the address of that value, so a function that calls one anywhere is not reported, as for &h; a method with a value receiver, and a method of the sink itself other than Reset or Truncate(0), are not treated as a reset. Flows through other functions, fields, channels or later copies are not followed.",
+				"A buffer built in map order is a *strings.Builder or *bytes.Buffer written in the loop, or a []byte variable that the loop assigns from its own contents, as in x = append(x, ...), x = strconv.AppendInt(x, ...) or x, err = encode(x), declared outside the loop and not reset in it: a Reset of the buffer, a Truncate(0) of a bytes.Buffer, or an assignment of x[:0], of append(x[:0], ...) whose appended values do not mention x, or of a value that does not mention the []byte, such as nil, a fresh literal or make, builds each entry on its own. Such a buffer digested after the loop holds only the last entry, and is reported only when the last reset is a statement of the loop body itself rather than inside a condition, a write that mentions the range's key or value, or a variable the loop defines from them, follows that reset, and the body has no goto, no labeled break or continue, no break that ends the range itself and no continue to it before the reset: a reset under a condition or after a continue guard picks a chosen entry, such as the highest key, and breaking at a chosen entry would be deterministic too. Sinks are identified by their full path, such as s.log, not only their root variable, and the path includes the embedded fields that a promoted field implies, so h.log for a log promoted from an embedded Inner and h.Inner.log are the same sink for writes, resets, pointer methods, addresses and package-level changes. It is reported when a call that can run after the loop completes, in the same function and before any Reset or Truncate(0) of the buffer, assignment to it of a value not built from it, or expression that passes on a pointer to it or to a value that holds it, or a value that reaches it through a pointer field, such as canonicalize(&buf), a *bytes.Buffer variable passed as an argument, a pointer to the struct whose field it is or that struct by value when the field is a pointer, other than as the writer of fmt.Fprint, Fprintf, Fprintln, io.WriteString or binary.Write, passes an expression that mentions it to a Sum function of crypto/md5, crypto/sha1, crypto/sha256, crypto/sha512 or crypto/sha3, to Write on a hash, or to ed25519.Sign, rsa.SignPKCS1v15, rsa.SignPSS, ecdsa.Sign or ecdsa.SignASN1. Such a call is one in a statement that follows the loop, or a statement that encloses it, in its block or clause; a break or continue resumes after the statement it leaves, and a return, goto or fallthrough ends the search. The arguments of a defer or go statement, which are evaluated at once, count, but the deferred or started call itself and the function literals in it are not searched for digests, and neither are the else branch of an if whose then branch holds the loop, another clause of the switch or select that holds it, or earlier statements of an enclosing loop that run again on its next iteration. Resets are searched more widely than digests: in the function literals of defer and go statements, and anywhere in an enclosing loop that the search leaves, other than the map range itself, because that loop may run its body again before the digest. An assignment of append(y[:0], ...) counts as a reset of the []byte it assigns and as a write to it for any y, not only for that []byte itself. A write that copies another sink the loop writes without a reset for each entry, as in x = append(x[:0], acc...) after acc = append(acc, k...), counts as building x in iteration order. A function that has a goto back to a label before the loop, or that takes the address of the buffer or of a value that holds it anywhere other than as the writer of those write functions, as in w := &buf before the loop, is not reported, because the goto can rerun a reset the search does not follow and the pointer can reset it under another name. For a package-level buffer, or a field of one, every top-level declaration of the package that mentions it is searched too, in every file: an address of it or of a value that holds it, in a package-level initializer such as var w = &buf or in any function, or a Reset, a Truncate(0) or an assignment of a value not built from it to the buffer or to a value that holds it, in any function other than the outermost one that holds the loop, drops the candidate, whether or not the loop's function calls that function. A variable of another package, or a field of one, is not reported, because only the loop's own package is searched and that package may alias or reset it in its own code. A call after the loop, also in a defer or go statement, of a variable that the loop's function declares with a function literal and never assigns again or takes the address of, such as normalize := func() { buf.Reset() } before the loop, searches the literal's body for resets where the call is; a literal that is not called after the loop does not count, and a variable assigned again, a parameter or a result is not followed. A literal written after the loop counts where it is called, in place or in a defer or go statement, or passed to another function, which may call it; one that is only written there and never called or passed does not count. A literal called in place or held by a called variable is searched for digests as well as resets, as code written there would be. When a goto jumps back to a label after the loop and the span from the label to the goto holds the digest, the whole span is searched for resets, because the goto can run them before the digest runs again. A sort in place of the sink, or of a slice that shares its backing array, after the loop ends the search: slices.Sort, SortFunc or SortStableFunc, also with explicit type arguments, or sort.Slice, SliceStable, Sort, Stable, Strings, Ints or Float64s, applied to the sink, a slice of it, buf.Bytes(), a conversion of one, such as byteOrder(b), sort.Reverse of one, or a variable assigned one after the loop. A sort of only part of the buffer ends the search too, although the rest keeps the iteration order. A sort of a copy, such as slices.Clone(b), is not a reset. clear of the sink, or of a slice that shares its backing array, after the loop zeroes the contents in place and ends the search like a sort; a clear of a copy does not. A loop that builds the buffer across entries and whose body ends, in the last statement that names the buffer, a value that holds it or a variable the body assigns or declares from it, or from another such variable, with a sort of the whole buffer, of buf.Bytes(), or of a slice-to-slice conversion or sort.Reverse of one, holds its contents in sorted order after every entry and is not reported, provided the body has no goto, no labeled break or continue, no break that ends the range and no continue before that sort; a buffer reset for each entry, a sort of a slice of the buffer, a sort under a condition or a later write still reports. A conversion through a string, such as []byte(string(b)), copies, so neither a sort nor a clear of it is a reset. Sorts are assumed to order the bytes totally; a comparator that calls distinct bytes equal keeps some of the iteration order. A variable assigned a view before the loop counts only where the search passes its assignment before the sort, as it does when it searches the whole body of an enclosing loop or a deferred function literal; elsewhere a sort of it is not followed and the digest is still reported. Any other call that takes the buffer by value, a []byte or buf.Bytes() is not treated as a reset, although it can rewrite the contents in place through the shared backing array, so such a digest is still reported. A method with a pointer receiver on a value that holds the sink, such as h.rebuild() for the sink h.log, takes the address of that value, so a function that calls one anywhere is not reported, as for &h; a method with a value receiver, and a method of the sink itself other than Reset or Truncate(0), are not treated as a reset. Flows through other functions, fields, channels or later copies are not followed.",
 			},
 			mapOrderCommonLimitations...,
 		),
@@ -217,6 +217,12 @@ func hashOrderMessage(ctx *TypesContext, statement *ast.RangeStmt, writes []orde
 			// A copy of a sink built across entries holds them in map
 			// order whenever it is taken, so its resets do not matter.
 			reset = nil
+		}
+		// A sort at the end of every entry leaves a buffer built across
+		// entries in sorted order, but a buffer reset for each entry still
+		// holds only the last entry, sorted.
+		if reset == nil && sortedInLoop(info, statement, write.sink) {
+			continue
 		}
 		// A buffer reset per entry holds only the entry written after its
 		// last reset. That entry depends on the order only when every entry
@@ -760,7 +766,13 @@ var digestFunctions = map[string]map[string]bool{
 // assignment to it, that can run before that call starts the sink over and
 // ends the search.
 func laterDigest(ctx *TypesContext, statement *ast.RangeStmt, sink sinkPath) string {
-	search := digestSearch{info: ctx.Info(), sink: sink, loop: statement}
+	search := digestSearch{
+		info: ctx.Info(),
+		sink: sink,
+		loop: statement,
+		pkg: ctx.Package(),
+		searched: make(map[searchedLiteral]bool),
+	}
 	path, _ := astutil.PathEnclosingInterval(ctx.Syntax(), statement.Pos(), statement.End())
 	// A range statement is always inside a function.
 	function := path[slices.IndexFunc(
@@ -782,6 +794,7 @@ func laterDigest(ctx *TypesContext, statement *ast.RangeStmt, sink sinkPath) str
 			outermost = node
 		}
 	}
+	search.literals = assignedLiterals(ctx.Info(), outermost)
 	cycles := backwardGotos(ctx.Info(), function)
 	if search.takesAddress(outermost) ||
 		search.changedInPackage(ctx.PackageSyntax(), outermost) ||
@@ -880,6 +893,13 @@ func (s *digestSearch) takesAddress(function ast.Node) bool {
 // search follows. Either can start the sink over between the loop and the
 // digest, through a call the search does not follow.
 func (s *digestSearch) changedInPackage(files *PackageSyntax, outermost ast.Node) bool {
+	// Only the files of the loop's package are searched, so a variable of
+	// another package, which that package may alias or reset in its own
+	// code, is taken as changed (DEVELOP-7457).
+	if root, isVariable := s.sink.root.(*types.Var);
+		isVariable && root.Pkg() != s.pkg && root.Parent() == root.Pkg().Scope() {
+		return true
+	}
 	for _, declaration := range packageVariableDeclarations(s.info, files)[s.sink.root] {
 		if s.takesAddress(declaration) || s.resetsOutside(declaration, outermost) {
 			return true
@@ -1000,6 +1020,18 @@ type digestSearch struct {
 	// views are the variables assigned after the loop a slice that shares
 	// the sink's backing array, such as b := buf.Bytes().
 	views []types.Object
+	// pkg is the package that holds the loop.
+	pkg *types.Package
+	// literals holds the function literals of the loop's function that a
+	// variable is assigned exactly once, whose bodies run where the search
+	// meets a call of the variable.
+	literals map[types.Object]*ast.FuncLit
+	// searched holds the literals already searched, by whether the search
+	// looked for digests too.
+	searched map[searchedLiteral]bool
+	// callPos is the position of the outermost call whose literal the
+	// search is inside, or NoPos.
+	callPos token.Pos
 }
 
 func (s *digestSearch) done() bool {
@@ -1107,10 +1139,13 @@ func (s *digestSearch) visitor(digests, deferred bool) func(ast.Node) bool {
 		}
 		switch child := child.(type) {
 		case *ast.FuncLit:
+			// A literal's body runs only where it is called; a deferred or
+			// started one is searched for resets as it is written
+			// (DEVELOP-7459).
 			if deferred {
 				ast.Inspect(child.Body, s.visitor(false, false))
-				return false
 			}
+			return false
 		case *ast.DeferStmt:
 			s.inspectLater(child.Call, digests)
 			return false
@@ -1143,6 +1178,20 @@ func (s *digestSearch) visitor(digests, deferred bool) func(ast.Node) bool {
 				s.stopped = true
 				return false
 			}
+			// A call of a function literal, written in place or held by a
+			// variable, runs its body here, which may reset the sink
+			// (DEVELOP-7459). The variable is declared by the assignment of
+			// its literal, which therefore cannot call it, so the search
+			// cannot recurse.
+			s.searchCalled(s.calledLiteral(child.Fun), digests, deferred, child.Pos())
+			// A literal passed to another function may be called by it, so
+			// its body is searched as if it were called here.
+			for _, argument := range child.Args {
+				if literal, isLiteral := ast.Unparen(argument).(*ast.FuncLit);
+					isLiteral {
+					s.searchCalled(literal, digests, deferred, child.Pos())
+				}
+			}
 			if s.writesTo(child) {
 				// The writer argument only appends to the sink.
 				for _, node := range
@@ -1169,6 +1218,10 @@ func (s *digestSearch) visitor(digests, deferred bool) func(ast.Node) bool {
 				if !s.stopped {
 					s.digest = name
 					s.digestPos = child.Pos()
+					// A digest inside a called literal runs at the call.
+					if s.callPos.IsValid() {
+						s.digestPos = s.callPos
+					}
 				}
 				return false
 			}
@@ -1198,6 +1251,13 @@ var inPlaceReorderers = map[string]map[string]bool{
 // shares its backing array, which leaves the contents in sorted rather
 // than iteration order.
 func (s *digestSearch) reorders(call *ast.CallExpr) bool {
+	return (inPlaceReorderer(s.info, call) || clearsInPlace(s.info, call)) &&
+		s.sharesBacking(call.Args[0])
+}
+
+// inPlaceReorderer reports whether a call is one of inPlaceReorderers with
+// an argument to sort.
+func inPlaceReorderer(info *types.Info, call *ast.CallExpr) bool {
 	// An explicit instantiation, as in slices.Sort[[]byte](b), names the
 	// function inside the index expression.
 	callee := ast.Unparen(call.Fun)
@@ -1207,13 +1267,174 @@ func (s *digestSearch) reorders(call *ast.CallExpr) bool {
 	case *ast.IndexListExpr:
 		callee = instantiation.X
 	}
-	function, ok := referencedObject(s.info, callee).(*types.Func)
+	function, ok := referencedObject(info, callee).(*types.Func)
 	// Only the method error.Error has no package, and it takes no
 	// arguments.
-	return ok &&
-		len(call.Args) > 0 &&
-		inPlaceReorderers[function.Pkg().Path()][function.Name()] &&
-		s.sharesBacking(call.Args[0])
+	return ok && len(call.Args) > 0 && inPlaceReorderers[function.Pkg().Path()][function.Name()]
+}
+
+// clearsInPlace reports whether a call is the clear builtin, which zeroes
+// a slice's elements in place, so they no longer hold the iteration
+// order.
+func clearsInPlace(info *types.Info, call *ast.CallExpr) bool {
+	identifier, ok := ast.Unparen(call.Fun).(*ast.Ident)
+	return ok && info.Uses[identifier] == types.Universe.Lookup("clear")
+}
+
+// sortedInLoop reports whether the last statement of a map range's body
+// that mentions the sink sorts all of it in place, and every entry reaches
+// that statement: the sink then holds its contents in sorted order after
+// every iteration, whatever the order (DEVELOP-7456).
+func sortedInLoop(info *types.Info, statement *ast.RangeStmt, sink sinkPath) bool {
+	body := statement.Body.List
+	views := bodyViews(info, statement.Body, sink)
+	for index := len(body) - 1; index >= 0; index-- {
+		if !touches(info, body[index], sink, views) {
+			continue
+		}
+		expression, isExpression := body[index].(*ast.ExprStmt)
+		if !isExpression {
+			return false
+		}
+		call, isCall := ast.Unparen(expression.X).(*ast.CallExpr)
+		return isCall &&
+			inPlaceReorderer(info, call) &&
+			sortsWholeSink(info, call.Args[0], sink) &&
+			!leavesEarly(statement.Body, false, false, call.Pos())
+	}
+	return false
+}
+
+// bodyViews returns the variables a loop body assigns or declares with a
+// value that mentions the sink, or another such variable, which may share
+// its backing array.
+func bodyViews(info *types.Info, body *ast.BlockStmt, sink sinkPath) []types.Object {
+	type binding struct {
+		name *ast.Ident
+		value ast.Expr
+	}
+	var bindings []binding
+	add := func(names []ast.Expr, values []ast.Expr) {
+		if len(names) != len(values) {
+			return
+		}
+		for index, name := range names {
+			if identifier := identOf(name); identifier != nil {
+				bindings = append(bindings, binding{identifier, values[index]})
+			}
+		}
+	}
+	ast.Inspect(
+		body,
+		func(child ast.Node) bool {
+			switch child := child.(type) {
+			case *ast.AssignStmt:
+				add(child.Lhs, child.Rhs)
+			case *ast.ValueSpec:
+				names := make([]ast.Expr, 0, len(child.Names))
+				for _, name := range child.Names {
+					names = append(names, name)
+				}
+				add(names, child.Values)
+			}
+			return true
+		},
+	)
+	var views []types.Object
+	// An alias of an alias shares the backing array too, so the views
+	// grow until no binding adds one.
+	for grown := true; grown; {
+		grown = false
+		for _, binding := range bindings {
+			object := info.ObjectOf(binding.name)
+			if slices.Contains(views, object) ||
+				!mentions(info, binding.value, sink) &&
+					!mentionsAny(info, binding.value, views) {
+				continue
+			}
+			views = append(views, object)
+			grown = true
+		}
+	}
+	return views
+}
+
+// mentionsAny reports whether an expression names one of the objects.
+func mentionsAny(info *types.Info, expression ast.Expr, objects []types.Object) bool {
+	found := false
+	ast.Inspect(
+		expression,
+		func(child ast.Node) bool {
+			if identifier, isIdentifier := child.(*ast.Ident);
+				isIdentifier &&
+					slices.Contains(objects, info.ObjectOf(identifier)) {
+				found = true
+			}
+			return !found
+		},
+	)
+	return found
+}
+
+// touches reports whether a statement can read or change the sink: it
+// names the sink, a value that holds it, such as s for the sink s.log, or
+// a view of it.
+func touches(info *types.Info, statement ast.Stmt, sink sinkPath, views []types.Object) bool {
+	found := false
+	ast.Inspect(
+		statement,
+		func(child ast.Node) bool {
+			expression, ok := child.(ast.Expr)
+			if found || !ok {
+				return !found
+			}
+			if identifier, isIdentifier := expression.(*ast.Ident);
+				isIdentifier && slices.Contains(views, info.ObjectOf(identifier)) {
+				found = true
+				return false
+			}
+			path, ok := sinkPathOf(info, expression)
+			found = ok && (path.holds(sink) || path.same(sink))
+			return !found
+		},
+	)
+	return found
+}
+
+// sliceConversion reports whether a call converts one slice to another
+// slice type, which keeps the backing array, unlike a conversion through a
+// string.
+func sliceConversion(info *types.Info, call *ast.CallExpr) bool {
+	if !info.Types[call.Fun].IsType() {
+		return false
+	}
+	// A conversion takes exactly one argument.
+	_, from := info.TypeOf(call.Args[0]).Underlying().(*types.Slice)
+	_, to := info.TypeOf(call).Underlying().(*types.Slice)
+	return from && to
+}
+
+// sortsWholeSink reports whether a sort argument is the whole sink: the
+// sink itself, buf.Bytes() for a bytes.Buffer sink, a conversion of one or
+// sort.Reverse of one, but not a slice of it.
+func sortsWholeSink(info *types.Info, argument ast.Expr, sink sinkPath) bool {
+	for {
+		call, isCall := ast.Unparen(argument).(*ast.CallExpr)
+		switch {
+		case !isCall:
+			path, ok := sinkPathOf(info, argument)
+			return ok && path.same(sink)
+		case sliceConversion(info, call),
+			isStandardFunction(info, call.Fun, "sort", "Reverse"):
+			argument = call.Args[0]
+		default:
+			selector, ok := ast.Unparen(call.Fun).(*ast.SelectorExpr)
+			if !ok || selector.Sel.Name != "Bytes" {
+				return false
+			}
+			argument = selector.X
+		}
+	}
 }
 
 // sharesBacking reports whether an expression is the sink, or a slice that
@@ -1228,7 +1449,11 @@ func (s *digestSearch) sharesBacking(expression ast.Expr) bool {
 			expression = current.X
 		case *ast.CallExpr:
 			if s.info.Types[current.Fun].IsType() {
-				// A conversion takes exactly one argument.
+				// A conversion takes exactly one argument; one through a
+				// string copies.
+				if !sliceConversion(s.info, current) {
+					return false
+				}
 				expression = current.Args[0]
 				continue
 			}
@@ -1344,6 +1569,9 @@ func (s *digestSearch) inspectLater(call *ast.CallExpr, digests bool) {
 	for _, node := range append([]ast.Expr{call.Fun}, call.Args...) {
 		ast.Inspect(node, s.visitor(digests, true))
 	}
+	// A deferred or started call of a literal that a variable holds runs
+	// its body, as a literal written in place does.
+	s.searchCalled(s.literals[referencedObject(s.info, call.Fun)], false, true, call.Pos())
 }
 
 // digestCallName names a call that digests or signs its arguments, or
@@ -1414,4 +1642,93 @@ func isHashLike(type_ types.Type) bool {
 		}
 	}
 	return true
+}
+
+// assignedLiterals returns the variables of a function that a short
+// variable declaration or var declaration defines with a function literal
+// and that nothing assigns or takes the address of afterwards, with that
+// literal. A parameter, result or range variable is never one, since its
+// first value does not come from a literal the function names.
+func assignedLiterals(info *types.Info, function ast.Node) map[types.Object]*ast.FuncLit {
+	literals := make(map[types.Object]*ast.FuncLit)
+	changes := make(map[types.Object]int)
+	record := func(name ast.Expr, value ast.Expr) {
+		identifier, isIdentifier := name.(*ast.Ident)
+		if !isIdentifier || info.ObjectOf(identifier) == nil {
+			return
+		}
+		object := info.ObjectOf(identifier)
+		changes[object]++
+		literal, isLiteral := ast.Unparen(value).(*ast.FuncLit)
+		if isLiteral && info.Defs[identifier] == object {
+			literals[object] = literal
+		}
+	}
+	ast.Inspect(
+		function,
+		func(child ast.Node) bool {
+			switch child := child.(type) {
+			case *ast.AssignStmt:
+				for index, name := range child.Lhs {
+					var value ast.Expr
+					if len(child.Lhs) == len(child.Rhs) {
+						value = child.Rhs[index]
+					}
+					record(name, value)
+				}
+			case *ast.ValueSpec:
+				for index, name := range child.Names {
+					var value ast.Expr
+					if len(child.Names) == len(child.Values) {
+						value = child.Values[index]
+					}
+					record(name, value)
+				}
+			case *ast.UnaryExpr:
+				// A pointer to the variable can assign it another value.
+				if child.Op == token.AND {
+					record(ast.Unparen(child.X), nil)
+				}
+			}
+			return true
+		},
+	)
+	for object := range literals {
+		if changes[object] != 1 {
+			delete(literals, object)
+		}
+	}
+	return literals
+}
+
+// calledLiteral returns the function literal a call runs: one written in
+// place, or one that a variable assignedLiterals lists holds.
+func (s *digestSearch) calledLiteral(function ast.Expr) *ast.FuncLit {
+	if literal, isLiteral := ast.Unparen(function).(*ast.FuncLit); isLiteral {
+		return literal
+	}
+	return s.literals[referencedObject(s.info, function)]
+}
+
+// searchedLiteral identifies one search of a literal's body: for resets
+// only, or for digests too.
+type searchedLiteral struct {
+	literal *ast.FuncLit
+	digests bool
+}
+
+// searchCalled searches the body of a literal that is called, or passed
+// on, where the search is, once for each mode.
+func (s *digestSearch) searchCalled(literal *ast.FuncLit, digests, deferred bool, call token.Pos) {
+	key := searchedLiteral{literal: literal, digests: digests}
+	if literal == nil || s.searched[key] {
+		return
+	}
+	s.searched[key] = true
+	outer := s.callPos
+	if !outer.IsValid() {
+		s.callPos = call
+	}
+	ast.Inspect(literal.Body, s.visitor(digests, deferred))
+	s.callPos = outer
 }

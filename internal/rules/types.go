@@ -1273,14 +1273,26 @@ func (c *SSAContext) Typedness(function *types.Func) (TypednessSummary, bool) {
 // run. It is not safe for concurrent use.
 type NilabilityPackages struct {
 	effects EffectFacts
+	// fieldOwners is the run's index of declared fields' owning types,
+	// shared by every package the run solves and dropped with the run
+	// (DEVELOP-7389).
+	fieldOwners *contracts.FieldOwners
 	packages map[*ssa.Package]*nilability.Package
 }
 
 // NewNilabilityPackages returns an empty cache whose analyses read
-// dependency summaries from effects.
-func NewNilabilityPackages(effects EffectFacts) *NilabilityPackages {
+// dependency summaries from effects and declared fields through
+// fieldOwners, the run's index.
+func NewNilabilityPackages(
+	effects EffectFacts,
+	fieldOwners *contracts.FieldOwners,
+) *NilabilityPackages {
+	if fieldOwners == nil {
+		panic("rules: nilability packages without a field owner index")
+	}
 	return &NilabilityPackages{
 		effects: effects,
+		fieldOwners: fieldOwners,
 		packages: make(map[*ssa.Package]*nilability.Package),
 	}
 }
@@ -1300,11 +1312,19 @@ func (n *NilabilityPackages) Package(pkg *ssa.Package) *nilability.Package {
 			known {
 			config.DependencyGlobal = globals.DependencyGlobalState
 		}
-		if fields, known := n.effects.(interface {
-			NilabilityField(*types.Var) (nilability.State, bool)
+		if writers, known := n.effects.(interface {
+			WrittenElsewhere(*types.Var) bool
 		});
 			known {
-			config.DeclaredField = fields.NilabilityField
+			config.WrittenElsewhere = writers.WrittenElsewhere
+		}
+		if fields, known := n.effects.(interface {
+			NilabilityField(*contracts.FieldOwners, *types.Var) (nilability.State, bool)
+		});
+			known {
+			config.DeclaredField = func(field *types.Var) (nilability.State, bool) {
+				return fields.NilabilityField(n.fieldOwners, field)
+			}
 		}
 		config.BuildVariant = n.effects.BuildVariant
 		config.BuildVariantFile = n.effects.BuildVariantFile
@@ -1348,7 +1368,8 @@ func (c *SSAContext) NilabilitySummary(function *types.Func) (nilability.Summary
 
 func (c *SSAContext) nilabilityPackage() *nilability.Package {
 	if c.nilability == nil {
-		c.nilability = NewNilabilityPackages(c.effects)
+		// A context outside a run's shared cache is its own run.
+		c.nilability = NewNilabilityPackages(c.effects, contracts.NewFieldOwners())
 	}
 	return c.nilability.Package(c.ssaPackage)
 }

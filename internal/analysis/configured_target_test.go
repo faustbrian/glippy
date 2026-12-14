@@ -1,6 +1,7 @@
 package analysis
 
 import (
+	"github.com/faustbrian/glippy/internal/contracts"
 	"context"
 	"go/ast"
 	"go/importer"
@@ -164,6 +165,7 @@ func TestConfiguredTargetFactsKeepVariableStates(t *testing.T) {
 			context.Background(),
 			[]*packages.Package{package_},
 			facts,
+			contracts.NewFieldOwners(),
 			nil,
 		)
 		if err != nil {

@@ -42,6 +42,9 @@ type parameterEffectAnalysis struct {
 	// including its function literals, assigns, ranges into or takes the
 	// address of.
 	rebound map[types.Object]bool
+	// copying is the statement whose copy of a value is being summarized;
+	// it gives the copy its value rather than rebinding it.
+	copying ast.Node
 }
 
 func newParameterEffectAnalysis(
@@ -387,6 +390,27 @@ func (a *parameterEffectAnalysis) summarizeParameter(
 			if loop := rangeOperandLoop(current.block, node);
 				loop != nil && directEffectObject(info, loop.X) == parameter {
 				effect, guaranteed, ambiguous = a.rangeElementEffect(info, loop)
+			} else if locals, copied := valueCopy(info, node, parameter); copied {
+				// A copy shares what the value holds, so the value is
+				// borrowed only when every copy is a local borrow.
+				outer := a.copying
+				a.copying = node
+				borrowed := locals != nil
+				for _, local := range locals {
+					borrowed = borrowed &&
+						borrows(
+							a.summarizeParameter(
+								graph,
+								info,
+								local,
+								true,
+							),
+						)
+				}
+				a.copying = outer
+				if !borrowed {
+					effect, guaranteed = rules.ParameterEffectTransfer, rules.ParameterEffectTransfer
+				}
 			} else {
 				effect, guaranteed, partial, ambiguous = a.parameterNodeEffect(
 					info,
@@ -668,7 +692,8 @@ func (a *parameterEffectAnalysis) parameterNodeEffect(
 			case *ast.AssignStmt:
 				if receiver {
 					for _, target := range current.Lhs {
-						if directEffectObject(info, target) == parameter {
+						if directEffectObject(info, target) == parameter &&
+							current != a.copying {
 							ambiguous = true
 							return false
 						}
@@ -708,7 +733,7 @@ func (a *parameterEffectAnalysis) parameterNodeEffect(
 					return false
 				}
 			case *ast.CompositeLit:
-				if expressionUsesObjectForEffects(info, current, parameter) {
+				if compositeHoldsObject(info, current, parameter) {
 					effect = rules.ParameterEffectTransfer
 					guaranteed = effect
 					return false
@@ -735,6 +760,103 @@ func (a *parameterEffectAnalysis) parameterNodeEffect(
 		},
 	)
 	return effect, guaranteed, partial, ambiguous
+}
+
+// valueCopy reports whether node copies the value parameter points to, as
+// in copy := *parameter, var copy = *parameter or copy = *parameter, and
+// returns every local variable that receives a copy. A copy into anything
+// else, such as a field or a package variable, or a statement that also
+// uses the parameter elsewhere, returns no locals.
+func valueCopy(info *types.Info, node ast.Node, parameter types.Object) ([]*types.Var, bool) {
+	var targets []ast.Expr
+	var values []ast.Expr
+	switch node := node.(type) {
+	case *ast.AssignStmt:
+		if node.Tok != token.DEFINE && node.Tok != token.ASSIGN {
+			return nil, false
+		}
+		targets, values = node.Lhs, node.Rhs
+	case *ast.ValueSpec:
+		for _, name := range node.Names {
+			targets = append(targets, name)
+		}
+		values = node.Values
+	}
+	var locals []*types.Var
+	other := false
+	for index, value := range values {
+		star, _ := ast.Unparen(value).(*ast.StarExpr)
+		if star == nil || directEffectObject(info, star.X) != parameter {
+			other = other ||
+				expressionUsesObjectForEffects(info, value, parameter) ||
+				expressionUsesObjectForEffects(info, targets[index], parameter)
+			continue
+		}
+		local, _ := directEffectObject(info, targets[index]).(*types.Var)
+		if local == nil || local.Parent() == nil || local.Parent() == local.Pkg().Scope() {
+			other = true
+		}
+		locals = append(locals, local)
+	}
+	if other && locals != nil {
+		return nil, true
+	}
+	return locals, locals != nil
+}
+
+// compositeHoldsObject reports whether a composite literal holds object. The
+// address of a field does not count when the field can hold nothing that
+// reaches the value: it is pointer-free and has no Close method.
+func compositeHoldsObject(info *types.Info, literal *ast.CompositeLit, object types.Object) bool {
+	held := false
+	ast.Inspect(
+		literal,
+		func(node ast.Node) bool {
+			if held {
+				return false
+			}
+			if address, ok := node.(*ast.UnaryExpr); ok && address.Op == token.AND {
+				field, _ := ast.Unparen(address.X).(*ast.SelectorExpr)
+				if field != nil &&
+					directEffectObject(info, field.X) == object &&
+					pointerFree(info.TypeOf(field)) {
+					return false
+				}
+			}
+			identifier, ok := node.(*ast.Ident)
+			held = ok && info.Uses[identifier] == object
+			return !held
+		},
+	)
+	return held
+}
+
+// pointerFree reports whether a type is built only from basic values other
+// than pointers held as integers, none of them with a Close method, so that
+// nothing reachable through it can be another resource.
+func pointerFree(type_ types.Type) bool {
+	if hasCloseMethod(type_) {
+		return false
+	}
+	switch type_ := type_.Underlying().(type) {
+	case *types.Basic:
+		return type_.Kind() != types.UnsafePointer && type_.Kind() != types.Uintptr
+	case *types.Array:
+		return pointerFree(type_.Elem())
+	case *types.Struct:
+		for field := range type_.Fields() {
+			if !pointerFree(field.Type()) {
+				return false
+			}
+		}
+		return true
+	}
+	return false
+}
+
+// borrows reports whether a summary proves that a value is only borrowed.
+func borrows(summary rules.ParameterEffectSummary) bool {
+	return summary.Known && summary.Kinds == 0
 }
 
 func staticCallReceiverObject(info *types.Info, call *ast.CallExpr) types.Object {
