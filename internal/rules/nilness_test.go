@@ -386,6 +386,12 @@ func inspect(name string) {
 		_ = *other
 	}
 }
+
+func compare(name string) {
+	value, err := helper.Open(name)
+	if err != nil && value != nil { println("impossible") }
+	if err == nil && value == nil { println("impossible") }
+}
 `
 	root, path := writeNilnessModule(t, input)
 	if err := os.MkdirAll(filepath.Join(root, "helper"), 0o700); err != nil {
@@ -435,13 +441,22 @@ func OtherGuard(name string) (*Value, error) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	start := strings.Index(input, "*value")
-	if len(result.Files) != 1 ||
-		result.Files[0].Path != path ||
-		len(result.Files[0].Diagnostics) != 1 ||
-		result.Files[0].Diagnostics[0].MessageKey != "nilderef" ||
-		result.Files[0].Diagnostics[0].Range.Start != start {
+	if len(result.Files) != 1 || result.Files[0].Path != path {
 		t.Fatalf("guarded propagation nilness result = %#v", result.Files)
+	}
+	// The constructor's success return is non-nil, so both branches of an
+	// err comparison make a value comparison impossible.
+	want := []string{
+		fmt.Sprint("nilderef ", strings.Index(input, "*value")),
+		fmt.Sprint("cond ", strings.Index(input, "!= nil { println")),
+		fmt.Sprint("cond ", strings.Index(input, "== nil { println")),
+	}
+	got := make([]string, 0, len(result.Files[0].Diagnostics))
+	for _, diagnostic := range result.Files[0].Diagnostics {
+		got = append(got, fmt.Sprint(diagnostic.MessageKey, " ", diagnostic.Range.Start))
+	}
+	if !reflect.DeepEqual(got, want) {
+		t.Fatalf("guarded propagation nilness diagnostics = %#v, want %#v", got, want)
 	}
 }
 

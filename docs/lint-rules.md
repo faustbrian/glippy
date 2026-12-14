@@ -28266,16 +28266,16 @@ None.
   or an err == nil or err != nil guard on the error defined beside the result by one static call
   whose return-state facts prove the result nil whenever that error is non-nil, discharges a path.
   Return-state facts come from error returns that are literal nil, errors.New, fmt.Errorf, a
-  delegated static call that itself has facts, or a local error variable that an err != nil or err
-  == nil guard proves non-nil on every path to the return while it is never reassigned there,
-  referenced by a closure or address-taken; any closure reference to a named result, or taking its
-  address, drops them, and drops the helper's own result the same way. A configured nil_error
-  contract applies only to a callee analyzed outside the caller's pass, a dependency or an earlier
-  layer; a callee analyzed in the same pass, a same-package callee or, in an editor package session,
-  another root package, yields to its own summary. Recursive or dynamic delegation, copied testing
-  values, named interfaces embedding testing.TB, registration or closure under any other condition,
-  a reassigned, closure-referenced or address-taken error, asynchronous or nested closure,
-  reassignment, aliases, and non-testing cleanup APIs remain conservative.
+  delegated static call that itself has facts, or a local interface-typed error variable that an err
+  != nil or err == nil guard proves non-nil on every path to the return while it is never reassigned
+  there, referenced by a closure or address-taken; any closure reference to a named result, or
+  taking its address, drops them, and drops the helper's own result the same way. A configured
+  nil_error contract applies only to a callee analyzed outside the caller's pass, a dependency or an
+  earlier layer; a callee analyzed in the same pass, a same-package callee or, in an editor package
+  session, another root package, yields to its own summary. Recursive or dynamic delegation, copied
+  testing values, named interfaces embedding testing.TB, registration or closure under any other
+  condition, a reassigned, closure-referenced or address-taken error, asynchronous or nested
+  closure, reassignment, aliases, and non-testing cleanup APIs remain conservative.
 - Receiver effects require a direct method selection; a promoted method does not prove an effect for
   the outer receiver value.
 - Dynamic calls, interface dispatch, recursion, local aliases, and helpers outside selected modules

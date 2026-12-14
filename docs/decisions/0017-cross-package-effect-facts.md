@@ -514,16 +514,24 @@ return, as in `if err != nil { return nil, err }` or the return after
 function's control-flow graph: an `err != nil` true edge or an
 `err == nil` false edge proves the variable, also through `!`, the true
 edge of `&&`, the false edge of `||` and a tagless switch case, and any
-assignment to it, including a range or select target, ends the proof. A
-tagged switch case proves nothing. Only an interface variable declared
-in the function counts, and only while no closure refers to it and its
-address is never taken; named results keep the deferred-write exclusion.
-A constructor that wraps `os.Open` or `sql.Open` this way now proves its
-value nil whenever its error is non-nil, so a helper's `err == nil`
-cleanup guard manages the value, `nilness` reports a dereference of it
-under `err != nil`, and `nil-error-wrap` reports a `%w` of the error
-under `value != nil`. The active schema becomes 48 and the cache
-component `native-effects-v48`.
+assignment to it, including a range or select target, parenthesized or
+not, ends the proof. Each guard edge is checked against the graph: the
+true successor must be the then block, loop body or case body of the
+statement whose condition it is. A tagged switch case proves nothing.
+Only a variable of interface type declared in the function counts, since
+a named slice, map, channel or function type may have a pointer method
+that rewrites the variable through its implicit address, and only while
+no closure refers to it and its address is never taken; named results
+keep the deferred-write exclusion. A constructor that wraps `os.Open` or
+`sql.Open` this way now proves its value nil whenever its error is
+non-nil, so a helper's `err == nil` cleanup guard manages the value,
+`nilness` reports a dereference of it under `err != nil`, and
+`nil-error-wrap` reports a `%w` of the error under `value != nil`. A
+constructor whose success return is a literal non-nil value, as in
+`return &Client{file: file}, nil`, also proves the value non-nil
+whenever the error is nil, so `nilness` reports a value comparison under
+either branch of an error comparison as an impossible condition. The
+active schema becomes 48 and the cache component `native-effects-v48`.
 
 ## Alternatives
 

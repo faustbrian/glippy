@@ -12,6 +12,7 @@ import (
 	"testing"
 
 	"github.com/faustbrian/glippy/internal/rules"
+	"golang.org/x/tools/go/cfg"
 	"golang.org/x/tools/go/packages"
 )
 
@@ -479,6 +480,7 @@ func Shadowed() (*Value, error) { value, err := open(); if err != nil { err := w
 func Reassigned() (*Value, error) { value, err := open(); if err != nil { err = wrap(err); return nil, err }; return value, nil }
 func ReassignedAfterFallthrough() (*Value, error) { value, err := open(); if err == nil { return value, nil }; value, err = open(); return nil, err }
 func LoopReassigned() (*Value, error) { value, err := open(); if err == nil { return value, nil }; for { if verbose { return nil, err }; _, err = open() } }
+func RangeParen() (*Value, error) { value, err := open(); if err != nil { for _, (err) = range errs { return nil, err } }; return value, nil }
 func RangeReassigned() (*Value, error) { value, err := open(); if err != nil { for _, err = range errs { return nil, err } }; return value, nil }
 func SelectReassigned() (*Value, error) { value, err := open(); if err != nil { select { case err = <-events: return nil, err } }; return value, nil }
 func Captured() (*Value, error) { value, err := open(); reset := func() { err = nil }; if err != nil { reset(); return nil, err }; return value, nil }
@@ -549,6 +551,7 @@ var lateErr error
 			"ReassignedAfterFallthrough",
 			"LoopReassigned",
 			"RangeReassigned",
+			"RangeParen",
 			"SelectReassigned",
 			"Captured",
 			"AddressTaken",
@@ -614,5 +617,71 @@ func TestReturnStateAnalysisTracksAtMostOneWordOfErrorGuards(t *testing.T) {
 	if got := returnStateForTest(analysis, package_, "Guards65");
 		got != (rules.ReturnStateSummary{}) {
 		t.Fatalf("Guards65 summary = %#v, want unknown", got)
+	}
+}
+
+func TestErrorGuardsProveOnlyTheConditionOfTheTrueBranch(t *testing.T) {
+	t.Parallel()
+
+	package_ := returnStateTestPackage(
+		t,
+		`package fixture
+
+type Value struct{}
+
+var open func() (*Value, error)
+
+func Guarded() (*Value, error) {
+	value, err := open()
+	if err != nil { return nil, err }
+	for err != nil { return nil, err }
+	switch { case err != nil: return nil, err }
+	return value, nil
+}
+`,
+	)
+	function := package_.Syntax[0].Decls[len(package_.Syntax[0].Decls) - 1].(*ast.FuncDecl)
+	guards := newErrorGuards(
+		function,
+		explicitFunctionReturns(function.Body),
+		2,
+		[]int{1},
+		package_.TypesInfo,
+	)
+	if_ := function.Body.List[1].(*ast.IfStmt)
+	for_ := function.Body.List[2].(*ast.ForStmt)
+	clause := function.Body.List[3].(*ast.SwitchStmt).Body.List[0].(*ast.CaseClause)
+	// A copy proves the same variable but is no statement's condition.
+	copied := *if_.Cond.(*ast.BinaryExpr)
+	other := &copied
+	for _, test := range
+		[]struct {
+			name string
+			kind cfg.BlockKind
+			statement ast.Stmt
+			condition ast.Expr
+			want uint64
+		}{
+			{"if", cfg.KindIfThen, if_, if_.Cond, 1},
+			{"if else", cfg.KindIfElse, if_, if_.Cond, 0},
+			{"if other condition", cfg.KindIfThen, if_, other, 0},
+			{"for", cfg.KindForBody, for_, for_.Cond, 1},
+			{"for done", cfg.KindForDone, for_, for_.Cond, 0},
+			{"for other condition", cfg.KindForBody, for_, other, 0},
+			{"case", cfg.KindSwitchCaseBody, clause, clause.List[0], 1},
+			{"next case", cfg.KindSwitchNextCase, clause, clause.List[0], 0},
+			{"case other condition", cfg.KindSwitchCaseBody, clause, other, 0},
+			{"range", cfg.KindRangeBody, &ast.RangeStmt{}, if_.Cond, 0},
+		} {
+		block := &cfg.Block{
+			Nodes: []ast.Node{test.condition},
+			Succs: []*cfg.Block{{Kind: test.kind, Stmt: test.statement}, {}},
+		}
+		if got := guards.exit(block, 0, 0, nil); got != test.want {
+			t.Errorf("%s true edge = %b, want %b", test.name, got, test.want)
+		}
+		if got := guards.exit(block, 0, 1, nil); got != 0 {
+			t.Errorf("%s false edge = %b, want none", test.name, got)
+		}
 	}
 }
