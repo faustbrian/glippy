@@ -347,12 +347,29 @@ func ShortCircuitOperand(
 	stack []ast.Node,
 	object types.Object,
 ) bool {
+	return shortCircuitOperandUnless(
+		node,
+		stack,
+		func(binary *ast.BinaryExpr) bool {
+			return ShortCircuitNilGuard(info, binary, object)
+		},
+	)
+}
+
+// shortCircuitOperandUnless reports whether the node lies in the right
+// operand of && or || within the stack, outermost first, of an operator
+// whose left operand guarded does not accept.
+func shortCircuitOperandUnless(
+	node ast.Node,
+	stack []ast.Node,
+	guarded func(*ast.BinaryExpr) bool,
+) bool {
 	for _, ancestor := range stack {
 		binary, ok := ancestor.(*ast.BinaryExpr)
 		if ok &&
 			(binary.Op == token.LAND || binary.Op == token.LOR) &&
 			node.Pos() >= binary.Y.Pos() &&
-			!ShortCircuitNilGuard(info, binary, object) {
+			!guarded(binary) {
 			return true
 		}
 	}
