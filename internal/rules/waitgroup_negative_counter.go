@@ -75,7 +75,7 @@ func (waitGroupNegativeCounterRule) Metadata() Metadata {
 			"The initial contract tracks only direct local WaitGroup values and pointers initialized from the exact zero value.",
 			"Only exact integer Add arguments and direct Done and Wait calls participate in counter propagation.",
 			"Aliases, helper calls, closure capture, asynchronous operations, and uncertain evaluation order become conservative unknown state.",
-			"Deferred counter operations are not applied at registration and are not modeled at function exit.",
+			"Deferred counter operations are not applied at registration and are not modeled at function exit. A call nested in a deferred call's arguments, or an immediately invoked function literal there, runs at the defer statement and is judged there as an immediate call is, so a helper given the WaitGroup's address or a literal that refers to it becomes unknown.",
 			"Counts above the bounded exact-state limit become unknown rather than producing a speculative finding.",
 			"Reinitialization after an alias or other unknown use does not reestablish precise state because pointers may still refer to the same WaitGroup storage.",
 			"Generated files and packages with type errors are excluded.",
@@ -403,8 +403,15 @@ func (b *waitGroupCounterBuilder) transferObject(
 	node ast.Node,
 	object types.Object,
 ) bool {
-	if deferred, ok := node.(*ast.DeferStmt);
-		ok && expressionUsesObject(b.ctx.Info(), deferred.Call, object) {
+	if _, ok := node.(*ast.DeferStmt); ok {
+		// The deferred call runs only at return, but Go evaluates its
+		// arguments here, so a call nested in them is judged here as an
+		// immediate call is.
+		for _, call := range callsInLockNode(node) {
+			if len(b.operations(call, object)) != 0 {
+				state.values[object] = waitGroupEscapedCount
+			}
+		}
 		return true
 	}
 	if asynchronous, ok := node.(*ast.GoStmt);
