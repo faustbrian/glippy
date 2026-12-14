@@ -1030,6 +1030,14 @@ on only some paths does, while a possible hand-off there still hands
 the value off. No fact field changes, but summaries do, so the active
 schema becomes 75 and the cache component `native-effects-v75`.
 
+On 2026-12-14 cleanup-managed results read a Close on the right of
+`&&` or `||` in a cleanup callback as conditional too, with the same
+nil-guard exception, so
+`t.Cleanup(func() { _ = flag && f.Close() == nil })` no longer manages
+the result, while a callee there that may hand the value off still
+does. No fact field changes, but cleanup-managed results do, so the
+active schema becomes 76 and the cache component `native-effects-v76`.
+
 ## Alternatives
 
 - Load the complete dependency syntax closure with `packages.NeedDeps`:

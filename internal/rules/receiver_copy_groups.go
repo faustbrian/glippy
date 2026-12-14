@@ -202,18 +202,32 @@ func (g *receiverCopyGroups) runs(call *ast.CallExpr, async bool) []*ast.FuncLit
 }
 
 // closes reports whether running the node calls Close on the member,
-// directly or inside a function literal that runs with it. Everything a
-// go statement runs is asynchronous.
-func (g *receiverCopyGroups) closes(node ast.Node, member types.Object, async bool) bool {
+// directly or inside a function literal that runs with it. At the top
+// level, the node's own walk, the close must run on every path through
+// its expressions, so not on the right of && or || unless behind the
+// member's nil guard; inside a literal any path counts. Everything a go
+// statement runs is asynchronous.
+func (g *receiverCopyGroups) closes(
+	node ast.Node,
+	member types.Object,
+	async bool,
+	topLevel bool,
+) bool {
 	closed := false
-	ast.Inspect(
+	ast.PreorderStack(
 		node,
-		func(current ast.Node) bool {
+		nil,
+		func(current ast.Node, stack []ast.Node) bool {
 			switch current := current.(type) {
 			case *ast.GoStmt:
-				closed = closed || g.closes(current.Call, member, true)
+				closed = closed || g.closes(current.Call, member, true, topLevel)
 				return false
 			case *ast.CallExpr:
+				// A call in a short-circuit operand may not run.
+				if topLevel &&
+					ShortCircuitOperand(g.ctx.Info(), current, stack, member) {
+					return false
+				}
 				closed = closed ||
 					closeCallUsesObject(g.ctx.Info(), current, member)
 				for _, literal := range g.runs(current, async) {
@@ -241,7 +255,7 @@ func (g *receiverCopyGroups) literalCloses(
 		if g.walked != nil {
 			g.walked()
 		}
-		closed = g.closes(literal.Body, member, async)
+		closed = g.closes(literal.Body, member, async, false)
 		g.closing[key] = closed
 	}
 	return closed
@@ -319,7 +333,7 @@ func (g *receiverCopyGroups) discharges(node ast.Node, members []types.Object) b
 		if g.failing[member] {
 			continue
 		}
-		if g.closes(node, member, false) ||
+		if g.closes(node, member, false, true) ||
 			objectObligationEffect(
 				g.ctx.Info(),
 				node,

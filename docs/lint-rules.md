@@ -28457,14 +28457,16 @@ None.
   directly does. A helper that calls the method back, as in a recursion, leaves the method unknown,
   so its callers are still reported, and so does a callee without source, such as json.NewEncoder.
 - A call on the right of && or || in a plain expression, an assignment's right-hand side, a return
-  or a call argument, as in _ = flag && f.Close() == nil, runs only on some paths, unless the left
-  operand is the value's own nil guard, value == nil || or value != nil &&, so a Close there or a
-  call whose parameter or receiver summary closes the value does not end it, and a helper that
-  closes its value only that way closes it on some paths only. A hand-off there, or a call whose
-  callee may hand the value off, still takes the value over, and a call on the left still runs on
-  every path. Whether the operand ran is not correlated with a later check of the expression's
-  result, so closing the value again only when the result shows the first close did not run still
-  reports.
+  or a call argument, as in _ = flag && closeIt(), runs only on some paths, unless the left operand
+  is the value's own nil guard, value == nil || or value != nil &&, so a Close there, a call whose
+  parameter or receiver summary closes the value, a bound literal that closes it, and a test cleanup
+  that closes it only that way neither end the value, discharge a receiver-copy group nor manage a
+  cleanup result, and a helper that closes its value only that way closes it on some paths only.
+  Inside a function literal that runs with a receiver-copy group, a close on either side discharges
+  the group, as a close under a condition there does. A hand-off there, or a call whose callee may
+  hand the value off, still takes the value over, and a call on the left still runs on every path.
+  Whether the operand ran is not correlated with a later check of the expression's result, so
+  closing the value again only when the result shows the first close did not run still reports.
 - Dynamic calls, interface dispatch, recursion, local aliases, and helpers outside selected modules
   retain the conservative ownership-transfer behavior when no summary is available.
 - Passing the value to a fmt function, or as an any-typed argument of a log or log/slog function or
