@@ -310,9 +310,10 @@ func TestReceiverSummariesFollowLongTaintedPathsLinearly(t *testing.T) {
 
 // TestReceiverSummariesEndTaintedPathsOnlyAtProcessExits covers a method's
 // own receiver passing an unknown call and then stopping. Only a call that
-// ends the process, or a panic that no deferred call can recover, ends the
-// path; leaving the goroutine or the test, a recoverable panic and a
-// range-body branch without a target leave the summary unknown.
+// ends the process ends the path, and it records a possible hand-off, so
+// a method value of such a method is not a borrow; leaving the goroutine
+// or the test, any panic and a range-body branch without a target leave
+// the summary unknown.
 func TestReceiverSummariesEndTaintedPathsOnlyAtProcessExits(t *testing.T) {
 	t.Parallel()
 
@@ -326,6 +327,7 @@ import (
 	"runtime"
 	"syscall"
 	"testing"
+	"time"
 )
 
 type conn struct {
@@ -344,6 +346,13 @@ func (c *conn) FinishByPanic() {
 	c.drain()
 	panic("stop")
 }
+func (*conn) Close() error { return nil }
+func (c *conn) CloseThenExit() {
+	c.drain()
+	_ = c.Close()
+	os.Exit(1)
+}
+func (c *conn) ScheduleExit() { time.AfterFunc(time.Second, c.FinishByExit) }
 func (c *conn) FinishBySyscallExit() {
 	c.drain()
 	syscall.Exit(1)
@@ -416,6 +425,8 @@ func (g group) DrainContinue() {
 func inspect(c *conn, t *testing.T) {
 	c.FinishByExit()
 	c.FinishByPanic()
+	c.ScheduleExit()
+	c.CloseThenExit()
 	c.FinishBySyscallExit()
 	c.FinishByFatal()
 	c.FinishByLoggerFatal()
@@ -433,20 +444,35 @@ func inspect(c *conn, t *testing.T) {
 }
 `,
 	)
+	exit := rules.ParameterEffectSummary{Known: true, Kinds: rules.ParameterEffectTransfer}
 	for _, name := range
 		[]string{
 			"FinishByExit",
-			"FinishByPanic",
 			"FinishBySyscallExit",
 			"FinishByFatal",
 			"FinishByLoggerFatal",
 		} {
-		if summary := summaries[name]; !summary.Known || summary.Kinds != 0 {
-			t.Errorf("%s summary = %#v, want a borrow", name, summary)
+		if summary := summaries[name]; summary != exit {
+			t.Errorf("%s summary = %#v, want a possible hand-off", name, summary)
 		}
+	}
+	if summary := summaries["CloseThenExit"];
+		summary !=
+			(rules.ParameterEffectSummary{
+				Known: true,
+				Always: true,
+				Kinds: rules.ParameterEffectClose,
+				GuaranteedKinds: rules.ParameterEffectClose,
+			}) {
+		t.Errorf("CloseThenExit summary = %#v, want only a close", summary)
+	}
+	if summary := summaries["ScheduleExit"];
+		!summary.GuaranteesAny(rules.ParameterEffectTransfer) {
+		t.Errorf("ScheduleExit summary = %#v, want a hand-off", summary)
 	}
 	for _, name := range
 		[]string{
+			"FinishByPanic",
 			"ExitOrReturn",
 			"ServeWithPid",
 			"FinishByGoexit",

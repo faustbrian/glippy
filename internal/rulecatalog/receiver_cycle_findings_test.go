@@ -27,7 +27,10 @@ func TestResourceRulesReportThroughRecursiveMethods(t *testing.T) {
 		filepath.Join(root, "helper", "helper.go"),
 		`package helper
 
-import "time"
+import (
+	"os"
+	"time"
+)
 
 type Decoder struct{ offset int }
 
@@ -71,6 +74,15 @@ func (conn *Conn) serve() {
 	for { conn.handle() }
 }
 func (conn *Conn) Start() { time.AfterFunc(0, conn.serve) }
+func (conn *Conn) FinishThenExit() {
+	conn.drain()
+	os.Exit(0)
+}
+func (conn *Conn) stopExit() {
+	conn.drain()
+	os.Exit(0)
+}
+func (conn *Conn) ScheduleExit() { time.AfterFunc(time.Second, conn.stopExit) }
 func (conn *Conn) Watch() {
 	if conn.count == 0 {
 		_ = conn.Close()
@@ -124,6 +136,20 @@ func watched() error {
 	conn, err := helper.Dial()
 	if err != nil { return err }
 	conn.Watch()
+	return nil
+}
+
+func exited() error {
+	conn, err := helper.Dial()
+	if err != nil { return err }
+	conn.FinishThenExit()
+	return nil
+}
+
+func scheduledExit() error {
+	conn, err := helper.Dial()
+	if err != nil { return err }
+	conn.ScheduleExit()
 	return nil
 }
 

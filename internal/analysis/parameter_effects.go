@@ -20,9 +20,6 @@ type parameterEffectDefinition struct {
 	signature *types.Signature
 	closeMethod bool
 	noOpClose bool
-	// defers marks a declaration with a deferred call, which may recover
-	// a panic.
-	defers bool
 	// variant marks a definition in a build-variant or cgo file. It
 	// exports only its no-op Close fact, which can only hide a report.
 	variant bool
@@ -127,7 +124,6 @@ func newParameterEffectAnalysis(
 					signature: signature,
 					closeMethod: conventionalCloseMethod(object, signature),
 					noOpClose: sourceProvesNoOpClose(function, pkg.TypesInfo),
-					defers: containsDefer(function.Body),
 					summaries: make(map[int]rules.ParameterEffectSummary),
 				}
 				markReboundVariables(pkg.TypesInfo, function.Body, analysis.rebound)
@@ -816,8 +812,16 @@ func (a *parameterEffectAnalysis) summarizeParameter(
 					map[parameterEffectWork]bool,
 				), make(map[parameterEffectWork][]parameterEffectWork)
 			}
-			if pathTerminated || a.endsProcess(info, current.block) {
+			stops := !pathTerminated && endsProcess(info, current.block)
+			if pathTerminated || stops {
 				ends[state], reached = true, append(reached, state)
+			}
+			if stops {
+				// The unknown call may have handed the value to code
+				// that outlives a caller who does not stop, such as a
+				// timer that runs a method value, so a stop only ends
+				// the path as a possible hand-off.
+				kinds |= rules.ParameterEffectTransfer
 			}
 		}
 		if pathTerminated {
@@ -873,16 +877,12 @@ func (a *parameterEffectAnalysis) summarizeParameter(
 }
 
 // endsProcess reports whether block ends in a call that stops the
-// process: os.Exit, syscall.Exit, a log.Fatal function or *log.Logger
-// method, or a panic in a declaration without a deferred call that could
-// recover it. runtime.Goexit, the testing stops, a recoverable panic and
-// a branch without a target leave the value to code that still runs.
-func (a *parameterEffectAnalysis) endsProcess(info *types.Info, block *cfg.Block) bool {
-	call := terminalCall(block)
-	if isBuiltinPanicCall(info, call, a.noReturns.panicObject) {
-		return !a.current.definition.defers
-	}
-	callee := staticCallee(info, call)
+// process: os.Exit, syscall.Exit, or a log.Fatal function or *log.Logger
+// method. runtime.Goexit, the testing stops and any panic, which a
+// deferred call here or in a caller may recover, leave the value to code
+// that still runs.
+func endsProcess(info *types.Info, block *cfg.Block) bool {
+	callee := staticCallee(info, terminalCall(block))
 	if callee == nil || callee.Pkg() == nil {
 		return false
 	}
@@ -896,21 +896,6 @@ func (a *parameterEffectAnalysis) endsProcess(info *types.Info, block *cfg.Block
 		}
 	}
 	return false
-}
-
-// containsDefer reports whether body, or a function literal in it, defers
-// a call.
-func containsDefer(body *ast.BlockStmt) bool {
-	defers := false
-	ast.Inspect(
-		body,
-		func(node ast.Node) bool {
-			_, deferred := node.(*ast.DeferStmt)
-			defers = defers || deferred
-			return !defers
-		},
-	)
-	return defers
 }
 
 // rangeOperandLoop returns the range statement whose operand is node.
