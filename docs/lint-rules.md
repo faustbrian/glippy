@@ -28335,17 +28335,18 @@ None.
   reported.
 - A method promoted from an embedded field proves its receiver effect for the outer value only when
   it is a concrete method with a known summary and every Close, Release, Commit and Rollback method
-  of the outer value comes through the same embedded field. A method of an embedded interface or of
-  the standard library, which has no summary, proves nothing, so a value ended only by calling a
-  promoted standard library method such as http.Server.Shutdown is still reported, while the
-  method-expression form (*Server).Shutdown(server, ctx) passes the value to a callee without a
-  summary, which hands it off. A promoted local callee whose summary stays unknown, as in a cycle,
-  is skipped the same way, so a method that only calls it still borrows its receiver and passing it
-  as a method value is no hand-off. A method that passes its own receiver to a helper analyzed from
-  source whose parameter summary is unknown, as in func (l *Local) Park() { Keep(l) }, hands it off,
-  as calling the helper directly does. A helper that calls the method back, as in a recursion,
-  leaves the method unknown, so its callers are still reported, and so does a callee without source,
-  such as json.NewEncoder.
+  of the outer value comes through the same embedded field. A method of an embedded interface, or of
+  the standard library other than (*http.Server).Shutdown and Close, has no summary and proves
+  nothing, so a value ended only by calling such a promoted standard library method is still
+  reported, while its method-expression form passes the value to a callee without a summary, which
+  hands it off. Shutdown and Close of an *http.Server close it under an exact model of their
+  documented contract, called directly, promoted or through a forwarding method or function. A
+  promoted local callee whose summary stays unknown, as in a cycle, is skipped the same way, so a
+  method that only calls it still borrows its receiver and passing it as a method value is no
+  hand-off. A method that passes its own receiver to a helper analyzed from source whose parameter
+  summary is unknown, as in func (l *Local) Park() { Keep(l) }, hands it off, as calling the helper
+  directly does. A helper that calls the method back, as in a recursion, leaves the method unknown,
+  so its callers are still reported, and so does a callee without source, such as json.NewEncoder.
 - Dynamic calls, interface dispatch, recursion, local aliases, and helpers outside selected modules
   retain the conservative ownership-transfer behavior when no summary is available.
 - Passing the value to a fmt function, or as an any-typed argument of a log or log/slog function or

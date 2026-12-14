@@ -892,6 +892,26 @@ outside testing assertions, and a local helper that returns such a call
 delegates to them. The active schema becomes 65 and the cache component
 `native-effects-v65`.
 
+On 2026-12-14 `(*net/http.Server).Shutdown` and `Close` close their
+receiver under an exact model keyed by full method name, as the net/http
+documentation describes both: they close every listener and idle
+connection, and `ListenAndServe` then returns `ErrServerClosed`. The
+standard library has no other exported `Shutdown` method. The model
+answers every receiver-effect lookup before the stored facts, so a direct
+call, a call promoted from an embedded server whose embedding value gets
+`Close` from the same field, a method expression, a test cleanup and a
+local method or function that forwards to one all end the server, and
+the forwarding summaries change. The model checks the method name and
+package path before it builds the full name. `resource-used-after-close`
+treats a direct call as a close but reports nothing more, because
+`ListenAndServe` and `Close` after it are not closed-handle operations.
+`value-used-after-consume` treats a direct call as consuming the server,
+so it reports `ListenAndServe` after `Shutdown`, which can only return
+`ErrServerClosed`, and still accepts `Close` after a failed `Shutdown`,
+the documented way to force it. No fact field changes, but summaries do,
+so the active schema becomes 66 and the cache component
+`native-effects-v66`.
+
 ## Alternatives
 
 - Load the complete dependency syntax closure with `packages.NeedDeps`:
