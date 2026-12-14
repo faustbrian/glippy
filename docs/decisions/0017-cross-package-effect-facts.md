@@ -627,8 +627,8 @@ unknown summary also ends a path at a call that stops the process:
 have handed the value to code that outlives a caller that does not
 stop, such as a timer that runs a method value, so such an end adds a
 possible, never guaranteed, hand-off to the summary. A direct caller
-stops with the call, so the summary's guarantees do not change for it,
-but the summary is no borrow: a method value of it, as in
+stops with the call, so the summary's guaranteed kinds do not change
+for it, but the summary is no borrow: a method value of it, as in
 `time.AfterFunc(d, c.stopExit)`, still hands the receiver off. So
 `func (c *conn) FinishByExit() { c.drain(); os.Exit(1) }` is known
 instead of unknown. A block that only has no successors still ends
