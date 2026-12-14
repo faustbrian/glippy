@@ -237,6 +237,7 @@ func NewRegistry() (*rules.Registry, error) {
 		rules.NewNegativeSearchBoundRule(),
 		rules.NewNilContextRule(),
 		rules.NewNilErrorWrapRule(),
+		rules.NewDefensiveNilCheckRule(),
 		rules.NewNetIPBytesEqualRule(),
 		rules.NewNonOctalFileModeRule(),
 		rules.NewTLSInsecureSkipVerifyRule(),

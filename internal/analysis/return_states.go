@@ -32,6 +32,11 @@ type returnStateAnalysis struct {
 	resultStatesStarted map[*types.Func]bool
 	summaryBuildDepth int
 	resultStateBuildDepth int
+	// recovererFactories and certainRecovererFactories hold the
+	// definitions that may and certainly return a recoverer, each computed
+	// on its first lookup.
+	recovererFactories map[*types.Func]bool
+	certainRecovererFactories map[*types.Func]bool
 }
 
 type returnStateDefinition struct {
@@ -726,11 +731,22 @@ func functionHasRecoverHandler(body *ast.BlockStmt, info *types.Info) bool {
 
 // hasRecoverHandler reports whether body has a recover handler literal,
 // as functionHasRecoverHandler finds, or defers a call of a named
-// function that recovers directly, in this or another package, or of
-// the function a factory call returns (DEVELOP-7495).
+// function that recovers directly, in this or another package, of the
+// function a factory call returns (DEVELOP-7495), or of a local that may
+// hold a recoverer (DEVELOP-7526). Dropping return states is the safe
+// direction, so a local counts whenever it may hold one.
 func (a *returnStateAnalysis) hasRecoverHandler(body *ast.BlockStmt, info *types.Info) bool {
 	return functionHasRecoverHandler(body, info) ||
-		deferredRecoverHandler(body, info, a.recoverer, a.recovererFactory)
+		deferredRecoverHandler(body, info, a.recoverer, a.recovererFactory, false)
+}
+
+// hasCertainRecoverHandler is hasRecoverHandler with a deferred local
+// counted only when it is bound once and a factory only when every
+// return gives a recoverer, for cleanup-managed results, which a recover
+// handler makes unmanaged.
+func (a *returnStateAnalysis) hasCertainRecoverHandler(body *ast.BlockStmt, info *types.Info) bool {
+	return functionHasRecoverHandler(body, info) ||
+		deferredRecoverHandler(body, info, a.recoverer, a.certainRecovererFactory, true)
 }
 
 // recoverer reports whether function calls recover directly, from its
@@ -744,13 +760,54 @@ func (a *returnStateAnalysis) recoverer(function *types.Func) bool {
 	return a.effects.recoverer(function)
 }
 
-// recovererFactory reports whether function returns a function that
-// recovers directly, as recoverer finds it.
+// recovererFactory reports whether function may return a function that
+// recovers directly, as recoverer finds it, or another factory's result.
 func (a *returnStateAnalysis) recovererFactory(function *types.Func) bool {
-	if definition := a.definitionsByFunction[function]; definition != nil {
-		return returnsRecoverer(definition.declaration, definition.info, a.recoverer)
+	return a.factory(function, false)
+}
+
+// certainRecovererFactory reports whether every return of function gives
+// such a function.
+func (a *returnStateAnalysis) certainRecovererFactory(function *types.Func) bool {
+	return a.factory(function, true)
+}
+
+// factory answers recovererFactory or, with certain,
+// certainRecovererFactory. The declarations of this analysis grow to
+// their least fixed point on the first lookup, as the facts do, reading
+// the facts for the rest.
+func (a *returnStateAnalysis) factory(function *types.Func, certain bool) bool {
+	factories, lookup := &a.recovererFactories, a.recovererFactory
+	if certain {
+		factories, lookup = &a.certainRecovererFactories, a.certainRecovererFactory
 	}
-	return a.effects.recovererFactory(function)
+	if a.definitionsByFunction[function] == nil {
+		if certain {
+			return a.effects.certainRecovererFactory(function)
+		}
+		return a.effects.recovererFactory(function)
+	}
+	if *factories == nil {
+		*factories = make(map[*types.Func]bool)
+		for changed := true; changed; {
+			changed = false
+			for index := range a.definitions {
+				definition := &a.definitions[index]
+				if !(*factories)[definition.function] &&
+					returnsRecoverer(
+						definition.declaration,
+						definition.info,
+						a.recoverer,
+						lookup,
+						certain,
+					) {
+					(*factories)[definition.function] = true
+					changed = true
+				}
+			}
+		}
+	}
+	return (*factories)[function]
 }
 
 func callsRecoverDirectly(body *ast.BlockStmt, info *types.Info) bool {
@@ -951,7 +1008,7 @@ func (a *returnStateAnalysis) summarizeReturnStates(
 				) {
 				continue
 			}
-			whenNil := a.aggregateReturnState(
+			whenNil, nilModeled := a.aggregateReturnState(
 				returns,
 				results.Len(),
 				valueIndex,
@@ -961,7 +1018,7 @@ func (a *returnStateAnalysis) summarizeReturnStates(
 				true,
 				guards,
 			)
-			whenNonNil := a.aggregateReturnState(
+			whenNonNil, nonNilModeled := a.aggregateReturnState(
 				returns,
 				results.Len(),
 				valueIndex,
@@ -982,6 +1039,7 @@ func (a *returnStateAnalysis) summarizeReturnStates(
 			summaries[returnStateKey{value: valueIndex, error: errorIndex}] = rules.ReturnStateSummary{
 				WhenErrorNil: whenNil,
 				WhenErrorNonNil: whenNonNil,
+				Modeled: nilModeled || nonNilModeled,
 			}
 		}
 	}
@@ -1014,13 +1072,14 @@ func (a *returnStateAnalysis) aggregateReturnState(
 	errorType types.Type,
 	errorIsNil bool,
 	guards *errorGuards,
-) rules.NilState {
+) (rules.NilState, bool) {
 	info := guards.info
 	state := rules.NilStateUnknown
 	found := false
+	modeled := false
 	for _, returned := range returns {
 		if returned == nil || len(returned.Results) == 0 {
-			return rules.NilStateUnknown
+			return rules.NilStateUnknown, false
 		}
 		valueState := rules.NilStateUnknown
 		switch {
@@ -1032,7 +1091,7 @@ func (a *returnStateAnalysis) aggregateReturnState(
 				errorState = rules.NilStateNonNil
 			}
 			if errorState == rules.NilStateUnknown {
-				return rules.NilStateUnknown
+				return rules.NilStateUnknown, false
 			}
 			if (errorState == rules.NilStateNil) != errorIsNil {
 				continue
@@ -1053,22 +1112,23 @@ func (a *returnStateAnalysis) aggregateReturnState(
 			} else {
 				valueState = summary.WhenErrorNonNil
 			}
+			modeled = modeled || summary.Modeled
 		default:
-			return rules.NilStateUnknown
+			return rules.NilStateUnknown, false
 		}
 		if valueState == rules.NilStateUnknown {
-			return rules.NilStateUnknown
+			return rules.NilStateUnknown, false
 		}
 		if found && state != valueState {
-			return rules.NilStateUnknown
+			return rules.NilStateUnknown, false
 		}
 		state = valueState
 		found = true
 	}
 	if !found {
-		return rules.NilStateUnknown
+		return rules.NilStateUnknown, false
 	}
-	return state
+	return state, modeled
 }
 
 // errorGuards records, for each return statement, which local error

@@ -37,7 +37,7 @@ func (nilnessRule) Metadata() Metadata {
 			"Control-flow joins may lose nilness facts, so the rule intentionally misses some defects rather than guessing.",
 			"The shared SSA program propagates no-return behavior and explicit nil/error return relationships through selected local-source modules. Third-party helpers outside those modules remain conservative unless they match an exact standard-library terminal API.",
 			"Functions defined in build-constrained, GOOS/GOARCH-suffixed or cgo files do not export no-return behavior or return-state relationships because an unloaded platform, tag or !cgo variant may have a different contract.",
-			"Return relationships require explicit results with exact nil, definitely non-nil allocation forms, errors.New, fmt.Errorf, or an interface-typed local error variable returned where an err != nil or err == nil guard on that variable proves it non-nil, with no reassignment, closure capture or address taken. Exact static same-arity delegation may reuse a selected local-source relationship through a bounded recursion-rejecting summary. A standard library callee reads the nil-error relation its library model records for a value and an error result, as os.Open has a nil file beside every error and a non-nil file beside a nil error, while net.Dial, sql.Open and DB.QueryContext only promise a non-nil value beside a nil error; a comparison that a testing failure or skip guards in a test file is not reported. Bare returns, dynamic or recursive results, &*x expressions, unknown error construction, aliases, and conflicting returns remain unknown.",
+			"Return relationships require explicit results with exact nil, definitely non-nil allocation forms, errors.New, fmt.Errorf, or an interface-typed local error variable returned where an err != nil or err == nil guard on that variable proves it non-nil, with no reassignment, closure capture or address taken. Exact static same-arity delegation may reuse a selected local-source relationship through a bounded recursion-rejecting summary. A standard library callee reads the nil-error relation its library model records for a value and an error result, as os.Open has a nil file beside every error and a non-nil file beside a nil error, while net.Dial, sql.Open and DB.QueryContext only promise a non-nil value beside a nil error; a comparison that a testing failure or skip guards in a test file is not reported. An impossible or tautological comparison that a model helps decide, directly or through a local helper that returns the modeled call's results, is defensive rather than a defect, so the opt-in restriction rule defensive-nil-check reports it instead; a dereference the model proves is still reported here. Bare returns, dynamic or recursive results, &*x expressions, unknown error construction, aliases, and conflicting returns remain unknown.",
 			"Functions marked with //go:cgo_unsafe_args are excluded because their runtime behavior is not represented faithfully in SSA.",
 			"A load, store, field or index address, or array slice of a pointer that an earlier such dereference of the same value dominates is not reported, as the second and third loads of x in *(&(*(&(*x)))) or the second of x.a; x.b, since the earlier one panics when the pointer is nil.",
 			"An index of a slice proven nil is not reported where a dominating length check of the same variable and value, such as len(s) > 0, len(s)-1 >= 0, or i < len(s) for a loop index counting up from zero, shows the slice is not empty, since that code cannot run. The body of a range loop over a nil slice never runs, so no index of a nil slice of the same type in it is reported.",
@@ -67,17 +67,35 @@ func (nilnessRule) Metadata() Metadata {
 }
 
 func (nilnessRule) RunSSA(ctx *SSAContext) ([]Finding, error) {
+	findings, modeled, err := nilnessFindings(ctx)
+	if err != nil {
+		return nil, err
+	}
+	return slices.DeleteFunc(
+		findings,
+		func(finding Finding) bool {
+			_, found := modeled[nilnessFindingIdentity(finding)]
+			return found
+		},
+	), nil
+}
+
+// nilnessFindings runs the nilness analysis and returns its
+// findings with the identities of the conditions that a standard library
+// nil-error model helps decide, which defensive-nil-check reports instead
+// of nilness (DEVELOP-7545).
+func nilnessFindings(ctx *SSAContext) ([]Finding, map[string]struct{}, error) {
 	if ctx == nil ||
 		ctx.Function() == nil ||
 		ctx.SSAPackage() == nil ||
 		ctx.Package() == nil ||
 		ctx.Info() == nil ||
 		ctx.FileSet() == nil {
-		return nil, fmt.Errorf("nilness requires a complete SSA context")
+		return nil, nil, fmt.Errorf("nilness requires a complete SSA context")
 	}
 	if len(nilness.Analyzer.Requires) != 1 ||
 		nilness.Analyzer.Requires[0] != buildssa.Analyzer {
-		return nil, fmt.Errorf("x/tools nilness prerequisite contract changed")
+		return nil, nil, fmt.Errorf("x/tools nilness prerequisite contract changed")
 	}
 
 	diagnostics := make([]goanalysis.Diagnostic, 0)
@@ -98,23 +116,23 @@ func (nilnessRule) RunSSA(ctx *SSAContext) ([]Finding, error) {
 	}
 	result, err := runNilnessAnalyzer(pass)
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	if result != nil {
-		return nil, fmt.Errorf("x/tools nilness returned an unexpected result")
+		return nil, nil, fmt.Errorf("x/tools nilness returned an unexpected result")
 	}
 
 	findings := make([]Finding, 0, len(diagnostics))
 	for _, diagnostic := range diagnostics {
 		if len(diagnostic.Related) != 0 || len(diagnostic.SuggestedFixes) != 0 {
-			return nil, fmt.Errorf("x/tools nilness diagnostic contract changed")
+			return nil, nil, fmt.Errorf("x/tools nilness diagnostic contract changed")
 		}
 		range_, err := nilnessDiagnosticRange(ctx, diagnostic)
 		if err != nil {
-			return nil, err
+			return nil, nil, err
 		}
 		if !validNilnessCategory(diagnostic.Category) {
-			return nil, fmt.Errorf(
+			return nil, nil, fmt.Errorf(
 				"x/tools nilness returned unknown category %q",
 				diagnostic.Category,
 			)
@@ -129,23 +147,25 @@ func (nilnessRule) RunSSA(ctx *SSAContext) ([]Finding, error) {
 			},
 		)
 	}
-	findings, err = appendReturnStateFindings(ctx, findings)
+	modeled := make(map[string]struct{})
+	findings, err = appendReturnStateFindings(ctx, findings, modeled)
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	findings, err = appendNilSliceSlicings(ctx, findings)
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	findings, err = dropUnreachableFindings(ctx, findings)
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	findings, err = dropRepeatedDereferences(ctx, findings)
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
-	return dropLengthCheckedIndexes(ctx, findings)
+	findings, err = dropLengthCheckedIndexes(ctx, findings)
+	return findings, modeled, err
 }
 
 // dropLengthCheckedIndexes removes "index of nil slice" findings where a
@@ -806,7 +826,14 @@ func instructionIndex(block *ssa.BasicBlock, instruction ssa.Instruction) int {
 	return slices.Index(block.Instrs, instruction)
 }
 
-func appendReturnStateFindings(ctx *SSAContext, findings []Finding) ([]Finding, error) {
+// appendReturnStateFindings adds the findings that return-state facts
+// prove and records in modeled the identity of each condition whose state
+// rests on a standard library model.
+func appendReturnStateFindings(
+	ctx *SSAContext,
+	findings []Finding,
+	modeled map[string]struct{},
+) ([]Finding, error) {
 	deduplicated := make(map[string]struct{}, len(findings))
 	for _, finding := range findings {
 		deduplicated[nilnessFindingIdentity(finding)] = struct{}{}
@@ -871,6 +898,10 @@ func appendReturnStateFindings(ctx *SSAContext, findings []Finding) ([]Finding, 
 								successors[index],
 								state,
 								testingAssertions,
+								modeledConditions(
+									modeled,
+									summary.Modeled,
+								),
 							)
 							if err != nil {
 								return nil, err
@@ -956,6 +987,7 @@ func addDominatedReturnStateFindings(
 	to *ssa.BasicBlock,
 	state NilState,
 	testingAssertions map[token.Pos]struct{},
+	modeled map[string]struct{},
 ) ([]Finding, error) {
 	if value == nil || value.Referrers() == nil || from == nil || to == nil {
 		return findings, nil
@@ -1026,9 +1058,21 @@ func addDominatedReturnStateFindings(
 			continue
 		}
 		deduplicated[identity] = struct{}{}
+		if modeled != nil && finding.MessageKey == "cond" {
+			modeled[identity] = struct{}{}
+		}
 		findings = append(findings, finding)
 	}
 	return findings, nil
+}
+
+// modeledConditions returns the set that records modeled conditions when
+// the summary is modeled, and nil otherwise.
+func modeledConditions(set map[string]struct{}, summaryModeled bool) map[string]struct{} {
+	if !summaryModeled {
+		return nil
+	}
+	return set
 }
 
 func testingAssertionPositions(ctx *SSAContext) map[token.Pos]struct{} {

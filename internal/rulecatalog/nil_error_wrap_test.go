@@ -197,7 +197,11 @@ func TestNilErrorWrapConsumesImportedReturnStateFacts(t *testing.T) {
 	writeFixture(
 		t,
 		filepath.Join(root, "report", "report.go"),
-		"package report\n\nfunc Recover() { _ = recover() }\n",
+		`package report
+
+func Recover() { _ = recover() }
+func Factory() func() { return func() { _ = recover() } }
+`,
 	)
 	writeFixture(
 		t,
@@ -267,6 +271,54 @@ func Handled(found bool) (err error) {
 
 func Reported(found bool) (err error) {
 	defer report.Recover()
+	err = errors.New("partial")
+	if found { panic("found") }
+	return nil
+}
+
+func indirect() func() { return report.Factory() }
+
+func literal() func() {
+	h := func() { _ = recover() }
+	return h
+}
+
+func cleanup() {}
+
+func Delegated(found bool) (err error) {
+	defer indirect()()
+	err = errors.New("partial")
+	if found { panic("found") }
+	return nil
+}
+
+func Literal(found bool) (err error) {
+	defer literal()()
+	err = errors.New("partial")
+	if found { panic("found") }
+	return nil
+}
+
+func Held(found bool) (err error) {
+	h := handler
+	defer h()
+	err = errors.New("partial")
+	if found { panic("found") }
+	return nil
+}
+
+func Rebound(found bool) (err error) {
+	h := cleanup
+	if found { h = handler }
+	defer h()
+	err = errors.New("partial")
+	if found { panic("found") }
+	return nil
+}
+
+func Plain(found bool) (err error) {
+	h := cleanup
+	defer h()
 	err = errors.New("partial")
 	if found { panic("found") }
 	return nil
@@ -356,12 +408,21 @@ func handled(found bool) []error {
 	return []error{
 		fmt.Errorf("handled: %w", helper.Handled(found)),
 		fmt.Errorf("reported: %w", helper.Reported(found)),
+		fmt.Errorf("delegated: %w", helper.Delegated(found)),
+		fmt.Errorf("literal: %w", helper.Literal(found)),
+		fmt.Errorf("held: %w", helper.Held(found)),
+		fmt.Errorf("rebound: %w", helper.Rebound(found)),
 	}
 }
 
 func unlocked(found bool) error {
 	err := helper.Unlocked(found)
 	return fmt.Errorf("unlocked: %w", err)
+}
+
+func plain(found bool) error {
+	err := helper.Plain(found)
+	return fmt.Errorf("plain: %w", err)
 }
 
 func delegatedNonNilSibling(found bool) error {
@@ -421,7 +482,7 @@ func delegatedConflicting(found bool) error {
 	}
 	if len(result.Files) != 1 ||
 		result.Files[0].Path != path ||
-		len(result.Files[0].Diagnostics) != 6 {
+		len(result.Files[0].Diagnostics) != 7 {
 		t.Fatalf("return-state nil-error-wrap result = %#v", result)
 	}
 	want := []string{
@@ -429,6 +490,7 @@ func delegatedConflicting(found bool) error {
 		`fmt.Errorf("reverse succeeded: %w", err)`,
 		`fmt.Errorf("unrecovered: %w", err)`,
 		`fmt.Errorf("unlocked: %w", err)`,
+		`fmt.Errorf("plain: %w", err)`,
 		`fmt.Errorf("delegated lookup succeeded: %w", err)`,
 		`fmt.Errorf("delegated reverse succeeded: %w", err)`,
 	}
