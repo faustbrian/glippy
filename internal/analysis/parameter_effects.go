@@ -959,6 +959,10 @@ type parameterEffectWork struct {
 	// fieldEnded marks a path past the end of a field of the value that
 	// the function never assigns again.
 	fieldEnded bool
+	// copied marks a path of a copy's walk past the statement that makes
+	// the copy. A named result exists from entry, so a naked return hands
+	// the copy back only on such a path.
+	copied bool
 }
 
 // summaryWalkSteps, when set by a test, receives the block count of each
@@ -1023,7 +1027,14 @@ func (a *parameterEffectAnalysis) summarizeParameter(
 		for _, node := range current.block.Nodes[current.offset:] {
 			var effect, guaranteed, partial rules.ParameterEffectKind
 			var ambiguous bool
-			if loop := rangeOperandLoop(current.block, node);
+			current.copied = current.copied || node == a.copying
+			if returned, ok := node.(*ast.ReturnStmt);
+				ok &&
+					returned.Results == nil &&
+					current.copied &&
+					parameter.Kind() == types.ResultVar {
+				effect, guaranteed = rules.ParameterEffectTransfer, rules.ParameterEffectTransfer
+			} else if loop := rangeOperandLoop(current.block, node);
 				loop != nil && directEffectObject(info, loop.X) == parameter {
 				effect, guaranteed, ambiguous = a.rangeElementEffect(info, loop)
 			} else if locals, copied := valueCopy(info, node, parameter); copied {
@@ -1117,6 +1128,7 @@ func (a *parameterEffectAnalysis) summarizeParameter(
 				block: successor,
 				uncertain: current.uncertain,
 				fieldEnded: current.fieldEnded,
+				copied: current.copied,
 			}
 			work = append(work, item)
 			if current.uncertain {
@@ -1343,6 +1355,14 @@ func (a *parameterEffectAnalysis) parameterNodeEffect(
 					info,
 					current,
 				)
+				// A promoted callee without a known summary, such as a
+				// standard library method, is skipped, so it cannot turn
+				// a borrow into an unknown summary.
+				if receiverObject == parameter &&
+					rules.PromotedMethodCall(info, current) &&
+					!a.receiverSummary(callee).Known {
+					receiverObject, receiverArgument = nil, -1
+				}
 				if receiverObject == parameter {
 					if callee == nil {
 						if receiver {
@@ -1782,6 +1802,10 @@ func staticCallReceiverObject(info *types.Info, call *ast.CallExpr) types.Object
 	return object
 }
 
+// staticCallReceiverArgument returns the object a method call passes as
+// its receiver, and for a method expression the receiver's argument index,
+// or -1. A concrete method promoted from an embedded field maps to the
+// embedding value, so the callee's receiver summary applies to that value.
 func staticCallReceiverArgument(info *types.Info, call *ast.CallExpr) (types.Object, int) {
 	if info == nil || call == nil {
 		return nil, -1
@@ -1791,7 +1815,8 @@ func staticCallReceiverArgument(info *types.Info, call *ast.CallExpr) (types.Obj
 		return nil, -1
 	}
 	selection := info.Selections[selector]
-	if selection == nil || len(selection.Index()) != 1 {
+	if selection == nil ||
+		len(selection.Index()) != 1 && !rules.PromotedSummaryReceiver(selection) {
 		return nil, -1
 	}
 	switch selection.Kind() {
