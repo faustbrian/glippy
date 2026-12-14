@@ -897,3 +897,57 @@ func PointerMethodResult() (values Values) {
 		}
 	}
 }
+
+func TestReturnStateAnalysisPutsRecordedRelationsFirstInItsOwnPass(t *testing.T) {
+	t.Parallel()
+
+	package_ := returnStateTestPackage(
+		t,
+		`package fixture
+
+import "errors"
+
+type Value struct{}
+
+var open func() (*Value, error)
+
+func Opaque() (*Value, error) { return open() }
+func Known(found bool) (*Value, error) {
+	if found { return &Value{}, nil }
+	return nil, errors.New("missing")
+}
+func DelegatedOpaque() (*Value, error) { return Opaque() }
+func DelegatedKnown(found bool) (*Value, error) { return Known(found) }
+`,
+	)
+	// A configured nil_error contract seeds the facts before the pass; it
+	// fills Opaque's unknown relation and overrides Known's own one, as it
+	// does for a caller in a later pass.
+	key := returnStateKey{value: 0, error: 1}
+	configured := rules.ReturnStateSummary{WhenErrorNonNil: rules.NilStateNonNil}
+	effects := newNativeEffectFacts()
+	for _, name := range []string{"Opaque", "Known"} {
+		function, _ := package_.Types.Scope().Lookup(name).(*types.Func)
+		effects.returns[stableFunctionIdentity(function)] = map[returnStateKey]rules.ReturnStateSummary{
+			key: configured,
+		}
+	}
+	ctx := context.Background()
+	noReturns := newNoReturnAnalysis(ctx, []*packages.Package{package_}, nil)
+	analysis := newReturnStateAnalysis(ctx, []*packages.Package{package_}, effects, noReturns)
+	analysis.buildAll()
+	for _, name := range []string{"DelegatedOpaque", "DelegatedKnown"} {
+		if got := returnStateForTest(analysis, package_, name); got != configured {
+			t.Errorf("%s summary = %#v, want %#v", name, got, configured)
+		}
+	}
+	known, _ := package_.Types.Scope().Lookup("Known").(*types.Func)
+	if got := analysis.returnState(known, 1, 0); got != (rules.ReturnStateSummary{}) {
+		t.Errorf("Known unrecorded pair = %#v, want unknown", got)
+	}
+	// A function neither recorded nor defined in the pass has no relation.
+	foreign := types.NewFunc(token.NoPos, nil, "Foreign", known.Signature())
+	if got := analysis.returnState(foreign, 0, 1); got != (rules.ReturnStateSummary{}) {
+		t.Errorf("foreign summary = %#v, want unknown", got)
+	}
+}
