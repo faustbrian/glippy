@@ -208,6 +208,32 @@ and through a pointer-receiver `*c` copy, unclosed originals behind
 both, a generic receiver, and copies that swap in a new pool or come
 from a literal, another call or a blank receiver.
 
+## 2026-12-13 Cleanups That Lose The Value
+
+Receiver and parameter summaries that lose track of the value, by
+reassigning it or taking its address, became known hand-offs, and a
+cleanup callback that hands the value off manages it. A cleanup whose
+method replaces its receiver before closing, as in
+`value = &resource{}; _ = value.Close()`, or hands the receiver's
+address to a call that replaces it first, therefore stopped reporting,
+though it closes another value.
+
+Such a summary is now marked when the first statement naming the
+variable is a plain assignment to it, or passes its address straight
+to a call, and names it nowhere else. A cleanup callback does not
+manage a value through a marked summary; every other rule reads it as
+before. Sending, returning, storing or passing on the value, closing
+it in a goroutine, closing a chain of values in a loop, and storing it
+while replacing it still manage it. A replacement under a condition,
+and a method that delegates to one that loses the value, still count
+as a hand-off, so those cleanups stay silent as before; these are known
+false negatives, tracked as DEVELOP-7494. A method whose first statement
+passes the address to a callee that only closes or keeps the value
+through it, as in `release(&value)`, now reports. That is an accepted
+false positive: a pointer parameter's summary describes the pointer,
+not what the callee does through it, so telling such a callee from one
+that replaces the value needs a new fact.
+
 ## Revisit Trigger
 
 Add interprocedural completion and transfer facts only when real missed-defect

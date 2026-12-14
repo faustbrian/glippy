@@ -302,6 +302,20 @@ func TestNativeEffectFactDigestIsOrderedAndContentSensitive(t *testing.T) {
 		t.Fatal("effect fact digest ignored independently guaranteed effects")
 	}
 	changed = cloneNativeEffectFacts(first)
+	summary = changed.parameters["function"][1]
+	summary.Rebound = true
+	changed.parameters["function"][1] = summary
+	if first.digest() == changed.digest() {
+		t.Fatal("effect fact digest ignored a rebound parameter hand-off")
+	}
+	changed = cloneNativeEffectFacts(first)
+	summary = changed.receivers["method"]
+	summary.Rebound = true
+	changed.receivers["method"] = summary
+	if first.digest() == changed.digest() {
+		t.Fatal("effect fact digest ignored a rebound receiver hand-off")
+	}
+	changed = cloneNativeEffectFacts(first)
 	changed.returns["function"] = map[returnStateKey]rules.ReturnStateSummary{
 		{
 			value: 0,
