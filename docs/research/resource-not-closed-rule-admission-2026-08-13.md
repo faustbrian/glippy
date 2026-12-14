@@ -375,6 +375,32 @@ into or takes the address of the value it points to, or hands the
 pointer itself on still counts as a rebind, which can only keep a
 report.
 
+## 2026-12-13 Receiver-Copy Closures
+
+A Close inside a function literal discharged a receiver-copy group only
+when the literal was the function of a call, so two common closing
+forms still reported the copy: `t.Cleanup(func() { c.Close() })` and
+`f := func() { c.Close() }; defer f()` (DEVELOP-7504). A literal now
+also runs with a call when it is passed to an exact `Cleanup` call on
+`*testing.T`, `testing.TB`, `*testing.B` or `*testing.F`, the receivers
+that cleanup-managed results recognize, and a local bound once to a
+literal with `:=` or `var`, never rebound or address-taken, runs that
+literal when it is called, deferred, launched or registered with such a
+`Cleanup`. A literal that runs this way may call another such local,
+whose literal then runs too.
+
+A literal that is stored and never called, called or registered only on
+some paths, or passed to any other callee still closes nothing, and so
+does a call through another local, as in `alias := f; defer alias()`, a
+local that is rebound or address-taken, and `Cleanup` on any other
+type, such as an interface embedding `testing.TB` or a local type with
+its own `Cleanup` method. Inside a literal only a direct Close counts,
+as before. The fixtures cover `Cleanup` on each exact type, before and
+after the copy, closing the original or a sibling copy, a bound literal
+registered, deferred before and after the copy, called, launched,
+called from another bound literal and from a literal called in place,
+which stay silent, and each negative above, which reports.
+
 ## Revisit Trigger
 
 Add interprocedural completion and transfer facts only when real missed-defect

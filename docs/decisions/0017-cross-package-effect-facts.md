@@ -552,8 +552,10 @@ the copy discharges it. An original and its copies, including copies of
 copies, form one alias group, so closing any member discharges every
 member, and `defer c.Close(); d := c.WithTimeout(t)` does not report
 `d` (DEVELOP-7492). A close counts when it is a direct Close call, one
-inside a function literal that is deferred, launched or called in place,
-on any path through the literal, as in
+inside a function literal that is deferred, launched, called in place
+or passed to an exact testing `Cleanup`, or bound once to a local that
+is then called, deferred, launched or registered that way
+(DEVELOP-7504), on any path through the literal, as in
 `defer func() { if fail { c.Close() } }()`, or a call whose parameter or
 receiver summary guarantees closing the member, and a Close deferred
 before the copy is taken counts when it is registered on every path to

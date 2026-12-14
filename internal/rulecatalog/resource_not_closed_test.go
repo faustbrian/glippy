@@ -1599,6 +1599,327 @@ func unrelatedClosed() {
 	}
 }
 
+func TestResourceNotClosedDischargesReceiverCopyGroupsThroughClosures(t *testing.T) {
+	t.Parallel()
+
+	root := t.TempDir()
+	writeFixture(
+		t,
+		filepath.Join(root, "go.mod"),
+		"module example.com/receivercopyclosures\n\ngo 1.26.0\n",
+	)
+	input := `package sample
+
+import (
+	"errors"
+	"testing"
+)
+
+type pool struct{}
+
+func (*pool) Close() error { return nil }
+
+type Client struct {
+	pool *pool
+	timeout int
+}
+
+func NewClient(fail bool) (*Client, error) {
+	if fail { return nil, errors.New("unavailable") }
+	return &Client{pool: &pool{}}, nil
+}
+
+func (c *Client) Close() error { return c.pool.Close() }
+
+func (c *Client) Ping() error { return nil }
+
+func (c *Client) WithTimeout(timeout int) *Client {
+	peer := *c
+	peer.timeout = timeout
+	return &peer
+}
+
+type tester interface{ testing.TB }
+
+type fakeT struct{}
+
+func (fakeT) Cleanup(func()) {}
+
+func register(func()) {}
+
+func cleanupOriginal(t *testing.T) {
+	c, err := NewClient(false)
+	if err != nil { return }
+	t.Cleanup(func() { _ = c.Close() })
+	cleanupCopy := c.WithTimeout(5)
+	_ = cleanupCopy.Ping()
+}
+
+func cleanupAfterCopy(tb testing.TB) {
+	c, err := NewClient(false)
+	if err != nil { return }
+	afterCopy := c.WithTimeout(5)
+	_ = afterCopy.Ping()
+	tb.Cleanup(func() { _ = c.Close() })
+}
+
+func cleanupClosesCopy(b *testing.B) {
+	c, err := NewClient(false)
+	if err != nil { return }
+	closedByCleanup := c.WithTimeout(1)
+	siblingCopy := c.WithTimeout(2)
+	b.Cleanup(func() { _ = closedByCleanup.Close() })
+	_ = siblingCopy.Ping()
+}
+
+func cleanupFuzz(f *testing.F) {
+	c, err := NewClient(false)
+	if err != nil { return }
+	f.Cleanup(func() {
+		if c != nil { _ = c.Close() }
+	})
+	fuzzCopy := c.WithTimeout(5)
+	_ = fuzzCopy.Ping()
+}
+
+func cleanupBound(t *testing.T) {
+	c, err := NewClient(false)
+	if err != nil { return }
+	closer := func() { _ = c.Close() }
+	t.Cleanup(closer)
+	boundCleanupCopy := c.WithTimeout(5)
+	_ = boundCleanupCopy.Ping()
+}
+
+func deferredBound() {
+	c, err := NewClient(false)
+	if err != nil { return }
+	closer := func() { _ = c.Close() }
+	defer closer()
+	deferredBoundCopy := c.WithTimeout(5)
+	_ = deferredBoundCopy.Ping()
+}
+
+func deferredBoundAfterCopy() {
+	c, err := NewClient(false)
+	if err != nil { return }
+	closer := func() { _ = c.Close() }
+	laterDeferredCopy := c.WithTimeout(5)
+	_ = laterDeferredCopy.Ping()
+	defer closer()
+}
+
+func calledBound() {
+	c, err := NewClient(false)
+	if err != nil { return }
+	calledBoundCopy := c.WithTimeout(5)
+	var closer = func() { _ = c.Close() }
+	_ = calledBoundCopy.Ping()
+	closer()
+}
+
+func launchedBound() {
+	c, err := NewClient(false)
+	if err != nil { return }
+	launchedCopy := c.WithTimeout(5)
+	closer := func() { _ = c.Close() }
+	_ = launchedCopy.Ping()
+	go closer()
+}
+
+func nestedBound() {
+	c, err := NewClient(false)
+	if err != nil { return }
+	inner := func() { _ = c.Close() }
+	outer := func() { inner() }
+	defer outer()
+	nestedCopy := c.WithTimeout(5)
+	_ = nestedCopy.Ping()
+}
+
+func capturedBound() {
+	c, err := NewClient(false)
+	if err != nil { return }
+	closer := func() { _ = c.Close() }
+	capturedCopy := c.WithTimeout(5)
+	_ = capturedCopy.Ping()
+	func() { defer closer() }()
+}
+
+func storedBound() {
+	c, err := NewClient(false)
+	if err != nil { return }
+	closer := func() { _ = c.Close() }
+	storedBoundCopy := c.WithTimeout(5)
+	_ = storedBoundCopy.Ping()
+	_ = closer
+}
+
+func handedBound() {
+	c, err := NewClient(false)
+	if err != nil { return }
+	closer := func() { _ = c.Close() }
+	register(closer)
+	handedBoundCopy := c.WithTimeout(5)
+	_ = handedBoundCopy.Ping()
+}
+
+func conditionalBound(flag bool) {
+	c, err := NewClient(false)
+	if err != nil { return }
+	closer := func() { _ = c.Close() }
+	conditionalCopy := c.WithTimeout(5)
+	_ = conditionalCopy.Ping()
+	if flag { closer() }
+}
+
+func reboundBound() {
+	c, err := NewClient(false)
+	if err != nil { return }
+	closer := func() { _ = c.Close() }
+	closer = func() {}
+	reboundBoundCopy := c.WithTimeout(5)
+	_ = reboundBoundCopy.Ping()
+	defer closer()
+}
+
+func addressedBound() {
+	c, err := NewClient(false)
+	if err != nil { return }
+	closer := func() { _ = c.Close() }
+	pointer := &closer
+	*pointer = func() {}
+	addressedBoundCopy := c.WithTimeout(5)
+	_ = addressedBoundCopy.Ping()
+	defer closer()
+}
+
+func aliasedBound() {
+	c, err := NewClient(false)
+	if err != nil { return }
+	closer := func() { _ = c.Close() }
+	alias := closer
+	aliasedBoundCopy := c.WithTimeout(5)
+	_ = aliasedBoundCopy.Ping()
+	defer alias()
+}
+
+func unclosedBound() {
+	c, err := NewClient(false)
+	if err != nil { return }
+	pinger := func() { _ = c.Ping() }
+	defer pinger()
+	pingedCopy := c.WithTimeout(5)
+	_ = pingedCopy.Ping()
+}
+
+func conditionalCleanup(t *testing.T, flag bool) {
+	c, err := NewClient(false)
+	if err != nil { return }
+	if flag { t.Cleanup(func() { _ = c.Close() }) }
+	conditionalCleanupCopy := c.WithTimeout(5)
+	_ = conditionalCleanupCopy.Ping()
+}
+
+func embeddedCleanup(tb tester) {
+	c, err := NewClient(false)
+	if err != nil { return }
+	tb.Cleanup(func() { _ = c.Close() })
+	embeddedCopy := c.WithTimeout(5)
+	_ = embeddedCopy.Ping()
+}
+
+func fakeCleanup() {
+	c, err := NewClient(false)
+	if err != nil { return }
+	var fake fakeT
+	fake.Cleanup(func() { _ = c.Close() })
+	fakeCopy := c.WithTimeout(5)
+	_ = fakeCopy.Ping()
+}
+
+func addedLiteral(f *testing.F) {
+	c, err := NewClient(false)
+	if err != nil { return }
+	f.Add(func() { _ = c.Close() })
+	addedCopy := c.WithTimeout(5)
+	_ = addedCopy.Ping()
+}
+
+func otherCleanupArgument(t *testing.T) {
+	c, err := NewClient(false)
+	if err != nil { return }
+	t.Cleanup(func() {})
+	register(func() { _ = c.Close() })
+	otherArgumentCopy := c.WithTimeout(5)
+	_ = otherArgumentCopy.Ping()
+}
+`
+	writeFixture(t, filepath.Join(root, "sample.go"), input)
+	registry, err := rulecatalog.NewRegistry()
+	if err != nil {
+		t.Fatal(err)
+	}
+	result, err := runFixturePackages(
+		context.Background(),
+		registry,
+		analysis.RunOptions{
+			Presets: []rules.Preset{},
+			Overrides: map[string]rules.Severity{
+				"resource-not-closed": rules.SeverityWarn,
+			},
+			SourceGoVersion: "go1.26",
+		},
+		analysis.PackageLoadOptions{
+			Dir: root,
+			Patterns: []string{"."},
+			ModuleMode: analysis.ModuleReadonly,
+		},
+	)
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := map[int]string{
+		// A literal that is stored, or handed to a callee that is not an
+		// exact testing Cleanup, has not run.
+		strings.Index(input, "storedBoundCopy := c"): "storedBoundCopy",
+		strings.Index(input, "handedBoundCopy := c"): "handedBoundCopy",
+		strings.Index(input, "otherArgumentCopy := c"): "otherArgumentCopy",
+		// A call or registration under a condition leaves the other path
+		// open.
+		strings.Index(input, "conditionalCopy := c"): "conditionalCopy",
+		strings.Index(input, "conditionalCleanupCopy := c"): "conditionalCleanupCopy",
+		// A local rebound, address-taken or aliased before the call may
+		// run another function.
+		strings.Index(input, "reboundBoundCopy := c"): "reboundBoundCopy",
+		strings.Index(input, "addressedBoundCopy := c"): "addressedBoundCopy",
+		strings.Index(input, "aliasedBoundCopy := c"): "aliasedBoundCopy",
+		// A called literal that does not close a member discharges
+		// nothing.
+		strings.Index(input, "pingedCopy := c"): "pingedCopy",
+		// Cleanup on anything but an exact testing type may never run.
+		strings.Index(input, "embeddedCopy := c"): "embeddedCopy",
+		strings.Index(input, "fakeCopy := c"): "fakeCopy",
+		// Another testing method may never call its argument.
+		strings.Index(input, "addedCopy := c"): "addedCopy",
+	}
+	if len(result.Files) != 1 || len(result.Files[0].Diagnostics) != len(want) {
+		t.Fatalf("receiver-copy closure diagnostics = %#v", result)
+	}
+	for _, diagnostic := range result.Files[0].Diagnostics {
+		name, found := want[diagnostic.Range.Start]
+		if diagnostic.RuleID != "resource-not-closed" ||
+			!found ||
+			diagnostic.Range.End != diagnostic.Range.Start + len(name) {
+			t.Fatalf("receiver-copy closure diagnostic = %#v", diagnostic)
+		}
+		delete(want, diagnostic.Range.Start)
+	}
+	if len(want) != 0 {
+		t.Fatalf("missing receiver-copy closure diagnostics = %#v", want)
+	}
+}
+
 func TestResourceNotClosedAcceptsNilGuardedCleanupAcrossPackages(t *testing.T) {
 	t.Parallel()
 

@@ -20,6 +20,10 @@ type receiverCopyGroups struct {
 	// a nil copy, so closing one may close nothing.
 	failing map[types.Object]bool
 	reported map[types.Object]bool
+	// literals maps each local bound once to a function literal, and never
+	// rebound or address-taken, to that literal, so calling the local runs
+	// it.
+	literals map[types.Object]*ast.FuncLit
 }
 
 func newReceiverCopyGroups(
@@ -32,6 +36,7 @@ func newReceiverCopyGroups(
 		members: make(map[types.Object][]types.Object),
 		failing: make(map[types.Object]bool),
 		reported: make(map[types.Object]bool),
+		literals: make(map[types.Object]*ast.FuncLit),
 	}
 	for node := range failures {
 		acquisition, _ := localCallAcquisitionAtNode(node)
@@ -40,6 +45,7 @@ func newReceiverCopyGroups(
 		}
 	}
 	rebound := groups.reboundVariables()
+	groups.bindLiterals(rebound)
 	ast.Inspect(
 		ctx.Body(),
 		func(node ast.Node) bool {
@@ -123,6 +129,85 @@ func (g *receiverCopyGroups) reboundVariables() map[types.Object]bool {
 	return rebound
 }
 
+// bindLiterals records the locals bound once to a function literal by :=
+// or var and never rebound or address-taken.
+func (g *receiverCopyGroups) bindLiterals(rebound map[types.Object]bool) {
+	info := g.ctx.Info()
+	bind := func(object types.Object, value ast.Expr) {
+		literal, _ := ast.Unparen(value).(*ast.FuncLit)
+		if literal != nil && !rebound[object] {
+			g.literals[object] = literal
+		}
+	}
+	ast.Inspect(
+		declaringBody(g.ctx),
+		func(node ast.Node) bool {
+			switch node := node.(type) {
+			case *ast.AssignStmt:
+				if len(node.Lhs) == len(node.Rhs) {
+					for index, target := range node.Lhs {
+						bind(directObject(info, target), node.Rhs[index])
+					}
+				}
+			case *ast.ValueSpec:
+				if len(node.Names) == len(node.Values) {
+					for index, name := range node.Names {
+						bind(info.ObjectOf(name), node.Values[index])
+					}
+				}
+			}
+			return true
+		},
+	)
+}
+
+// runs returns the function literals that run when the call runs: a
+// literal or a local bound to one called directly, and one registered
+// with an exact testing Cleanup, which runs before the test ends.
+func (g *receiverCopyGroups) runs(call *ast.CallExpr) []*ast.FuncLit {
+	callees := []ast.Expr{call.Fun}
+	selector, _ := ast.Unparen(call.Fun).(*ast.SelectorExpr)
+	if testingCleanupCall(g.ctx.Info(), call) &&
+		testingContextType(g.ctx.Info().TypeOf(selector.X)) != "" {
+		callees = append(callees, call.Args[0])
+	}
+	var literals []*ast.FuncLit
+	for _, callee := range callees {
+		switch callee := ast.Unparen(callee).(type) {
+		case *ast.FuncLit:
+			literals = append(literals, callee)
+		case *ast.Ident:
+			if literal := g.literals[g.ctx.Info().ObjectOf(callee)]; literal != nil {
+				literals = append(literals, literal)
+			}
+		}
+	}
+	return literals
+}
+
+// closes reports whether running the node calls Close on the member,
+// directly or inside a function literal that runs with it.
+func (g *receiverCopyGroups) closes(node ast.Node, member types.Object) bool {
+	closed := false
+	ast.Inspect(
+		node,
+		func(current ast.Node) bool {
+			switch current := current.(type) {
+			case *ast.CallExpr:
+				closed = closed ||
+					closeCallUsesObject(g.ctx.Info(), current, member)
+				for _, literal := range g.runs(current) {
+					closed = closed || g.closes(literal.Body, member)
+				}
+			case *ast.FuncLit:
+				return false
+			}
+			return !closed
+		},
+	)
+	return closed
+}
+
 // copySource returns the variable a call copies when one of its results is
 // a receiver copy.
 func (g *receiverCopyGroups) copySource(call *ast.CallExpr) types.Object {
@@ -183,8 +268,9 @@ func (g *receiverCopyGroups) report(object types.Object) {
 }
 
 // discharges reports whether the node closes one of members: a Close
-// call on it, also inside a function literal that is deferred, launched
-// or called in place, or a call whose parameter or receiver summary
+// call on it, also inside a function literal, or a local bound once to
+// one, that is deferred, launched, called in place or registered with an
+// exact testing Cleanup, or a call whose parameter or receiver summary
 // guarantees closing it. Making another copy or handing a member off
 // leaves the group open, as a copy of a value someone else owns stays an
 // obligation, and a copy that may be nil after a failed call closes
@@ -194,24 +280,7 @@ func (g *receiverCopyGroups) discharges(node ast.Node, members []types.Object) b
 		if g.failing[member] {
 			continue
 		}
-		closed := false
-		called := make(map[*ast.FuncLit]bool)
-		ast.Inspect(
-			node,
-			func(current ast.Node) bool {
-				switch current := current.(type) {
-				case *ast.CallExpr:
-					literal, _ := ast.Unparen(current.Fun).(*ast.FuncLit)
-					called[literal] = true
-					closed = closed ||
-						closeCallUsesObject(g.ctx.Info(), current, member)
-				case *ast.FuncLit:
-					return !closed && called[current]
-				}
-				return !closed
-			},
-		)
-		if closed ||
+		if g.closes(node, member) ||
 			objectObligationEffect(
 				g.ctx.Info(),
 				node,
