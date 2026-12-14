@@ -28292,11 +28292,16 @@ None.
   is an obligation, as for any closer result, including a copy of a parameter, a receiver, an alias,
   a type-assertion, range or parallel-assignment local, a reassigned or address-taken variable, a
   field read, or any receiver that is not a plain variable, even a cleanup-managed call result
-  written inline, so an unclosed original is reported at its copy. A discarded or unbound copy, as
-  in _, _ = c.WithTimeout(5) or c.WithName("x"), still discharges the original, and nothing reports
-  it. Closing the original does not discharge a copy taken from it, so a copy of a closed original
-  is a known false positive. A copy made from anything but the receiver, any other use of the copy,
-  a receiver used other than as the copy source or in a nil comparison, and any other field change
+  written inline, so an unclosed original is reported at its copy. A copy call hands the original's
+  obligation to the copy only when something takes the copy over: a binding other than the blank
+  identifier, a Close call on it, or a callee parameter or method receiver that closes or keeps it
+  or has no summary. A copy used inline, discarded, or lent to a formatting call or a borrowing
+  callee or method, as in c.WithName("x").Ping() or _, _ = c.WithTimeout(5), leaves the original's
+  obligation open. When the copy method returns a nil copy with every non-nil error and the error is
+  compared to nil right after the call, the original keeps its obligation on the failing branch.
+  Closing the original does not discharge a copy taken from it, so a copy of a closed original is a
+  known false positive. A copy made from anything but the receiver, any other use of the copy, a
+  receiver used other than as the copy source or in a nil comparison, and any other field change
   keep the result an obligation. An integer field holding a handle remains a known limit.
 - Receiver effects require a direct method selection; a promoted method does not prove an effect for
   the outer receiver value.
