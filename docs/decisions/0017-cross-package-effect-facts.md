@@ -990,9 +990,11 @@ nil guard, as in `t.Cleanup(func() { if file != nil { file.Close() } })`
 or an early `if file == nil { return }`, therefore manages its result,
 while a close under any other condition still does not. Receiver-copy
 groups keep counting a close on any path through a literal that runs.
-More results become managed, which only hides findings. The fact set
-changes, so the active schema becomes 74 and the cache component
-`native-effects-v74`.
+Pruning works both ways: a close counted only on a path that a nil
+comparison proves nil no longer manages the result, so
+`if value != nil { panic(err) }; value.Close()` in a callback becomes
+unmanaged, and its callers report again. The fact set changes, so the
+active schema becomes 74 and the cache component `native-effects-v74`.
 
 ## Alternatives
 

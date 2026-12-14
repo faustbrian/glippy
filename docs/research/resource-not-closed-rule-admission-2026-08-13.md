@@ -465,8 +465,11 @@ resources. The cost is a false negative: a literal that forgets the
 close on one branch discharges the group. The literal itself must still
 run, or be registered, on every normally returning path.
 
-Managed results only hide reports, so the change can only remove
-findings: nil-guarded callbacks. `conditionallyManaged(t, false)` still
+Callers of nil-guarded callbacks stop reporting. The pruning also works
+the other way: a close counted only on a path that a nil comparison
+proves nil no longer manages the result, so
+`if value != nil { panic(err) }; value.Close()` in a callback becomes
+unmanaged and its callers report. `conditionallyManaged(t, false)` still
 reports. New fixtures pin the nil wrap and the nil early return as
 managed, a close on a flag and a close only on the nil branch as
 unmanaged, and, for copy groups, a conditional `Cleanup` and a deferred
