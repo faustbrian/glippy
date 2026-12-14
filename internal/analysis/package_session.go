@@ -2247,6 +2247,7 @@ func rebuildPackageSessionEffectFacts(
 		return nil, err
 	}
 	facts.addModelNoReturns(modelSet, resolved)
+	facts.addModelReturnStates(modelSet)
 	if options.LoadNilabilityFacts {
 		facts.contracts = resolved
 		facts.models = modelSet
