@@ -181,9 +181,78 @@ same-package callee or, in an editor package session, another root
 package, yields to its own summary. Fixtures cover each guard, the full
 helper shape with a direct caller, the reporting boundaries and a
 constructor, helper and caller in three packages;
-`resource-used-after-close` gains no report on them. A caller that
-rebinds the result through a method returning the address of a receiver
-copy is still reported; DEVELOP-7480 covers it.
+`resource-used-after-close` gains no report on them.
+
+A caller that rebinds such a result through a method returning the
+address of a copy of its receiver was still reported: the copy shares
+the receiver's connection pool, so it holds no resource of its own. The
+corpus run over private application modules showed 7 more false
+positives of this shape on top of the nil-guard change; each binds the
+client with `:=` from a cleanup-managed test helper in the test function
+or `t.Run` closure that copies it. A method result that is nil or the
+address of one copy made from the receiver, changed only by assigning a
+never-reassigned parameter or a literal to a direct basic-typed field
+other than `uintptr` or `unsafe.Pointer`, is now its own receiver-copy
+fact. A copy is skipped only when the declaring scope of its receiver
+proves the receiver unowned: the receiver is a package variable nothing
+in the function rebinds, or a local that its declaring function binds
+with `:=` to a cleanup-managed result or to a skipped copy and otherwise
+rebinds only to a cleanup-managed result or to a copy of itself, as in
+`client, err = client.WithTimeout(d)`. A closure is judged by the
+function that declares the variable it captures, so a `t.Run` closure
+over such a local stays quiet. Only `:=` bindings are recognized. Every
+other copy is an obligation, as on main: a copy of a parameter or
+receiver, whose caller may own it; of a captured variable its declaring
+function owns; of an alias such as `alt := c`; of a local bound by a
+type assertion, a range clause or a parallel assignment; of a variable
+that is reassigned or address-taken; of a field read; and of any
+receiver that is not a plain variable, such as a call result, a field or
+an index, even a cleanup-managed call result written inline, as in
+`newTestClient(t).WithTimeout(d)`. When the function owns the receiver,
+the receiver summary hands its obligation to the copy, so an unclosed
+original is reported at its copy, and closing the copy discharges it.
+Closing the original does not discharge the copy, so
+`defer c.Close(); d := c.WithTimeout(t)` still reports `d`, a known
+false positive (DEVELOP-7492). A discarded or unbound copy, as in
+`_, _ = c.WithTimeout(5)` or `c.WithName("x")`, still discharges the
+original, and nothing reports it (DEVELOP-7493). A copy built from a
+literal or another call, a copy that replaces a pointer field or a
+promoted field, a copy returned from a closure, any other use of the
+copy, and a receiver used other than as the copy source or in a nil
+comparison still report. An integer field holding a handle stays a known
+limit. The fixtures cover rebinding through a value-receiver copy and
+through a pointer-receiver `*c` copy, unclosed originals behind both,
+`t.Run` closures over managed and owned locals, package variables,
+parameters including a generic receiver, aliases, type assertions, range
+and parallel-assignment locals, reassigned and address-taken variables
+and field reads, and copies that swap in a new pool or come from a
+literal, another call or a blank receiver.
+
+## 2026-12-13 Cleanups That Lose The Value
+
+Receiver and parameter summaries that lose track of the value, by
+reassigning it or taking its address, became known hand-offs, and a
+cleanup callback that hands the value off manages it. A cleanup whose
+method replaces its receiver before closing, as in
+`value = &resource{}; _ = value.Close()`, or hands the receiver's
+address to a call that replaces it first, therefore stopped reporting,
+though it closes another value.
+
+Such a summary is now marked when the first statement naming the
+variable is a plain assignment to it, or passes its address straight
+to a call, and names it nowhere else. A cleanup callback does not
+manage a value through a marked summary; every other rule reads it as
+before. Sending, returning, storing or passing on the value, closing
+it in a goroutine, closing a chain of values in a loop, and storing it
+while replacing it still manage it. A replacement under a condition,
+and a method that delegates to one that loses the value, still count
+as a hand-off, so those cleanups stay silent as before; these are known
+false negatives, tracked as DEVELOP-7494. A method whose first statement
+passes the address to a callee that only closes or keeps the value
+through it, as in `release(&value)`, now reports. That is an accepted
+false positive: a pointer parameter's summary describes the pointer,
+not what the callee does through it, so telling such a callee from one
+that replaces the value needs a new fact.
 
 ## Revisit Trigger
 

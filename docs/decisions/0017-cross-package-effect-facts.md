@@ -507,6 +507,89 @@ or never returns, as a loop that serves forever, leaves the summary
 unknown. The active schema becomes 44 and the cache component
 `native-effects-v44`.
 
+On 2026-12-14 a receiver or parameter summary records whether its
+hand-off comes from losing track of the value: the first statement
+that names the variable replaces it by a plain assignment, or passes
+its address straight to a call, and names it nowhere else. Such a
+summary is still a guaranteed hand-off for every rule, so no consumer
+that reads a hand-off as ending the value starts to report, and an
+absent mark keeps the previous reading. Only a cleanup callback
+rejects it, since the method may close another value than the one the
+cleanup was given. A separate bit in the effect kinds was rejected:
+it would join into the possible kinds on alternative paths and make
+summaries that guarantee Close or a hand-off fail the accepted-set
+check for every consumer. Marking every rebound variable was rejected
+too: a method that closes its receiver in a goroutine, stores it,
+closes a chain of values or stores it while replacing it, and only then
+rebinds it, would stop managing a value it does end. The active schema
+becomes 45 and the cache component `native-effects-v45`.
+
+On 2026-12-14 a new fact kind records method results that return a copy
+of the receiver. A result counts when every return of it is nil or
+`&peer` for one `peer := receiver` or `peer := *receiver`, the receiver
+is otherwise only compared with nil, and the copy is otherwise only
+changed by assigning a never-reassigned parameter or a literal to a
+direct basic-typed field other than `uintptr` or `unsafe.Pointer`. A
+copy made from anything but the receiver, such as a composite literal or
+another call's result, records nothing. Such a copy shares every
+resource the receiver holds. A copy is skipped only when the declaring
+scope of its receiver proves the receiver unowned: the receiver is a
+package variable nothing in the function rebinds, or a local that its
+declaring function binds with `:=` to a cleanup-managed result or to a
+skipped copy and otherwise rebinds only to a cleanup-managed result or
+to a copy of itself, as in `client, err = client.WithTimeout(d)`. A
+closure is judged by the function that declares the variable it
+captures, so a `t.Run` closure over such a local stays quiet. Only `:=`
+bindings are recognized. Every other copy is an obligation, as on main:
+a copy of a parameter or receiver, whose caller may own it; of a
+captured variable its declaring function owns; of an alias such as
+`alt := c`; of a local bound by a type assertion, a range clause or a
+parallel assignment; of a variable that is reassigned or address-taken;
+of a field read; and of any receiver that is not a plain variable, such
+as a call result, a field or an index, even a cleanup-managed call
+result written inline, as in `newTestClient(t).WithTimeout(d)`. When the
+function owns the receiver, the receiver summary hands its obligation to
+the copy, so an unclosed original is reported at its copy, and closing
+the copy discharges it. Closing the original does not discharge the
+copy, so `defer c.Close(); d := c.WithTimeout(t)` still reports `d`, a
+known false positive (DEVELOP-7492). A discarded or unbound copy, as in
+`_, _ = c.WithTimeout(5)` or `c.WithName("x")`, still discharges the
+original, and nothing reports it (DEVELOP-7493). An integer field can
+still hold a handle, which stays a known limit. The fact is kept apart
+from cleanup-managed results, which claim that a cleanup closes the
+value; a copy is closed by nothing of its own. It is not derived from
+the receiver summary either, which describes what a method does to its
+receiver rather than what one of its results is. Package variants must
+agree, as for cleanup-managed results. Any other use of the copy or the
+receiver, or any other field change, records nothing, which keeps the
+report. The active schema becomes 46 and the cache component
+`native-effects-v46`.
+
+On 2026-12-14 return states also count a returned local error variable
+as non-nil where a nil comparison proves it so on every path to the
+return, as in `if err != nil { return nil, err }` or the return after
+`if err == nil { return value, nil }`. Guards are intersected over the
+function's control-flow graph: an `err != nil` true edge or an
+`err == nil` false edge proves the variable, also through `!`, the true
+edge of `&&`, the false edge of `||` and a tagless switch case, and any
+assignment to it, including a range or select target, parenthesized or
+not, ends the proof. A tagged switch case proves nothing.
+Only a variable of interface type declared in the function counts, since
+a named slice, map, channel or function type may have a pointer method
+that rewrites the variable through its implicit address, and only while
+no closure refers to it and its address is never taken; named results
+keep the deferred-write exclusion. A constructor that wraps `os.Open` or
+`sql.Open` this way now proves its value nil whenever its error is
+non-nil, so a helper's `err == nil` cleanup guard manages the value,
+`nilness` reports a dereference of it under `err != nil`, and
+`nil-error-wrap` reports a `%w` of the error under `value != nil`. A
+constructor whose success return is a literal non-nil value, as in
+`return &Client{file: file}, nil`, also proves the value non-nil
+whenever the error is nil, so `nilness` reports a value comparison under
+either branch of an error comparison as an impossible or tautological
+condition. The active schema becomes 47 and the cache component
+`native-effects-v47`.
+
 ## Alternatives
 
 - Load the complete dependency syntax closure with `packages.NeedDeps`:

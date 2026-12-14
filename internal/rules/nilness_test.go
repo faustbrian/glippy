@@ -369,6 +369,97 @@ func Lookup(found bool) (*helper.Value, error) { return helper.Lookup(found) }
 	}
 }
 
+func TestNilnessUsesReturnStatesOfGuardedErrorPropagation(t *testing.T) {
+	t.Parallel()
+
+	input := `package sample
+
+import "example.com/nilness/helper"
+
+func inspect(name string) {
+	value, err := helper.Open(name)
+	if err != nil {
+		_ = *value
+	}
+	other, err := helper.OtherGuard(name)
+	if err != nil {
+		_ = *other
+	}
+}
+
+func compare(name string) {
+	value, err := helper.Open(name)
+	if err != nil && value != nil { println("impossible") }
+	if err == nil && value == nil { println("impossible") }
+}
+`
+	root, path := writeNilnessModule(t, input)
+	if err := os.MkdirAll(filepath.Join(root, "helper"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(
+		filepath.Join(root, "helper", "helper.go"),
+		[]byte(
+			`package helper
+
+import "os"
+
+type Value struct{ file *os.File }
+
+func Open(name string) (*Value, error) {
+	file, err := os.Open(name)
+	if err != nil { return nil, err }
+	return &Value{file: file}, nil
+}
+
+func OtherGuard(name string) (*Value, error) {
+	file, err := os.Open(name)
+	_, other := os.Stat(name)
+	if other != nil { return nil, err }
+	return &Value{file: file}, nil
+}
+`,
+		),
+		0o600,
+	);
+		err != nil {
+		t.Fatal(err)
+	}
+	registry, err := rules.NewDefaultRegistry()
+	if err != nil {
+		t.Fatal(err)
+	}
+	result, err := analysis.RunPackages(
+		context.Background(),
+		registry,
+		analysis.RunOptions{
+			Presets: []rules.Preset{},
+			Overrides: map[string]rules.Severity{"nilness": rules.SeverityWarn},
+		},
+		analysis.PackageLoadOptions{Dir: root, Patterns: []string{"."}},
+	)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(result.Files) != 1 || result.Files[0].Path != path {
+		t.Fatalf("guarded propagation nilness result = %#v", result.Files)
+	}
+	// The constructor's success return is non-nil, so both branches of an
+	// err comparison make a value comparison impossible.
+	want := []string{
+		fmt.Sprint("nilderef ", strings.Index(input, "*value")),
+		fmt.Sprint("cond ", strings.Index(input, "!= nil { println")),
+		fmt.Sprint("cond ", strings.Index(input, "== nil { println")),
+	}
+	got := make([]string, 0, len(result.Files[0].Diagnostics))
+	for _, diagnostic := range result.Files[0].Diagnostics {
+		got = append(got, fmt.Sprint(diagnostic.MessageKey, " ", diagnostic.Range.Start))
+	}
+	if !reflect.DeepEqual(got, want) {
+		t.Fatalf("guarded propagation nilness diagnostics = %#v, want %#v", got, want)
+	}
+}
+
 func TestNilnessDoesNotExportBuildVariantReturnStates(t *testing.T) {
 	t.Parallel()
 
@@ -856,6 +947,366 @@ func verifyOutsideTest(t *testing.T) {
 	if len(productionResult.Diagnostics) != 1 ||
 		productionResult.Diagnostics[0].MessageKey != "cond" {
 		t.Fatalf("production testing assertion = %#v", productionResult.Diagnostics)
+	}
+}
+
+func TestNilnessPreservesCompoundAndSkipTestingAssertions(t *testing.T) {
+	t.Parallel()
+
+	// A line marked "// report:<operator>" must carry exactly one cond
+	// diagnostic at that operator; every other line must carry none.
+	// The unmarked functions each guard only a test failure or skip.
+	input := `package sample
+
+import (
+	"fmt"
+	"io"
+	"strings"
+	"testing"
+)
+
+func checkFatal(t *testing.T, found bool) {
+	value, err := lookup(found)
+	if err == nil || value != nil { t.Fatal("accepted") }
+}
+
+func checkFatalf(t *testing.T, found bool) {
+	value, err := lookup(found)
+	if err != nil || value == nil { t.Fatalf("lookup = %v, %v", value, err) }
+}
+
+func checkError(t *testing.T, found bool) {
+	value, err := lookup(found)
+	if err == nil || value != nil { t.Error("accepted") }
+}
+
+func checkErrorf(t *testing.T, found bool) {
+	value, err := lookup(found)
+	if err == nil || value != nil { t.Errorf("lookup = %v", value) }
+}
+
+func checkFailNow(t *testing.T, found bool) {
+	value, err := lookup(found)
+	if err == nil || value != nil { t.FailNow() }
+}
+
+func checkFail(t *testing.T, found bool) {
+	value, err := lookup(found)
+	if err == nil || value != nil { t.Fail() }
+}
+
+func checkSkip(t *testing.T, found bool) {
+	value, err := lookup(found)
+	if err == nil || value != nil { t.Skip("unsupported") }
+}
+
+func checkSkipf(t *testing.T, found bool) {
+	value, err := lookup(found)
+	if err == nil || value != nil { t.Skipf("unsupported: %v", value) }
+}
+
+func checkSkipNow(t *testing.T, found bool) {
+	value, err := lookup(found)
+	if err == nil || value != nil { t.SkipNow() }
+}
+
+func checkTB(tb testing.TB, found bool) {
+	value, err := lookup(found)
+	if err == nil || value != nil { tb.Fatalf("lookup = %v", value) }
+}
+
+func BenchmarkLookup(b *testing.B) {
+	value, err := lookup(b.N > 0)
+	if err != nil || value == nil { b.Fatal("lookup failed") }
+}
+
+func FuzzLookup(f *testing.F) {
+	value, err := lookup(true)
+	if err != nil || value == nil { f.Skip("seed unavailable") }
+	f.Fuzz(func(t *testing.T, found bool) {
+		value, err := lookup(found)
+		if err == nil && (value == nil || !found) { t.Fatalf("found=%v", found) }
+	})
+}
+
+type expectation struct{ name string }
+
+func TestRun(t *testing.T) {
+	for _, test := range []expectation{{name: "a"}} {
+		t.Run(test.name, func(t *testing.T) {
+			value, err := lookup(test.name == "a")
+			if test.name != "" && (err != nil || value == nil) { t.Fatalf("%q = %v, %v", test.name, value, err) }
+		})
+	}
+}
+
+func checkNestedConjunction(t *testing.T, found bool) {
+	value, err := lookup(found)
+	if err != nil && value != nil { t.Fatal("value with error") }
+}
+
+func checkReturnAfterError(t *testing.T, found bool) {
+	value, err := lookup(found)
+	if err == nil || value != nil {
+		t.Error("accepted")
+		return
+	}
+}
+
+func checkSeveralFailures(t *testing.T, found bool) {
+	value, err := lookup(found)
+	if err == nil || value != nil {
+		t.Error("accepted")
+		t.FailNow()
+	}
+}
+
+func checkFormattedArgument(t *testing.T, found bool) {
+	value, err := lookup(found)
+	if err == nil || value != nil { t.Fatal(fmt.Sprintf("lookup = %v", fmt.Sprint(value)), fmt.Sprintln(err)) }
+}
+
+func checkPackageVariableArgument(t *testing.T, found bool) {
+	value, err := lookup(found)
+	if err == nil || value != nil { t.Fatal(io.EOF) }
+}
+
+func checkComparisonInArgument(t *testing.T, found bool, closer func()) {
+	value, err := lookup(found)
+	if err == nil || value != nil || closer != nil { t.Fatalf("lookup = (%#v, close=%t, %v)", value, closer != nil, err) }
+}
+
+func checkNegatedArgument(t *testing.T, found bool, ok bool, count int) {
+	value, err := lookup(found)
+	if err == nil || value != nil { t.Fatal(!ok, -count == 0, &count) }
+}
+
+func checkNestedBinaryArgument(t *testing.T, found bool, count int) {
+	value, err := lookup(found)
+	if err == nil || value != nil { t.Fatal((count > 0 && value == nil) || (err != nil && !found)) }
+}
+
+func checkArithmeticArgument(t *testing.T, found bool, total int, extra int) {
+	value, err := lookup(found)
+	if err == nil || value != nil { t.Fatal(total + extra, "a" + "b", fmt.Sprint(total * extra != 0)) }
+}
+
+func checkElseIf(t *testing.T, found bool) {
+	value, err := lookup(found)
+	if found {
+		t.Log("found")
+	} else if err == nil || value != nil { t.Fatal("accepted") }
+}
+
+func mutate() string { return "" }
+
+func checkLogBeforeFatal(t *testing.T, found bool) {
+	value, err := lookup(found)
+	if err == nil || value != nil { t.Log("before"); t.Fatal("accepted") } // report:!=
+}
+
+func checkAssignmentBeforeFatal(t *testing.T, found bool) {
+	value, err := lookup(found)
+	message := ""
+	if err == nil || value != nil { message = "accepted"; t.Fatal(message) } // report:!=
+}
+
+func checkOnlyReturn(t *testing.T, found bool) {
+	value, err := lookup(found)
+	if err == nil || value != nil { return } // report:!=
+}
+
+func checkReturnBeforeFailure(t *testing.T, found bool) bool {
+	value, err := lookup(found)
+	if err == nil || value != nil { t.Error("accepted"); return false } // report:!=
+	return true
+}
+
+func checkNonTestGuard(t *testing.T, found bool) {
+	value, err := lookup(found)
+	if err == nil || value != nil { println("accepted") } // report:!=
+}
+
+func checkFormattedSideEffect(t *testing.T, found bool) {
+	value, err := lookup(found)
+	if err == nil || value != nil { t.Fatal(fmt.Sprintf("%v", mutate())) } // report:!=
+}
+
+func checkOtherPackageCall(t *testing.T, found bool) {
+	value, err := lookup(found)
+	if err == nil || value != nil { t.Fatal(strings.Repeat("x", 2)) } // report:!=
+}
+
+func checkPrintingArgument(t *testing.T, found bool) {
+	value, err := lookup(found)
+	if err == nil || value != nil { t.Fatal(fmt.Println("accepted")) } // report:!=
+}
+
+type formatter struct{}
+
+func (formatter) Sprint(...any) string { return "" }
+
+func checkFormatterMethod(t *testing.T, found bool, format formatter) {
+	value, err := lookup(found)
+	if err == nil || value != nil { t.Fatal(format.Sprint(value)) } // report:!=
+}
+
+func checkCalledFormatter(t *testing.T, found bool) {
+	value, err := lookup(found)
+	if err == nil || value != nil { t.Fatal(func() string { return "" }()) } // report:!=
+}
+
+func checkEmptyBody(found bool) {
+	value, err := lookup(found)
+	if err == nil || value != nil { } // report:!=
+}
+
+func checkCalledArgument(t *testing.T, found bool) {
+	value, err := lookup(found)
+	if err == nil || value != nil { t.Fatal(mutate()) } // report:!=
+}
+
+func checkErrorMethodArgument(t *testing.T, found bool) {
+	value, err := lookup(found)
+	if err == nil || value != nil { t.Fatal(err.Error()) } // report:!=
+}
+
+type describer struct{ describe func() string }
+
+func checkFunctionFieldArgument(t *testing.T, found bool, value describer) {
+	result, err := lookup(found)
+	if err == nil || result != nil { t.Fatal(value.describe()) } // report:!=
+}
+
+func checkReceiveStatement(found bool, done <-chan struct{}) {
+	value, err := lookup(found)
+	if err == nil || value != nil { <-done } // report:!=
+}
+
+func checkPackageCallStatement(found bool) {
+	value, err := lookup(found)
+	if err == nil || value != nil { fmt.Print("accepted") } // report:!=
+}
+
+func checkReceiveInArgument(t *testing.T, found bool, done <-chan int) {
+	value, err := lookup(found)
+	if err == nil || value != nil { t.Fatal(<-done + 1) } // report:!=
+}
+
+func checkNegatedReceiveArgument(t *testing.T, found bool, done <-chan bool) {
+	value, err := lookup(found)
+	if err == nil || value != nil { t.Fatal(!<-done) } // report:!=
+}
+
+func checkCallInBinaryArgument(t *testing.T, found bool) {
+	value, err := lookup(found)
+	if err == nil || value != nil { t.Fatal(mutate() + "x") } // report:!=
+}
+
+func checkFormattingInBinaryArgument(t *testing.T, found bool) {
+	value, err := lookup(found)
+	if err == nil || value != nil { t.Fatal("x" + fmt.Sprint(value)) } // report:!=
+}
+
+func checkNegatedCallArgument(t *testing.T, found bool) {
+	value, err := lookup(found)
+	if err == nil || value != nil { t.Fatal(!holds(found)) } // report:!=
+}
+
+func checkCallInRightOperand(t *testing.T, found bool) {
+	value, err := lookup(found)
+	if err == nil || value != nil { t.Fatal("x" == mutate()) } // report:!=
+}
+
+func checkLog(t *testing.T, found bool) {
+	value, err := lookup(found)
+	if err == nil || value != nil { t.Log("accepted") } // report:!=
+}
+
+func holds(condition bool) bool { return condition }
+
+func checkComparisonArgument(t *testing.T, found bool) {
+	value, err := lookup(found)
+	if err == nil || holds(value != nil) { t.Fatal("accepted") } // report:!=
+}
+
+func checkNegatedOperand(t *testing.T, found bool) {
+	value, err := lookup(found)
+	if err == nil && !(value != nil) { t.Fatal("missing value") } // report:!=
+}
+
+func checkElse(t *testing.T, found bool) {
+	value, err := lookup(found)
+	if err == nil || value != nil { t.Fatal("accepted") } else { println("rejected") } // report:!=
+}
+`
+	root, path := writeNilnessModuleFile(t, "sample_test.go", input)
+	if err := os.WriteFile(
+		filepath.Join(root, "sample.go"),
+		[]byte(
+			`package sample
+
+import "errors"
+
+type Value struct{}
+
+func lookup(found bool) (*Value, error) {
+	if !found { return nil, errors.New("missing") }
+	return &Value{}, nil
+}
+`,
+		),
+		0o600,
+	);
+		err != nil {
+		t.Fatal(err)
+	}
+	registry, err := rules.NewDefaultRegistry()
+	if err != nil {
+		t.Fatal(err)
+	}
+	result, err := analysis.RunPackages(
+		context.Background(),
+		registry,
+		analysis.RunOptions{
+			Presets: []rules.Preset{},
+			Overrides: map[string]rules.Severity{"nilness": rules.SeverityWarn},
+		},
+		analysis.PackageLoadOptions{Dir: root, Patterns: []string{"."}, Tests: true},
+	)
+	if err != nil {
+		t.Fatal(err)
+	}
+	file, found := result.Sources.Lookup(path)
+	if !found {
+		t.Fatal("compound assertion source is missing")
+	}
+	got := make(map[int]string)
+	for _, fileResult := range result.Files {
+		if fileResult.Path != path {
+			continue
+		}
+		for index, diagnostic := range fileResult.Diagnostics {
+			text, valid := file.Slice(diagnostic.Range)
+			if !valid {
+				t.Fatalf("diagnostic %d range = %#v", index, diagnostic.Range)
+			}
+			line := strings.Count(input[:diagnostic.Range.Start], "\n") + 1
+			if _, duplicate := got[line]; duplicate {
+				t.Fatalf("duplicate diagnostic on line %d", line)
+			}
+			got[line] = diagnostic.MessageKey + ":" + text
+		}
+	}
+	want := make(map[int]string)
+	for index, line := range strings.Split(input, "\n") {
+		_, operator, marked := strings.Cut(line, "// report:")
+		if marked {
+			want[index + 1] = "cond:" + operator
+		}
+	}
+	if !reflect.DeepEqual(got, want) {
+		t.Fatalf("compound assertion diagnostics = %#v, want %#v", got, want)
 	}
 }
 

@@ -21,7 +21,7 @@ import (
 	"golang.org/x/tools/go/packages"
 )
 
-const nativeEffectFactSchemaVersion = 49
+const nativeEffectFactSchemaVersion = 48
 
 type returnStateKey struct {
 	value int
@@ -49,6 +49,9 @@ type nativeEffectFacts struct {
 	blocking map[string]struct{}
 	aliases map[string]map[returnAliasKey]struct{}
 	cleanupManaged map[string]map[int]struct{}
+	// receiverCopies holds the method results that return the address of
+	// a copy of the receiver sharing every resource it holds.
+	receiverCopies map[string]map[int]struct{}
 	httpResponses map[string]map[int]struct{}
 	httpBodies map[string]map[int]rules.HTTPBodyEffect
 	// execCommands holds the functions that always return a new
@@ -125,6 +128,7 @@ func newNativeEffectFacts() *nativeEffectFacts {
 		blocking: make(map[string]struct{}),
 		aliases: make(map[string]map[returnAliasKey]struct{}),
 		cleanupManaged: make(map[string]map[int]struct{}),
+		receiverCopies: make(map[string]map[int]struct{}),
 		httpResponses: make(map[string]map[int]struct{}),
 		httpBodies: make(map[string]map[int]rules.HTTPBodyEffect),
 		execCommands: make(map[string]struct{}),
@@ -211,13 +215,8 @@ func cloneNativeEffectFacts(facts *nativeEffectFacts) *nativeEffectFacts {
 		}
 		result.aliases[identity] = cloned
 	}
-	for identity, indexes := range facts.cleanupManaged {
-		cloned := make(map[int]struct{}, len(indexes))
-		for index := range indexes {
-			cloned[index] = struct{}{}
-		}
-		result.cleanupManaged[identity] = cloned
-	}
+	result.cleanupManaged = cloneResultIndexes(facts.cleanupManaged)
+	result.receiverCopies = cloneResultIndexes(facts.receiverCopies)
 	for identity, indexes := range facts.httpResponses {
 		cloned := make(map[int]struct{}, len(indexes))
 		for index := range indexes {
@@ -425,6 +424,15 @@ func (f *nativeEffectFacts) ReturnAliasesArgument(
 	_, found := f.aliases[stableFunctionIdentity(
 		function,
 	)][returnAliasKey{result: result, argument: argument}]
+	return found
+}
+
+// ReceiverCopyResult implements rules.EffectFacts.
+func (f *nativeEffectFacts) ReceiverCopyResult(function *types.Func, result int) bool {
+	if f == nil || function == nil || result < 0 {
+		return false
+	}
+	_, found := f.receiverCopies[stableFunctionIdentity(function)][result]
 	return found
 }
 
@@ -900,36 +908,64 @@ func (f *nativeEffectFacts) addCleanupManagedResults(analysis *managedResultAnal
 	if f == nil || analysis == nil {
 		return
 	}
+	replaceResultIndexes(
+		f.cleanupManaged,
+		agreeingResultIndexes(analysis.definitions, analysis.summaries),
+	)
+	replaceResultIndexes(
+		f.receiverCopies,
+		agreeingResultIndexes(analysis.definitions, analysis.receiverCopies),
+	)
+}
+
+// agreeingResultIndexes keeps, for each stable function identity, the result
+// indexes that every package variant of the function records.
+func agreeingResultIndexes(
+	definitions []managedResultDefinition,
+	summaries map[*types.Func]map[int]struct{},
+) map[string]map[int]struct{} {
 	aggregated := make(map[string]map[int]struct{})
-	seen := make(map[string]struct{})
-	for _, definition := range analysis.definitions {
+	for _, definition := range definitions {
 		identity := stableFunctionIdentity(definition.function)
 		if identity == "" {
 			continue
 		}
-		indexes := analysis.summaries[definition.function]
-		if _, found := seen[identity]; !found {
-			seen[identity] = struct{}{}
-			cloned := make(map[int]struct{}, len(indexes))
+		indexes := summaries[definition.function]
+		if _, found := aggregated[identity]; !found {
+			aggregated[identity] = make(map[int]struct{}, len(indexes))
 			for index := range indexes {
-				cloned[index] = struct{}{}
+				aggregated[identity][index] = struct{}{}
 			}
-			aggregated[identity] = cloned
 			continue
 		}
 		for index := range aggregated[identity] {
-			if _, managed := indexes[index]; !managed {
+			if _, recorded := indexes[index]; !recorded {
 				delete(aggregated[identity], index)
 			}
 		}
 	}
+	return aggregated
+}
+
+func replaceResultIndexes(
+	target map[string]map[int]struct{},
+	aggregated map[string]map[int]struct{},
+) {
 	for identity, indexes := range aggregated {
 		if len(indexes) == 0 {
-			delete(f.cleanupManaged, identity)
+			delete(target, identity)
 			continue
 		}
-		f.cleanupManaged[identity] = indexes
+		target[identity] = indexes
 	}
+}
+
+func cloneResultIndexes(source map[string]map[int]struct{}) map[string]map[int]struct{} {
+	cloned := make(map[string]map[int]struct{}, len(source))
+	for identity, indexes := range source {
+		cloned[identity] = maps.Clone(indexes)
+	}
+	return cloned
 }
 
 // addHTTPResponseResults exports owned response results, keeping a result
@@ -988,19 +1024,19 @@ func (f *nativeEffectFacts) addPurity(analysis *purityAnalysis) []string {
 }
 
 func (f *nativeEffectFacts) digest() cache.Digest {
+	if f == nil {
+		f = newNativeEffectFacts()
+	}
 	digest := sha256.New()
 	var version [8]byte
 	binary.BigEndian.PutUint64(version[:], nativeEffectFactSchemaVersion)
 	_, _ = digest.Write(version[:])
-	if f != nil && f.perTarget {
+	if f.perTarget {
 		_, _ = digest.Write([]byte("per-target"))
 	}
-	identities := make([]string, 0)
-	if f != nil {
-		identities = make([]string, 0, len(f.noReturns))
-		for identity := range f.noReturns {
-			identities = append(identities, identity)
-		}
+	identities := make([]string, 0, len(f.noReturns))
+	for identity := range f.noReturns {
+		identities = append(identities, identity)
 	}
 	sort.Strings(identities)
 	for _, identity := range identities {
@@ -1009,24 +1045,18 @@ func (f *nativeEffectFacts) digest() cache.Digest {
 		_, _ = digest.Write(version[:])
 		_, _ = digest.Write([]byte(identity))
 	}
-	testingSkips := make([]string, 0)
-	if f != nil {
-		testingSkips = make([]string, 0, len(f.testingSkips))
-		for identity := range f.testingSkips {
-			testingSkips = append(testingSkips, identity)
-		}
+	testingSkips := make([]string, 0, len(f.testingSkips))
+	for identity := range f.testingSkips {
+		testingSkips = append(testingSkips, identity)
 	}
 	sort.Strings(testingSkips)
 	for _, identity := range testingSkips {
 		_, _ = digest.Write([]byte{13})
 		writeEffectIdentity(digest, version[:], identity)
 	}
-	testingFailures := make([]string, 0)
-	if f != nil {
-		testingFailures = make([]string, 0, len(f.testingFailures))
-		for identity := range f.testingFailures {
-			testingFailures = append(testingFailures, identity)
-		}
+	testingFailures := make([]string, 0, len(f.testingFailures))
+	for identity := range f.testingFailures {
+		testingFailures = append(testingFailures, identity)
 	}
 	sort.Strings(testingFailures)
 	for _, identity := range testingFailures {
@@ -1039,18 +1069,12 @@ func (f *nativeEffectFacts) digest() cache.Digest {
 		summary rules.ParameterEffectSummary
 	}
 	parameters := make([]parameterRecord, 0)
-	if f != nil {
-		for identity, summaries := range f.parameters {
-			for index, summary := range summaries {
-				parameters = append(
-					parameters,
-					parameterRecord{
-						identity: identity,
-						index: index,
-						summary: summary,
-					},
-				)
-			}
+	for identity, summaries := range f.parameters {
+		for index, summary := range summaries {
+			parameters = append(
+				parameters,
+				parameterRecord{identity: identity, index: index, summary: summary},
+			)
 		}
 	}
 	sort.Slice(
@@ -1081,20 +1105,23 @@ func (f *nativeEffectFacts) digest() cache.Digest {
 		}
 		_, _ = digest.Write([]byte{byte(parameter.summary.Kinds)})
 		_, _ = digest.Write([]byte{byte(parameter.summary.GuaranteedKinds)})
+		if parameter.summary.Rebound {
+			_, _ = digest.Write([]byte{1})
+		} else {
+			_, _ = digest.Write([]byte{0})
+		}
 	}
 	type writerBorrowRecord struct {
 		identity string
 		index int
 	}
 	writerBorrows := make([]writerBorrowRecord, 0)
-	if f != nil {
-		for identity, parameters := range f.writerBorrows {
-			for index := range parameters {
-				writerBorrows = append(
-					writerBorrows,
-					writerBorrowRecord{identity: identity, index: index},
-				)
-			}
+	for identity, parameters := range f.writerBorrows {
+		for index := range parameters {
+			writerBorrows = append(
+				writerBorrows,
+				writerBorrowRecord{identity: identity, index: index},
+			)
 		}
 	}
 	sort.Slice(
@@ -1118,13 +1145,8 @@ func (f *nativeEffectFacts) digest() cache.Digest {
 		summary rules.ParameterEffectSummary
 	}
 	receivers := make([]receiverRecord, 0)
-	if f != nil {
-		for identity, summary := range f.receivers {
-			receivers = append(
-				receivers,
-				receiverRecord{identity: identity, summary: summary},
-			)
-		}
+	for identity, summary := range f.receivers {
+		receivers = append(receivers, receiverRecord{identity: identity, summary: summary})
 	}
 	sort.Slice(
 		receivers,
@@ -1147,13 +1169,15 @@ func (f *nativeEffectFacts) digest() cache.Digest {
 		}
 		_, _ = digest.Write([]byte{byte(receiver.summary.Kinds)})
 		_, _ = digest.Write([]byte{byte(receiver.summary.GuaranteedKinds)})
-	}
-	noOpCloses := make([]string, 0)
-	if f != nil {
-		noOpCloses = make([]string, 0, len(f.noOpCloses))
-		for identity := range f.noOpCloses {
-			noOpCloses = append(noOpCloses, identity)
+		if receiver.summary.Rebound {
+			_, _ = digest.Write([]byte{1})
+		} else {
+			_, _ = digest.Write([]byte{0})
 		}
+	}
+	noOpCloses := make([]string, 0, len(f.noOpCloses))
+	for identity := range f.noOpCloses {
+		noOpCloses = append(noOpCloses, identity)
 	}
 	sort.Strings(noOpCloses)
 	for _, identity := range noOpCloses {
@@ -1166,18 +1190,12 @@ func (f *nativeEffectFacts) digest() cache.Digest {
 		summary rules.ReturnStateSummary
 	}
 	returns := make([]returnRecord, 0)
-	if f != nil {
-		for identity, summaries := range f.returns {
-			for key, summary := range summaries {
-				returns = append(
-					returns,
-					returnRecord{
-						identity: identity,
-						key: key,
-						summary: summary,
-					},
-				)
-			}
+	for identity, summaries := range f.returns {
+		for key, summary := range summaries {
+			returns = append(
+				returns,
+				returnRecord{identity: identity, key: key, summary: summary},
+			)
 		}
 	}
 	sort.Slice(
@@ -1210,18 +1228,12 @@ func (f *nativeEffectFacts) digest() cache.Digest {
 		state rules.NilState
 	}
 	results := make([]resultRecord, 0)
-	if f != nil {
-		for identity, states := range f.results {
-			for index, state := range states {
-				results = append(
-					results,
-					resultRecord{
-						identity: identity,
-						index: index,
-						state: state,
-					},
-				)
-			}
+	for identity, states := range f.results {
+		for index, state := range states {
+			results = append(
+				results,
+				resultRecord{identity: identity, index: index, state: state},
+			)
 		}
 	}
 	sort.Slice(
@@ -1245,14 +1257,9 @@ func (f *nativeEffectFacts) digest() cache.Digest {
 		index int
 	}
 	mustUse := make([]indexedRecord, 0)
-	if f != nil {
-		for identity, indexes := range f.mustUse {
-			for index := range indexes {
-				mustUse = append(
-					mustUse,
-					indexedRecord{identity: identity, index: index},
-				)
-			}
+	for identity, indexes := range f.mustUse {
+		for index := range indexes {
+			mustUse = append(mustUse, indexedRecord{identity: identity, index: index})
 		}
 	}
 	sort.Slice(
@@ -1271,10 +1278,8 @@ func (f *nativeEffectFacts) digest() cache.Digest {
 		_, _ = digest.Write(version[:])
 	}
 	blocking := make([]string, 0)
-	if f != nil {
-		for identity := range f.blocking {
-			blocking = append(blocking, identity)
-		}
+	for identity := range f.blocking {
+		blocking = append(blocking, identity)
 	}
 	sort.Strings(blocking)
 	for _, identity := range blocking {
@@ -1286,11 +1291,9 @@ func (f *nativeEffectFacts) digest() cache.Digest {
 		key returnAliasKey
 	}
 	aliases := make([]aliasRecord, 0)
-	if f != nil {
-		for identity, values := range f.aliases {
-			for key := range values {
-				aliases = append(aliases, aliasRecord{identity: identity, key: key})
-			}
+	for identity, values := range f.aliases {
+		for key := range values {
+			aliases = append(aliases, aliasRecord{identity: identity, key: key})
 		}
 	}
 	sort.Slice(
@@ -1313,42 +1316,15 @@ func (f *nativeEffectFacts) digest() cache.Digest {
 		binary.BigEndian.PutUint64(version[:], uint64(record.key.argument))
 		_, _ = digest.Write(version[:])
 	}
-	cleanupManaged := make([]indexedRecord, 0)
-	if f != nil {
-		for identity, indexes := range f.cleanupManaged {
-			for index := range indexes {
-				cleanupManaged = append(
-					cleanupManaged,
-					indexedRecord{identity: identity, index: index},
-				)
-			}
-		}
-	}
-	sort.Slice(
-		cleanupManaged,
-		func(left, right int) bool {
-			if cleanupManaged[left].identity != cleanupManaged[right].identity {
-				return cleanupManaged[left].identity <
-					cleanupManaged[right].identity
-			}
-			return cleanupManaged[left].index < cleanupManaged[right].index
-		},
-	)
-	for _, record := range cleanupManaged {
-		_, _ = digest.Write([]byte{6})
-		writeEffectIdentity(digest, version[:], record.identity)
-		binary.BigEndian.PutUint64(version[:], uint64(record.index))
-		_, _ = digest.Write(version[:])
-	}
+	writeResultIndexes(digest, version[:], 6, f.cleanupManaged)
+	writeResultIndexes(digest, version[:], 25, f.receiverCopies)
 	httpResponses := make([]indexedRecord, 0)
-	if f != nil {
-		for identity, indexes := range f.httpResponses {
-			for index := range indexes {
-				httpResponses = append(
-					httpResponses,
-					indexedRecord{identity: identity, index: index},
-				)
-			}
+	for identity, indexes := range f.httpResponses {
+		for index := range indexes {
+			httpResponses = append(
+				httpResponses,
+				indexedRecord{identity: identity, index: index},
+			)
 		}
 	}
 	sort.Slice(
@@ -1379,10 +1355,8 @@ func (f *nativeEffectFacts) digest() cache.Digest {
 		writeEffectIdentity(digest, version[:], identity)
 	}
 	pure := make([]string, 0)
-	if f != nil {
-		for identity := range f.pure {
-			pure = append(pure, identity)
-		}
+	for identity := range f.pure {
+		pure = append(pure, identity)
 	}
 	sort.Strings(pure)
 	for _, identity := range pure {
@@ -1390,10 +1364,8 @@ func (f *nativeEffectFacts) digest() cache.Digest {
 		writeEffectIdentity(digest, version[:], identity)
 	}
 	typed := make([]string, 0)
-	if f != nil {
-		for identity := range f.typedness {
-			typed = append(typed, identity)
-		}
+	for identity := range f.typedness {
+		typed = append(typed, identity)
 	}
 	sort.Strings(typed)
 	for _, identity := range typed {
@@ -1415,6 +1387,26 @@ func (f *nativeEffectFacts) digest() cache.Digest {
 	var result cache.Digest
 	copy(result[:], digest.Sum(nil))
 	return result
+}
+
+// writeResultIndexes writes every function identity and result index of one
+// fact kind in sorted order after its tag.
+func writeResultIndexes(
+	digest interface {
+		Write([]byte) (int, error)
+	},
+	buffer []byte,
+	tag byte,
+	facts map[string]map[int]struct{},
+) {
+	for _, identity := range slices.Sorted(maps.Keys(facts)) {
+		for _, index := range slices.Sorted(maps.Keys(facts[identity])) {
+			_, _ = digest.Write([]byte{tag})
+			writeEffectIdentity(digest, buffer, identity)
+			binary.BigEndian.PutUint64(buffer, uint64(index))
+			_, _ = digest.Write(buffer)
+		}
+	}
 }
 
 func writeEffectIdentity(

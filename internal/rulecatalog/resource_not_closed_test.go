@@ -807,6 +807,7 @@ func (*pool) Close() error { return nil }
 type Client struct {
 	pool *pool
 	origin string
+	timeout int
 }
 
 func NewClient(fail bool) (*Client, error) {
@@ -837,6 +838,147 @@ func (c Client) WithOrigin(origin string) (*Client, error) {
 	peer := c
 	peer.origin = origin
 	return &peer, nil
+}
+
+func (c *Client) WithTimeout(timeout int) (*Client, error) {
+	peer := *c
+	peer.timeout = timeout
+	return &peer, nil
+}
+
+func (c Client) WithFreshPool() *Client {
+	peer := c
+	peer.pool = &pool{}
+	return &peer
+}
+
+func NewOnly() *Client { return &Client{pool: &pool{}} }
+
+type Holder struct{ Client *Client }
+
+func NewHolder() Holder { return Holder{Client: NewOnly()} }
+
+func managedOnly(t *testing.T) *Client {
+	native := NewOnly()
+	t.Cleanup(func() { _ = native.Close() })
+	return native
+}
+
+func (c *Client) Fresh() *Client {
+	fresh := Client{pool: &pool{}}
+	return &fresh
+}
+
+func dial() (Client, error) { return Client{pool: &pool{}}, nil }
+
+func (c *Client) DialedValue() *Client {
+	peer, _ := dial()
+	return &peer
+}
+
+func (_ Client) Blank() *Client {
+	peer := Client{pool: &pool{}}
+	return &peer
+}
+
+type Box[T any] struct {
+	pool *pool
+	label string
+}
+
+func (b *Box[T]) Close() error { return b.pool.Close() }
+
+func (b *Box[T]) Labeled(label string) *Box[T] {
+	peer := *b
+	peer.label = label
+	return &peer
+}
+
+var global = NewOnly()
+
+func pin(client **Client) {}
+
+func copies(c *Client, box *Box[int]) {
+	original, err := NewClient(false)
+	if err != nil { return }
+	copied, _ := original.WithTimeout(5)
+	_ = copied.Ping()
+	value, err := NewClient(false)
+	if err != nil { return }
+	viaValue, _ := value.WithOrigin("https://origin.example")
+	_ = viaValue.Ping()
+	kept, err := NewClient(false)
+	if err != nil { return }
+	kept, _ = kept.WithTimeout(5)
+	_ = kept.Ping()
+	closed, err := NewClient(false)
+	if err != nil { return }
+	closed, _ = closed.WithTimeout(5)
+	defer closed.Close()
+	source, err := NewClient(false)
+	if err != nil { return }
+	handed, _ := source.WithTimeout(5)
+	defer handed.Close()
+	expression, err := NewClient(false)
+	if err != nil { return }
+	viaExpression, _ := (*Client).WithTimeout(expression, 5)
+	_ = viaExpression.Ping()
+	first, err := NewClient(false)
+	if err != nil { return }
+	second, _ := first.WithTimeout(1)
+	third, _ := second.WithTimeout(2)
+	_ = third.Ping()
+	receiverClosed, err := NewClient(false)
+	if err != nil { return }
+	defer receiverClosed.Close()
+	// Closing the original does not discharge its copy.
+	loose, _ := receiverClosed.WithTimeout(5)
+	_ = loose.Ping()
+	chained, _ := NewOnly().WithTimeout(5)
+	_ = chained.Ping()
+	chainedExpression, _ := (*Client).WithTimeout(NewOnly(), 5)
+	_ = chainedExpression.Ping()
+	parameter, _ := c.WithTimeout(5)
+	_ = parameter.Ping()
+	held, _ := NewHolder().Client.WithTimeout(5)
+	_ = held.Ping()
+	dereferenced, _ := (*NewOnly()).WithOrigin("https://origin.example")
+	_ = dereferenced.Ping()
+	alias, err := NewClient(false)
+	if err != nil { return }
+	alt := alias
+	aliased, _ := alt.WithTimeout(5)
+	_ = aliased.Ping()
+	field := NewHolder().Client
+	fielded, _ := field.WithTimeout(5)
+	_ = fielded.Ping()
+	var resource any = global
+	asserted := resource.(*Client)
+	viaAssertion, _ := asserted.WithTimeout(5)
+	_ = viaAssertion.Ping()
+	left, right := NewOnly(), 1
+	parallel, _ := left.WithTimeout(right)
+	_ = parallel.Ping()
+	labeled := box.Labeled("copy")
+	_ = labeled
+	fromGlobal, _ := global.WithTimeout(5)
+	_ = fromGlobal.Ping()
+	for _, ranged := range []*Client{NewOnly()} {
+		viaRange, _ := ranged.WithTimeout(5)
+		_ = viaRange.Ping()
+	}
+	for range 2 {
+		looped, err := NewClient(false)
+		if err != nil { return }
+		again, _ := looped.WithTimeout(5)
+		_ = again.Ping()
+	}
+	fresh := c.Fresh()
+	_ = fresh.Ping()
+	dialed := c.DialedValue()
+	_ = dialed.Ping()
+	blank := c.Blank()
+	_ = blank.Ping()
 }
 
 func newTestClient(t *testing.T, fail bool) (*Client, error) {
@@ -895,6 +1037,14 @@ func use(t *testing.T) {
 	rebound, err = rebound.WithOrigin("https://origin.example")
 	if err != nil { t.Fatal(err) }
 	_ = rebound.Ping()
+	derived, err := newTestClient(t, false)
+	if err != nil { t.Fatal(err) }
+	derived, err = derived.WithTimeout(5)
+	if err != nil { t.Fatal(err) }
+	_ = derived.Ping()
+	shared, _ := newTestClient(t, false)
+	repooled := shared.WithFreshPool()
+	_ = repooled.Ping()
 	early, _ := nilEarlyReturn(t, false)
 	_ = early.Ping()
 	guarded, _ := errorGuarded(t, false)
@@ -905,6 +1055,33 @@ func use(t *testing.T) {
 	_ = deferred.Ping()
 	unrelated, _ := unrelatedGuard(t, false)
 	_ = unrelated.Ping()
+	// An inline managed receiver is not a variable, so its copy is owned.
+	inline, _ := managedOnly(t).WithTimeout(5)
+	_ = inline.Ping()
+	captured, _ := newTestClient(t, false)
+	t.Run("copy", func(t *testing.T) {
+		inner, _ := captured.WithTimeout(5)
+		_ = inner.Ping()
+	})
+	outer, err := NewClient(false)
+	if err != nil { t.Fatal(err) }
+	t.Run("owned", func(t *testing.T) {
+		viaClosure, _ := outer.WithTimeout(5)
+		_ = viaClosure.Ping()
+	})
+	replaced, _ := newTestClient(t, false)
+	replaced = NewOnly()
+	viaReplaced, _ := replaced.WithTimeout(5)
+	_ = viaReplaced.Ping()
+	addressed, _ := newTestClient(t, false)
+	pin(&addressed)
+	viaAddress, _ := addressed.WithTimeout(5)
+	_ = viaAddress.Ping()
+	rangedOver, _ := newTestClient(t, false)
+	for _, rangedOver = range []*Client{NewOnly()} {
+	}
+	viaRangeAssign, _ := rangedOver.WithTimeout(5)
+	_ = viaRangeAssign.Ping()
 }
 `
 	writeFixture(t, filepath.Join(root, "sample.go"), input)
@@ -932,16 +1109,41 @@ func use(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(result.Files) != 1 || len(result.Files[0].Diagnostics) != 4 {
-		t.Fatalf("nil-guarded cleanup-managed result diagnostics = %#v", result)
-	}
 	want := map[int]string{
-		// The copy shares the managed client's pool, but receiver copies
-		// are not recognized yet: DEVELOP-7480.
-		strings.Index(input, "rebound, err = rebound.WithOrigin"): "rebound",
+		// An unclosed original's obligation moves to its copy.
+		strings.Index(input, "copied, _ := original"): "copied",
+		strings.Index(input, "viaValue, _ := value"): "viaValue",
+		strings.Index(input, "kept, _ = kept"): "kept",
+		strings.Index(input, "viaExpression, _ :="): "viaExpression",
+		strings.Index(input, "third, _ :="): "third",
+		strings.Index(input, "chained, _ :="): "chained",
+		strings.Index(input, "chainedExpression, _ :="): "chainedExpression",
+		strings.Index(input, "held, _ :="): "held",
+		strings.Index(input, "parameter, _ :="): "parameter",
+		strings.Index(input, "labeled :="): "labeled",
+		strings.Index(input, "viaRange, _ :="): "viaRange",
+		strings.Index(input, "viaClosure, _ :="): "viaClosure",
+		strings.Index(input, "viaReplaced, _ :="): "viaReplaced",
+		strings.Index(input, "viaAddress, _ :="): "viaAddress",
+		strings.Index(input, "viaRangeAssign, _ :="): "viaRangeAssign",
+		strings.Index(input, "aliased, _ :="): "aliased",
+		strings.Index(input, "fielded, _ :="): "fielded",
+		strings.Index(input, "viaAssertion, _ :="): "viaAssertion",
+		strings.Index(input, "parallel, _ :="): "parallel",
+		strings.Index(input, "dereferenced, _ :="): "dereferenced",
+		strings.Index(input, "inline, _ :="): "inline",
+		strings.Index(input, "loose, _ :="): "loose",
+		strings.Index(input, "again, _ :="): "again",
+		strings.Index(input, "fresh := c.Fresh"): "fresh",
+		strings.Index(input, "dialed := c.DialedValue"): "dialed",
+		strings.Index(input, "blank := c.Blank"): "blank",
+		strings.Index(input, "repooled := shared.WithFreshPool"): "repooled",
 		strings.Index(input, "partial, _ := partialErrorGuarded"): "partial",
 		strings.Index(input, "deferred, _ := deferredErrorGuarded"): "deferred",
 		strings.Index(input, "unrelated, _ := unrelatedGuard"): "unrelated",
+	}
+	if len(result.Files) != 1 || len(result.Files[0].Diagnostics) != len(want) {
+		t.Fatalf("nil-guarded cleanup-managed result diagnostics = %#v", result)
 	}
 	for _, diagnostic := range result.Files[0].Diagnostics {
 		name, found := want[diagnostic.Range.Start]
@@ -1069,6 +1271,139 @@ func use(t *testing.T) {
 		result.Files[0].Diagnostics[0].Range.Start !=
 			strings.Index(input, "checked, _ := helper.Checked") {
 		t.Fatalf("cross-package nil-guarded cleanup diagnostics = %#v", result)
+	}
+}
+
+func TestResourceNotClosedAcceptsCleanupOverGuardedErrorPropagation(t *testing.T) {
+	t.Parallel()
+
+	root := t.TempDir()
+	writeFixture(
+		t,
+		filepath.Join(root, "go.mod"),
+		"module example.com/guardedcleanup\n\ngo 1.26.0\n",
+	)
+	writeFixture(
+		t,
+		filepath.Join(root, "client", "client.go"),
+		`package client
+
+import "os"
+
+type Client struct{ file *os.File }
+
+func (c *Client) Close() error { return c.file.Close() }
+
+var wrap = func(err error) error { return err }
+
+func Open(name string) (*Client, error) {
+	file, err := os.Open(name)
+	if err != nil { return nil, err }
+	return &Client{file: file}, nil
+}
+
+func OpenPartial(name string) (*Client, error) {
+	file, err := os.Open(name)
+	if err != nil { return &Client{file: file}, err }
+	return &Client{file: file}, nil
+}
+
+func OpenWrapped(name string) (*Client, error) {
+	file, err := os.Open(name)
+	if err != nil {
+		err = wrap(err)
+		return nil, err
+	}
+	return &Client{file: file}, nil
+}
+`,
+	)
+	writeFixture(
+		t,
+		filepath.Join(root, "helper", "helper.go"),
+		`package helper
+
+import (
+	"testing"
+
+	"example.com/guardedcleanup/client"
+)
+
+func Open(t *testing.T) (*client.Client, error) {
+	value, err := client.Open("name")
+	if err == nil { t.Cleanup(func() { _ = value.Close() }) }
+	return value, err
+}
+
+func Partial(t *testing.T) (*client.Client, error) {
+	value, err := client.OpenPartial("name")
+	if err == nil { t.Cleanup(func() { _ = value.Close() }) }
+	return value, err
+}
+
+func Wrapped(t *testing.T) (*client.Client, error) {
+	value, err := client.OpenWrapped("name")
+	if err == nil { t.Cleanup(func() { _ = value.Close() }) }
+	return value, err
+}
+`,
+	)
+	input := `package caller
+
+import (
+	"testing"
+
+	"example.com/guardedcleanup/helper"
+)
+
+func use(t *testing.T) {
+	opened, _ := helper.Open(t)
+	_ = opened
+	partial, _ := helper.Partial(t)
+	_ = partial
+	wrapped, _ := helper.Wrapped(t)
+	_ = wrapped
+}
+`
+	writeFixture(t, filepath.Join(root, "caller", "caller.go"), input)
+	registry, err := rulecatalog.NewRegistry()
+	if err != nil {
+		t.Fatal(err)
+	}
+	result, err := runFixturePackages(
+		context.Background(),
+		registry,
+		analysis.RunOptions{
+			Presets: []rules.Preset{},
+			Overrides: map[string]rules.Severity{
+				"resource-not-closed": rules.SeverityWarn,
+			},
+			SourceGoVersion: "go1.26",
+		},
+		analysis.PackageLoadOptions{
+			Dir: root,
+			Patterns: []string{"./caller"},
+			ModuleMode: analysis.ModuleReadonly,
+		},
+	)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(result.Files) != 1 || len(result.Files[0].Diagnostics) != 2 {
+		t.Fatalf("guarded propagation cleanup diagnostics = %#v", result)
+	}
+	want := map[int]string{
+		strings.Index(input, "partial, _ := helper.Partial"): "partial",
+		strings.Index(input, "wrapped, _ := helper.Wrapped"): "wrapped",
+	}
+	for _, diagnostic := range result.Files[0].Diagnostics {
+		name, found := want[diagnostic.Range.Start]
+		if diagnostic.RuleID != "resource-not-closed" ||
+			!found ||
+			diagnostic.Range.End != diagnostic.Range.Start + len(name) {
+			t.Fatalf("guarded propagation cleanup diagnostic = %#v", diagnostic)
+		}
+		delete(want, diagnostic.Range.Start)
 	}
 }
 
@@ -1278,13 +1613,16 @@ func use(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	// A cleanup that closes the receiver in a goroutine, through an alias,
-	// after reassigning it or after taking its address hands it off, which
-	// manages it.
-	if len(result.Files) != 1 || len(result.Files[0].Diagnostics) != 5 {
+	// A cleanup that closes the receiver in a goroutine or through an alias
+	// hands it off, which manages it. One that reassigns the receiver or
+	// takes its address before using it may close another value, which
+	// does not.
+	if len(result.Files) != 1 || len(result.Files[0].Diagnostics) != 7 {
 		t.Fatalf("receiver cleanup diagnostics = %#v", result)
 	}
 	want := map[int]string{
+		strings.Index(input, "reassigned := reassignedUnmanaged"): "reassigned",
+		strings.Index(input, "escaped := escapedUnmanaged"): "escaped",
 		strings.Index(input, "conditional := conditionalUnmanaged"): "conditional",
 		strings.Index(input, "observed := observedUnmanaged"): "observed",
 		strings.Index(input, "earlyReturn := earlyReturnUnmanaged"): "earlyReturn",
@@ -1300,6 +1638,308 @@ func use(t *testing.T) {
 	}
 	if len(want) != 0 {
 		t.Fatalf("missing receiver cleanup diagnostics = %#v", want)
+	}
+}
+
+func TestResourceNotClosedCleanupHandOffMustKeepTheValue(t *testing.T) {
+	t.Parallel()
+
+	root := t.TempDir()
+	writeFixture(
+		t,
+		filepath.Join(root, "go.mod"),
+		"module example.com/cleanuphandoff\n\ngo 1.26.0\n",
+	)
+	input := `package sample
+
+import "testing"
+
+type resource struct{ next *resource }
+
+func (*resource) Close() error { return nil }
+
+var (
+	sink = make(chan *resource, 1)
+	stored *resource
+	fallback = &resource{}
+)
+
+func keep(value *resource) { stored = value }
+
+func replace(value **resource) { *value = &resource{} }
+
+func release(value **resource) { _ = (*value).Close() }
+
+func (value *resource) Send() { sink <- value }
+
+func (value *resource) Return() *resource { return value }
+
+func (value *resource) Store() { stored = value }
+
+func (value *resource) PassOn() { keep(value) }
+
+func (value *resource) CloseLaterThenForget() {
+	go value.Close()
+	value = nil
+}
+
+func (value *resource) CloseChain() {
+	for value != nil {
+		next := value.next
+		_ = value.Close()
+		value = next
+	}
+}
+
+func (value *resource) StoreAndReplace() {
+	value, stored = &resource{}, value
+	_ = value.Close()
+}
+
+func (value *resource) ForgetThenClose() {
+	value = nil
+	if value != nil {
+		_ = value.Close()
+	}
+}
+
+func (value *resource) DelegateForget() { value.ForgetThenClose() }
+
+func closeChain(value *resource) {
+	for value != nil {
+		next := value.next
+		_ = value.Close()
+		value = next
+	}
+}
+
+func reassignThenClose(value *resource) {
+	value = &resource{}
+	_ = value.Close()
+}
+
+func replaceThenClose(value *resource) {
+	replace(&value)
+	_ = value.Close()
+}
+
+func (value *resource) Release() { release(&value) }
+
+func (value *resource) DefaultThenClose() {
+	if value == nil {
+		value = fallback
+	}
+	_ = value.Close()
+}
+
+func defaultThenClose(value *resource) {
+	if value == nil {
+		value = fallback
+	}
+	_ = value.Close()
+}
+
+func conditionallyReplaceThenClose(value *resource, now bool) {
+	if now {
+		value = &resource{}
+	}
+	_ = value.Close()
+}
+
+func sendManaged(t *testing.T) *resource {
+	value := &resource{}
+	t.Cleanup(func() { value.Send() })
+	return value
+}
+
+func returnManaged(t *testing.T) *resource {
+	value := &resource{}
+	t.Cleanup(func() { _ = value.Return() })
+	return value
+}
+
+func storeManaged(t *testing.T) *resource {
+	value := &resource{}
+	t.Cleanup(func() { value.Store() })
+	return value
+}
+
+func passOnManaged(t *testing.T) *resource {
+	value := &resource{}
+	t.Cleanup(func() { value.PassOn() })
+	return value
+}
+
+func closeLaterManaged(t *testing.T) *resource {
+	value := &resource{}
+	t.Cleanup(func() { value.CloseLaterThenForget() })
+	return value
+}
+
+func chainManaged(t *testing.T) *resource {
+	value := &resource{}
+	t.Cleanup(func() { value.CloseChain() })
+	return value
+}
+
+func chainParameterManaged(t *testing.T) *resource {
+	value := &resource{}
+	t.Cleanup(func() { closeChain(value) })
+	return value
+}
+
+// conditionalParameterManaged is a known false negative, DEVELOP-7494:
+// the call replaces the value before closing, but the replacement is
+// conditional, so the summary stays a hand-off.
+func conditionalParameterManaged(t *testing.T) *resource {
+	value := &resource{}
+	t.Cleanup(func() { conditionallyReplaceThenClose(value, true) })
+	return value
+}
+
+func defaultManaged(t *testing.T) *resource {
+	value := &resource{}
+	t.Cleanup(func() { value.DefaultThenClose() })
+	return value
+}
+
+func defaultParameterManaged(t *testing.T) *resource {
+	value := &resource{}
+	t.Cleanup(func() { defaultThenClose(value) })
+	return value
+}
+
+// releasedUnmanaged is a known false positive: release closes the value
+// through its address, but no summary says what a callee does through a
+// pointer, so an address passed first counts as losing the value.
+func releasedUnmanaged(t *testing.T) *resource {
+	value := &resource{}
+	t.Cleanup(func() { value.Release() })
+	return value
+}
+
+func swapManaged(t *testing.T) *resource {
+	value := &resource{}
+	t.Cleanup(func() { value.StoreAndReplace() })
+	return value
+}
+
+func delegatedManaged(t *testing.T) *resource {
+	value := &resource{}
+	t.Cleanup(func() { value.DelegateForget() })
+	return value
+}
+
+func forgottenUnmanaged(t *testing.T) *resource {
+	value := &resource{}
+	t.Cleanup(func() { value.ForgetThenClose() })
+	return value
+}
+
+func reassignedParameterUnmanaged(t *testing.T) *resource {
+	value := &resource{}
+	t.Cleanup(func() { reassignThenClose(value) })
+	return value
+}
+
+func escapedParameterUnmanaged(t *testing.T) *resource {
+	value := &resource{}
+	t.Cleanup(func() { replaceThenClose(value) })
+	return value
+}
+
+func use(t *testing.T) {
+	sent := sendManaged(t)
+	_ = sent
+	returned := returnManaged(t)
+	_ = returned
+	kept := storeManaged(t)
+	_ = kept
+	passed := passOnManaged(t)
+	_ = passed
+	later := closeLaterManaged(t)
+	_ = later
+	chain := chainManaged(t)
+	_ = chain
+	chainParameter := chainParameterManaged(t)
+	_ = chainParameter
+	conditionalParameter := conditionalParameterManaged(t)
+	_ = conditionalParameter
+	defaulted := defaultManaged(t)
+	_ = defaulted
+	defaultedParameter := defaultParameterManaged(t)
+	_ = defaultedParameter
+	released := releasedUnmanaged(t)
+	_ = released
+	swapped := swapManaged(t)
+	_ = swapped
+	delegated := delegatedManaged(t)
+	_ = delegated
+	forgotten := forgottenUnmanaged(t)
+	_ = forgotten
+	reassignedParameter := reassignedParameterUnmanaged(t)
+	_ = reassignedParameter
+	escapedParameter := escapedParameterUnmanaged(t)
+	_ = escapedParameter
+}
+`
+	writeFixture(t, filepath.Join(root, "sample.go"), input)
+	registry, err := rulecatalog.NewRegistry()
+	if err != nil {
+		t.Fatal(err)
+	}
+	result, err := runFixturePackages(
+		context.Background(),
+		registry,
+		analysis.RunOptions{
+			Presets: []rules.Preset{},
+			Overrides: map[string]rules.Severity{
+				"resource-not-closed": rules.SeverityWarn,
+			},
+			SourceGoVersion: "go1.26",
+		},
+		analysis.PackageLoadOptions{
+			Dir: root,
+			Patterns: []string{"."},
+			ModuleMode: analysis.ModuleReadonly,
+		},
+	)
+	if err != nil {
+		t.Fatal(err)
+	}
+	// Sending, returning, storing or passing on the value hands it off, as
+	// does a goroutine that closes it before the method forgets it, a
+	// loop that closes it before moving on, or storing it while replacing
+	// it, so the cleanup manages it. A nil default at the top, a
+	// conditional replacement (a known false negative), and a method that
+	// delegates to one that forgets the value keep the hand-off as well. A
+	// method or function that replaces the value, or hands its address on,
+	// before it uses it may close another value, so the cleanup does not;
+	// released is a known false positive of that rule.
+	want := map[int]string{
+		strings.Index(input, "released := releasedUnmanaged"): "released",
+		strings.Index(input, "forgotten := forgottenUnmanaged"): "forgotten",
+		strings.Index(
+			input,
+			"reassignedParameter := reassignedParameterUnmanaged",
+		): "reassignedParameter",
+		strings.Index(
+			input,
+			"escapedParameter := escapedParameterUnmanaged",
+		): "escapedParameter",
+	}
+	if len(result.Files) != 1 || len(result.Files[0].Diagnostics) != len(want) {
+		t.Fatalf("cleanup hand-off diagnostics = %#v", result)
+	}
+	for _, diagnostic := range result.Files[0].Diagnostics {
+		name, found := want[diagnostic.Range.Start]
+		if !found || diagnostic.Range.End != diagnostic.Range.Start + len(name) {
+			t.Fatalf("cleanup hand-off diagnostic = %#v", diagnostic)
+		}
+		delete(want, diagnostic.Range.Start)
+	}
+	if len(want) != 0 {
+		t.Fatalf("missing cleanup hand-off diagnostics = %#v", want)
 	}
 }
 
