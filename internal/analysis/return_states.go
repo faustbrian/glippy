@@ -1299,8 +1299,11 @@ func (a *returnStateAnalysis) delegatedReturnState(
 }
 
 // returnState returns the relation between one value result and one error
-// result of function, from this analysis for a function it defines and from
-// the imported facts otherwise.
+// result of function. A relation the facts already hold, such as a
+// configured nil_error contract, wins as it does when the facts are merged,
+// so a callee in the caller's own pass reads as it does from a later one
+// (DEVELOP-7484). Otherwise only this analysis can answer, for a function
+// it defines.
 func (a *returnStateAnalysis) returnState(
 	function *types.Func,
 	valueIndex int,
@@ -1309,12 +1312,16 @@ func (a *returnStateAnalysis) returnState(
 	if a == nil {
 		return rules.ReturnStateSummary{}
 	}
+	if summary, recorded := a.effects.recordedReturnState(function, valueIndex, errorIndex);
+		recorded {
+		return summary
+	}
 	if definition := a.definitionsByFunction[function]; definition != nil {
 		return a.buildDefinitionReturnStates(
 			definition,
 		)[returnStateKey{value: valueIndex, error: errorIndex}]
 	}
-	return a.effects.ReturnState(function, valueIndex, errorIndex)
+	return rules.ReturnStateSummary{}
 }
 
 func classifyErrorExpression(expression ast.Expr, info *types.Info) rules.NilState {

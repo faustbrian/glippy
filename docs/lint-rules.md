@@ -28276,12 +28276,11 @@ None.
   != nil or err == nil guard proves non-nil on every path to the return while it is never reassigned
   there, referenced by a closure or address-taken; any closure reference to a named result, or
   taking its address, drops them, and drops the helper's own result the same way. A configured
-  nil_error contract applies only to a callee analyzed outside the caller's pass, a dependency or an
-  earlier layer; a callee analyzed in the same pass, a same-package callee or, in an editor package
-  session, another root package, yields to its own summary. Recursive or dynamic delegation, copied
-  testing values, named interfaces embedding testing.TB, registration or closure under any other
-  condition, a reassigned, closure-referenced or address-taken error, asynchronous or nested
-  closure, reassignment, aliases, and non-testing cleanup APIs remain conservative.
+  nil_error contract wins over the callee's own summary for the pair it names, wherever the callee
+  is analyzed. Recursive or dynamic delegation, copied testing values, named interfaces embedding
+  testing.TB, registration or closure under any other condition, a reassigned, closure-referenced or
+  address-taken error, asynchronous or nested closure, reassignment, aliases, and non-testing
+  cleanup APIs remain conservative.
 - A method result that is nil or the address of one local copy of its receiver, made by peer :=
   receiver or peer := *receiver and changed only by assigning a never-reassigned parameter or a
   literal to a direct basic-typed field other than uintptr or unsafe.Pointer, shares the receiver's
