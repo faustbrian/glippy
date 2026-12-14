@@ -22185,8 +22185,13 @@ None.
   it fails, so it rules nothing out.
 - Generated files and packages with type errors are excluded.
 - An impossible return-state comparison in a _test.go file is treated as an intentional contract
-  assertion when its only branch action is an exact testing failure-reporting method with
-  side-effect-free receiver and arguments.
+  assertion when it is the condition of an if statement without an else, or an operand reached from
+  that condition through parentheses, || and &&, and the branch only calls testing failure or skip
+  methods (Error, Errorf, Fail, FailNow, Fatal, Fatalf, Skip, Skipf, SkipNow on testing.T, B, F or
+  TB), optionally followed by a bare return. Receivers must be side-effect free; arguments must be
+  side-effect free, a binary or non-receive unary expression of such values such as value != nil or
+  !ok, or fmt.Sprint, Sprintf or Sprintln of such arguments. A comparison under !, inside a call, or
+  guarding any other statement still reports.
 
 ### Example: Dereference in a nil branch
 
