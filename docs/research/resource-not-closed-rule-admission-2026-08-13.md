@@ -255,6 +255,38 @@ false positive: a pointer parameter's summary describes the pointer,
 not what the callee does through it, so telling such a callee from one
 that replaces the value needs a new fact.
 
+## 2026-12-13 Unbound Receiver Copies
+
+A receiver-copy call ended the original's obligation through the copy
+method's receiver summary even when nothing took the copy over, so
+`c.WithName("x").Ping()`, `helper(c.With())` and
+`_, _ = c.WithTimeout(5)` hid an unclosed original. The receiver
+summary of a copy call now counts only when something takes the copy
+over: a binding other than the blank identifier, a `Close` call on it,
+or a callee parameter or method receiver that closes or keeps it or has
+no summary. A copy used as a statement, bound to the blank identifier,
+lent to a formatting call, or lent to a callee or method that only
+borrows it leaves the original open, and so does a copy of such a copy.
+
+A bound copy whose error is compared to nil right after the call, from
+a method whose return-state facts prove the copy nil whenever the error
+is non-nil, hands the obligation to the copy only on the branch where
+the error is nil. On the failing branch the original stays open, so
+`d, err := c.WithTimeout(5); if err != nil { return err }` reports `c`
+unless that branch closes it. A copy method whose error comes from
+another call without return-state facts, an error checked later, and a
+copy call whose arguments name the original keep the plain hand-off.
+
+The fixtures cover inline, chained, borrowed, formatted, discarded,
+statement, blank-assigned, blank-declared and parallel-assigned copies,
+which report; copies handed to closing, keeping and dynamic callees,
+closed inline, used as a method value or through a function field,
+returned, and an original closed after an inline copy, which stay
+silent; and failing copies bound to a new variable, rebound to the
+original and bound in an if statement, which report, beside failing
+copies closed on the error branch, unproven, unguarded or naming the
+original, and a failing copy of another value, which keep the hand-off.
+
 ## 2026-12-13 Receiver-Copy Alias Groups
 
 An original and the variables bound to its receiver copies, including
@@ -271,17 +303,26 @@ stay open, as a copy of a value someone else owns does. An unclosed
 group reports once, at its first reported member: a chain reports its
 last copy, and sibling copies report the first. A copy that replaces the
 pool is not a receiver copy and stays independent, and a copy whose
-receiver is proven unowned stays skipped. Membership follows variables,
-so a variable rebound to another value stays in its group, which can
-only hide a report. The fixtures cover closing the original with and
-without a defer, through a deferred closure and through a closing
-helper, a `var` copy, closing the copy, a copy of a copy, the middle of
-a chain and a sibling, a deferred Close before a branch, nothing closed,
-sibling leaks, a close on one branch, a defer on one branch, a copy in
-the entry block, a handed-off original, a fresh-pool copy, an unrelated
-close, a closed earlier binding of a rebound copy, a two-result method
-whose second result is fresh, and a blank copy beside a close of another
-value.
+receiver is proven unowned stays skipped. A variable bound more than
+once to anything but a copy of itself, rebound by a range clause, or
+address-taken joins no group, so closing one of its values never
+discharges another value's copy. The fixtures cover closing the original
+with and without a defer, through a deferred closure and through a
+closing helper, a `var` copy, closing the copy, a copy of a copy, the
+middle of a chain and a sibling, a deferred Close before a branch,
+nothing closed, sibling leaks, a close on one branch, a defer on one
+branch, a copy in the entry block, a handed-off original, a fresh-pool
+copy, an unrelated close, a closed earlier binding of a rebound copy, a
+two-result method whose second result is fresh, a blank copy beside a
+close of another value, a constructor binding overwritten by a copy of a
+closed original, a source rebound after its deferred Close, a source
+rebound by a range clause or through its address, a `var` binding later
+overwritten by a copy, and a source rebound only to a copy of itself.
+
+A blank or unbound copy joins no group, so it keeps the original open as
+described above. A checked copy shares its original's group, so when the
+failing branch reports the original, the copy adds no second report,
+which drops the `successCopy` report the unbound-copy fixtures expected.
 
 ## Revisit Trigger
 

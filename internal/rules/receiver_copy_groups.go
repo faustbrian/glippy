@@ -2,6 +2,7 @@ package rules
 
 import (
 	"go/ast"
+	"go/token"
 	"go/types"
 
 	"golang.org/x/tools/go/cfg"
@@ -23,17 +24,19 @@ func newReceiverCopyGroups(ctx *ControlFlowContext) *receiverCopyGroups {
 		parents: make(map[types.Object]types.Object),
 		members: make(map[types.Object][]types.Object),
 	}
+	rebound := groups.reboundVariables()
 	ast.Inspect(
 		ctx.Body(),
 		func(node ast.Node) bool {
 			acquisition, _ := localCallAcquisitionAtNode(node)
 			source := groups.copySource(acquisition.call)
-			if source == nil {
+			if source == nil || rebound[source] {
 				return true
 			}
 			for index, identifier := range acquisition.identifiers {
 				object := ctx.Info().ObjectOf(identifier)
 				if object != nil &&
+					!rebound[object] &&
 					ctx.ReceiverCopyResult(acquisition.call, index) {
 					root := groups.root(source)
 					groups.parents[root] = root
@@ -48,6 +51,53 @@ func newReceiverCopyGroups(ctx *ControlFlowContext) *receiverCopyGroups {
 		groups.members[root] = append(groups.members[root], object)
 	}
 	return groups
+}
+
+// reboundVariables returns the variables whose value can change to one
+// outside their group: a variable bound more than once by anything but a
+// copy of itself, a range variable, and an address-taken variable. Such a
+// variable joins no group, so closing one of its values never discharges
+// another value's copy. The declaring body is searched, so a closure sees
+// how its captured variables are bound.
+func (g *receiverCopyGroups) reboundVariables() map[types.Object]bool {
+	info := g.ctx.Info()
+	bindings := make(map[types.Object]int)
+	ast.Inspect(
+		declaringBody(g.ctx),
+		func(node ast.Node) bool {
+			switch node := node.(type) {
+			case *ast.AssignStmt:
+				call, _ := ast.Unparen(node.Rhs[0]).(*ast.CallExpr)
+				for index, target := range node.Lhs {
+					object := info.ObjectOf(plainIdentifier(target))
+					selfCopy := len(node.Rhs) == 1 &&
+						call != nil &&
+						g.copySource(call) == object &&
+						g.ctx.ReceiverCopyResult(call, index)
+					if !selfCopy {
+						bindings[object]++
+					}
+				}
+			case *ast.ValueSpec:
+				for _, name := range node.Names {
+					bindings[info.ObjectOf(name)]++
+				}
+			case *ast.RangeStmt:
+				bindings[directObject(info, node.Key)] += 2
+				bindings[directObject(info, node.Value)] += 2
+			case *ast.UnaryExpr:
+				if node.Op == token.AND {
+					bindings[directObject(info, node.X)] += 2
+				}
+			}
+			return true
+		},
+	)
+	rebound := make(map[types.Object]bool)
+	for object, count := range bindings {
+		rebound[object] = count > 1
+	}
+	return rebound
 }
 
 // copySource returns the variable a call copies when one of its results is

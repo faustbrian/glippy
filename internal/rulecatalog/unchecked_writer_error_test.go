@@ -1766,6 +1766,15 @@ func (writer *StringWriter) Write(value []byte) (int, error) {
 	return writer.builder.Write(value)
 }
 
+type RecoveringWriter struct{ buffer bytes.Buffer }
+
+func NewRecoveringWriter() *RecoveringWriter { return &RecoveringWriter{} }
+
+func (writer *RecoveringWriter) Write(value []byte) (int, error) {
+	defer func() { _ = recover() }()
+	return writer.buffer.Write(value)
+}
+
 type FallibleWriter struct {
 	output io.Writer
 }
@@ -1820,6 +1829,8 @@ func writeTables(output io.Writer) {
 	asyncCallTable.Flush()
 	stringTable := tabwriter.NewWriter(sink.NewStringWriter(), 1, 8, 1, ' ', 0)
 	stringTable.Flush()
+	recoveringTable := tabwriter.NewWriter(sink.NewRecoveringWriter(), 1, 8, 1, ' ', 0)
+	recoveringTable.Flush()
 	retainedTable := tabwriter.NewWriter(sink.NewNamedMemoryWriter(), 1, 8, 1, ' ', 0)
 	sink.Retain(retainedTable)
 	retainedTable.Flush()

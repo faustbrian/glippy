@@ -180,6 +180,12 @@ func closeArrayWriting(other io.Closer, closers [2]io.Closer) {
 	}
 }
 
+type pipe struct{}
+
+// closeLater hands on a variadic Close, callable with no arguments.
+func (pipe) Close(...bool) error { return nil }
+func closeLater(run func(func(...bool) error), value pipe) { run(value.Close) }
+
 var opaque func(io.Closer)
 
 func inspect() {
@@ -214,6 +220,7 @@ func inspect() {
 	closeNaturalReset(nil)
 	closeOverwriting(nil, nil)
 	closeArrayWriting(nil, [2]io.Closer{})
+	closeLater(nil, pipe{})
 }
 `,
 	)
@@ -288,6 +295,7 @@ func inspect() {
 			"closeReset",
 			"closeResetValue",
 			"closeNaturalReset",
+			"closeLater",
 		} {
 		summary := summaries[name]
 		if !summary.GuaranteesAny(rules.ParameterEffectTransfer) ||
