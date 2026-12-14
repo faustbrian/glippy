@@ -187,36 +187,45 @@ A caller that rebinds such a result through a method returning the
 address of a copy of its receiver was still reported: the copy shares
 the receiver's connection pool, so it holds no resource of its own. The
 corpus run over private application modules showed 7 more false
-positives of this shape on top of the nil-guard change. A method result
-that is nil or the address of one copy made from the receiver, changed
-only by assigning a never-reassigned parameter or a literal to a direct
-basic-typed field other than `uintptr` or `unsafe.Pointer`, is now its
-own receiver-copy fact. A copy is skipped only when its receiver is
-proven unowned: a parameter, receiver, package variable or captured
-variable the function never rebinds, or a local bound once to a
-cleanup-managed result or to a skipped copy, where rebinding the
-variable to such a result keeps it unowned. Every other copy is an
-obligation, as on main: an alias such as `alt := c`, a local bound by a
-type assertion, a parallel assignment or a field read, and any receiver
-that is not a plain variable, such as a call result, a field or an
-index, even a cleanup-managed call result written inline, as in
-`newTestClient(t).WithTimeout(d)`. When the function owns the receiver,
-the receiver summary hands its obligation to the copy, so an unclosed
-original is reported at its copy, and closing the copy discharges it.
-Closing the original does not discharge the copy, so
-`defer c.Close(); d := c.WithTimeout(t)` still reports `d`, as main did
-before; that stays a known limit. A discarded or unbound copy, as in
+positives of this shape on top of the nil-guard change; each binds the
+client with `:=` from a cleanup-managed test helper in the test function
+or `t.Run` closure that copies it. A method result that is nil or the
+address of one copy made from the receiver, changed only by assigning a
+never-reassigned parameter or a literal to a direct basic-typed field
+other than `uintptr` or `unsafe.Pointer`, is now its own receiver-copy
+fact. A copy is skipped only when the declaring scope of its receiver
+proves the receiver unowned: the receiver is a package variable nothing
+in the function rebinds, or a local that its declaring function binds
+with `:=` to a cleanup-managed result or to a skipped copy and otherwise
+rebinds only to one, as in `client, err = client.WithTimeout(d)`. A
+closure is judged by the function that declares the variable it
+captures, so a `t.Run` closure over such a local stays quiet. Only `:=`
+bindings are recognized. Every other copy is an obligation, as on main:
+a copy of a parameter or receiver, whose caller may own it; of a
+captured variable its declaring function owns; of an alias such as
+`alt := c`; of a local bound by a type assertion, a range clause or a
+parallel assignment; of a variable that is reassigned or address-taken;
+of a field read; and of any receiver that is not a plain variable, such
+as a call result, a field or an index, even a cleanup-managed call
+result written inline, as in `newTestClient(t).WithTimeout(d)`. When the
+function owns the receiver, the receiver summary hands its obligation to
+the copy, so an unclosed original is reported at its copy, and closing
+the copy discharges it. Closing the original does not discharge the
+copy, so `defer c.Close(); d := c.WithTimeout(t)` still reports `d`, a
+known false positive (DEVELOP-7492). A discarded or unbound copy, as in
 `_, _ = c.WithTimeout(5)` or `c.WithName("x")`, still discharges the
 original, and nothing reports it (DEVELOP-7493). A copy built from a
-literal or another call, a copy that replaces a pointer field, any other
-use of the copy, and a receiver used other than as the copy source or in
-a nil comparison still report. An integer field holding a handle stays a
-known limit. The fixtures cover rebinding through a value-receiver copy
-and through a pointer-receiver `*c` copy, unclosed originals behind
-both, a generic receiver passed as a parameter, package and captured
-variables, aliases, type assertions, parallel assignments and field
-reads, and copies that swap in a new pool or come from a literal,
-another call or a blank receiver.
+literal or another call, a copy that replaces a pointer field or a
+promoted field, a copy returned from a closure, any other use of the
+copy, and a receiver used other than as the copy source or in a nil
+comparison still report. An integer field holding a handle stays a known
+limit. The fixtures cover rebinding through a value-receiver copy and
+through a pointer-receiver `*c` copy, unclosed originals behind both,
+`t.Run` closures over managed and owned locals, package variables,
+parameters including a generic receiver, aliases, type assertions, range
+and parallel-assignment locals, reassigned and address-taken variables
+and field reads, and copies that swap in a new pool or come from a
+literal, another call or a blank receiver.
 
 ## 2026-12-13 Cleanups That Lose The Value
 
