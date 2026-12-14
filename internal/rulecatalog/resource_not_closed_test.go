@@ -4929,3 +4929,176 @@ func connect(ctx context.Context) {
 		t.Fatalf("standard model diagnostics = %#v, want %#v", got, want)
 	}
 }
+
+func TestResourceNotClosedCoversEarlierSuccessGuards(t *testing.T) {
+	t.Parallel()
+
+	// A returning guard before the err != nil guard whose body may run
+	// while the error is nil carries the obligation into that body, unless
+	// its condition uses the resource other than in resource != nil. Any
+	// other earlier returning guard is still skipped.
+	input := `package sample
+
+import (
+	"errors"
+	"io/fs"
+	"os"
+)
+
+type Conn struct{}
+
+func (*Conn) Close() error { return nil }
+
+func check(address string) error {
+	if address == "" { return errors.New("empty address") }
+	return nil
+}
+
+func dialUnproven(address string) (*Conn, error) { return &Conn{}, check(address) }
+
+func quick(path string, fast bool) error {
+	early, err := os.Open(path)
+	if err == nil && fast { return nil }
+	if err != nil { return err }
+	return early.Close()
+}
+
+func success(path string) error {
+	direct, err := os.Open(path)
+	if nil == err { return nil }
+	if err != nil { return err }
+	return direct.Close()
+}
+
+func nested(path string, fast bool, slow bool) error {
+	deep, err := os.Open(path)
+	if fast && (slow && err == nil) { return nil }
+	if err != nil { return err }
+	return deep.Close()
+}
+
+func closed(path string, fast bool) error {
+	shut, err := os.Open(path)
+	if err == nil && fast { return shut.Close() }
+	if err != nil { return err }
+	return shut.Close()
+}
+
+func after(path string, fast bool) error {
+	later, err := os.Open(path)
+	if err == nil && fast { return later.Close() }
+	if err != nil { return err }
+	return nil
+}
+
+func nilValue(path string) error {
+	guarded, err := os.Open(path)
+	if err == nil && guarded == nil { return errors.New("nil file") }
+	if err != nil { return err }
+	return guarded.Close()
+}
+
+func nilValueReversed(path string) error {
+	flipped, err := os.Open(path)
+	if nil == flipped && err == nil { return errors.New("nil file") }
+	if err != nil { return err }
+	return flipped.Close()
+}
+
+func presentValue(path string) error {
+	present, err := os.Open(path)
+	if err == nil && present != nil { return nil }
+	if err != nil { return err }
+	return present.Close()
+}
+
+func unproven(address string, fast bool) error {
+	guessed, err := dialUnproven(address)
+	if err == nil && fast { return guessed.Close() }
+	if err != nil { return err }
+	return guessed.Close()
+}
+
+func missing(path string) error {
+	absent, err := os.Open(path)
+	if errors.Is(err, fs.ErrNotExist) { return nil }
+	if err != nil { return err }
+	return absent.Close()
+}
+
+func failing(path string, fast bool) error {
+	failed, err := os.Open(path)
+	if err != nil && fast { return err }
+	if err != nil { return err }
+	return failed.Close()
+}
+
+func negated(path string) error {
+	inverted, err := os.Open(path)
+	if !(err != nil) { return nil }
+	if err != nil { return err }
+	return inverted.Close()
+}
+
+func notEither(path string, fast bool) error {
+	refused, err := os.Open(path)
+	if !(fast || err == nil) { return err }
+	if err != nil { return err }
+	return refused.Close()
+}
+
+func reversedEither(path string, fast bool) error {
+	swapped, err := os.Open(path)
+	if fast || nil == err { return swapped.Close() }
+	if err != nil { return err }
+	return swapped.Close()
+}
+
+func statted(path string) error {
+	checked, err := os.Open(path)
+	if err == nil && checked.Name() == "" { return nil }
+	if err != nil { return err }
+	return checked.Close()
+}
+
+func negatedPresence(path string) error {
+	absentOnly, err := os.Open(path)
+	if err == nil && !(absentOnly != nil) { return errors.New("nil file") }
+	if err != nil { return err }
+	return absentOnly.Close()
+}
+
+func comparedPresence(path string) error {
+	falseOnly, err := os.Open(path)
+	if err == nil && (falseOnly != nil) == false { return errors.New("nil file") }
+	if err != nil { return err }
+	return falseOnly.Close()
+}
+
+func mixedError(path string, fast bool) error {
+	contrary, err := os.Open(path)
+	if err != nil && (fast || err == nil) { return err }
+	if err != nil { return err }
+	return contrary.Close()
+}
+
+func notExistOrNil(path string, fast bool) error {
+	sentinel, err := os.Open(path)
+	if errors.Is(err, fs.ErrNotExist) && (fast || err == nil) { return nil }
+	if err != nil { return err }
+	return sentinel.Close()
+}
+
+func either(path string, fast bool) error {
+	loose, err := os.Open(path)
+	if err == nil || fast { return nil }
+	if err != nil { return err }
+	return loose.Close()
+}
+`
+	got := resourceNotClosedNames(t, input)
+	want := []string{"early", "direct", "deep", "later", "present", "inverted", "loose"}
+	if !reflect.DeepEqual(got, want) {
+		t.Fatalf("earlier guard diagnostics = %#v, want %#v", got, want)
+	}
+}
