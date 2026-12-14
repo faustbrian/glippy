@@ -21,7 +21,7 @@ import (
 	"golang.org/x/tools/go/packages"
 )
 
-const nativeEffectFactSchemaVersion = 68
+const nativeEffectFactSchemaVersion = 69
 
 type returnStateKey struct {
 	value int
@@ -1284,6 +1284,7 @@ func (f *nativeEffectFacts) digest() cache.Digest {
 		_, _ = digest.Write([]byte{byte(parameter.summary.GuaranteedKinds)})
 		writeEffectDigestFlag(digest, parameter.summary.Rebound)
 		writeEffectDigestFlag(digest, parameter.summary.OnlyReadsThrough)
+		writeEffectDigestFlag(digest, parameter.summary.OnlyBorrowsThrough)
 	}
 	type writerBorrowRecord struct {
 		identity string

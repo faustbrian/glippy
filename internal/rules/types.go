@@ -1118,6 +1118,10 @@ const (
 // the value it ends may not be the caller's. OnlyReadsThrough marks a
 // pointer parameter that the function only dereferences to read, so a
 // variable whose address the caller passes keeps its value.
+// OnlyBorrowsThrough narrows it to a pointer whose pointee the function
+// only compares or lends to calls that borrow it, so the value the
+// caller's variable holds is not ended either; without it, a read
+// through the pointer may close, keep or hand on that value.
 type ParameterEffectSummary struct {
 	Known bool
 	Always bool
@@ -1125,6 +1129,7 @@ type ParameterEffectSummary struct {
 	GuaranteedKinds ParameterEffectKind
 	Rebound bool
 	OnlyReadsThrough bool
+	OnlyBorrowsThrough bool
 }
 
 // NilState is a proven nilness state for one returned value.
