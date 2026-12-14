@@ -246,8 +246,9 @@ func TestReturnStateAnalysisTreatsNamedRecoverHandlersAsRecovering(t *testing.T)
 	facts.addRecoverHandlers([]*packages.Package{nil, illTyped, &untyped, package_})
 	// handler, _, Generic, Pair, DeferredRecover and the three Recover
 	// methods; factory, valueFactory, methodValueFactory, pick,
-	// genericFactory, pairGenericFactory and boxFactory.
-	if len(facts.recoverers) != 8 || len(facts.recovererFactories) != 7 {
+	// genericFactory, pairGenericFactory, boxFactory and indirectFactory,
+	// which delegates to factory.
+	if len(facts.recoverers) != 8 || len(facts.recovererFactories) != 8 {
 		t.Fatalf("recover facts = %v, %v", facts.recoverers, facts.recovererFactories)
 	}
 	cloned := cloneNativeEffectFacts(facts)
@@ -363,6 +364,144 @@ func TestReturnStateAnalysisTreatsNamedRecoverHandlersAsRecovering(t *testing.T)
 				got,
 				wantKnown,
 			)
+		}
+	}
+}
+
+// recoverHandlerValueFixture declares each delegating factory before the
+// factory it delegates to, so one pass in source order misses them.
+const recoverHandlerValueFixture = `package fixture
+
+import "errors"
+
+type Value struct{}
+
+func handler() { _ = recover() }
+func cleanup() {}
+
+func outer() func() { return middle() }
+func middle() func() { return (indirect()) }
+func indirect() func() { return factory() }
+func factory() func() { return func() { _ = recover() } }
+func plainIndirect() func() { return plainFactory() }
+func plainFactory() func() { return cleanup }
+func dynamicIndirect(factories []func() func()) func() { return factories[0]() }
+func loopA() func() { return loopB() }
+func loopB() func() { return loopA() }
+
+func cycleA(recovering bool) func() {
+	if recovering { return handler }
+	return cycleB(recovering)
+}
+
+func cycleB(recovering bool) func() { return cycleA(recovering) }
+
+func DelegatedFactory(fail bool) (*Value, error) {
+	defer outer()()
+	if fail { return nil, errors.New("failed") }
+	return &Value{}, nil
+}
+
+func CycleFactory(fail bool) (*Value, error) {
+	defer cycleB(fail)()
+	if fail { return nil, errors.New("failed") }
+	return &Value{}, nil
+}
+
+func PlainIndirect(fail bool) (*Value, error) {
+	defer plainIndirect()()
+	if fail { return nil, errors.New("failed") }
+	return &Value{}, nil
+}
+
+func DynamicIndirect(fail bool) (*Value, error) {
+	defer dynamicIndirect(nil)()
+	if fail { return nil, errors.New("failed") }
+	return &Value{}, nil
+}
+
+func LoopFactory(fail bool) (*Value, error) {
+	defer loopA()()
+	if fail { return nil, errors.New("failed") }
+	return &Value{}, nil
+}
+`
+
+func TestReturnStateAnalysisTreatsDelegatedRecoverHandlersAsRecovering(t *testing.T) {
+	t.Parallel()
+
+	package_ := returnStateTestPackage(t, recoverHandlerValueFixture)
+	facts := newNativeEffectFacts()
+	facts.addRecoverHandlers([]*packages.Package{package_})
+	factories := []string{"outer", "middle", "indirect", "factory", "cycleA", "cycleB"}
+	if len(facts.recovererFactories) != len(factories) {
+		t.Errorf("recoverer factories = %v, want %v", facts.recovererFactories, factories)
+	}
+	for _, name := range factories {
+		function, _ := package_.Types.Scope().Lookup(name).(*types.Func)
+		if !facts.recovererFactory(function) {
+			t.Errorf("%s has no recoverer factory fact", name)
+		}
+	}
+
+	ctx := context.Background()
+	noReturns := newNoReturnAnalysis(ctx, []*packages.Package{package_}, nil)
+	analysis := newReturnStateAnalysis(ctx, []*packages.Package{package_}, nil, noReturns)
+	analysis.buildAll()
+	factsOnly := newReturnStateAnalysis(ctx, nil, facts, nil)
+	body := func(name string) *ast.BlockStmt {
+		for _, declaration := range package_.Syntax[0].Decls {
+			if function, ok := declaration.(*ast.FuncDecl);
+				ok && function.Name.Name == name {
+				return function.Body
+			}
+		}
+		t.Fatalf("no declaration %s", name)
+		return nil
+	}
+	// recovers reports what both sources give, and fails when the
+	// declarations and the facts disagree.
+	recovers := func(name string) bool {
+		check := func(source *returnStateAnalysis) bool {
+			return source.hasRecoverHandler(body(name), package_.TypesInfo)
+		}
+		fromDeclarations, fromFacts := check(analysis), check(factsOnly)
+		if fromDeclarations != fromFacts {
+			t.Errorf(
+				"%s: declarations give %v, facts %v",
+				name,
+				fromDeclarations,
+				fromFacts,
+			)
+		}
+		return fromDeclarations
+	}
+
+	wantRecovered := rules.ReturnStateSummary{WhenErrorNonNil: rules.NilStateNil}
+	wantKnown := rules.ReturnStateSummary{
+		WhenErrorNil: rules.NilStateNonNil,
+		WhenErrorNonNil: rules.NilStateNil,
+	}
+	for _, test := range
+		[]struct {
+			name string
+			recovers bool
+		}{
+			{name: "DelegatedFactory", recovers: true},
+			{name: "CycleFactory", recovers: true},
+			{name: "PlainIndirect"},
+			{name: "DynamicIndirect"},
+			{name: "LoopFactory"},
+		} {
+		want := wantKnown
+		if test.recovers {
+			want = wantRecovered
+		}
+		if got := returnStateForTest(analysis, package_, test.name); got != want {
+			t.Errorf("%s summary = %#v, want %#v", test.name, got, want)
+		}
+		if got := recovers(test.name); got != test.recovers {
+			t.Errorf("%s recovers = %v, want %v", test.name, got, test.recovers)
 		}
 	}
 }

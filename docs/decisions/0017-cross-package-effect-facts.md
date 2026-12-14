@@ -914,6 +914,16 @@ the documented way to force it. No fact field changes, but summaries do,
 so the active schema becomes 66 and the cache component
 `native-effects-v66`.
 
+On 2026-12-14 the recoverer factory fact follows delegation. It is the
+least fixed point over the selected definitions and the imported facts,
+so a factory that returns another factory's result, as in
+`func indirect() func() { return factory() }`, has the fact in any
+declaration order and across packages, while a cycle of factories
+without a recoverer has none. The return states compute the same fixed
+point over their own declarations on first use. A dynamic factory call
+still names no fact. The fact set changes, so the active schema becomes
+70 and the cache component `native-effects-v70`.
+
 ## Alternatives
 
 - Load the complete dependency syntax closure with `packages.NeedDeps`:

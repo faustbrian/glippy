@@ -20,8 +20,9 @@ func (f *nativeEffectFacts) recoverer(function *types.Func) bool {
 }
 
 // recovererFactory reports whether function returns, on some path, a
-// function that calls the built-in recover directly, so deferring a call
-// of its result can stop a panic.
+// function that calls the built-in recover directly, or the result of
+// another such factory, so deferring a call of its result can stop a
+// panic.
 func (f *nativeEffectFacts) recovererFactory(function *types.Func) bool {
 	if f == nil {
 		return false
@@ -68,22 +69,37 @@ func (f *nativeEffectFacts) addRecoverHandlers(packages_ []*packages.Package) {
 			f.recoverers[current.identity] = struct{}{}
 		}
 	}
-	for _, current := range definitions {
-		if returnsRecoverer(current.declaration, current.info, f.recoverer) {
-			f.recovererFactories[current.identity] = struct{}{}
+	// A factory may return another factory's result, declared later or
+	// in a cycle, so the set grows until a pass adds nothing: the least
+	// fixed point, in which a cycle without a recoverer has no fact.
+	for changed := true; changed; {
+		changed = false
+		for _, current := range definitions {
+			_, found := f.recovererFactories[current.identity]
+			if !found &&
+				returnsRecoverer(
+					current.declaration,
+					current.info,
+					f.recoverer,
+					f.recovererFactory,
+				) {
+				f.recovererFactories[current.identity] = struct{}{}
+				changed = true
+			}
 		}
 	}
 }
 
 // returnsRecoverer reports whether some return statement of declaration
 // itself gives one result, a function literal that calls recover
-// directly or a name of a function or method that recovers directly.
-// Only a function result can be called, so no other result type needs
-// ruling out.
+// directly, a name of a function or method that recovers directly, or a
+// static call of a factory (DEVELOP-7526). Only a function result can be
+// called, so no other result type needs ruling out.
 func returnsRecoverer(
 	declaration *ast.FuncDecl,
 	info *types.Info,
 	recovers func(*types.Func) bool,
+	factories func(*types.Func) bool,
 ) bool {
 	found := false
 	for _, statement := range explicitFunctionReturns(declaration.Body) {
@@ -93,6 +109,9 @@ func returnsRecoverer(
 		switch result := ast.Unparen(statement.Results[0]).(type) {
 		case *ast.FuncLit:
 			found = callsRecoverDirectly(result.Body, info)
+		case *ast.CallExpr:
+			// A dynamic factory call gives nil, which no fact names.
+			found = factories(typeutil.StaticCallee(info, result))
 		default:
 			function := namedFunctionValue(result, info)
 			found = function != nil && recovers(function)

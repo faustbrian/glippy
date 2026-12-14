@@ -21,7 +21,7 @@ import (
 	"golang.org/x/tools/go/packages"
 )
 
-const nativeEffectFactSchemaVersion = 66
+const nativeEffectFactSchemaVersion = 70
 
 type returnStateKey struct {
 	value int
