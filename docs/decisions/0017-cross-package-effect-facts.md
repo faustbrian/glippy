@@ -524,7 +524,95 @@ closes a chain of values or stores it while replacing it, and only then
 rebinds it, would stop managing a value it does end. The active schema
 becomes 45 and the cache component `native-effects-v45`.
 
-On 2026-12-13 two more helper shapes stop reading as a borrow. A
+On 2026-12-14 a new fact kind records method results that return a copy
+of the receiver. A result counts when every return of it is nil or
+`&peer` for one `peer := receiver` or `peer := *receiver`, the receiver
+is otherwise only compared with nil, and the copy is otherwise only
+changed by assigning a never-reassigned parameter or a literal to a
+direct basic-typed field other than `uintptr` or `unsafe.Pointer`. A
+copy made from anything but the receiver, such as a composite literal or
+another call's result, records nothing. Such a copy shares every
+resource the receiver holds. A copy is skipped only when the declaring
+scope of its receiver proves the receiver unowned: the receiver is a
+package variable nothing in the function rebinds, or a local that its
+declaring function binds with `:=` to a cleanup-managed result or to a
+skipped copy and otherwise rebinds only to a cleanup-managed result or
+to a copy of itself, as in `client, err = client.WithTimeout(d)`. A
+closure is judged by the function that declares the variable it
+captures, so a `t.Run` closure over such a local stays quiet. Only `:=`
+bindings are recognized. Every other copy is an obligation, as on main:
+a copy of a parameter or receiver, whose caller may own it; of a
+captured variable its declaring function owns; of an alias such as
+`alt := c`; of a local bound by a type assertion, a range clause or a
+parallel assignment; of a variable that is reassigned or address-taken;
+of a field read; and of any receiver that is not a plain variable, such
+as a call result, a field or an index, even a cleanup-managed call
+result written inline, as in `newTestClient(t).WithTimeout(d)`. When the
+function owns the receiver, the receiver summary hands its obligation to
+the copy, so an unclosed original is reported at its copy, and closing
+the copy discharges it. Closing the original does not discharge the
+copy, so `defer c.Close(); d := c.WithTimeout(t)` still reports `d`, a
+known false positive (DEVELOP-7492). A discarded or unbound copy, as in
+`_, _ = c.WithTimeout(5)` or `c.WithName("x")`, still discharges the
+original, and nothing reports it (DEVELOP-7493). An integer field can
+still hold a handle, which stays a known limit. The fact is kept apart
+from cleanup-managed results, which claim that a cleanup closes the
+value; a copy is closed by nothing of its own. It is not derived from
+the receiver summary either, which describes what a method does to its
+receiver rather than what one of its results is. Package variants must
+agree, as for cleanup-managed results. Any other use of the copy or the
+receiver, or any other field change, records nothing, which keeps the
+report. The active schema becomes 46 and the cache component
+`native-effects-v46`.
+
+On 2026-12-14 return states also count a returned local error variable
+as non-nil where a nil comparison proves it so on every path to the
+return, as in `if err != nil { return nil, err }` or the return after
+`if err == nil { return value, nil }`. Guards are intersected over the
+function's control-flow graph: an `err != nil` true edge or an
+`err == nil` false edge proves the variable, also through `!`, the true
+edge of `&&`, the false edge of `||` and a tagless switch case, and any
+assignment to it, including a range or select target, parenthesized or
+not, ends the proof. Each guard edge is checked against the graph: the
+true successor must be the then block, loop body or case body of the
+statement whose condition it is. A tagged switch case proves nothing.
+Only a variable of interface type declared in the function counts, since
+a named slice, map, channel or function type may have a pointer method
+that rewrites the variable through its implicit address, and only while
+no closure refers to it and its address is never taken; named results
+keep the deferred-write exclusion. A constructor that wraps `os.Open` or
+`sql.Open` this way now proves its value nil whenever its error is
+non-nil, so a helper's `err == nil` cleanup guard manages the value,
+`nilness` reports a dereference of it under `err != nil`, and
+`nil-error-wrap` reports a `%w` of the error under `value != nil`. A
+constructor whose success return is a literal non-nil value, as in
+`return &Client{file: file}, nil`, also proves the value non-nil
+whenever the error is nil, so `nilness` reports a value comparison under
+either branch of an error comparison as an impossible or tautological
+condition. The active schema becomes 47 and the cache component
+`native-effects-v47`.
+
+On 2026-12-14 two more forms count as changing a result after a return.
+Any function literal at the top level of the body, deferred or not, that
+calls the built-in `recover` directly counts as a handler. A recovered
+panic returns zero unnamed results, or what a return already set, so the
+function keeps its nil states and its value state for a non-nil error,
+and drops only a non-nil result state and a non-nil value state for a
+nil error. A named result that an assignment or range clause of the
+body writes may return that value instead, so it gives no facts and is
+never cleanup-managed. A recover inside a nested literal or in a called
+function counts for nothing, and a named function deferred as a
+handler, as in `defer handler()`, is not seen yet. A pointer-receiver
+method value or call on a named result, as in `defer values.reset()`,
+takes its address implicitly and counts like `&values`, unless the
+receiver is reached through an embedded pointer. `nilness` and
+`nil-error-wrap` lose only reports that rested on a falsified state,
+`unchecked-writer-error` and `writer-not-finalized` keep reading a nil
+`Write` error state, and `resource-not-closed` reports callers of a
+helper whose result such code may replace. The active schema becomes
+48 and the cache component `native-effects-v48`.
+
+On 2026-12-14 two more helper shapes stop reading as a borrow. A
 method value of a parameter or a local copy, as in `f := c.Close`, hands
 the value off unless the method only borrows its receiver and is not
 one the rules end a value with; a method receiver keeps its allowlist. A
@@ -533,7 +621,7 @@ that end the value in different ways, such as a close and a hand-off,
 guarantee at least a hand-off instead of nothing. A receiver summary the
 walk cannot decide, as in recursion, stays unknown. None of these claims
 a close, so `resource-used-after-close` gains no report. The active
-schema becomes 48 and the cache component `native-effects-v48`.
+schema becomes 49 and the cache component `native-effects-v49`.
 
 ## Alternatives
 
