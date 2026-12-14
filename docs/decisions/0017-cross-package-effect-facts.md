@@ -409,47 +409,21 @@ borrow. A borrow can add `resource-not-closed` reports to callers that
 never close the value. The active schema becomes 39 and the cache
 component `native-effects-v39`.
 
-On 2026-12-13 the parameter and receiver summaries look through two
-forms. A composite literal that holds only the address of one of the
-value's fields, as in `policy{timeout: &c.timeout}`, no longer hands the
-value off when the field is pointer-free: built only from basic values,
-arrays and structs of them, with no Close method on any part, because
-nothing reachable through it can be another resource. Any other field,
-such as an interface, pointer, slice, map, channel, function, type
-parameter, `uintptr` or `unsafe.Pointer`, still hands the value off. A
-copy made with `copy := *value`, `var copy = *value` or `copy = *value`,
-alone or in a tuple, shares what the value holds, so it is summarized
-like a receiver: the value is borrowed when the copy is a borrow, and
-handed off otherwise, including when the copy is closed on any path,
-returned through its address, captured or stored, or when the copy goes
-straight into a field or a package variable. Every copy in a tuple must
-borrow, and a tuple that also uses the value in another position, as in
-`peer, err := *c, c.Close()`, hands it off. Before, the copy was
-invisible, so a method that closed or returned the copy was read as a
-borrow. A borrow can add `resource-not-closed` reports to callers that
-never close the value. The active schema becomes 39 and the cache
-component `native-effects-v39`.
-
 On 2026-12-13 a receiver summary follows only an allowlist of uses: a
 field read, a method call that cannot take the receiver's address, an
 argument of a statically resolved call, `==` and `!=`, a return, a send,
 a composite element, a range operand, a discard, a switch tag or case,
-and a method value of a method that borrows its receiver and is not a
-conventional ending method such as Close. Any other use, such
-as a method value, a copy into an interface or another variable, a
-conversion, a dereference, an increment or the receiver's address, may
-end the receiver under another name, so the summary becomes a transfer.
-It keeps a summary that ends the receiver itself on every path, as in
-`c.once.Do(c.cancel); return c.Close()`, unless a use may rebind the
-receiver first. An assignment or the explicit address already makes the
-walk ambiguous; a range or increment target and a pointer-receiver
-method selected on a value receiver count as rebinding. An unknown
-summary would not do, because the obligation rules read one as no
-effect. A copy made with `copy := *receiver` is followed when every use
-of the copy is, and a copy may also lend its address to a method that
-borrows it; the receiver walk then decides whether the copy borrows.
-The active schema becomes 41 and the cache component
-`native-effects-v41`.
+a method value of a borrowing method other than a conventional ending
+one such as Close, and a copy `copy := *receiver` whose every use is
+followed. Any other use, such as another method value, a copy into an
+interface or another variable, a conversion or the receiver's address,
+may end the receiver under another name, so the summary becomes a
+transfer, not an unknown summary, which the obligation rules read as
+no effect. A summary that ends the receiver itself on every path, as in
+`c.once.Do(c.cancel); return c.Close()`, stays unless a use may rebind
+the receiver first: a range or increment target or a pointer-receiver
+method selected on a value receiver. The active schema becomes 41 and
+the cache component `native-effects-v41`.
 
 ## Alternatives
 
