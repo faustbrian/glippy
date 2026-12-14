@@ -270,9 +270,9 @@ const (
 // give variable another value before it may end the value: it assigns
 // or ranges into the variable, passes its address straight to a call
 // that may write through it, or hands it to a call whose own summary is
-// rebound, after only comparing it and lending it to calls that borrow
-// it. A path on which the variable is nil has no value to lose, so the
-// walk leaves it at the comparison that proves it.
+// rebound, after only comparing it and lending it, or its address, to
+// calls that borrow it. A path on which the variable is nil has no value
+// to lose, so the walk leaves it at the comparison that proves it.
 func (a *parameterEffectAnalysis) reboundBeforeUse(
 	definition *parameterEffectDefinition,
 	variable types.Object,
@@ -385,12 +385,13 @@ func rangeLoopStatement(block *cfg.Block) *ast.RangeStmt {
 	return block.Succs[0].Stmt.(*ast.RangeStmt)
 }
 
-// identifierReboundUse returns what one use of a variable does with it.
-// Only a comparison and a call that borrows the value read it; any use it
-// does not recognize may end it.
+// identifierReboundUse returns what one use of a variable, or of the
+// value a pointer points to, does with it. Only a comparison, a call that
+// borrows the value and an address passed to a call that only borrows
+// through it read it; any use it does not recognize may end it.
 func (a *parameterEffectAnalysis) identifierReboundUse(
 	info *types.Info,
-	identifier *ast.Ident,
+	identifier ast.Expr,
 	stack []ast.Node,
 ) reboundUse {
 	child, parent, outer := unparenthesizedParent(identifier, stack)
@@ -408,10 +409,14 @@ func (a *parameterEffectAnalysis) identifierReboundUse(
 		address, enclosing, _ := unparenthesizedParent(parent, outer)
 		call, _ := enclosing.(*ast.CallExpr)
 		if parent.Op == token.AND && call != nil {
-			if argument := slices.Index(call.Args, address);
-				argument >= 0 &&
-					!a.argumentSummary(info, call, argument).OnlyReadsThrough {
-				return reboundReplaced
+			if argument := slices.Index(call.Args, address); argument >= 0 {
+				summary := a.argumentSummary(info, call, argument)
+				switch {
+				case !summary.OnlyReadsThrough:
+					return reboundReplaced
+				case summary.OnlyBorrowsThrough:
+					return reboundRead
+				}
 			}
 		}
 	case *ast.SelectorExpr:
@@ -484,6 +489,69 @@ func onlyReadsThrough(info *types.Info, body *ast.BlockStmt, parameter *types.Va
 		},
 	)
 	return reads
+}
+
+// markBorrowsThrough marks each final summary of a pointer parameter
+// that is only read through when the function also only borrows the
+// value it points to. Marking reads callee summaries, so like
+// markRebounds it runs after every summary is final. It reads no other
+// borrow mark, and a rebound summary ends its value on every path, so it
+// never borrows whether or not it is marked yet: one pass suffices.
+func (a *parameterEffectAnalysis) markBorrowsThrough() {
+	// A withheld definition builds no summaries of its own.
+	for _, definition := range a.ordered {
+		for index, summary := range definition.summaries {
+			if summary.OnlyReadsThrough {
+				summary.OnlyBorrowsThrough = a.onlyBorrowsThrough(
+					definition,
+					definition.signature.Params().At(index),
+				)
+				definition.summaries[index] = summary
+			}
+		}
+	}
+}
+
+// onlyBorrowsThrough reports whether every dereference of a pointer
+// parameter that is only read through compares the value it points to,
+// lends it to a call that borrows it, or calls a method on it that
+// borrows it, so the function ends that value on no path. A dereference
+// in a function literal may run at any later time and does not borrow.
+// The walk stops at the first use that does not borrow.
+func (a *parameterEffectAnalysis) onlyBorrowsThrough(
+	definition *parameterEffectDefinition,
+	parameter *types.Var,
+) bool {
+	info := definition.info
+	borrowed := true
+	ast.PreorderStack(
+		definition.body,
+		nil,
+		func(node ast.Node, stack []ast.Node) bool {
+			if literal, nested := node.(*ast.FuncLit); nested {
+				borrowed = !expressionUsesObjectForEffects(
+					info,
+					literal.Body,
+					parameter,
+				)
+				return false
+			}
+			if identifier, ok := node.(*ast.Ident);
+				ok && info.Uses[identifier] == parameter {
+				// Only reading through the parameter makes every use the
+				// operand of a dereference.
+				_, dereference, outer := unparenthesizedParent(identifier, stack)
+				borrowed = a.identifierReboundUse(
+					info,
+					dereference.(*ast.StarExpr),
+					outer,
+				) ==
+					reboundRead
+			}
+			return borrowed
+		},
+	)
+	return borrowed
 }
 
 // pointeeRead reports whether one use of a pointer only reads the value it
@@ -609,6 +677,7 @@ func (a *parameterEffectAnalysis) buildAll() {
 			a.build(definition, index)
 		}
 	}
+	a.markBorrowsThrough()
 	a.markRebounds()
 }
 

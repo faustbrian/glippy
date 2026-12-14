@@ -875,6 +875,20 @@ possible return. Wrappers outside the selected source, such as
 fact. The active schema becomes 64 and the cache component
 `native-effects-v64`.
 
+On 2026-12-14 a parameter summary that is only read through also
+records whether the function only borrows the value the pointer points
+to: every dereference compares it, lends it to a call that borrows it,
+or calls a borrowing method on it, outside any function literal. The
+mark reads callee summaries, so it is set in one pass after every
+summary is final, beside the rebound marks, and adds no call edges to
+the solver. An address passed to such a callee, as in `peek(&value)`,
+lets the rebound walk continue past the call, so
+`peek(&value); value = other; value.Close()` is rebound, while a callee
+that closes, keeps or hands on the value through the pointer still ends
+the path. The mark travels with the parameter-effect facts and the
+digest binds it. The active schema becomes 68 and the cache component
+`native-effects-v68`.
+
 ## Alternatives
 
 - Load the complete dependency syntax closure with `packages.NeedDeps`:
