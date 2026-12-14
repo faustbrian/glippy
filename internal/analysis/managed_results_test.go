@@ -595,6 +595,274 @@ func FieldSelection(t *testing.T) (record Record) {
 	}
 }
 
+func TestManagedResultAnalysisSkipsNamedResultsRecoveredWritesChange(t *testing.T) {
+	t.Parallel()
+
+	package_ := returnStateTestPackage(
+		t,
+		`package fixture
+
+import (
+	"errors"
+	"testing"
+)
+
+type Resource struct{}
+
+func (*Resource) Close() error { return nil }
+
+type Record struct{ resource *Resource }
+
+func (Record) Close() error { return nil }
+
+type Nested struct{ record Record }
+
+func (Nested) Close() error { return nil }
+
+type Batch [1]*Resource
+
+func (Batch) Close() error { return nil }
+
+type Pool []*Resource
+
+func (Pool) Close() error { return nil }
+
+type Handle int
+
+func (Handle) Close() error { return nil }
+
+type Inner struct{ resource *Resource }
+
+type Holder struct{ *Inner }
+
+func (Holder) Close() error { return nil }
+
+func FieldWrite(t *testing.T) (record Record) {
+	defer func() { _ = recover() }()
+	record.resource = &Resource{}
+	native := Record{}
+	t.Cleanup(func() { _ = native.Close() })
+	return native
+}
+
+func NestedFieldWrite(t *testing.T) (nested Nested) {
+	defer func() { _ = recover() }()
+	(nested.record).resource = &Resource{}
+	native := Nested{}
+	t.Cleanup(func() { _ = native.Close() })
+	return native
+}
+
+func IndexWrite(t *testing.T) (batch Batch) {
+	defer func() { _ = recover() }()
+	batch[0] = &Resource{}
+	native := Batch{}
+	t.Cleanup(func() { _ = native.Close() })
+	return native
+}
+
+func RangedIndexWrite(t *testing.T, resources []*Resource) (batch Batch) {
+	defer func() { _ = recover() }()
+	for _, batch[0] = range resources {}
+	native := Batch{}
+	t.Cleanup(func() { _ = native.Close() })
+	return native
+}
+
+func Incremented(t *testing.T) (handle Handle) {
+	defer func() { _ = recover() }()
+	handle++
+	native := Handle(0)
+	t.Cleanup(func() { _ = native.Close() })
+	return native
+}
+
+func Decremented(t *testing.T) (handle Handle) {
+	defer func() { _ = recover() }()
+	handle--
+	native := Handle(0)
+	t.Cleanup(func() { _ = native.Close() })
+	return native
+}
+
+func FieldRead(t *testing.T) (record Record) {
+	defer func() { _ = recover() }()
+	_ = record.resource
+	native := Record{}
+	t.Cleanup(func() { _ = native.Close() })
+	return native
+}
+
+func OtherFieldWrite(t *testing.T) (record Record) {
+	defer func() { _ = recover() }()
+	var other Record
+	other.resource = &Resource{}
+	native := other
+	t.Cleanup(func() { _ = native.Close() })
+	return native
+}
+
+func OtherIncrement(t *testing.T) (handle Handle) {
+	defer func() { _ = recover() }()
+	other := Handle(0)
+	other++
+	native := Handle(0)
+	t.Cleanup(func() { _ = native.Close() })
+	return native
+}
+
+func PromotedPointerFieldWrite(t *testing.T) (holder Holder) {
+	defer func() { _ = recover() }()
+	holder.resource = &Resource{}
+	native := Holder{}
+	t.Cleanup(func() { _ = native.Close() })
+	return native
+}
+
+func SliceIndexWrite(t *testing.T) (pool Pool) {
+	defer func() { _ = recover() }()
+	pool[0] = &Resource{}
+	native := Pool{}
+	t.Cleanup(func() { _ = native.Close() })
+	return native
+}
+
+func QualifiedWrite(t *testing.T) (record Record) {
+	defer func() { _ = recover() }()
+	errors.ErrUnsupported = nil
+	native := Record{}
+	t.Cleanup(func() { _ = native.Close() })
+	return native
+}
+
+type Slot struct{ resource *Resource }
+
+func (slot *Slot) Set() { slot.resource = &Resource{} }
+
+type Outer struct{ slot Slot }
+
+func (Outer) Close() error { return nil }
+
+func FieldMethod(t *testing.T) (outer Outer) {
+	defer func() { _ = recover() }()
+	outer.slot.Set()
+	native := Outer{}
+	t.Cleanup(func() { _ = native.Close() })
+	return native
+}
+
+func DeferredFieldMethod(t *testing.T) (outer Outer) {
+	defer outer.slot.Set()
+	native := Outer{}
+	t.Cleanup(func() { _ = native.Close() })
+	return native
+}
+
+func FieldAddress(t *testing.T) (outer Outer) {
+	defer func() { _ = recover() }()
+	resource := &outer.slot.resource
+	*resource = &Resource{}
+	native := Outer{}
+	t.Cleanup(func() { _ = native.Close() })
+	return native
+}
+
+type Counter struct{ count int }
+
+func (Counter) Close() error { return nil }
+
+func FieldIncremented(t *testing.T) (counter Counter) {
+	defer func() { _ = recover() }()
+	counter.count++
+	native := Counter{}
+	t.Cleanup(func() { _ = native.Close() })
+	return native
+}
+
+type Counts [1]int
+
+func (Counts) Close() error { return nil }
+
+func ElementIncremented(t *testing.T) (counts Counts) {
+	defer func() { _ = recover() }()
+	counts[0]++
+	native := Counts{}
+	t.Cleanup(func() { _ = native.Close() })
+	return native
+}
+
+type Closer interface {
+	~[1]*Resource
+	Close() error
+}
+
+func GenericIndexWrite[T Closer](t *testing.T) (batch T) {
+	defer func() { _ = recover() }()
+	batch[0] = &Resource{}
+	native := T{}
+	t.Cleanup(func() { _ = native.Close() })
+	return native
+}
+
+func GenericUnwritten[T Closer](t *testing.T) (batch T) {
+	defer func() { _ = recover() }()
+	native := T{}
+	t.Cleanup(func() { _ = native.Close() })
+	return native
+}
+`,
+	)
+	ctx := context.Background()
+	packages_ := []*packages.Package{package_}
+	noReturns := newNoReturnAnalysis(ctx, packages_, nil)
+	analysis := newManagedResultAnalysis(
+		ctx,
+		packages_,
+		nil,
+		noReturns,
+		newReturnStateAnalysis(ctx, packages_, nil, noReturns),
+	)
+	analysis.buildAll()
+
+	// A recovered panic returns what a field, element or increment write
+	// left in the result's own storage.
+	for _, name := range
+		[]string{
+			"FieldWrite",
+			"NestedFieldWrite",
+			"IndexWrite",
+			"RangedIndexWrite",
+			"Incremented",
+			"Decremented",
+			"FieldMethod",
+			"DeferredFieldMethod",
+			"FieldAddress",
+			"FieldIncremented",
+			"ElementIncremented",
+			"GenericIndexWrite",
+		} {
+		if managedResultForTest(analysis, package_, name, 0) {
+			t.Fatalf("%s result is unexpectedly cleanup-managed", name)
+		}
+	}
+	// A write through a pointer or slice of a zero result panics, and
+	// reads or writes of other variables leave the result alone.
+	for _, name := range
+		[]string{
+			"FieldRead",
+			"OtherFieldWrite",
+			"OtherIncrement",
+			"PromotedPointerFieldWrite",
+			"SliceIndexWrite",
+			"QualifiedWrite",
+			"GenericUnwritten",
+		} {
+		if !managedResultForTest(analysis, package_, name, 0) {
+			t.Fatalf("%s result is not cleanup-managed", name)
+		}
+	}
+}
+
 func TestManagedResultAnalysisAcceptsResourceSharingReceiverCopies(t *testing.T) {
 	t.Parallel()
 
