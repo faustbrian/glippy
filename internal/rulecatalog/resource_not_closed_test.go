@@ -2922,3 +2922,376 @@ func use(t *testing.T) {
 		t.Fatalf("missing deferred cleanup-managed diagnostics = %#v", want)
 	}
 }
+
+func TestResourceNotClosedKeepsOriginalsThroughUnboundCopies(t *testing.T) {
+	t.Parallel()
+
+	root := t.TempDir()
+	writeFixture(
+		t,
+		filepath.Join(root, "go.mod"),
+		"module example.com/unboundcopies\n\ngo 1.26.0\n",
+	)
+	input := `package sample
+
+import (
+	"errors"
+	"fmt"
+)
+
+type pool struct{}
+
+func (*pool) Close() error { return nil }
+
+type Client struct {
+	pool *pool
+	name string
+	timeout int
+	hook func() error
+}
+
+func NewClient() (*Client, error) { return &Client{pool: &pool{}}, nil }
+
+func (c *Client) Close() error { return c.pool.Close() }
+
+func (c *Client) Ping() error { return nil }
+
+func (c *Client) WithName(name string) *Client {
+	peer := *c
+	peer.name = name
+	return &peer
+}
+
+func (c *Client) WithTimeout(timeout int) (*Client, error) {
+	if timeout < 0 { return nil, errors.New("negative timeout") }
+	peer := *c
+	peer.timeout = timeout
+	return &peer, nil
+}
+
+func validate(timeout int) error {
+	if timeout < 0 { return errors.New("negative timeout") }
+	return nil
+}
+
+func (c *Client) WithRetry(timeout int) (*Client, error) {
+	peer := *c
+	peer.timeout = timeout
+	return &peer, validate(timeout)
+}
+
+func borrow(client *Client) error { return client.Ping() }
+
+func own(client *Client) error { return client.Close() }
+
+var retained []*Client
+
+func keep(client *Client) { retained = append(retained, client) }
+
+var dynamic func(*Client)
+
+func inline() error {
+	inlineUse, err := NewClient()
+	if err != nil { return err }
+	return inlineUse.WithName("x").Ping()
+}
+
+func chainedInline() error {
+	chained, err := NewClient()
+	if err != nil { return err }
+	return chained.WithName("a").WithName("b").Ping()
+}
+
+func borrowed() error {
+	lent, err := NewClient()
+	if err != nil { return err }
+	return borrow(lent.WithName("x"))
+}
+
+func formatted() error {
+	printed, err := NewClient()
+	if err != nil { return err }
+	fmt.Println(printed.WithName("x"))
+	return nil
+}
+
+func discarded() error {
+	dropped, err := NewClient()
+	if err != nil { return err }
+	_, _ = dropped.WithTimeout(5)
+	return nil
+}
+
+func unused() error {
+	ignored, err := NewClient()
+	if err != nil { return err }
+	ignored.WithName("x")
+	return nil
+}
+
+func blanked() error {
+	assigned, err := NewClient()
+	if err != nil { return err }
+	_ = assigned.WithName("x")
+	return nil
+}
+
+func declared() error {
+	specified, err := NewClient()
+	if err != nil { return err }
+	var _ = specified.WithName("x")
+	return nil
+}
+
+func parallel() error {
+	paired, err := NewClient()
+	if err != nil { return err }
+	_, count := paired.WithName("x"), 1
+	return validate(count)
+}
+
+func failing() error {
+	failed, err := NewClient()
+	if err != nil { return err }
+	copied, err := failed.WithTimeout(5)
+	if err != nil { return err }
+	return copied.Close()
+}
+
+func rebinding() error {
+	rebound, err := NewClient()
+	if err != nil { return err }
+	rebound, err = rebound.WithTimeout(5)
+	if err != nil { return err }
+	return rebound.Close()
+}
+
+func failingDeclared() error {
+	declaredFail, err := NewClient()
+	if err != nil { return err }
+	var copied, copyErr = declaredFail.WithTimeout(5)
+	if copyErr != nil { return copyErr }
+	return copied.Close()
+}
+
+func failingSuccessBranch() error {
+	successOnly, err := NewClient()
+	if err != nil { return err }
+	successCopy, err := successOnly.WithTimeout(5)
+	if err == nil { return successCopy.Close() }
+	return err
+}
+
+func failingInline() error {
+	scoped, err := NewClient()
+	if err != nil { return err }
+	if copied, err := scoped.WithTimeout(5); err != nil {
+		return err
+	} else {
+		return copied.Close()
+	}
+}
+
+func failingClosed() error {
+	released, err := NewClient()
+	if err != nil { return err }
+	copied, err := released.WithTimeout(5)
+	if err != nil {
+		_ = released.Close()
+		return err
+	}
+	return copied.Close()
+}
+
+func failingUnproven() error {
+	retried, err := NewClient()
+	if err != nil { return err }
+	copied, err := retried.WithRetry(5)
+	if err != nil { return err }
+	return copied.Close()
+}
+
+func failingDiscarded() error {
+	blankFail, err := NewClient()
+	if err != nil { return err }
+	_, err = blankFail.WithTimeout(5)
+	if err != nil {
+		_ = blankFail.Close()
+		return err
+	}
+	return nil
+}
+
+func failingBeside() error {
+	other, err := NewClient()
+	if err != nil { return err }
+	defer other.Close()
+	bystander, err := NewClient()
+	if err != nil { return err }
+	copied, err := other.WithTimeout(5)
+	if err != nil {
+		_ = bystander.Close()
+		return err
+	}
+	return copied.Close()
+}
+
+func failingOverwrite() error {
+	source, err := NewClient()
+	if err != nil { return err }
+	defer source.Close()
+	replaced, err := NewClient()
+	if err != nil { return err }
+	replaced, err = source.WithTimeout(5)
+	if err != nil {
+		_ = replaced.Close()
+		return err
+	}
+	return replaced.Close()
+}
+
+func failingWithReceiverArgument() error {
+	mixed, err := NewClient()
+	if err != nil { return err }
+	copied, err := mixed.WithTimeout(len(mixed.name))
+	if err != nil { return err }
+	return copied.Close()
+}
+
+func failingUnguarded() error {
+	unguarded, err := NewClient()
+	if err != nil { return err }
+	copied, err := unguarded.WithTimeout(5)
+	_ = err
+	for copied.Ping() != nil {
+	}
+	return copied.Close()
+}
+
+func owned() error {
+	handed, err := NewClient()
+	if err != nil { return err }
+	return own(handed.WithName("x"))
+}
+
+func ownedChain() error {
+	chainHanded, err := NewClient()
+	if err != nil { return err }
+	return own(chainHanded.WithName("a").WithName("b"))
+}
+
+func kept() error {
+	stored, err := NewClient()
+	if err != nil { return err }
+	keep(stored.WithName("x"))
+	return nil
+}
+
+func unknown() error {
+	opaque, err := NewClient()
+	if err != nil { return err }
+	dynamic((opaque.WithName("x")))
+	return nil
+}
+
+func hooked() error {
+	dynamicReceiver, err := NewClient()
+	if err != nil { return err }
+	return dynamicReceiver.WithName("x").hook()
+}
+
+func closedInline() error {
+	copyClosed, err := NewClient()
+	if err != nil { return err }
+	return copyClosed.WithName("x").Close()
+}
+
+func methodValue() error {
+	bound, err := NewClient()
+	if err != nil { return err }
+	ping := bound.WithName("x").Ping
+	return ping()
+}
+
+func returned() (*Client, error) {
+	escaped, err := NewClient()
+	if err != nil { return nil, err }
+	return escaped.WithName("x"), nil
+}
+
+func closedAfterInline() error {
+	closedAfter, err := NewClient()
+	if err != nil { return err }
+	_ = closedAfter.WithName("x").Ping()
+	return closedAfter.Close()
+}
+`
+	writeFixture(t, filepath.Join(root, "sample.go"), input)
+	registry, err := rulecatalog.NewRegistry()
+	if err != nil {
+		t.Fatal(err)
+	}
+	result, err := runFixturePackages(
+		context.Background(),
+		registry,
+		analysis.RunOptions{
+			Presets: []rules.Preset{},
+			Overrides: map[string]rules.Severity{
+				"resource-not-closed": rules.SeverityWarn,
+			},
+			SourceGoVersion: "go1.26",
+		},
+		analysis.PackageLoadOptions{
+			Dir: root,
+			Patterns: []string{"."},
+			ModuleMode: analysis.ModuleReadonly,
+		},
+	)
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := make(map[int]string)
+	for _, name := range
+		[]string{
+			"inlineUse",
+			"chained",
+			"lent",
+			"printed",
+			"dropped",
+			"ignored",
+			"assigned",
+			"specified",
+			"paired",
+			"blankFail",
+			"bystander",
+			"replaced",
+			"failed",
+			"rebound",
+			"scoped",
+			"declaredFail",
+			"successOnly",
+		} {
+		want[strings.Index(input, name + ", err := NewClient")] = name
+	}
+	// An err == nil guard does not start an acquisition's obligation after
+	// the guard, so the copy reports on the failing path too, as any
+	// acquisition does.
+	want[strings.Index(input, "successCopy, err :=")] = "successCopy"
+	diagnostics := 0
+	for _, file := range result.Files {
+		for _, diagnostic := range file.Diagnostics {
+			diagnostics++
+			name, found := want[diagnostic.Range.Start]
+			if diagnostic.RuleID != "resource-not-closed" ||
+				!found ||
+				diagnostic.Range.End != diagnostic.Range.Start + len(name) {
+				t.Errorf("unbound copy diagnostic = %#v", diagnostic)
+				continue
+			}
+			delete(want, diagnostic.Range.Start)
+		}
+	}
+	if len(want) != 0 {
+		t.Fatalf("missing unbound copy diagnostics = %#v (of %d)", want, diagnostics)
+	}
+}
