@@ -78,7 +78,7 @@ func (sqlTransactionUsedAfterCompletionRule) Metadata() Metadata {
 			"The contract recognizes direct database/sql DB.Begin, DB.BeginTx, and Conn.BeginTx assignments and sqlx Beginx and BeginTxx assignments followed immediately by a returning acquisition-error guard, and sqlx DB.MustBegin and DB.MustBeginTx assignments.",
 			"On an sqlx transaction, the embedded *sql.Tx, tx.Tx, and the copy tx.Unsafe() returns are the same transaction. Every *sqlx.Tx method except BindNamed, DriverName, Rebind and Unsafe runs a statement, and so does a package-level sqlx function such as sqlx.Get that receives the transaction as its query interface.",
 			"A finding requires every reaching path to have completed the transaction; conditional completion, aliases, ownership transfer, reassignment, asynchronous use, and unknown helpers become conservative unknown state.",
-			"Deferred calls, including deferred helpers that complete the transaction, are not applied at registration time, and a CFG node containing multiple transaction calls becomes unknown instead of assuming nested evaluation order.",
+			"Deferred calls, including deferred helpers that complete the transaction, are not applied at registration time, and a CFG node containing multiple transaction calls becomes unknown instead of assuming nested evaluation order. A call nested in a deferred call's arguments, or an immediately invoked function literal there, runs at the defer statement and is judged there as an immediate call is, so defer log.Print(tx.Rollback()) completes the transaction there, while a literal that rebinds it or a helper given it becomes unknown. A go statement that refers to the transaction anywhere, even only in its arguments, makes its state unknown.",
 			"Generated files and packages with type errors are excluded.",
 		},
 		Examples: []Example{
@@ -247,13 +247,9 @@ func (b *sqlTransactionStateBuilder) transfer(flow sqlTransactionFlowState, node
 		return true
 	}
 	if asynchronous, ok := node.(*ast.GoStmt);
-		ok &&
-			sqlTransactionMethodName(
-				b.ctx.Info(),
-				asynchronous.Call,
-				b.candidate.object,
-			) !=
-				"" {
+		ok && expressionUsesObject(b.ctx.Info(), asynchronous.Call, b.candidate.object) {
+		// The call may run at any time, so even a completion in its
+		// arguments, which runs here, does not prove an order.
 		*flow.value = sqlTransactionUnknown
 		return true
 	}
@@ -264,13 +260,6 @@ func (b *sqlTransactionStateBuilder) transfer(flow sqlTransactionFlowState, node
 	}
 	if len(effects) == 1 {
 		effect := effects[0]
-		if _, deferred := node.(*ast.DeferStmt); deferred {
-			return true
-		}
-		if _, asynchronous := node.(*ast.GoStmt); asynchronous {
-			*flow.value = sqlTransactionUnknown
-			return true
-		}
 		switch effect.kind {
 		case sqlTransactionCallCompletion:
 			if state == sqlTransactionCompleted {
@@ -287,26 +276,16 @@ func (b *sqlTransactionStateBuilder) transfer(flow sqlTransactionFlowState, node
 	}
 	if _, deferred := node.(*ast.DeferStmt); deferred {
 		// A deferred call, such as defer finish(tx), runs when the function
-		// returns, after every statement this analysis follows.
+		// returns, after every statement this analysis follows, but Go
+		// evaluates its arguments here, so a call nested in them is judged
+		// here as an immediate call is.
+		for _, call := range callsInLockNode(node) {
+			state = b.obligationState(call, state)
+		}
 		*flow.value = state
 		return true
 	}
-	effect := objectObligationEffect(
-		b.ctx.Info(),
-		node,
-		b.candidate.object,
-		nil,
-		nil,
-		b.ctx.ParameterEffect,
-		ParameterEffectTransactionComplete,
-		nil,
-	)
-	switch effect {
-	case obligationCompleted:
-		state = sqlTransactionCompleted
-	case obligationTransferred, obligationLost:
-		state = sqlTransactionUnknown
-	}
+	state = b.obligationState(node, state)
 	if assignmentReplacesObject(
 		b.ctx.Info(),
 		node,
@@ -317,6 +296,30 @@ func (b *sqlTransactionStateBuilder) transfer(flow sqlTransactionFlowState, node
 	}
 	*flow.value = state
 	return true
+}
+
+// obligationState returns state after node completes the transaction or
+// hands it to code that may change it.
+func (b *sqlTransactionStateBuilder) obligationState(
+	node ast.Node,
+	state sqlTransactionState,
+) sqlTransactionState {
+	switch objectObligationEffect(
+		b.ctx.Info(),
+		node,
+		b.candidate.object,
+		nil,
+		nil,
+		b.ctx.ParameterEffect,
+		ParameterEffectTransactionComplete,
+		nil,
+	) {
+	case obligationCompleted:
+		return sqlTransactionCompleted
+	case obligationTransferred, obligationLost:
+		return sqlTransactionUnknown
+	}
+	return state
 }
 
 func (b *sqlTransactionStateBuilder) callEffects(node ast.Node) []sqlTransactionCallEffect {
