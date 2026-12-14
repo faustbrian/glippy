@@ -554,16 +554,19 @@ the copy discharges it. An original and its copies, including copies of
 copies, form one alias group, so closing any member discharges every
 member, and `defer c.Close(); d := c.WithTimeout(t)` does not report
 `d` (DEVELOP-7492). A close counts when it is a direct Close call, one
-inside a function literal, or a call whose parameter or receiver summary
-guarantees closing the member, and a Close deferred before the copy is
-taken counts when it is registered on every path to the copy. Handing a
-member off, or making another copy, closes nothing, so the other members
-stay open, as a copy of a value someone else owns does. An unclosed
-group reports once, at its first reported member. A variable bound more
-than once to anything but a copy of itself, rebound by a range clause,
-or address-taken joins no group, so closing one of its values never
-discharges another value's copy. The hand-off holds only when
-something takes the copy over: a binding other than the blank
+inside a function literal that is deferred, launched or called in place,
+or a call whose parameter or receiver summary guarantees closing the
+member, and a Close deferred before the copy is taken counts when it is
+registered on every path to the copy. Handing a member off, making
+another copy, or closing a copy that its checked call may leave nil
+closes nothing, so the other members stay open, as a copy of a value
+someone else owns does. An unclosed group reports once, at its first
+reported member, and a variable outside every group reports each leaked
+binding. A variable bound more than once to anything but a copy of
+itself, counting a parameter or receiver as bound on entry, rebound by a
+range clause, or address-taken joins no group, so closing one of its
+values never discharges another value's copy. The hand-off holds only
+when something takes the copy over: a binding other than the blank
 identifier, a `Close` call on it, or a callee parameter or method
 receiver that closes or keeps it or has no summary. A copy used inline,
 discarded, or lent to a formatting call or a borrowing callee or method,
@@ -640,6 +643,18 @@ guarantee at least a hand-off instead of nothing. A receiver summary the
 walk cannot decide, as in recursion, stays unknown. None of these claims
 a close, so `resource-used-after-close` gains no report. The active
 schema becomes 49 and the cache component `native-effects-v49`.
+
+On 2026-12-14 the walk marks a path that ends a field of the value, as
+in `c.file.Close()`, and goes on along it: a later end of the value
+itself, as in `return c.Close()`, decides the path, and a marked path
+that returns without one hands the value off, since the value itself may
+hold more. Fields are compared by their whole path from the value. A
+function that assigns the same field path a value other than nil
+anywhere, as a `Rotate` that opens a new file into it, marks nothing,
+while clearing the field to nil still marks the path. A field replaced
+through an alias, through its address, through `(*l).file`, by `*l =`
+or by a method is not seen. The active schema becomes 50 and the cache
+component `native-effects-v50`.
 
 ## Alternatives
 

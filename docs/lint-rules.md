@@ -28300,14 +28300,21 @@ None.
   obligation open. When the copy method returns a nil copy with every non-nil error and the error is
   compared to nil right after the call, the original keeps its obligation on the failing branch. An
   original and its copies, including copies of copies, form one alias group: closing any member,
-  directly, inside a function literal, or through a call whose summary guarantees closing it,
-  discharges every member, a Close deferred on every path before a copy is taken included, and an
-  unclosed group reports once, at its first reported member. Handing a member off, or making another
-  copy, does not discharge the others, and a variable that is bound more than once to anything but a
-  copy of itself, rebound by a range clause, or address-taken joins no group. A copy made from
-  anything but the receiver, any other use of the copy, a receiver used other than as the copy
-  source or in a nil comparison, and any other field change keep the result an obligation. An
-  integer field holding a handle remains a known limit.
+  directly, inside a function literal that is deferred, launched or called in place, or through a
+  call whose summary guarantees closing it, discharges every member, a Close deferred on every path
+  before a copy is taken included, and an unclosed group reports once, at its first reported member.
+  Handing a member off, making another copy, or closing a copy that its checked call may leave nil
+  does not discharge the others, and a variable that is bound more than once to anything but a copy
+  of itself, counting a parameter or receiver as bound on entry, rebound by a range clause, or
+  address-taken joins no group. A copy made from anything but the receiver, any other use of the
+  copy, a receiver used other than as the copy source or in a nil comparison, and any other field
+  change keep the result an obligation. An integer field holding a handle remains a known limit.
+- A helper that closes a field of its value, as in value.file.Close(), and returns without ending
+  the value hands the value off, unless it assigns that field a non-nil value anywhere in the
+  function. A field replaced through an alias of the value, through the field's address, through a
+  dereferenced value as in (*l).file = f or *l = Log{...}, or by a method such as l.open(path) is
+  not seen, so such a helper still hands the value off and its caller's missing Close is not
+  reported.
 - Receiver effects require a direct method selection; a promoted method does not prove an effect for
   the outer receiver value.
 - Dynamic calls, interface dispatch, recursion, local aliases, and helpers outside selected modules
@@ -28325,7 +28332,11 @@ None.
   as in release(&value), is a known false positive, because no summary says what a callee does
   through a pointer.
 - Cleanup and ownership transfer must cover every normally returning path after a conventional
-  acquisition guard when one is present.
+  acquisition guard when one is present. When the acquisition's error is compared with nil right
+  after the call, and return-state facts or the standard contract of os.Open, os.Create or
+  os.OpenFile prove the resource nil whenever that error is non-nil, the obligation holds only on
+  the nil-error branch, as in if err == nil { defer file.Close() }. A comparison of another error,
+  one after any other statement, or one without that proof keeps the obligation on both branches.
 - Only call results whose static type has Close() error are considered resources; zero-result Close
   methods are too broad for the initial ownership contract.
 

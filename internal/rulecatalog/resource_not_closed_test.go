@@ -1213,6 +1213,12 @@ func (c *Client) Split() (*Client, *Client) {
 	return &peer, &Client{pool: &pool{}}
 }
 
+func (c *Client) Derive(fail bool) (*Client, error) {
+	if fail { return nil, errors.New("derive") }
+	peer := *c
+	return &peer, nil
+}
+
 func closeClient(c *Client) { _ = c.Close() }
 
 func pin(client **Client) {}
@@ -1247,14 +1253,6 @@ func helperClosedOriginal() {
 	helperCopy := c.WithTimeout(5)
 	_ = helperCopy.Ping()
 	closeClient(c)
-}
-
-func declaredCopy() {
-	c, err := NewClient(false)
-	if err != nil { return }
-	defer c.Close()
-	var declared = c.WithTimeout(5)
-	_ = declared.Ping()
 }
 
 func closedCopy() {
@@ -1450,6 +1448,57 @@ func addressedSource() {
 	_ = addressedCopy.Ping()
 }
 
+func reopened() {
+	twice, err := NewClient(false)
+	if err != nil { return }
+	_ = twice.Ping()
+	twice, err = NewClient(false)
+	if err != nil { return }
+	_ = twice.Ping()
+}
+
+func failingCopyClosed() error {
+	failOrigin, err := NewClient(false)
+	if err != nil { return err }
+	failCopy, err := failOrigin.Derive(true)
+	if err != nil {
+		_ = failCopy.Close()
+		return err
+	}
+	return failCopy.Close()
+}
+
+func paramRebound(p *Client) {
+	defer p.Close()
+	p, _ = NewClient(false)
+	paramCopy := p.WithTimeout(5)
+	_ = paramCopy.Ping()
+}
+
+func (c *Client) ReceiverRebound() {
+	defer c.Close()
+	c, _ = NewClient(false)
+	receiverCopy := c.WithTimeout(5)
+	_ = receiverCopy.Ping()
+}
+
+func storedCloser() {
+	c, err := NewClient(false)
+	if err != nil { return }
+	closeLater := func() { _ = c.Close() }
+	_ = closeLater
+	storedCopy := c.WithTimeout(5)
+	_ = storedCopy.Ping()
+}
+
+func calledCloser() {
+	c, err := NewClient(false)
+	if err != nil { return }
+	calledCopy := c.WithTimeout(5)
+	_ = calledCopy.Ping()
+	func() { _ = c.Close() }()
+}
+
 func unrelatedClosed() {
 	other, err := NewClient(false)
 	if err != nil { return }
@@ -1501,6 +1550,17 @@ func unrelatedClosed() {
 		// joins no group.
 		strings.Index(input, "overwritten, err := NewClient"): "overwritten",
 		strings.Index(input, "derived := origin"): "derived",
+		// Report-once applies to groups only, so each binding of a
+		// variable rebound to fresh acquisitions reports.
+		strings.Index(input, "twice, err := NewClient"): "twice",
+		strings.Index(input, "twice, err = NewClient"): "twice",
+		// A copy that is nil on its failing branch closes nothing there.
+		strings.Index(input, "failOrigin, err :="): "failOrigin",
+		// A parameter counts as one binding.
+		strings.Index(input, "paramCopy := p"): "paramCopy",
+		strings.Index(input, "receiverCopy := c"): "receiverCopy",
+		// A stored literal that closes the original has not run.
+		strings.Index(input, "storedCopy := c"): "storedCopy",
 		strings.Index(input, "held, heldErr = NewClient"): "held",
 		strings.Index(input, "rangedCopy := c"): "rangedCopy",
 		strings.Index(input, "addressedCopy := c"): "addressedCopy",
@@ -3643,10 +3703,8 @@ func closedAfterInline() error {
 		} {
 		want[strings.Index(input, name + ", err := NewClient")] = name
 	}
-	// An err == nil guard does not start an acquisition's obligation after
-	// the guard, so the copy is open on the failing path too, as any
-	// acquisition is. It shares successOnly's alias group, which reports
-	// once, at successOnly.
+	// An err == nil guard starts successCopy's obligation on the nil-error
+	// edge, so it does not report; successOnly shares its alias group.
 	diagnostics := 0
 	for _, file := range result.Files {
 		for _, diagnostic := range file.Diagnostics {
@@ -3663,5 +3721,186 @@ func closedAfterInline() error {
 	}
 	if len(want) != 0 {
 		t.Fatalf("missing unbound copy diagnostics = %#v (of %d)", want, diagnostics)
+	}
+}
+
+func TestResourceNotClosedStartsObligationOnNilErrorEdge(t *testing.T) {
+	t.Parallel()
+
+	root := t.TempDir()
+	writeFixture(
+		t,
+		filepath.Join(root, "go.mod"),
+		"module example.com/nilerroredge\n\ngo 1.26.0\n",
+	)
+	input := `package sample
+
+import (
+	"errors"
+	"os"
+)
+
+type Conn struct{}
+
+func (*Conn) Close() error { return nil }
+
+func (*Conn) Ping() error { return nil }
+
+func dial(address string) (*Conn, error) {
+	if address == "" { return nil, errors.New("empty address") }
+	return &Conn{}, nil
+}
+
+func check(address string) error {
+	if address == "" { return errors.New("empty address") }
+	return nil
+}
+
+func dialUnproven(address string) (*Conn, error) { return &Conn{}, check(address) }
+
+func log(error) {}
+
+func standard(path string) {
+	file, err := os.Open(path)
+	if err == nil { defer file.Close() }
+}
+
+func created(path string) {
+	output, err := os.Create(path)
+	if err == nil { defer output.Close() }
+}
+
+func opened(path string) {
+	appended, err := os.OpenFile(path, os.O_APPEND, 0)
+	if err == nil { defer appended.Close() }
+}
+
+func looped(paths []string) {
+	for _, path := range paths {
+		each, err := os.Open(path)
+		if err != nil { continue }
+		_ = each.Close()
+	}
+}
+
+func compound(path string, ok bool) {
+	joined, err := os.Open(path)
+	if err == nil && ok { defer joined.Close() }
+}
+
+func standardReversed(path string) error {
+	reversed, err := os.Open(path)
+	if nil != err {
+		log(err)
+	} else {
+		defer reversed.Close()
+	}
+	return err
+}
+
+func standardUnclosed(path string) {
+	leaked, err := os.Open(path)
+	if err == nil { _, _ = leaked.Stat() }
+}
+
+func local(address string) {
+	conn, err := dial(address)
+	if err == nil { defer conn.Close() }
+}
+
+func declared(address string) {
+	var spec, err = dial(address)
+	if err == nil { defer spec.Close() }
+}
+
+func otherError(address string, other error) error {
+	foreign, err := dial(address)
+	if other == nil { defer foreign.Close() }
+	return err
+}
+
+func afterUse(address string) {
+	used, err := dial(address)
+	_ = used.Ping()
+	if err == nil { defer used.Close() }
+}
+
+func unproven(address string) {
+	guessed, err := dialUnproven(address)
+	if err == nil { defer guessed.Close() }
+}
+
+func elseReturn(address string) error {
+	branched, err := dial(address)
+	if err == nil {
+		return branched.Close()
+	} else {
+		return err
+	}
+}
+
+func nested(address string, verbose bool) {
+	inner, err := dial(address)
+	if err == nil {
+		if verbose { _ = inner.Ping() }
+		defer inner.Close()
+	}
+}
+
+func nestedPartial(address string, verbose bool) {
+	partial, err := dial(address)
+	if err == nil {
+		if verbose { defer partial.Close() }
+	}
+}
+`
+	writeFixture(t, filepath.Join(root, "sample.go"), input)
+	registry, err := rulecatalog.NewRegistry()
+	if err != nil {
+		t.Fatal(err)
+	}
+	result, err := runFixturePackages(
+		context.Background(),
+		registry,
+		analysis.RunOptions{
+			Presets: []rules.Preset{},
+			Overrides: map[string]rules.Severity{
+				"resource-not-closed": rules.SeverityWarn,
+			},
+			SourceGoVersion: "go1.26",
+		},
+		analysis.PackageLoadOptions{
+			Dir: root,
+			Patterns: []string{"."},
+			ModuleMode: analysis.ModuleReadonly,
+		},
+	)
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := make(map[int]string)
+	for _, name := range []string{"leaked", "foreign", "used", "guessed", "partial", "joined"} {
+		want[strings.Index(input, name + ", err :=")] = name
+	}
+	for _, file := range result.Files {
+		for _, diagnostic := range file.Diagnostics {
+			name, found := want[diagnostic.Range.Start]
+			if diagnostic.RuleID != "resource-not-closed" ||
+				!found ||
+				diagnostic.Range.End != diagnostic.Range.Start + len(name) {
+				t.Errorf(
+					"nil error edge diagnostic = %#v at %q",
+					diagnostic,
+					input[diagnostic.
+						Range.
+						Start:min(diagnostic.Range.End, len(input))],
+				)
+				continue
+			}
+			delete(want, diagnostic.Range.Start)
+		}
+	}
+	if len(want) != 0 {
+		t.Fatalf("missing nil error edge diagnostics = %#v", want)
 	}
 }

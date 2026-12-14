@@ -16,13 +16,28 @@ type receiverCopyGroups struct {
 	ctx *ControlFlowContext
 	parents map[types.Object]types.Object
 	members map[types.Object][]types.Object
+	// failing holds the copies bound by a checked call that can fail with
+	// a nil copy, so closing one may close nothing.
+	failing map[types.Object]bool
+	reported map[types.Object]bool
 }
 
-func newReceiverCopyGroups(ctx *ControlFlowContext) *receiverCopyGroups {
+func newReceiverCopyGroups(
+	ctx *ControlFlowContext,
+	failures map[ast.Node]*copyFailure,
+) *receiverCopyGroups {
 	groups := &receiverCopyGroups{
 		ctx: ctx,
 		parents: make(map[types.Object]types.Object),
 		members: make(map[types.Object][]types.Object),
+		failing: make(map[types.Object]bool),
+		reported: make(map[types.Object]bool),
+	}
+	for node := range failures {
+		acquisition, _ := localCallAcquisitionAtNode(node)
+		for _, identifier := range acquisition.identifiers {
+			groups.failing[ctx.Info().ObjectOf(identifier)] = true
+		}
 	}
 	rebound := groups.reboundVariables()
 	ast.Inspect(
@@ -95,6 +110,12 @@ func (g *receiverCopyGroups) reboundVariables() map[types.Object]bool {
 	)
 	rebound := make(map[types.Object]bool)
 	for object, count := range bindings {
+		// A parameter or receiver is bound once on entry.
+		variable, _ := object.(*types.Var)
+		if variable != nil &&
+			(variable.Kind() == types.ParamVar || variable.Kind() == types.RecvVar) {
+			count++
+		}
 		rebound[object] = count > 1
 	}
 	return rebound
@@ -147,21 +168,44 @@ func (g *receiverCopyGroups) extend(
 	return effect
 }
 
+// reportedBefore reports whether another member of the object's group
+// has already been reported, so a group reports once. An object outside
+// every group always reports.
+func (g *receiverCopyGroups) reportedBefore(object types.Object) bool {
+	_, grouped := g.parents[object]
+	return grouped && g.reported[g.root(object)]
+}
+
+func (g *receiverCopyGroups) report(object types.Object) {
+	g.reported[g.root(object)] = true
+}
+
 // discharges reports whether the node closes one of members: a Close
-// call on it, also inside a function literal such as a deferred one, or a
-// call whose parameter or receiver summary guarantees closing it. Making
-// another copy or handing a member off leaves the group open, as a copy of
-// a value someone else owns stays an obligation.
+// call on it, also inside a function literal that is deferred, launched
+// or called in place, or a call whose parameter or receiver summary
+// guarantees closing it. Making another copy or handing a member off
+// leaves the group open, as a copy of a value someone else owns stays an
+// obligation, and a copy that may be nil after a failed call closes
+// nothing.
 func (g *receiverCopyGroups) discharges(node ast.Node, members []types.Object) bool {
 	for _, member := range members {
+		if g.failing[member] {
+			continue
+		}
 		closed := false
+		called := make(map[*ast.FuncLit]bool)
 		ast.Inspect(
 			node,
 			func(current ast.Node) bool {
-				call, _ := current.(*ast.CallExpr)
-				closed = closed ||
-					call != nil &&
-						closeCallUsesObject(g.ctx.Info(), call, member)
+				switch current := current.(type) {
+				case *ast.CallExpr:
+					literal, _ := ast.Unparen(current.Fun).(*ast.FuncLit)
+					called[literal] = true
+					closed = closed ||
+						closeCallUsesObject(g.ctx.Info(), current, member)
+				case *ast.FuncLit:
+					return !closed && called[current]
+				}
 				return !closed
 			},
 		)

@@ -287,6 +287,29 @@ original and bound in an if statement, which report, beside failing
 copies closed on the error branch, unproven, unguarded or naming the
 original, and a failing copy of another value, which keep the hand-off.
 
+## 2026-12-13 Nil-Error Guards
+
+An acquisition's obligation started right after the acquiring call and
+moved only past an `err != nil` early return, so
+`d, err := os.Open(p); if err == nil { defer d.Close() }` reported `d`
+although `d` is nil whenever the error is non-nil. When the
+acquisition's error is compared with nil right after the call, and the
+callee's return-state facts, or the standard contract of `os.Open`,
+`os.Create` or `os.OpenFile`, prove the resource nil whenever that error
+is non-nil, the edge where the error is non-nil now carries no
+obligation. This covers `err == nil` and `nil != err` guards, an `else`
+branch, and receiver copies with such facts.
+
+A comparison of another error variable, a comparison after any other
+statement, and a callee whose error comes from a call without
+return-state facts keep the obligation on both branches. The fixtures
+cover `os.Open`, `os.Create`, `os.OpenFile`, a local constructor with
+facts, a `var` declaration, a reversed comparison with an `else`
+branch, an `else` return and a close nested in the guard, which stay
+silent, beside an unclosed success branch, another error variable, a
+guard after a use, an unproven constructor and a close under a nested
+condition, which report.
+
 ## 2026-12-13 Receiver-Copy Alias Groups
 
 An original and the variables bound to its receiver copies, including
@@ -306,23 +329,18 @@ pool is not a receiver copy and stays independent, and a copy whose
 receiver is proven unowned stays skipped. A variable bound more than
 once to anything but a copy of itself, rebound by a range clause, or
 address-taken joins no group, so closing one of its values never
-discharges another value's copy. The fixtures cover closing the original
-with and without a defer, through a deferred closure and through a
-closing helper, a `var` copy, closing the copy, a copy of a copy, the
-middle of a chain and a sibling, a deferred Close before a branch,
-nothing closed, sibling leaks, a close on one branch, a defer on one
-branch, a copy in the entry block, a handed-off original, a fresh-pool
-copy, an unrelated close, a closed earlier binding of a rebound copy, a
-two-result method whose second result is fresh, a blank copy beside a
-close of another value, a constructor binding overwritten by a copy of a
-closed original, a source rebound after its deferred Close, a source
-rebound by a range clause or through its address, a `var` binding later
-overwritten by a copy, and a source rebound only to a copy of itself.
+discharges another value's copy. The fixtures cover each case above
+and the acceptance cases of DEVELOP-7492.
 
 A blank or unbound copy joins no group, so it keeps the original open as
 described above. A checked copy shares its original's group, so when the
-failing branch reports the original, the copy adds no second report,
-which drops the `successCopy` report the unbound-copy fixtures expected.
+failing branch reports the original, the copy adds no second report.
+
+Review narrowed four things. Report-once applies only to grouped
+variables, so each leaked binding of `f, _ = os.Open(name)` reports. A
+copy a checked call may leave nil closes nothing for its group. A
+parameter or receiver counts as bound on entry. A Close in a function
+literal counts only when it is deferred, launched or called in place.
 
 ## Revisit Trigger
 
