@@ -6,6 +6,7 @@ import (
 	"go/token"
 	"go/types"
 	"slices"
+	"strconv"
 
 	"github.com/faustbrian/glippy/internal/rules"
 	"golang.org/x/tools/go/cfg"
@@ -69,6 +70,12 @@ type parameterEffectAnalysis struct {
 	// passedUnknown marks a node whose walk passed a receiver call with an
 	// unknown summary.
 	passedUnknown bool
+	// receiverCopies caches the copy result of each receiver-copy method,
+	// or -1 for any other function.
+	receiverCopies map[*types.Func]int
+	// endedFields holds the field paths of the value that a node's walk
+	// ended, as file in value.file.Close().
+	endedFields []string
 	stack []summaryFrame
 	visits int
 	current summaryFrame
@@ -92,6 +99,7 @@ func newParameterEffectAnalysis(
 		pending: make(map[summaryFrame]rules.ParameterEffectSummary),
 		selfLoops: make(map[summaryFrame]bool),
 		called: make(map[summaryFrame]bool),
+		receiverCopies: make(map[*types.Func]int),
 	}
 	variants := effects.variantUses(packages_)
 	for _, pkg := range packages_ {
@@ -388,6 +396,90 @@ func (a *parameterEffectAnalysis) buildReceiver(
 	)
 }
 
+// copyResult returns the result of a receiver-copy call that is the copy,
+// or -1. A method of this analysis is judged from its source, since its
+// fact is recorded only after the summaries, unless no caller may read
+// its facts, as for its receiver summary.
+func (a *parameterEffectAnalysis) copyResult(info *types.Info, call *ast.CallExpr) int {
+	callee := typeutil.StaticCallee(info, call)
+	if callee == nil {
+		return -1
+	}
+	if result, cached := a.receiverCopies[callee]; cached {
+		return result
+	}
+	definition := a.definitions[callee]
+	copyResult := -1
+	for result := range callee.Signature().Results().Len() {
+		var copied bool
+		if definition != nil && !definition.withheld {
+			copied = receiverCopyResult(
+				&managedResultDefinition{
+					function: callee,
+					declaration: definition.function.(*ast.FuncDecl),
+					signature: definition.signature,
+					info: definition.info,
+				},
+				result,
+			)
+		} else {
+			copied = a.effects.ReceiverCopyResult(callee, result)
+		}
+		if copied {
+			copyResult = result
+			break
+		}
+	}
+	a.receiverCopies[callee] = copyResult
+	return copyResult
+}
+
+// receiverCopyTaken reports whether something takes over the copy that a
+// receiver-copy call returns, as resource-not-closed decides for its own
+// obligations. stack holds the call's ancestors within the walked node.
+func (a *parameterEffectAnalysis) receiverCopyTaken(
+	info *types.Info,
+	call *ast.CallExpr,
+	stack []ast.Node,
+) bool {
+	path := append(slices.Clip(stack), call)
+	return rules.ReceiverCopyTaken(
+		info,
+		call,
+		rules.ReceiverCopyUses{
+			Parent: func(node ast.Node) ast.Node {
+				index := slices.Index(path, node)
+				if index < 1 {
+					return nil
+				}
+				return path[index - 1]
+			},
+			CopyResult: func(call *ast.CallExpr) int {
+				return a.copyResult(info, call)
+			},
+			ParameterEffect: func(
+				call *ast.CallExpr,
+				argument int,
+			) rules.ParameterEffectSummary {
+				callee := typeutil.StaticCallee(info, call)
+				parameter, valid := rules.StaticCallParameter(
+					info,
+					call,
+					callee,
+					argument,
+				)
+				if !valid {
+					return rules.ParameterEffectSummary{}
+				}
+				return a.summary(callee, parameter)
+			},
+			ReceiverEffect: func(call *ast.CallExpr) rules.ParameterEffectSummary {
+				return a.receiverSummary(typeutil.StaticCallee(info, call))
+			},
+		},
+	)
+}
+
 // solve returns the summary of frame. Summaries that reach each other form
 // a strongly connected component; each member of a cyclic one, with more
 // than one member or a call to itself, is unknown, as without cycle
@@ -620,10 +712,14 @@ func (a *parameterEffectAnalysis) receiverUseFollowed(
 
 // unparenthesizedParent returns the outermost parenthesized form of node,
 // its first enclosing node that is not a parenthesis, and the stack above
-// that enclosing node.
+// that enclosing node. A node with only parentheses above it, as a bare
+// parenthesized operand go/cfg adds to a block, has a nil parent.
 func unparenthesizedParent(node ast.Expr, stack []ast.Node) (ast.Expr, ast.Node, []ast.Node) {
 	index := len(stack) - 1
 	for {
+		if index < 0 {
+			return node, nil, nil
+		}
 		parenthesized, ok := stack[index].(*ast.ParenExpr)
 		if !ok {
 			return node, stack[index], stack[:index]
@@ -701,6 +797,9 @@ type parameterEffectWork struct {
 	// uncertain marks a path past a call on the receiver whose summary is
 	// unknown, which may have ended it.
 	uncertain bool
+	// fieldEnded marks a path past the end of a field of the value that
+	// the function never assigns again.
+	fieldEnded bool
 }
 
 // summaryWalkSteps, when set by a test, receives the block count of each
@@ -717,9 +816,9 @@ func (a *parameterEffectAnalysis) summarizeParameter(
 		return rules.ParameterEffectSummary{}
 	}
 	// Nested walks keep their own record of unknown calls.
-	defer func(passed bool) {
-		a.passedUnknown = passed
-	}(a.passedUnknown)
+	defer func(passed bool, fields []string) {
+		a.passedUnknown, a.endedFields = passed, fields
+	}(a.passedUnknown, a.endedFields)
 	work := []parameterEffectWork{{block: graph.Blocks[0]}}
 	seen := make(map[parameterEffectWork]bool)
 	known := true
@@ -734,6 +833,18 @@ func (a *parameterEffectAnalysis) summarizeParameter(
 	var tainted, reached []parameterEffectWork
 	var ends map[parameterEffectWork]bool
 	var callers map[parameterEffectWork][]parameterEffectWork
+	end := func(effect, guaranteed rules.ParameterEffectKind) {
+		if !terminal {
+			guaranteedKinds = guaranteed
+		} else {
+			guaranteedKinds = mergeGuaranteedKinds(guaranteedKinds, guaranteed)
+		}
+		terminal = true
+		kinds |= effect
+	}
+	// assigned holds the field paths of the value that the function gives
+	// a value, built at the first end of a field.
+	var assigned map[string]bool
 	// steps counts the work of the walk for summaryWalkSteps; any loop
 	// added to the walk must count its steps too.
 	steps := 0
@@ -778,7 +889,7 @@ func (a *parameterEffectAnalysis) summarizeParameter(
 					effect, guaranteed = rules.ParameterEffectTransfer, rules.ParameterEffectTransfer
 				}
 			} else {
-				a.passedUnknown = false
+				a.passedUnknown, a.endedFields = false, nil
 				effect, guaranteed, partial, ambiguous = a.parameterNodeEffect(
 					info,
 					node,
@@ -786,6 +897,13 @@ func (a *parameterEffectAnalysis) summarizeParameter(
 					receiver,
 				)
 				current.uncertain = current.uncertain || a.passedUnknown
+				if a.endedFields != nil && assigned == nil {
+					assigned = assignedFieldPaths(graph, info, parameter)
+					steps += len(graph.Blocks)
+				}
+				for _, path := range a.endedFields {
+					current.fieldEnded = current.fieldEnded || !assigned[path]
+				}
 			}
 			kinds |= partial
 			if ambiguous {
@@ -794,16 +912,17 @@ func (a *parameterEffectAnalysis) summarizeParameter(
 				break
 			}
 			if effect != 0 {
-				if !terminal {
-					guaranteedKinds = guaranteed
-				} else {
-					guaranteedKinds &= guaranteed
-				}
-				terminal = true
-				kinds |= effect
+				end(effect, guaranteed)
 				pathTerminated = true
 				break
 			}
+		}
+		if !pathTerminated && current.fieldEnded && current.block.Return() != nil {
+			// Ending a part of the value is not ending the value itself,
+			// which may hold more, so a path that returns without its own
+			// end hands the value off.
+			end(rules.ParameterEffectTransfer, rules.ParameterEffectTransfer)
+			pathTerminated = true
 		}
 		if current.uncertain {
 			tainted = append(tainted, state)
@@ -835,7 +954,11 @@ func (a *parameterEffectAnalysis) summarizeParameter(
 			continue
 		}
 		for _, successor := range current.block.Succs {
-			item := parameterEffectWork{block: successor, uncertain: current.uncertain}
+			item := parameterEffectWork{
+				block: successor,
+				uncertain: current.uncertain,
+				fieldEnded: current.fieldEnded,
+			}
 			work = append(work, item)
 			if current.uncertain {
 				callers[item] = append(callers[item], state)
@@ -896,6 +1019,20 @@ func endsProcess(info *types.Info, block *cfg.Block) bool {
 		}
 	}
 	return false
+}
+
+// mergeGuaranteedKinds joins what two paths each guarantee. A path that
+// guarantees any effect ends or hands off the value, so two paths that end
+// it in different ways still guarantee at least a hand-off.
+func mergeGuaranteedKinds(
+	first rules.ParameterEffectKind,
+	second rules.ParameterEffectKind,
+) rules.ParameterEffectKind {
+	merged := first & second
+	if merged == 0 && first != 0 && second != 0 {
+		return rules.ParameterEffectTransfer
+	}
+	return merged
 }
 
 // rangeOperandLoop returns the range statement whose operand is node.
@@ -1005,7 +1142,7 @@ func (a *parameterEffectAnalysis) parameterNodeEffect(
 	ast.PreorderStack(
 		node,
 		nil,
-		func(current ast.Node, _ []ast.Node) bool {
+		func(current ast.Node, stack []ast.Node) bool {
 			if effect != 0 || ambiguous {
 				return false
 			}
@@ -1040,6 +1177,11 @@ func (a *parameterEffectAnalysis) parameterNodeEffect(
 					guaranteed = effect
 					return false
 				}
+				if path := fieldCompletion(info, current, parameter); path != "" {
+					// The walk goes on to a later end of the value itself.
+					a.endedFields = append(a.endedFields, path)
+					return false
+				}
 				callee := typeutil.StaticCallee(info, current)
 				receiverObject, receiverArgument := staticCallReceiverArgument(
 					info,
@@ -1053,7 +1195,13 @@ func (a *parameterEffectAnalysis) parameterNodeEffect(
 						}
 						return true
 					}
-					summary := a.receiverSummary(callee)
+					// A copy that nothing takes over only borrows the value
+					// it shares, so only the call's arguments may end it.
+					summary := rules.ParameterEffectSummary{Known: true}
+					if a.copyResult(info, current) < 0 ||
+						a.receiverCopyTaken(info, current, stack) {
+						summary = a.receiverSummary(callee)
+					}
 					if !summary.Known {
 						// The callee cannot rebind the value, so the walk
 						// goes on to a later end, but a path that returns
@@ -1167,6 +1315,24 @@ func (a *parameterEffectAnalysis) parameterNodeEffect(
 					ambiguous = true
 					return false
 				}
+			case *ast.SelectorExpr:
+				if a.endingMethodValue(info, current, stack, parameter) {
+					effect = rules.ParameterEffectTransfer
+					guaranteed = effect
+					return false
+				}
+			case *ast.ValueSpec:
+				for index, value := range current.Values {
+					// A single value may fill several names only as a call,
+					// so the name at its index always exists.
+					if ownedEffectObject(info, value) == parameter &&
+						current.Names[index].Name != "_" {
+						// The declared local may end the value under its
+						// own name.
+						ambiguous = true
+						return false
+					}
+				}
 			case *ast.CompositeLit:
 				if compositeHoldsObject(info, current, parameter) {
 					effect = rules.ParameterEffectTransfer
@@ -1197,6 +1363,107 @@ func (a *parameterEffectAnalysis) parameterNodeEffect(
 		},
 	)
 	return effect, guaranteed, partial, ambiguous
+}
+
+// fieldCompletion returns the path of the field of parameter whose value
+// call ends, as fieldPath gives it, or "".
+func fieldCompletion(info *types.Info, call *ast.CallExpr, parameter types.Object) string {
+	selector, _ := ast.Unparen(call.Fun).(*ast.SelectorExpr)
+	if selector == nil {
+		return ""
+	}
+	if directParameterCompletion(info, call, directEffectObject(info, selector.X)) == 0 {
+		return ""
+	}
+	return fieldPath(info, selector.X, parameter)
+}
+
+// fieldPath returns the field indexes expression selects from parameter,
+// as "0.1." for the second field of its first field, so value.primary.file
+// and value.backup.file differ while a promoted field and its explicit path
+// match. It returns "" when expression is no field of parameter.
+func fieldPath(info *types.Info, expression ast.Expr, parameter types.Object) string {
+	selector, _ := ast.Unparen(expression).(*ast.SelectorExpr)
+	if selector == nil {
+		return ""
+	}
+	prefix := ""
+	if identifier, direct := ast.Unparen(selector.X).(*ast.Ident);
+		!direct || info.ObjectOf(identifier) != parameter {
+		if prefix = fieldPath(info, selector.X, parameter); prefix == "" {
+			return ""
+		}
+	}
+	// A qualified identifier, which has no selection, starts at a package
+	// name and so never reaches here.
+	for _, index := range info.Selections[selector].Index() {
+		prefix += strconv.Itoa(index) + "."
+	}
+	return prefix
+}
+
+// assignedFieldPaths returns the paths of the fields of parameter that the
+// function of graph assigns a value other than nil, as a Rotate that
+// closes a file and keeps a new one in the same field does. A close of
+// such a field hands nothing off, while a close that clears the field
+// does.
+func assignedFieldPaths(graph *cfg.CFG, info *types.Info, parameter types.Object) map[string]bool {
+	assigned := make(map[string]bool)
+	visit := func(current ast.Node) bool {
+		assignment, ok := current.(*ast.AssignStmt)
+		if !ok {
+			return true
+		}
+		for index, target := range assignment.Lhs {
+			if len(assignment.Lhs) == len(assignment.Rhs) &&
+				info.Types[assignment.Rhs[index]].IsNil() {
+				continue
+			}
+			if path := fieldPath(info, target, parameter); path != "" {
+				assigned[path] = true
+			}
+		}
+		return true
+	}
+	for _, block := range graph.Blocks {
+		for _, node := range block.Nodes {
+			ast.Inspect(node, visit)
+		}
+	}
+	return assigned
+}
+
+// endingMethodValue reports whether selector is a method value of
+// parameter that may end it when called later, as in f := value.Close. A
+// method that only borrows its receiver, and that no rule ends a value
+// with whatever its body does, is not one. A method receiver is followed by its own allowlist,
+// which keeps a close it still makes on every path.
+func (a *parameterEffectAnalysis) endingMethodValue(
+	info *types.Info,
+	selector *ast.SelectorExpr,
+	stack []ast.Node,
+	parameter types.Object,
+) bool {
+	if variable, _ := parameter.(*types.Var); variable.Kind() == types.RecvVar {
+		return false
+	}
+	selection := info.Selections[selector]
+	if selection == nil ||
+		selection.Kind() != types.MethodVal ||
+		ownedEffectObject(info, selector.X) != parameter {
+		return false
+	}
+	child, parent, _ := unparenthesizedParent(selector, stack)
+	if call, _ := parent.(*ast.CallExpr); call != nil && call.Fun == child {
+		return false
+	}
+	method := selection.Obj().(*types.Func)
+	// A method value can be called with the fewest arguments it takes.
+	arguments := method.Signature().Params().Len()
+	if method.Signature().Variadic() {
+		arguments--
+	}
+	return !methodBorrows(a, method, arguments, info.TypeOf(selector.X))
 }
 
 // valueCopy reports whether node copies the value parameter points to, as

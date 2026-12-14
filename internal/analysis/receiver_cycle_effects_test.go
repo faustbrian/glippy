@@ -490,3 +490,45 @@ func inspect(c *conn, t *testing.T) {
 		}
 	}
 }
+
+// TestReceiverSummariesScanAssignedFieldsOnce covers a method that closes a
+// field of its receiver in each of a long chain of branches and then closes
+// the receiver: the walk scans the method for assigned fields once, not at
+// each field end, so it stays linear in its blocks. It is not parallel
+// because the step hook is package-wide.
+func TestReceiverSummariesScanAssignedFieldsOnce(t *testing.T) {
+	var mutex sync.Mutex
+	var largest, largestSteps int
+	restore := analysis.SetSummaryWalkSteps(
+		func(blocks, steps int) {
+			mutex.Lock()
+			defer mutex.Unlock()
+			if steps > 8 * blocks {
+				t.Errorf("walk of %d blocks took %d steps", blocks, steps)
+			}
+			if blocks > largest {
+				largest, largestSteps = blocks, steps
+			}
+		},
+	)
+	defer restore()
+	var source strings.Builder
+	source.WriteString(
+		"package project\n\nimport \"os\"\n\n" +
+			"type conn struct {\n\tn int\n\tfile *os.File\n}\n\n" +
+			"func (*conn) Close() error { return nil }\n" +
+			"func (c *conn) Finish() error {\n",
+	)
+	for branch := range 2000 {
+		fmt.Fprintf(&source, "\tif c.n > %d { _ = c.file.Close() }\n", branch)
+	}
+	source.WriteString("\treturn c.Close()\n}\nfunc inspect(c *conn) {\n\tc.Finish()\n}\n")
+	summaries := receiverEffects(t, source.String())
+	if largest < 2000 {
+		t.Fatalf("largest walk covered %d blocks, want the whole chain", largest)
+	}
+	t.Logf("walk of %d blocks took %d steps", largest, largestSteps)
+	if summary := summaries["Finish"]; !summary.GuaranteesAny(rules.ParameterEffectClose) {
+		t.Errorf("Finish summary = %#v, want a close", summary)
+	}
+}

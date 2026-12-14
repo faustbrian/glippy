@@ -620,6 +620,43 @@ receiver is reached through an embedded pointer. `nilness` and
 helper whose result such code may replace. The active schema becomes
 48 and the cache component `native-effects-v48`.
 
+On 2026-12-14 two more helper shapes stop reading as a borrow. A
+method value of a parameter or a local copy, as in `f := c.Close`, hands
+the value off unless the method only borrows its receiver and is not
+one the rules end a value with; a method receiver keeps its allowlist. A
+`var alias = c` declaration is ambiguous like `alias := c`. Two paths
+that end the value in different ways, such as a close and a hand-off,
+guarantee at least a hand-off instead of nothing. A receiver summary the
+walk cannot decide, as in recursion, stays unknown. None of these claims
+a close, so `resource-used-after-close` gains no report. The active
+schema becomes 49 and the cache component `native-effects-v49`.
+
+On 2026-12-14 the walk marks a path that ends a field of the value, as
+in `c.file.Close()`, and goes on along it: a later end of the value
+itself, as in `return c.Close()`, decides the path, and a marked path
+that returns without one hands the value off, since the value itself may
+hold more. Fields are compared by their whole path from the value. A
+function that assigns the same field path a value other than nil
+anywhere, as a `Rotate` that opens a new file into it, marks nothing,
+while clearing the field to nil still marks the path. A field replaced
+through an alias, through its address, through `(*l).file`, by `*l =`
+or by a method is not seen. The active schema becomes 50 and the cache
+component `native-effects-v50`.
+
+On 2026-12-14 parameter and receiver summaries read a receiver-copy
+call by what happens to its copy, as `resource-not-closed` does for an
+obligation. A copy used inline, discarded, formatted or lent to a
+borrowing callee or method leaves the parameter or receiver borrowed, so
+`func ping(c *Client) error { return c.WithName("x").Ping() }` no
+longer ends a caller's `c`. A copy that is bound, closed, returned,
+handed to a callee or method that closes or keeps it, or used in any
+other way still hands the value off. A copy method of the same layer is
+judged from its source, since its fact is recorded only after the
+summaries; a build-variant method whose facts no caller reads is not
+read as a copy within its own layer, so its unknown receiver summary
+decides as before. The active
+schema becomes 51 and the cache component `native-effects-v51`.
+
 On 2026-12-14 a receiver summary whose walk passes a call with an
 unknown summary also ends a path at a call that stops the process:
 `os.Exit`, `syscall.Exit`, and the `log.Fatal`, `log.Fatalf` and
