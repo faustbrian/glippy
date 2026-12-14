@@ -570,6 +570,18 @@ var parked []*Parker
 func (parker *Parker) Park() { parked = append(parked, parker) }
 `,
 	)
+	// Settle has build variants, so its summary is withheld and unknown
+	// without any cycle, as a unit-level probe of ReceiverEffect showed.
+	writeFixture(
+		t,
+		filepath.Join(root, "helper", "settle_linux.go"),
+		"package helper\n\nfunc (drifter *Drifter) Settle() error { return drifter.Close() }\n",
+	)
+	writeFixture(
+		t,
+		filepath.Join(root, "helper", "settle_other.go"),
+		"//go:build !linux\n\npackage helper\n\nfunc (drifter *Drifter) Settle() error { return nil }\n",
+	)
 	writeFixture(
 		t,
 		filepath.Join(root, "helper", "helper.go"),
@@ -704,6 +716,18 @@ func OpenOuterLocal() (*Outer, error) { return &Outer{inner: &inner{}}, nil }
 // Stop forwards to a promoted method of the same package.
 func (outer *Outer) Stop() error { return outer.Shutdown() }
 
+// Drifter's Settle has an unknown summary; see settle_linux.go.
+type Drifter struct{}
+
+func (*Drifter) Close() error { return nil }
+
+type Anchor struct{ *Drifter }
+
+func OpenAnchor() (*Anchor, error) { return &Anchor{Drifter: &Drifter{}}, nil }
+
+// Moor calls the promoted Settle, which is skipped, so Moor borrows.
+func (anchor *Anchor) Moor() error { return anchor.Settle() }
+
 // Group runs functions later.
 type Group struct{}
 
@@ -833,6 +857,16 @@ func stashed(group *helper.Group) {
 }
 
 // A borrowing method value is no hand-off.
+// A promoted local callee with an unknown summary is skipped, as the
+// standard library one in served is, so Moor borrows and its method value
+// is no hand-off.
+func moored(group *helper.Group) error {
+	anchor, err := helper.OpenAnchor() // want resource-not-closed
+	if err != nil { return err }
+	group.Go(anchor.Moor)
+	return nil
+}
+
 func served(group *helper.Group) error {
 	server, err := helper.NewServer() // want resource-not-closed
 	if err != nil { return err }
