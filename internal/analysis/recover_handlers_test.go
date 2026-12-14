@@ -268,7 +268,9 @@ func TestReturnStateAnalysisTreatsNamedRecoverHandlersAsRecovering(t *testing.T)
 	if cloned.digest() == facts.digest() ||
 		factories.digest() == facts.digest() ||
 		onlyRecoverer.digest() == onlyFactory.digest() {
-		t.Fatal("effect fact digest ignored a recover fact or confused recoverers with factories")
+		t.Fatal(
+			"effect fact digest ignored a recover fact or confused recoverers with factories",
+		)
 	}
 	var missing *nativeEffectFacts
 	handler, _ := package_.Types.Scope().Lookup("handler").(*types.Func)
