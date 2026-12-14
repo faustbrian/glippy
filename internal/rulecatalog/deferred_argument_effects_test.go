@@ -281,7 +281,9 @@ func writeAfterAsynchronousNestedAddress(
 // reported. A literal that reads the variable first, takes it as an
 // argument, assigns it only on some paths, reads it on the right of its
 // own assignment or assigns it only in a stored, deferred or go literal is
-// still a use, also when it is nested in another invoked literal.
+// still a use. A literal on the right of && or || may not run and
+// replaces nothing, and a replacing literal nested in another invoked
+// literal is still reported, a known false positive.
 func TestValueUsedAfterConsumeTreatsReplacingLiteralsAsReplacement(t *testing.T) {
 	t.Parallel()
 
@@ -377,11 +379,11 @@ func replacedBeforeAnotherLiteral(run func(*helper.Writer, *helper.Writer)) {
 	)
 }
 
-func replacedInNestedInvokedLiteral(run func(*helper.Writer)) {
+func readInNestedReplacingLiteral(run func(*helper.Writer)) {
 	writer := helper.NewWriter()
 	_ = writer.Close()
 	run(func() *helper.Writer {
-		return func() *helper.Writer { writer = helper.NewWriter(); return writer }()
+		return func() *helper.Writer { writer = helper.NewWriter(); return writer }() // want value-used-after-consume
 	}())
 }
 
@@ -439,6 +441,12 @@ func replacedBesideLiteralInEarlierCall(
 	writer := helper.NewWriter()
 	_ = writer.Close()
 	run(wrap(func() int { return writer.Len() }), func() *helper.Writer { writer = helper.NewWriter(); return writer }())
+}
+
+func replacedInLeftOperand(run func(bool, int), fresh bool) {
+	writer := helper.NewWriter()
+	_ = writer.Close()
+	run(func() bool { writer = helper.NewWriter(); return true }() && fresh, writer.Len())
 }
 
 func shadowedInLiteral(run func(*helper.Writer)) {
@@ -534,45 +542,53 @@ func readThroughConversionInEarlierCall(
 	run(describe(io.Writer(writer)), func() *helper.Writer { writer = helper.NewWriter(); return writer }()) // want value-used-after-consume
 }
 
+func readBesidePartialReplacement(run func(*helper.Writer, *helper.Writer), fresh bool) {
+	writer := helper.NewWriter()
+	_ = writer.Close()
+	run(writer, func() *helper.Writer { if fresh { writer = helper.NewWriter(); return writer }; return nil }()) // want value-used-after-consume
+}
+
 func readAsLiteralArgument() {
 	writer := helper.NewWriter()
 	_ = writer.Close()
 	func(*helper.Writer) { writer = helper.NewWriter() }(writer) // want value-used-after-consume
 }
 
-func readInNestedInvokedLiteral(run func(*helper.Writer), p []byte) {
+func readAfterNestedDeferredArgumentReplacement(
+	run func(*helper.Writer),
+	cleanup func(*helper.Writer),
+) {
 	writer := helper.NewWriter()
 	_ = writer.Close()
 	run(func() *helper.Writer {
-		return func() *helper.Writer { _, _ = writer.Write(p); writer = helper.NewWriter(); return writer }() // want value-used-after-consume
-	}())
-}
-
-func readInNestedEarlierCall(run func(int, *helper.Writer)) {
-	writer := helper.NewWriter()
-	_ = writer.Close()
-	run(0, func() *helper.Writer {
-		run(writer.Len(), func() *helper.Writer { writer = helper.NewWriter(); return writer }()) // want value-used-after-consume
+		defer cleanup(func() *helper.Writer { writer = helper.NewWriter(); return writer }()) // want value-used-after-consume
 		return writer
 	}())
 }
 
-func readAfterNestedDeferredReplacement(run func(*helper.Writer)) {
+func readAfterNestedConditionalReplacement(run func(*helper.Writer), fresh bool) {
 	writer := helper.NewWriter()
 	_ = writer.Close()
 	run(func() *helper.Writer {
-		defer func() { writer = helper.NewWriter() }()
+		_ = fresh && func() bool { writer = helper.NewWriter(); return true }()
 		return writer // want value-used-after-consume
 	}())
 }
 
-func readAfterNestedAsynchronousReplacement(run func(*helper.Writer)) {
+func readAfterConditionalReplacement(run func(bool, int), fresh bool) {
 	writer := helper.NewWriter()
 	_ = writer.Close()
-	run(func() *helper.Writer {
-		go func() { writer = helper.NewWriter() }()
-		return writer // want value-used-after-consume
-	}())
+	run(fresh || func() bool { writer = helper.NewWriter(); return true }(), writer.Len()) // want value-used-after-consume
+}
+
+func readAfterNestedConditionalArgument(
+	run func(bool, int),
+	check func(*helper.Writer) bool,
+	fresh bool,
+) {
+	writer := helper.NewWriter()
+	_ = writer.Close()
+	run(fresh && check(func() *helper.Writer { writer = helper.NewWriter(); return writer }()), writer.Len()) // want value-used-after-consume
 }
 
 func readInDeferredLiteral(p []byte) {
