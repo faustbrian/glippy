@@ -629,6 +629,18 @@ walk cannot decide, as in recursion, stays unknown. None of these claims
 a close, so `resource-used-after-close` gains no report. The active
 schema becomes 49 and the cache component `native-effects-v49`.
 
+On 2026-12-14 the walk marks a path that ends a field of the value, as
+in `c.file.Close()`, and goes on along it: a later end of the value
+itself, as in `return c.Close()`, decides the path, and a marked path
+that returns without one hands the value off, since the value itself may
+hold more. Fields are compared by their whole path from the value. A
+function that assigns the same field path a value other than nil
+anywhere, as a `Rotate` that opens a new file into it, marks nothing,
+while clearing the field to nil still marks the path. A field replaced
+through an alias, through its address, through `(*l).file`, by `*l =`
+or by a method is not seen. The active schema becomes 50 and the cache
+component `native-effects-v50`.
+
 On 2026-12-14 a configured `nil_error` contract wins over the callee's
 own return-state summary for the value and error pair it names in the
 caller's pass too, as it already did when the facts were merged for a

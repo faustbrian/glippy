@@ -14,8 +14,8 @@ import (
 
 // TestResourceRulesFollowHelpersThatReleaseTheirValue covers helpers that
 // release a caller's resource in ways a summary used to read as a borrow: a
-// method value of a parameter, and a close on one path and a hand-off on
-// the other. Their callers are silent,
+// method value of a parameter, a close through a receiver field, and a
+// close on one path and a hand-off on the other. Their callers are silent,
 // a use after them gains no report, and a helper that only reads still
 // leaves its caller reported.
 func TestResourceRulesFollowHelpersThatReleaseTheirValue(t *testing.T) {
@@ -100,6 +100,16 @@ func (value *Resource) CloseOrPark(keep bool) error {
 	}
 	return value.Close()
 }
+
+type Conn struct{ file *os.File }
+
+func Dial() (*Conn, error) { return &Conn{}, nil }
+func (conn *Conn) Close() error { return conn.file.Close() }
+func (conn *Conn) Read() (int, error) { return 0, nil }
+func (conn *Conn) Shutdown() error { return conn.file.Close() }
+func (conn *Conn) Name() string { return conn.file.Name() }
+
+func ShutdownConn(conn *Conn) error { return conn.file.Close() }
 
 // ShutdownVia forwards its receiver to a helper that closes it through a
 // method value.
@@ -206,6 +216,24 @@ func closeOrParkMethod(keep bool) error {
 	return value.CloseOrPark(keep)
 }
 
+func shutdown() error {
+	conn, err := helper.Dial()
+	if err != nil { return err }
+	return conn.Shutdown()
+}
+
+func shutdownConn() error {
+	conn, err := helper.Dial()
+	if err != nil { return err }
+	return helper.ShutdownConn(conn)
+}
+
+func named() string {
+	conn, err := helper.Dial() // want resource-not-closed
+	if err != nil { return "" }
+	return conn.Name()
+}
+
 func readAfterMethodValue() error {
 	value, err := helper.Open()
 	if err != nil { return err }
@@ -219,6 +247,14 @@ func readAfterCloseOrPark(keep bool) error {
 	if err != nil { return err }
 	_ = value.CloseOrPark(keep)
 	_, err = value.Read()
+	return err
+}
+
+func readAfterShutdown() error {
+	conn, err := helper.Dial()
+	if err != nil { return err }
+	_ = conn.Shutdown()
+	_, err = conn.Read()
 	return err
 }
 
@@ -327,6 +363,170 @@ func rolledBack(run func(func() error)) {
 	if err != nil { return }
 	helper.RolledBack(job, run)
 }
+`
+	writeFixture(t, path, sample)
+	assertHelperDiagnostics(t, root, path, sample)
+}
+
+// TestResourceRulesFollowValueClosesPastFieldEnds covers helpers that end
+// a field of their value and then the value itself, which still close the
+// caller's value; and helpers that replace the field they closed or close
+// only a local, which hand nothing off.
+func TestResourceRulesFollowValueClosesPastFieldEnds(t *testing.T) {
+	t.Parallel()
+
+	root := t.TempDir()
+	writeFixture(t, filepath.Join(root, "go.mod"), "module example.com/fields\n\ngo 1.26.0\n")
+	writeFixture(
+		t,
+		filepath.Join(root, "helper", "helper.go"),
+		`package helper
+
+import "os"
+
+type Server struct{ ln *os.File }
+
+func Listen() (*Server, error) { return &Server{}, nil }
+func (*Server) Close() error { return nil }
+func (*Server) Accept() (int, error) { return 0, nil }
+
+// Stop closes its listener field and then itself on every path.
+func (server *Server) Stop() error {
+	if err := server.ln.Close(); err != nil {
+		_ = server.Close()
+		return err
+	}
+	return server.Close()
+}
+
+// Drain closes only its listener field, on a path that returns later.
+func (server *Server) Drain() error {
+	if err := server.ln.Close(); err != nil { return err }
+	return nil
+}
+
+// Halt closes its listener field beside a call on itself.
+func (server *Server) Halt() error {
+	err, _ := server.ln.Close(), server.flush()
+	return err
+}
+
+// flush follows Halt, so its summary is built inside the walk of Halt.
+func (*Server) flush() error { return nil }
+
+// Shutdown closes its listener field and clears it.
+func (server *Server) Shutdown() error { err := server.ln.Close(); server.ln = nil; return err }
+
+// Maybe closes its listener field on one path only, and both paths join.
+func (server *Server) Maybe(keep bool) {
+	if keep { _ = server.ln.Name() } else { _ = server.ln.Close() }
+}
+
+var Sink = func(*Server) {}
+
+// Retain hands itself to a call with an unknown summary, then closes its
+// listener field.
+func (server *Server) Retain() error { server.park(); return server.ln.Close() }
+func (server *Server) park() { Sink(server) }
+
+// Probe closes a file of its own, not a field of its server.
+func Probe(server *Server) { file, _ := os.Open("probe"); _, _ = file.Close(), os.Stdin.Close() }
+
+type Releaser interface{ Release() }
+
+type Holder struct{ conn Releaser }
+
+func Hold() (*Holder, error) { return &Holder{}, nil }
+func (*Holder) Close() error { return nil }
+func (*Holder) Read() (int, error) { return 0, nil }
+
+// Finish releases its connection field and then closes itself.
+func (holder *Holder) Finish() error { holder.conn.Release(); return holder.Close() }
+
+type Log struct {
+	file *os.File
+	name string
+}
+
+func OpenLog() (*Log, error) { return &Log{}, nil }
+func (*Log) Close() error { return nil }
+
+// Rotate closes its file and keeps a new one in the same field.
+func (log *Log) Rotate(path string) (err error) {
+	_ = log.file.Close()
+	log.file, err = os.Create(path)
+	return err
+}
+
+// Retire closes its file and assigns another field, or the file field of
+// another log, which leaves its own file closed.
+func (log *Log) Retire(next *Log) { _ = log.file.Close(); log.name = "old"; next.file = os.Stdout }
+
+type Inner struct{ file *os.File }
+
+type Outer struct{ Inner }
+
+func OpenOuter() (*Outer, error) { return &Outer{}, nil }
+func (*Outer) Close() error { return nil }
+
+// Renew closes its promoted file and keeps a new one through the explicit
+// path to the same field.
+func (outer *Outer) Renew(path string) (err error) {
+	_ = outer.file.Close()
+	outer.Inner.file, err = os.Create(path)
+	return err
+}
+
+// Drop closes its file through a parenthesized selector.
+func (outer *Outer) Drop() error { return (outer.Inner.file).Close() }
+
+type Pair struct{ primary, backup Log }
+
+func OpenPair() (*Pair, error) { return &Pair{}, nil }
+func (*Pair) Close() error { return nil }
+
+// Swap closes both files and replaces only the primary one.
+func (pair *Pair) Swap(path string) (err error) {
+	_, _ = pair.backup.file.Close(), pair.primary.file.Close()
+	pair.primary.file, err = os.Create(path)
+	return err
+}
+`,
+	)
+	path := filepath.Join(root, "sample.go")
+	sample := `package sample
+
+import "example.com/fields/helper"
+
+func acceptAfterStop() error {
+	server, err := helper.Listen()
+	if err != nil { return err }
+	_ = server.Stop()
+	_, err = server.Accept() // want resource-used-after-close
+	return err
+}
+
+func readAfterFinish() error {
+	holder, err := helper.Hold()
+	if err != nil { return err }
+	_ = holder.Finish()
+	_, err = holder.Read() // want resource-used-after-close
+	return err
+}
+
+func drain() error { server, _ := helper.Listen(); return server.Drain() }
+func shutdown() { server, _ := helper.Listen(); defer server.Shutdown() }
+func retain() error { server, _ := helper.Listen(); return server.Retain() }
+func swap() error { pair, _ := helper.OpenPair(); return pair.Swap("next") }
+func maybe(keep bool) { server, _ := helper.Listen(); server.Maybe(keep) } // want resource-not-closed
+func halt() error { server, _ := helper.Listen(); return server.Halt() }
+func retire(next *helper.Log) { log, _ := helper.OpenLog(); log.Retire(next) }
+
+func drop() error { outer, _ := helper.OpenOuter(); return outer.Drop() }
+
+func rotate() error { log, _ := helper.OpenLog(); return log.Rotate("next") } // want resource-not-closed
+func renew() error { outer, _ := helper.OpenOuter(); return outer.Renew("next") } // want resource-not-closed
+func probe() { server, _ := helper.Listen(); helper.Probe(server) } // want resource-not-closed
 `
 	writeFixture(t, path, sample)
 	assertHelperDiagnostics(t, root, path, sample)
