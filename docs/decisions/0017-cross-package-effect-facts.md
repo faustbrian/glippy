@@ -507,6 +507,23 @@ or never returns, as a loop that serves forever, leaves the summary
 unknown. The active schema becomes 44 and the cache component
 `native-effects-v44`.
 
+On 2026-12-14 a receiver or parameter summary records whether its
+hand-off comes from losing track of the value: the first statement
+that names the variable replaces it by a plain assignment, or passes
+its address straight to a call, and names it nowhere else. Such a
+summary is still a guaranteed hand-off for every rule, so no consumer
+that reads a hand-off as ending the value starts to report, and an
+absent mark keeps the previous reading. Only a cleanup callback
+rejects it, since the method may close another value than the one the
+cleanup was given. A separate bit in the effect kinds was rejected:
+it would join into the possible kinds on alternative paths and make
+summaries that guarantee Close or a hand-off fail the accepted-set
+check for every consumer. Marking every rebound variable was rejected
+too: a method that closes its receiver in a goroutine, stores it,
+closes a chain of values or stores it while replacing it, and only then
+rebinds it, would stop managing a value it does end. The active schema
+becomes 45 and the cache component `native-effects-v45`.
+
 ## Alternatives
 
 - Load the complete dependency syntax closure with `packages.NeedDeps`:

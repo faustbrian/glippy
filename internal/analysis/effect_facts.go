@@ -21,7 +21,7 @@ import (
 	"golang.org/x/tools/go/packages"
 )
 
-const nativeEffectFactSchemaVersion = 44
+const nativeEffectFactSchemaVersion = 45
 
 type returnStateKey struct {
 	value int
@@ -1081,6 +1081,11 @@ func (f *nativeEffectFacts) digest() cache.Digest {
 		}
 		_, _ = digest.Write([]byte{byte(parameter.summary.Kinds)})
 		_, _ = digest.Write([]byte{byte(parameter.summary.GuaranteedKinds)})
+		if parameter.summary.Rebound {
+			_, _ = digest.Write([]byte{1})
+		} else {
+			_, _ = digest.Write([]byte{0})
+		}
 	}
 	type writerBorrowRecord struct {
 		identity string
@@ -1147,6 +1152,11 @@ func (f *nativeEffectFacts) digest() cache.Digest {
 		}
 		_, _ = digest.Write([]byte{byte(receiver.summary.Kinds)})
 		_, _ = digest.Write([]byte{byte(receiver.summary.GuaranteedKinds)})
+		if receiver.summary.Rebound {
+			_, _ = digest.Write([]byte{1})
+		} else {
+			_, _ = digest.Write([]byte{0})
+		}
 	}
 	noOpCloses := make([]string, 0)
 	if f != nil {
