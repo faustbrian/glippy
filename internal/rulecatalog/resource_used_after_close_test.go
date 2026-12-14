@@ -844,6 +844,7 @@ func (*pool) Close() error { return nil }
 
 type Client struct {
 	pool *pool
+	pools []*pool
 	timeout int
 }
 
@@ -882,6 +883,7 @@ func closeCopy() {
 	derived, _ := source.WithTimeout(5)
 	_ = derived.Close()
 	_, _ = source.Read(nil)
+	_ = source.Close()
 }
 
 func copyOfCopy() {
@@ -1023,25 +1025,197 @@ func escapedCopy(sink func(*Client)) {
 	_ = parent.Close()
 	_, _ = child.Read(nil)
 }
+
+func copyFieldWrite() {
+	alpha, err := open()
+	if err != nil { return }
+	beta, _ := alpha.WithTimeout(5)
+	beta.pool = &pool{}
+	_ = alpha.Close()
+	_, _ = beta.Read(nil)
+}
+
+func receiverFieldWrite() {
+	gamma, err := open()
+	if err != nil { return }
+	delta, _ := gamma.WithTimeout(5)
+	gamma.pool = &pool{}
+	_ = delta.Close()
+	_, _ = gamma.Read(nil)
+}
+
+func indexWrite() {
+	ayin, err := open()
+	if err != nil { return }
+	pe, _ := ayin.WithTimeout(5)
+	pe.pools[0] = &pool{}
+	_ = ayin.Close()
+	_, _ = pe.Read(nil)
+}
+
+func starWrite(other *Client) {
+	epsilon, err := open()
+	if err != nil { return }
+	zeta, _ := epsilon.WithTimeout(5)
+	*zeta = *other
+	_ = epsilon.Close()
+	_, _ = zeta.Read(nil)
+}
+
+func addressTaken() {
+	eta, err := open()
+	if err != nil { return }
+	theta, _ := eta.WithTimeout(5)
+	_ = eta.Close()
+	_, _ = theta.Read(nil)
+	pointer := &theta
+	_ = pointer
+}
+
+func closureWrite() {
+	iota, err := open()
+	if err != nil { return }
+	kappa, _ := iota.WithTimeout(5)
+	rebuild := func() { kappa.pool = &pool{} }
+	rebuild()
+	_ = iota.Close()
+	_, _ = kappa.Read(nil)
+}
+
+var refresh func()
+
+func renew(client *Client) { client.pool = &pool{} }
+
+func earlyClosure() {
+	resh, err := open()
+	if err != nil { return }
+	var shin *Client
+	refresh = func() { renew(shin) }
+	shin, _ = resh.WithTimeout(5)
+	refresh()
+	_ = resh.Close()
+	_, _ = shin.Read(nil)
+}
+
+func untrackedReceiver(left bool) {
+	var lambda *Client
+	if left { lambda, _ = open() }
+	mu, _ := lambda.WithTimeout(5)
+	_ = mu.Close()
+	_, _ = mu.Read(nil)
+}
+
+func shut(client *Client) { _ = client.Close() }
+
+func helperClosesCopy() {
+	nu, err := open()
+	if err != nil { return }
+	xi, _ := nu.WithTimeout(5)
+	shut(xi)
+	_, _ = nu.Read(nil)
+}
+
+func deferredCopyClose() {
+	omicron, err := open()
+	if err != nil { return }
+	pi, _ := omicron.WithTimeout(5)
+	defer pi.Close()
+	_, _ = omicron.Read(nil)
+}
+
+func loopCopies() {
+	rho, err := open()
+	if err != nil { return }
+	for index := range 3 {
+		sigma, _ := rho.WithTimeout(index)
+		_, _ = sigma.Read(nil)
+	}
+	_ = rho.Close()
+}
+
+func varForm() {
+	tau, err := open()
+	if err != nil { return }
+	var upsilon, _ = tau.WithTimeout(5)
+	_ = tau.Close()
+	_, _ = upsilon.Read(nil)
+}
+
+func errorResult() {
+	phi, err := open()
+	if err != nil { return }
+	chi, err := phi.WithTimeout(5)
+	if err != nil { return }
+	_ = phi.Close()
+	_, _ = chi.Read(nil)
+}
+
+func eitherClose(left bool) {
+	psi, err := open()
+	if err != nil { return }
+	omega, _ := psi.WithTimeout(5)
+	if left { _ = omega.Close() } else { _ = psi.Close() }
+	_, _ = omega.Read(nil)
+}
+
+func reacquiredCopy() {
+	alef, err := open()
+	if err != nil { return }
+	bet, _ := alef.WithTimeout(1)
+	bet, _ = alef.WithTimeout(2)
+	_ = alef.Close()
+	_, _ = bet.Read(nil)
+}
 `
 	result := runResourceUsedAfterClose(t, input, contracts.Set{})
-	want := []string{
-		"copied.Read(nil)",
-		"source.Read(nil)",
-		"third.Read(nil)",
-		"expressed.Read(nil)",
-		"late.Read(nil)",
+	want := []struct {
+		operation string
+		close string
+	}{
+		{operation: "copied.Read(nil)", close: "original.Close()"},
+		{operation: "source.Read(nil)", close: "derived.Close()"},
+		{operation: "third.Read(nil)", close: "first.Close()"},
+		{operation: "expressed.Read(nil)", close: "base.Close()"},
+		{operation: "late.Read(nil)", close: "shut.Close()"},
+		{operation: "mu.Read(nil)", close: "mu.Close()"},
+		{operation: "nu.Read(nil)", close: "shut(xi)"},
+		{operation: "upsilon.Read(nil)", close: "tau.Close()"},
+		{operation: "chi.Read(nil)", close: "phi.Close()"},
+		{operation: "omega.Read(nil)", close: ""},
+		{operation: "bet.Read(nil)", close: "alef.Close()"},
 	}
 	if len(result.Files) != 1 || len(result.Files[0].Diagnostics) != len(want) {
 		t.Fatalf("receiver copy resource-used-after-close result = %#v", result)
 	}
-	for index, operation := range want {
+	for index, expected := range want {
 		diagnostic := result.Files[0].Diagnostics[index]
-		start := strings.Index(input, operation)
+		start := strings.Index(input, expected.operation)
 		if diagnostic.RuleID != "resource-used-after-close" ||
 			diagnostic.Range.Start != start ||
-			diagnostic.Range.End != start + len(operation) {
-			t.Fatalf("diagnostic[%d] = %#v, want %q", index, diagnostic, operation)
+			diagnostic.Range.End != start + len(expected.operation) {
+			t.Fatalf(
+				"diagnostic[%d] = %#v, want %q",
+				index,
+				diagnostic,
+				expected.operation,
+			)
+		}
+		if expected.close == "" {
+			if len(diagnostic.Related) != 0 {
+				t.Fatalf("diagnostic[%d] related = %#v", index, diagnostic.Related)
+			}
+			continue
+		}
+		closeStart := strings.LastIndex(input[:start], expected.close)
+		if len(diagnostic.Related) != 1 ||
+			diagnostic.Related[0].Range.Start != closeStart ||
+			diagnostic.Related[0].Range.End != closeStart + len(expected.close) {
+			t.Fatalf(
+				"diagnostic[%d] related = %#v, want %q",
+				index,
+				diagnostic.Related,
+				expected.close,
+			)
 		}
 	}
 }
