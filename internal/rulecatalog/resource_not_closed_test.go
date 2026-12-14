@@ -4282,7 +4282,11 @@ func TestResourceNotClosedReportsHelpersNamedRecoverHandlersCanChange(t *testing
 	writeFixture(
 		t,
 		filepath.Join(root, "recovery", "recovery.go"),
-		"package recovery\n\nfunc Recover() { _ = recover() }\n",
+		`package recovery
+
+func Recover() { _ = recover() }
+func Factory() func() { return func() { _ = recover() } }
+`,
 	)
 	input := `package sample
 
@@ -4306,6 +4310,18 @@ func NewClient(fail bool) (*Client, error) {
 func handler() { _ = recover() }
 func cleanup() {}
 func factory() func() { return func() { _ = recover() } }
+func indirect() func() { return recovery.Factory() }
+
+func literal() func() {
+	h := func() { _ = recover() }
+	return h
+}
+
+func reboundLocal(recovering bool) func() {
+	h := cleanup
+	if recovering { h = handler }
+	return h
+}
 
 func step(explode bool) {
 	if explode { panic("step") }
@@ -4347,6 +4363,54 @@ func cleaned(t *testing.T, explode bool) (client *Client) {
 	return native
 }
 
+func delegated(t *testing.T, explode bool) (client *Client) {
+	defer indirect()()
+	client = &Client{}
+	step(explode)
+	native, _ := NewClient(false)
+	t.Cleanup(func() { _ = native.Close() })
+	return native
+}
+
+func literalHeld(t *testing.T, explode bool) (client *Client) {
+	defer literal()()
+	client = &Client{}
+	step(explode)
+	native, _ := NewClient(false)
+	t.Cleanup(func() { _ = native.Close() })
+	return native
+}
+
+func held(t *testing.T, explode bool) (client *Client) {
+	h := handler
+	defer h()
+	client = &Client{}
+	step(explode)
+	native, _ := NewClient(false)
+	t.Cleanup(func() { _ = native.Close() })
+	return native
+}
+
+func reboundFactory(t *testing.T, explode bool) (client *Client) {
+	defer reboundLocal(explode)()
+	client = &Client{}
+	step(explode)
+	native, _ := NewClient(false)
+	t.Cleanup(func() { _ = native.Close() })
+	return native
+}
+
+func rebound(t *testing.T, explode bool) (client *Client) {
+	h := cleanup
+	if explode { h = handler }
+	defer h()
+	client = &Client{}
+	step(explode)
+	native, _ := NewClient(false)
+	t.Cleanup(func() { _ = native.Close() })
+	return native
+}
+
 func use(t *testing.T) {
 	localClient := local(t, false)
 	_ = localClient.Ping()
@@ -4356,6 +4420,16 @@ func use(t *testing.T) {
 	_ = producedClient.Ping()
 	cleanedClient := cleaned(t, false)
 	_ = cleanedClient.Ping()
+	delegatedClient := delegated(t, false)
+	_ = delegatedClient.Ping()
+	literalClient := literalHeld(t, false)
+	_ = literalClient.Ping()
+	heldClient := held(t, false)
+	_ = heldClient.Ping()
+	reboundClient := rebound(t, false)
+	_ = reboundClient.Ping()
+	reboundFactoryClient := reboundFactory(t, false)
+	_ = reboundFactoryClient.Ping()
 }
 `
 	writeFixture(t, filepath.Join(root, "sample.go"), input)
@@ -4367,6 +4441,9 @@ func use(t *testing.T) {
 		strings.Index(input, "localClient :="),
 		strings.Index(input, "importedClient :="),
 		strings.Index(input, "producedClient :="),
+		strings.Index(input, "delegatedClient :="),
+		strings.Index(input, "literalClient :="),
+		strings.Index(input, "heldClient :="),
 	}
 	for name, session := range
 		map[string]*analysis.PackageSession{
