@@ -164,13 +164,13 @@ loaded-graph input.
 Every native entry MUST include the `nilability-models-v1` component, the
 SHA-256 digest of the paths and bytes of the library nilability model files
 embedded in the binary, so an entry computed with different models never
-hits. An effect-aware native entry MUST include the `native-effects-v44` component.
+hits. An effect-aware native entry MUST include the `native-effects-v47` component.
 Its digest binds the effect schema version, canonically ordered no-return
 identities, testing-skip identities, testing-failure identities, and every
 exported parameter-effect identity, parameter index,
-known/always state, possible effect-kind bitset, and independently guaranteed
-effect-kind bitset, plus every receiver-effect method identity and the same
-summary fields, plus every exact source-proven no-op Close method identity. A
+known/always state, possible effect-kind bitset, independently guaranteed
+effect-kind bitset, and rebound state, plus every receiver-effect method
+identity and the same summary fields, plus every exact source-proven no-op Close method identity. A
 no-op Close identity MUST be present only when selected source proves the
 version-13 return-field contract and all package variants agree. It also binds
 every returned-state function identity, value

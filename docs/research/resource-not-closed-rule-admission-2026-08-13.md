@@ -185,6 +185,26 @@ constructor, helper and caller in three packages;
 rebinds the result through a method returning the address of a receiver
 copy is still reported; DEVELOP-7480 covers it.
 
+## 2026-12-13 Cleanups That Lose The Value
+
+Receiver and parameter summaries that lose track of the value, by
+reassigning it or taking its address, became known hand-offs, and a
+cleanup callback that hands the value off manages it. A cleanup whose
+method replaces its receiver before closing, as in
+`value = &resource{}; _ = value.Close()`, or hands the receiver's
+address to a call that replaces it first, therefore stopped reporting,
+though it closes another value.
+
+Such a summary is now marked when the first statement naming the
+variable is a plain assignment to it, or passes its address straight
+to a call, and names it nowhere else. A cleanup callback does not
+manage a value through a marked summary; every other rule reads it as
+before. Sending, returning, storing or passing on the value, closing
+it in a goroutine, closing a chain of values in a loop, and storing it
+while replacing it still manage it. A replacement under a condition,
+and a method that delegates to one that loses the value, still count
+as a hand-off, so those cleanups stay silent as before.
+
 ## Revisit Trigger
 
 Add interprocedural completion and transfer facts only when real missed-defect

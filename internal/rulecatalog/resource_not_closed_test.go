@@ -1278,13 +1278,16 @@ func use(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	// A cleanup that closes the receiver in a goroutine, through an alias,
-	// after reassigning it or after taking its address hands it off, which
-	// manages it.
-	if len(result.Files) != 1 || len(result.Files[0].Diagnostics) != 5 {
+	// A cleanup that closes the receiver in a goroutine or through an alias
+	// hands it off, which manages it. One that reassigns the receiver or
+	// takes its address before using it may close another value, which
+	// does not.
+	if len(result.Files) != 1 || len(result.Files[0].Diagnostics) != 7 {
 		t.Fatalf("receiver cleanup diagnostics = %#v", result)
 	}
 	want := map[int]string{
+		strings.Index(input, "reassigned := reassignedUnmanaged"): "reassigned",
+		strings.Index(input, "escaped := escapedUnmanaged"): "escaped",
 		strings.Index(input, "conditional := conditionalUnmanaged"): "conditional",
 		strings.Index(input, "observed := observedUnmanaged"): "observed",
 		strings.Index(input, "earlyReturn := earlyReturnUnmanaged"): "earlyReturn",
@@ -1300,6 +1303,257 @@ func use(t *testing.T) {
 	}
 	if len(want) != 0 {
 		t.Fatalf("missing receiver cleanup diagnostics = %#v", want)
+	}
+}
+
+func TestResourceNotClosedCleanupHandOffMustKeepTheValue(t *testing.T) {
+	t.Parallel()
+
+	root := t.TempDir()
+	writeFixture(
+		t,
+		filepath.Join(root, "go.mod"),
+		"module example.com/cleanuphandoff\n\ngo 1.26.0\n",
+	)
+	input := `package sample
+
+import "testing"
+
+type resource struct{ next *resource }
+
+func (*resource) Close() error { return nil }
+
+var (
+	sink = make(chan *resource, 1)
+	stored *resource
+)
+
+func keep(value *resource) { stored = value }
+
+func replace(value **resource) { *value = &resource{} }
+
+func (value *resource) Send() { sink <- value }
+
+func (value *resource) Return() *resource { return value }
+
+func (value *resource) Store() { stored = value }
+
+func (value *resource) PassOn() { keep(value) }
+
+func (value *resource) CloseLaterThenForget() {
+	go value.Close()
+	value = nil
+}
+
+func (value *resource) CloseChain() {
+	for value != nil {
+		next := value.next
+		_ = value.Close()
+		value = next
+	}
+}
+
+func (value *resource) StoreAndReplace() {
+	value, stored = &resource{}, value
+	_ = value.Close()
+}
+
+func (value *resource) ForgetThenClose() {
+	value = nil
+	if value != nil {
+		_ = value.Close()
+	}
+}
+
+func (value *resource) DelegateForget() { value.ForgetThenClose() }
+
+func closeChain(value *resource) {
+	for value != nil {
+		next := value.next
+		_ = value.Close()
+		value = next
+	}
+}
+
+func reassignThenClose(value *resource) {
+	value = &resource{}
+	_ = value.Close()
+}
+
+func replaceThenClose(value *resource) {
+	replace(&value)
+	_ = value.Close()
+}
+
+func conditionallyReplaceThenClose(value *resource, now bool) {
+	if now {
+		value = &resource{}
+	}
+	_ = value.Close()
+}
+
+func sendManaged(t *testing.T) *resource {
+	value := &resource{}
+	t.Cleanup(func() { value.Send() })
+	return value
+}
+
+func returnManaged(t *testing.T) *resource {
+	value := &resource{}
+	t.Cleanup(func() { _ = value.Return() })
+	return value
+}
+
+func storeManaged(t *testing.T) *resource {
+	value := &resource{}
+	t.Cleanup(func() { value.Store() })
+	return value
+}
+
+func passOnManaged(t *testing.T) *resource {
+	value := &resource{}
+	t.Cleanup(func() { value.PassOn() })
+	return value
+}
+
+func closeLaterManaged(t *testing.T) *resource {
+	value := &resource{}
+	t.Cleanup(func() { value.CloseLaterThenForget() })
+	return value
+}
+
+func chainManaged(t *testing.T) *resource {
+	value := &resource{}
+	t.Cleanup(func() { value.CloseChain() })
+	return value
+}
+
+func chainParameterManaged(t *testing.T) *resource {
+	value := &resource{}
+	t.Cleanup(func() { closeChain(value) })
+	return value
+}
+
+func conditionalParameterManaged(t *testing.T) *resource {
+	value := &resource{}
+	t.Cleanup(func() { conditionallyReplaceThenClose(value, true) })
+	return value
+}
+
+func swapManaged(t *testing.T) *resource {
+	value := &resource{}
+	t.Cleanup(func() { value.StoreAndReplace() })
+	return value
+}
+
+func delegatedManaged(t *testing.T) *resource {
+	value := &resource{}
+	t.Cleanup(func() { value.DelegateForget() })
+	return value
+}
+
+func forgottenUnmanaged(t *testing.T) *resource {
+	value := &resource{}
+	t.Cleanup(func() { value.ForgetThenClose() })
+	return value
+}
+
+func reassignedParameterUnmanaged(t *testing.T) *resource {
+	value := &resource{}
+	t.Cleanup(func() { reassignThenClose(value) })
+	return value
+}
+
+func escapedParameterUnmanaged(t *testing.T) *resource {
+	value := &resource{}
+	t.Cleanup(func() { replaceThenClose(value) })
+	return value
+}
+
+func use(t *testing.T) {
+	sent := sendManaged(t)
+	_ = sent
+	returned := returnManaged(t)
+	_ = returned
+	kept := storeManaged(t)
+	_ = kept
+	passed := passOnManaged(t)
+	_ = passed
+	later := closeLaterManaged(t)
+	_ = later
+	chain := chainManaged(t)
+	_ = chain
+	chainParameter := chainParameterManaged(t)
+	_ = chainParameter
+	conditionalParameter := conditionalParameterManaged(t)
+	_ = conditionalParameter
+	swapped := swapManaged(t)
+	_ = swapped
+	delegated := delegatedManaged(t)
+	_ = delegated
+	forgotten := forgottenUnmanaged(t)
+	_ = forgotten
+	reassignedParameter := reassignedParameterUnmanaged(t)
+	_ = reassignedParameter
+	escapedParameter := escapedParameterUnmanaged(t)
+	_ = escapedParameter
+}
+`
+	writeFixture(t, filepath.Join(root, "sample.go"), input)
+	registry, err := rulecatalog.NewRegistry()
+	if err != nil {
+		t.Fatal(err)
+	}
+	result, err := runFixturePackages(
+		context.Background(),
+		registry,
+		analysis.RunOptions{
+			Presets: []rules.Preset{},
+			Overrides: map[string]rules.Severity{
+				"resource-not-closed": rules.SeverityWarn,
+			},
+			SourceGoVersion: "go1.26",
+		},
+		analysis.PackageLoadOptions{
+			Dir: root,
+			Patterns: []string{"."},
+			ModuleMode: analysis.ModuleReadonly,
+		},
+	)
+	if err != nil {
+		t.Fatal(err)
+	}
+	// Sending, returning, storing or passing on the value hands it off, as
+	// does a goroutine that closes it before the method forgets it, a
+	// loop that closes it before moving on, or storing it while replacing
+	// it, so the cleanup manages it. A conditional replacement, and a
+	// method that delegates to one that forgets the value, keep the
+	// hand-off as well. A
+	// method or function that replaces the value, or hands its address on,
+	// before it uses it may close another value, so the cleanup does not.
+	want := map[int]string{
+		strings.Index(input, "forgotten := forgottenUnmanaged"): "forgotten",
+		strings.Index(
+			input,
+			"reassignedParameter := reassignedParameterUnmanaged",
+		): "reassignedParameter",
+		strings.Index(
+			input,
+			"escapedParameter := escapedParameterUnmanaged",
+		): "escapedParameter",
+	}
+	if len(result.Files) != 1 || len(result.Files[0].Diagnostics) != len(want) {
+		t.Fatalf("cleanup hand-off diagnostics = %#v", result)
+	}
+	for _, diagnostic := range result.Files[0].Diagnostics {
+		name, found := want[diagnostic.Range.Start]
+		if !found || diagnostic.Range.End != diagnostic.Range.Start + len(name) {
+			t.Fatalf("cleanup hand-off diagnostic = %#v", diagnostic)
+		}
+		delete(want, diagnostic.Range.Start)
+	}
+	if len(want) != 0 {
+		t.Fatalf("missing cleanup hand-off diagnostics = %#v", want)
 	}
 }
 
