@@ -357,6 +357,7 @@ func (*pool) Close() error { return nil }
 type client struct {
 	pool *pool
 	name string
+	ok bool
 }
 
 func (current *client) Close() error { return current.pool.Close() }
@@ -383,6 +384,21 @@ func closeAliased(clients []*client) error {
 	alias := &last
 	for _, current := range clients { last = *current }
 	return alias.Close()
+}
+func closeParallelAlias(clients []*client) error {
+	var last client
+	var alias *client
+	last, alias = client{}, &last
+	for _, current := range clients { last = *current }
+	return alias.Close()
+}
+func closeKeyedAlias(clients []*client) error {
+	var last client
+	held := map[*client]bool{}
+	last, held[&last] = client{}, true
+	for _, current := range clients { last = *current }
+	for alias := range held { return alias.Close() }
+	return nil
 }
 func keepLast(clients []*client) client {
 	var last client
@@ -415,6 +431,23 @@ func replaceAfterRead(clients []*client) (out client) {
 	}
 	return client{}
 }
+func resetFirst(clients []*client) int {
+	last := client{}
+	for _, current := range clients { last = *current }
+	return len(last.name)
+}
+func returnFirst(clients []*client) (client, int) {
+	var last client
+	if len(clients) == 0 { return last, 0 }
+	for _, current := range clients { last = *current }
+	return client{}, len(last.name)
+}
+func pickMatching(clients []*client) (out client) {
+	for _, current := range clients {
+		if current.ok { out = *current }
+	}
+	return
+}
 func readLast(clients []*client) int {
 	var last client
 	for _, current := range clients { last = *current }
@@ -446,12 +479,17 @@ func inspect() {
 	pickVariadic(nil)
 	pickSometimes(false, nil)
 	closeAliased(nil)
+	closeParallelAlias(nil)
+	closeKeyedAlias(nil)
 	keepLast(nil)
 	closeLast(nil)
 	pickReplaced(nil)
 	pickRead(nil)
 	pickEarly(false, nil)
 	replaceAfterRead(nil)
+	resetFirst(nil)
+	returnFirst(nil)
+	pickMatching(nil)
 	readLast(nil)
 	readParameter(client{}, nil)
 	readEach(nil)
@@ -507,6 +545,8 @@ func inspect() {
 			"pickVariadic",
 			"pickSometimes",
 			"closeAliased",
+			"closeParallelAlias",
+			"closeKeyedAlias",
 			"keepLast",
 			"closeLast",
 		} {
@@ -522,6 +562,8 @@ func inspect() {
 			"pickRead",
 			"pickEarly",
 			"replaceAfterRead",
+			"resetFirst",
+			"returnFirst",
 			"readLast",
 			"readParameter",
 			"readEach",
@@ -529,5 +571,10 @@ func inspect() {
 		if summary := summaries[name]; !summary.Known || summary.Kinds != 0 {
 			t.Errorf("%s summary = %#v, want a borrow", name, summary)
 		}
+	}
+	// pickMatching copies only the elements it matches, so it may borrow
+	// some and hand others off.
+	if summary := summaries["pickMatching"]; summary.Known {
+		t.Errorf("pickMatching summary = %#v, want an unknown summary", summary)
 	}
 }

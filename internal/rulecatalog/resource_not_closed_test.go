@@ -4900,6 +4900,19 @@ func measure(clients ...*Client) (out Client, size int) {
 	return Client{}, size
 }
 
+func resetSize(clients ...*Client) int {
+	kept := Client{}
+	for _, current := range clients { kept = *current }
+	return len(kept.name)
+}
+
+func emptySize(clients ...*Client) (Client, int) {
+	var kept Client
+	if len(clients) == 0 { return kept, 0 }
+	for _, current := range clients { kept = *current }
+	return Client{}, len(kept.name)
+}
+
 func lastSize(clients ...*Client) int {
 	var kept Client
 	for _, current := range clients { kept = *current }
@@ -4948,6 +4961,19 @@ func measured() (int, error) {
 	return size, nil
 }
 
+func reset() (int, error) {
+	resetOnly, err := NewClient()
+	if err != nil { return 0, err }
+	return resetSize(resetOnly), nil
+}
+
+func empty() (int, error) {
+	emptyOnly, err := NewClient()
+	if err != nil { return 0, err }
+	_, size := emptySize(emptyOnly)
+	return size, nil
+}
+
 func sized() (int, error) {
 	borrowed, err := NewClient()
 	if err != nil { return 0, err }
@@ -4979,7 +5005,8 @@ func sized() (int, error) {
 		t.Fatal(err)
 	}
 	want := make(map[int]string)
-	for _, name := range []string{"dropped", "measuredOnly", "borrowed"} {
+	for _, name := range
+		[]string{"dropped", "measuredOnly", "resetOnly", "emptyOnly", "borrowed"} {
 		want[strings.Index(input, name + ", err := NewClient")] = name
 	}
 	for _, file := range result.Files {
