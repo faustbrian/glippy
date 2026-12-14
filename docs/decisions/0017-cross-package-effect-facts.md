@@ -777,6 +777,25 @@ the receiver stays unknown and callers still report it. For
 summary is such a hand-off. The active schema becomes 58 and the cache
 component `native-effects-v58`.
 
+On 2026-12-14 the rebound mark follows every path to the value's end.
+A summary that ends the value on every path is rebound when some path
+from the entry may assign the variable, range into it, pass its address
+to a call or hand it to a call whose own summary is rebound, after only
+comparing it and lending it to calls that borrow it. So a conditional
+replacement, a replacement after a read, a later address and delegation
+to a method that loses the value are marked, and a cleanup that calls
+them no longer manages the value. Any other use may end the value and
+stops that path, and a path on which a comparison proves the variable
+nil stops too, so a nil default stays a hand-off. An address passed to
+any call still counts as a rebind, so `release(&value)` stays a known
+false positive. Marking reads callee summaries, so it runs once every
+summary is final and repeats until no mark changes: run inside the
+summary solver, those reads would add call edges, and a rebound
+parameter in mutual recursion would close a cycle that leaves a
+receiver summary unknown. No fact field changes, but summaries do, so
+the active schema becomes 59 and the cache component
+`native-effects-v59`.
+
 ## Alternatives
 
 - Load the complete dependency syntax closure with `packages.NeedDeps`:
