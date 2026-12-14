@@ -191,11 +191,13 @@ positives of this shape on top of the nil-guard change. A method result
 that is nil or the address of one copy made from the receiver, changed
 only by assigning a never-reassigned parameter or a literal to a direct
 basic-typed field other than `uintptr` or `unsafe.Pointer`, is now its
-own receiver-copy fact. A copy of a receiver the function does not own
-starts no obligation; a copy of one it owns takes over the receiver's
-obligation, so an original that is never closed still reports, at its
-copy, and so does a copy of a call result such as
-`NewClient().WithTimeout(d)`. A discarded or unbound copy, as in
+own receiver-copy fact. A copy of a plain variable the function does not
+own starts no obligation; a copy of one it owns takes over the
+receiver's obligation, so an original that is never closed still
+reports, at its copy, and so does a copy of any receiver that is not a
+plain variable, such as a call result, a field or an index, even a
+cleanup-managed call result written inline, as in
+`newTestClient(t).WithTimeout(d)`. A discarded or unbound copy, as in
 `_, _ = c.WithTimeout(5)` or `c.WithName("x")`, still discharges the
 original, and nothing reports it (DEVELOP-7493). A copy built from a
 literal or another call, a copy that replaces a pointer field, any other

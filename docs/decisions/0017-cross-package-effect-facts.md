@@ -521,11 +521,13 @@ receiver summary hands its obligation to the copy, so
 reported at its copy, and closing the copy discharges it. A discarded or
 unbound copy, as in `_, _ = c.WithTimeout(5)` or `c.WithName("x")`,
 still discharges the original, and nothing reports it (DEVELOP-7493). A
-copy of a receiver that is itself a call result, as in
-`NewClient().WithTimeout(d)`, keeps its obligation. Closing the original
-does not discharge the copy, so `defer c.Close(); d := c.WithTimeout(t)`
-still reports `d`, as main did before; that stays a known limit. When
-the function does not own the receiver, such as a cleanup-managed result
+receiver that is not a plain variable, such as a call result, a field or
+an index, always keeps the obligation, even a cleanup-managed call
+result written inline, as in `newTestClient(t).WithTimeout(d)`. Closing
+the original does not discharge the copy, so
+`defer c.Close(); d := c.WithTimeout(t)` still reports `d`, as main did
+before; that stays a known limit. When the receiver is a plain variable
+the function does not own, such as one holding a cleanup-managed result
 or a parameter, the copy owns nothing new and starts no obligation. An
 integer field can still hold a handle, which stays a known limit. The
 fact is kept apart from cleanup-managed results, which claim that a

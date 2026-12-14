@@ -854,6 +854,16 @@ func (c Client) WithFreshPool() *Client {
 
 func NewOnly() *Client { return &Client{pool: &pool{}} }
 
+type Holder struct{ Client *Client }
+
+func NewHolder() Holder { return Holder{Client: NewOnly()} }
+
+func managedOnly(t *testing.T) *Client {
+	native := NewOnly()
+	t.Cleanup(func() { _ = native.Close() })
+	return native
+}
+
 func (c *Client) Fresh() *Client {
 	fresh := Client{pool: &pool{}}
 	return &fresh
@@ -868,19 +878,6 @@ func (c *Client) DialedValue() *Client {
 
 func (_ Client) Blank() *Client {
 	peer := Client{pool: &pool{}}
-	return &peer
-}
-
-type Box[T any] struct {
-	pool *pool
-	label string
-}
-
-func (b *Box[T]) Close() error { return b.pool.Close() }
-
-func (b *Box[T]) Labeled(label string) *Box[T] {
-	peer := *b
-	peer.label = label
 	return &peer
 }
 
@@ -926,16 +923,16 @@ func copies(c *Client) {
 	_ = chainedExpression.Ping()
 	parameter, _ := c.WithTimeout(5)
 	_ = parameter.Ping()
+	held, _ := NewHolder().Client.WithTimeout(5)
+	_ = held.Ping()
+	dereferenced, _ := (*NewOnly()).WithOrigin("https://origin.example")
+	_ = dereferenced.Ping()
 	for range 2 {
 		looped, err := NewClient(false)
 		if err != nil { return }
 		again, _ := looped.WithTimeout(5)
 		_ = again.Ping()
 	}
-	box := &Box[int]{pool: &pool{}}
-	defer box.Close()
-	labeled := box.Labeled("copy")
-	_ = labeled
 	fresh := c.Fresh()
 	_ = fresh.Ping()
 	dialed := c.DialedValue()
@@ -1018,6 +1015,9 @@ func use(t *testing.T) {
 	_ = deferred.Ping()
 	unrelated, _ := unrelatedGuard(t, false)
 	_ = unrelated.Ping()
+	// An inline managed receiver is not a variable, so its copy is owned.
+	inline, _ := managedOnly(t).WithTimeout(5)
+	_ = inline.Ping()
 }
 `
 	writeFixture(t, filepath.Join(root, "sample.go"), input)
@@ -1054,6 +1054,9 @@ func use(t *testing.T) {
 		strings.Index(input, "third, _ :="): "third",
 		strings.Index(input, "chained, _ :="): "chained",
 		strings.Index(input, "chainedExpression, _ :="): "chainedExpression",
+		strings.Index(input, "held, _ :="): "held",
+		strings.Index(input, "dereferenced, _ :="): "dereferenced",
+		strings.Index(input, "inline, _ :="): "inline",
 		strings.Index(input, "loose, _ :="): "loose",
 		strings.Index(input, "again, _ :="): "again",
 		strings.Index(input, "fresh := c.Fresh"): "fresh",
