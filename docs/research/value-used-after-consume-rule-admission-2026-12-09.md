@@ -119,3 +119,36 @@ decision.
 
 The rule is new and opt-in. It changes no profile, so this is a minor
 change.
+
+## Replacing Literals, 2026-12-13
+
+An immediately invoked literal that assigns the consumed variable
+before it reads it, as in this call, reads only the new value:
+
+```go
+run(func() *W { w = New(); return w }())
+```
+
+The rule reported it as a use. It now walks
+the literal's own control-flow graph and treats it as a replacement
+when every path that returns assigns the variable in a plain assignment
+before any other reference to it. A path that ends in a call that does
+not return needs no assignment.
+
+Go leaves unspecified whether another operand of the same statement,
+such as the first argument `w` of `run(w, fresh())` where `fresh` is
+that literal, reads the variable before or after the literal runs, so
+no reference in that statement is reported. This can miss a real use
+but never reports one that is not.
+
+The same holds in a deferred or go call's arguments, which run at the
+statement, and for a deferred or go literal itself. A goroutine reads
+its own write unless another goroutine races with it, which is a data
+race rather than a use after consume. A literal that reads the variable
+first, assigns it on only some paths, assigns it through a nested
+literal or reads it on the right of its own assignment is still a use.
+
+`resource-used-after-close` never looks inside a literal: it reports
+only curated operations found by a call walk that stops at nested
+literals, and a literal that refers to the resource makes its state
+unknown. The false positive cannot arise there, so it needs no change.

@@ -8,6 +8,7 @@ import (
 	"sort"
 	"strings"
 
+	"golang.org/x/tools/go/cfg"
 	"golang.org/x/tools/go/types/typeutil"
 )
 
@@ -75,6 +76,7 @@ func (valueUsedAfterConsumeRule) Metadata() Metadata {
 			"A branch join of consumed and live states, an alias, an escape, a goroutine capture, an unknown helper or a reassignment stops tracking instead of guessing.",
 			"Closed-state inference reads same-package method bodies only. A method in another package consumes its receiver only through consuming-methods or a proven receiver close effect.",
 			"Deferred consuming calls run at return and do not consume the value at the defer statement. A Reset method value passed straight to a deferred call likewise runs only at return, so a use before the return is still reported. A call nested in a deferred call's arguments, or an immediately invoked function literal there, runs at the defer statement and is judged there as an immediate call is.",
+			"An immediately invoked function literal that assigns the variable in a plain assignment before any other reference to it, on every path that returns, reads only the new value. Go leaves unspecified whether another operand of its statement reads the variable before or after the literal runs, so no reference in that statement is a use. This holds in place, in a deferred or go call's arguments and for a deferred or go literal itself, whose goroutine reads its own write unless another goroutine races with it. A literal that reads the variable first, assigns it on only some paths, or assigns it only through a nested literal or a call is still a use.",
 			"Close on a resource is often tolerant of later use, so the rule is opt-in. Name() string and Err() error methods, and a multipart writer's boundary, stay valid after Close and are not reported. Test files, which check closed-state errors on purpose, are skipped unless include-tests is set. It overlaps resource-used-after-close, which reports only a curated set of I/O operations.",
 		},
 		Examples: []Example{
@@ -471,6 +473,9 @@ func consumableCandidates(
 // consumedUse returns the first reference to object in one CFG node that
 // counts as a use of a consumed value.
 func (b *resourceUseBuilder) consumedUse(node ast.Node, object types.Object) ast.Node {
+	if b.replacedByInvokedLiteral(node, object) {
+		return nil
+	}
 	var use ast.Node
 	info := b.ctx.Info()
 	ast.PreorderStack(
@@ -545,6 +550,107 @@ func (b *resourceUseBuilder) observesSelection(
 			return b.consume.observes(&ast.CallExpr{Fun: selector}, object)
 		}
 		return false
+	}
+	return false
+}
+
+// replacedByInvokedLiteral reports whether node holds an immediately
+// invoked function literal, outside any literal that is not invoked in
+// place, that assigns object before reading it on every path that
+// returns. The literal then reads only the new value, and Go leaves
+// unspecified whether another operand of the statement reads object
+// before or after the literal runs, so no reference in node is a use.
+func (b *resourceUseBuilder) replacedByInvokedLiteral(node ast.Node, object types.Object) bool {
+	replaced := false
+	invoked := make(map[*ast.FuncLit]bool)
+	ast.Inspect(
+		node,
+		func(current ast.Node) bool {
+			if replaced {
+				return false
+			}
+			switch current := current.(type) {
+			case *ast.CallExpr:
+				// A call is visited before the literal it invokes.
+				if literal, ok := ast.Unparen(current.Fun).(*ast.FuncLit); ok {
+					invoked[literal] = true
+					replaced = b.literalReplacesBeforeRead(literal, object)
+				}
+			case *ast.FuncLit:
+				return invoked[current]
+			}
+			return !replaced
+		},
+	)
+	return replaced
+}
+
+// literalReplacesBeforeRead reports whether every path through literal
+// that returns assigns object in a plain assignment that reads it nowhere
+// else before any other reference to it, including one in a nested
+// literal.
+func (b *resourceUseBuilder) literalReplacesBeforeRead(
+	literal *ast.FuncLit,
+	object types.Object,
+) bool {
+	info := b.ctx.Info()
+	graph := cfg.New(literal.Body, b.ctx.CallMayReturn)
+	work := []*cfg.Block{graph.Blocks[0]}
+	seen := make(map[*cfg.Block]bool)
+	for len(work) > 0 {
+		block := work[len(work) - 1]
+		work = work[:len(work) - 1]
+		if seen[block] {
+			continue
+		}
+		seen[block] = true
+		replaced := false
+		for _, node := range block.Nodes {
+			if assignmentOnlyReplaces(info, node, object) {
+				replaced = true
+				break
+			}
+			if expressionUsesObject(info, node, object) {
+				return false
+			}
+		}
+		if replaced {
+			continue
+		}
+		// go/cfg ends every path that returns with a return statement,
+		// adding one at the end of the body, so only a path that ends in
+		// a call that does not return, or blocks forever, has none.
+		if block.Return() != nil {
+			return false
+		}
+		work = append(work, block.Succs...)
+	}
+	return true
+}
+
+// assignmentOnlyReplaces reports whether node is a plain assignment with
+// object as one of its targets and no other reference to object.
+func assignmentOnlyReplaces(info *types.Info, node ast.Node, object types.Object) bool {
+	assignment, _ := node.(*ast.AssignStmt)
+	if assignment == nil || assignment.Tok != token.ASSIGN {
+		return false
+	}
+	references := 0
+	ast.Inspect(
+		assignment,
+		func(current ast.Node) bool {
+			if identifier, ok := current.(*ast.Ident);
+				ok && info.Uses[identifier] == object {
+				references++
+			}
+			return true
+		},
+	)
+	for _, target := range assignment.Lhs {
+		if identifier, ok := ast.Unparen(target).(*ast.Ident);
+			ok && info.Uses[identifier] == object {
+			return references == 1
+		}
 	}
 	return false
 }

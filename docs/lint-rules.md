@@ -39059,6 +39059,13 @@ None.
   before the return is still reported. A call nested in a deferred call's arguments, or an
   immediately invoked function literal there, runs at the defer statement and is judged there as an
   immediate call is.
+- An immediately invoked function literal that assigns the variable in a plain assignment before any
+  other reference to it, on every path that returns, reads only the new value. Go leaves unspecified
+  whether another operand of its statement reads the variable before or after the literal runs, so
+  no reference in that statement is a use. This holds in place, in a deferred or go call's arguments
+  and for a deferred or go literal itself, whose goroutine reads its own write unless another
+  goroutine races with it. A literal that reads the variable first, assigns it on only some paths,
+  or assigns it only through a nested literal or a call is still a use.
 - Close on a resource is often tolerant of later use, so the rule is opt-in. Name() string and Err()
   error methods, and a multipart writer's boundary, stay valid after Close and are not reported.
   Test files, which check closed-state errors on purpose, are skipped unless include-tests is set.
