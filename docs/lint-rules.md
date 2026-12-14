@@ -28320,8 +28320,14 @@ None.
 - A method promoted from an embedded field proves its receiver effect for the outer value only when
   it is a concrete method with a known summary and every Close, Release, Commit and Rollback method
   of the outer value comes through the same embedded field. A method of an embedded interface or of
-  the standard library, which has no summary, proves nothing, so a value ended only through a
-  promoted standard library method such as http.Server.Shutdown is still reported.
+  the standard library, which has no summary, proves nothing, so a value ended only by calling a
+  promoted standard library method such as http.Server.Shutdown is still reported, while the
+  method-expression form (*Server).Shutdown(server, ctx) passes the value to a callee without a
+  summary, which hands it off. A promoted local callee with an unknown summary is skipped the same
+  way, so a method that only calls it, as in func (h *Holder) Stash() error { h.Park(); return nil }
+  where Park hands the value to unknown code, still borrows its receiver and passing h.Stash as a
+  method value is no hand-off, while a method whose own receiver call is unknown, such as Rest
+  calling Park directly, hands it off.
 - Dynamic calls, interface dispatch, recursion, local aliases, and helpers outside selected modules
   retain the conservative ownership-transfer behavior when no summary is available.
 - Passing the value to a fmt function, or as an any-typed argument of a log or log/slog function or

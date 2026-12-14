@@ -670,6 +670,28 @@ func (server *Server) Stop(ctx context.Context) error { return server.Shutdown(c
 // Serve calls a promoted standard library method, which has no fact.
 func (server *Server) Serve() error { return server.ListenAndServe() }
 
+// Front is declared before back, which it embeds.
+type Front struct{ *back }
+
+func OpenFront() (*Front, error) { return &Front{back: &back{}}, nil }
+
+// Stop forwards to a promoted method declared later in the package.
+func (front *Front) Stop() error { return front.Shutdown() }
+
+type back struct{}
+
+func (*back) Close() error { return nil }
+
+func (value *back) Shutdown() error { return value.Close() }
+
+// Holder embeds Local, whose Park has an unknown summary.
+type Holder struct{ *Local }
+
+func OpenHolder() (*Holder, error) { return &Holder{Local: &Local{Base: &base.Base{}}}, nil }
+
+// Stash calls the promoted Park, which is skipped, so Stash borrows.
+func (holder *Holder) Stash() error { holder.Park(); return nil }
+
 // inner is summarized in the same pass as Outer.
 type inner struct{}
 
@@ -769,7 +791,6 @@ func managed(t *testing.T) string {
 	return value.Name()
 }
 
-// A promoted Shutdown ends the embedded value, not the reader Read uses.
 // A forwarded close ends the value, as a promoted Close does on main.
 func forwardedReadAfterStop() error {
 	pipe, err := helper.OpenPipe()
@@ -799,6 +820,20 @@ func samePackage() error {
 	return outer.Stop()
 }
 
+func declaredLater() error {
+	front, err := helper.OpenFront()
+	if err != nil { return err }
+	return front.Stop()
+}
+
+// A promoted callee with an unknown summary is skipped, so Stash borrows
+// and its method value is no hand-off, unlike the unknown Rest.
+func stashed(group *helper.Group) {
+	holder, err := helper.OpenHolder() // want resource-not-closed
+	if err != nil { return }
+	group.Go(holder.Stash)
+}
+
 // A borrowing method value is no hand-off.
 func served(group *helper.Group) error {
 	server, err := helper.NewServer() // want resource-not-closed
@@ -814,6 +849,7 @@ func expressedExternal(ctx context.Context) error {
 	return (*helper.Server).Shutdown(server, ctx)
 }
 
+// A promoted Shutdown ends the embedded value, not the reader Read uses.
 func readAfterShutdown() error {
 	pipe, err := helper.OpenPipe()
 	if err != nil { return err }
