@@ -800,6 +800,10 @@ type parameterEffectWork struct {
 	// fieldEnded marks a path past the end of a field of the value that
 	// the function never assigns again.
 	fieldEnded bool
+	// copied marks a path of a copy's walk past the statement that makes
+	// the copy. A named result exists from entry, so a naked return hands
+	// the copy back only on such a path.
+	copied bool
 }
 
 // summaryWalkSteps, when set by a test, receives the block count of each
@@ -864,7 +868,14 @@ func (a *parameterEffectAnalysis) summarizeParameter(
 		for _, node := range current.block.Nodes[current.offset:] {
 			var effect, guaranteed, partial rules.ParameterEffectKind
 			var ambiguous bool
-			if loop := rangeOperandLoop(current.block, node);
+			current.copied = current.copied || node == a.copying
+			if returned, ok := node.(*ast.ReturnStmt);
+				ok &&
+					returned.Results == nil &&
+					current.copied &&
+					parameter.Kind() == types.ResultVar {
+				effect, guaranteed = rules.ParameterEffectTransfer, rules.ParameterEffectTransfer
+			} else if loop := rangeOperandLoop(current.block, node);
 				loop != nil && directEffectObject(info, loop.X) == parameter {
 				effect, guaranteed, ambiguous = a.rangeElementEffect(info, loop)
 			} else if locals, copied := valueCopy(info, node, parameter); copied {
@@ -958,6 +969,7 @@ func (a *parameterEffectAnalysis) summarizeParameter(
 				block: successor,
 				uncertain: current.uncertain,
 				fieldEnded: current.fieldEnded,
+				copied: current.copied,
 			}
 			work = append(work, item)
 			if current.uncertain {

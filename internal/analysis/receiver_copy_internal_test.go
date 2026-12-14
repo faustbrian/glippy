@@ -6,6 +6,7 @@ import (
 	"os"
 	"testing"
 
+	"golang.org/x/tools/go/cfg"
 	"golang.org/x/tools/go/packages"
 
 	"github.com/faustbrian/glippy/internal/rules"
@@ -110,5 +111,41 @@ func Ping(c *client.Client) error { return c.WithName("x").Ping() }
 	if summary := loaded.effectFacts.ParameterEffect(ping, 0);
 		!loaded.rootEffects || !summary.Known || summary.Kinds != 0 {
 		t.Fatalf("Ping summary = %#v, want a borrow from a layered fact", summary)
+	}
+}
+
+// TestSummarizeParameterNeedsAGraphAndAVariable covers walks that have
+// nothing to walk, which prove nothing.
+func TestSummarizeParameterNeedsAGraphAndAVariable(t *testing.T) {
+	t.Parallel()
+
+	analysis := &parameterEffectAnalysis{ctx: context.Background()}
+	variable := types.NewVar(0, nil, "value", types.Typ[types.Int])
+	graph := &cfg.CFG{Blocks: []*cfg.Block{{Live: true}}}
+	for name, summary := range
+		map[string]rules.ParameterEffectSummary{
+			"no graph": analysis.summarizeParameter(
+				nil,
+				&types.Info{},
+				variable,
+				false,
+			),
+			"no blocks": analysis.summarizeParameter(
+				&cfg.CFG{},
+				&types.Info{},
+				variable,
+				false,
+			),
+			"no info": analysis.summarizeParameter(graph, nil, variable, false),
+			"no variable": analysis.summarizeParameter(
+				graph,
+				&types.Info{},
+				nil,
+				false,
+			),
+		} {
+		if summary.Known {
+			t.Errorf("%s summary = %#v, want unknown", name, summary)
+		}
 	}
 }
