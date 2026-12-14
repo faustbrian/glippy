@@ -140,14 +140,18 @@ func TestReboundBeforeUseReadsOnlyEqualityOfOtherValues(t *testing.T) {
 
 // TestParameterSummariesMarkReboundOnlyWhenTheyEnd covers summaries the
 // rebound walk sees: a receiver or parameter that delegates to a
-// method that loses the value is rebound, while one that may return
+// method that loses the value is rebound, through a chain declared
+// before the method that loses it too, while one that may return
 // without an end is not, even when it may lose the value first.
 func TestParameterSummariesMarkReboundOnlyWhenTheyEnd(t *testing.T) {
 	t.Parallel()
 
 	analysis, _, _ := reboundFixture(
 		t,
-		"func (value *resource) Delegate() { value.Forget() }\n" +
+		"func (value *resource) Outer() { value.Inner() }\n" +
+			"func (value *resource) Inner() { value.Lose() }\n" +
+			"func (value *resource) Lose() {\n\tvalue = nil\n\t_ = value.Close()\n}\n" +
+			"func (value *resource) Delegate() { value.Forget() }\n" +
 			"func delegate(value *resource) { value.Forget() }\n" +
 			"func maybe(value *resource, now bool) {\n" +
 			"\tif now { forget(value) }\n}\n",
@@ -156,16 +160,40 @@ func TestParameterSummariesMarkReboundOnlyWhenTheyEnd(t *testing.T) {
 	summaries := make(map[string]bool)
 	for function := range analysis.definitions {
 		switch function.Name() {
-		case "Delegate":
+		case "Delegate", "Outer":
 			summaries[function.Name()] = analysis.receiverSummary(function).Rebound
 		case "delegate", "maybe":
 			summaries[function.Name()] = analysis.summary(function, 0).Rebound
 		}
 	}
-	want := map[string]bool{"Delegate": true, "delegate": true, "maybe": false}
+	want := map[string]bool{"Delegate": true, "Outer": true, "delegate": true, "maybe": false}
 	for name, rebound := range want {
 		if summaries[name] != rebound {
 			t.Errorf("%s Rebound = %v, want %v", name, summaries[name], rebound)
+		}
+	}
+}
+
+// TestParameterSummariesKeepMutuallyRecursiveRebindsKnown covers a
+// receiver whose call reaches a rebound parameter that calls it back.
+// Marking the parameter rebound reads the receiver's summary, which must
+// not close a cycle that leaves the receiver unknown.
+func TestParameterSummariesKeepMutuallyRecursiveRebindsKnown(t *testing.T) {
+	t.Parallel()
+
+	analysis, _, _ := reboundFixture(
+		t,
+		"func (value *resource) Stop() { stop(value, false) }\n" +
+			"func stop(value *resource, again bool) {\n" +
+			"\tif again { value.Ping() } else { value.Stop() }\n\tvalue = nil\n}\n",
+		"",
+	)
+	for function := range analysis.definitions {
+		if function.Name() == "Stop" && !analysis.receiverSummary(function).Known {
+			t.Fatalf(
+				"Stop receiver = %#v, want a known summary",
+				analysis.receiverSummary(function),
+			)
 		}
 	}
 }
@@ -216,6 +244,7 @@ func reboundFixture(
 		newNativeEffectFacts(),
 		newNoReturnAnalysis(context.Background(), packages_, nil),
 	)
+	analysis.buildAll()
 	function := file.Decls[len(file.Decls) - 1].(*ast.FuncDecl)
 	definition := analysis.definitions[info.Defs[function.Name].(*types.Func)]
 	for _, field := range function.Type.Params.List {

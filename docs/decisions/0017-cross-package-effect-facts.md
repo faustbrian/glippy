@@ -770,8 +770,13 @@ them no longer manages the value. Any other use may end the value and
 stops that path, and a path on which a comparison proves the variable
 nil stops too, so a nil default stays a hand-off. An address passed to
 any call still counts as a rebind, so `release(&value)` stays a known
-false positive. No fact field changes, but summaries do, so the active
-schema becomes 59 and the cache component `native-effects-v59`.
+false positive. Marking reads callee summaries, so it runs once every
+summary is final and repeats until no mark changes: run inside the
+summary solver, those reads would add call edges, and a rebound
+parameter in mutual recursion would close a cycle that leaves a
+receiver summary unknown. No fact field changes, but summaries do, so
+the active schema becomes 59 and the cache component
+`native-effects-v59`.
 
 ## Alternatives
 

@@ -205,18 +205,55 @@ func handOffSummary() rules.ParameterEffectSummary {
 	}
 }
 
-// markRebound marks a summary that ends variable on every path when the
-// function may lose the value first, so the value it ends may not be the
-// caller's.
+// markRebounds marks each final summary that ends its value on every
+// path when the function may lose the value first, so the value it ends
+// may not be the caller's. Marking reads callee summaries, so it runs
+// after every summary is final, where those reads cannot close a cycle
+// in solve, and it repeats until no mark changes: a mark only turns on,
+// and a summary that delegates to a marked one is marked in turn.
+func (a *parameterEffectAnalysis) markRebounds() {
+	for changed := true; changed && a.ctx.Err() == nil; {
+		changed = false
+		for _, definition := range a.ordered {
+			if definition.withheld {
+				continue
+			}
+			if definition.receiverBuilt {
+				changed = a.markRebound(
+					definition,
+					definition.signature.Recv(),
+					&definition.receiver,
+				) ||
+					changed
+			}
+			for index, summary := range definition.summaries {
+				if a.markRebound(
+					definition,
+					definition.signature.Params().At(index),
+					&summary,
+				) {
+					definition.summaries[index] = summary
+					changed = true
+				}
+			}
+		}
+	}
+}
+
+// markRebound marks one summary and reports whether the mark is new.
 func (a *parameterEffectAnalysis) markRebound(
 	definition *parameterEffectDefinition,
 	variable types.Object,
-	summary rules.ParameterEffectSummary,
-) rules.ParameterEffectSummary {
-	summary.Rebound = summary.Known &&
-		summary.Always &&
-		a.reboundBeforeUse(definition, variable)
-	return summary
+	summary *rules.ParameterEffectSummary,
+) bool {
+	if summary.Rebound ||
+		!summary.Known ||
+		!summary.Always ||
+		!a.reboundBeforeUse(definition, variable) {
+		return false
+	}
+	summary.Rebound = true
+	return true
 }
 
 // reboundUse is what one node does with a variable: it only reads it,
@@ -509,6 +546,7 @@ func (a *parameterEffectAnalysis) buildAll() {
 			a.build(definition, index)
 		}
 	}
+	a.markRebounds()
 }
 
 func (a *parameterEffectAnalysis) receiverSummary(
@@ -553,9 +591,9 @@ func (a *parameterEffectAnalysis) buildReceiver(
 			)
 			followed, rebinds := a.receiverUses(definition, receiver, false)
 			if !followed && (rebinds || !summary.GuaranteesAny(receiverEndingEffects)) {
-				summary = handOffSummary()
+				return handOffSummary()
 			}
-			return a.markRebound(definition, receiver, summary)
+			return summary
 		},
 	)
 }
@@ -929,16 +967,15 @@ func (a *parameterEffectAnalysis) build(
 			// handed off: an unknown summary would read as a borrow to
 			// some consumers.
 			parameter := definition.signature.Params().At(index)
-			summary := handOffSummary()
-			if !a.rebound[parameter] {
-				summary = a.summarizeParameter(
-					a.graphFor(definition),
-					definition.info,
-					parameter,
-					false,
-				)
+			if a.rebound[parameter] {
+				return handOffSummary()
 			}
-			return a.markRebound(definition, parameter, summary)
+			return a.summarizeParameter(
+				a.graphFor(definition),
+				definition.info,
+				parameter,
+				false,
+			)
 		},
 	)
 }
