@@ -116,6 +116,19 @@ func f() { writeEffectDigestTag(nil, 2) }`,
 		"literal indexes tag": `package analysis
 const effectDigestTagA effectDigestTag = 1
 func f() { writeResultIndexes(nil, nil, 2, nil) }`,
+		"raw byte beside an identity": `package analysis
+const effectDigestTagA effectDigestTag = 1
+func f(digest interface{ Write([]byte) (int, error) }) {
+	_, _ = digest.Write([]byte{31})
+	writeEffectIdentity(digest, nil, "identity")
+}`,
+		"tag conversion": `package analysis
+const effectDigestTagA effectDigestTag = 1
+var extra = effectDigestTagA + effectDigestTag(30)`,
+		"literal to another tag parameter": `package analysis
+const effectDigestTagA effectDigestTag = 1
+func writeOther(digest any, first, second effectDigestTag) {}
+func f() { writeOther(nil, effectDigestTagA, 31) }`,
 		"raw byte beside a tag": `package analysis
 const effectDigestTagA effectDigestTag = 1
 func f(digest interface{ Write([]byte) (int, error) }) {
@@ -123,15 +136,44 @@ func f(digest interface{ Write([]byte) (int, error) }) {
 	_, _ = digest.Write([]byte{31})
 }`,
 	}
+	// The prelude declares the helpers as the package does.
+	prelude := parseTagCase(
+		t,
+		`package analysis
+type effectDigestTag byte
+func writeEffectDigestTag(digest any, tag effectDigestTag) {}
+func writeResultIndexes(digest any, buffer []byte, tag effectDigestTag, facts any) {}
+func writeEffectIdentity(digest any, scratch []byte, identity string) {}`,
+	)
+	valid := parseTagCase(
+		t,
+		`package analysis
+const effectDigestTagA effectDigestTag = 1
+func f(digest interface{ Write([]byte) (int, error) }) {
+	writeEffectDigestTag(digest, effectDigestTagA)
+	writeResultIndexes(digest, nil, effectDigestTagA, nil)
+	writeEffectIdentity(digest, nil, "identity")
+}`,
+	)
+	if problems, _ := effectDigestTagProblems([]*ast.File{prelude, valid}); len(problems) > 0 {
+		t.Errorf("valid tag writes reported %q", problems)
+	}
 	for name, source := range cases {
-		file, err := parser.ParseFile(token.NewFileSet(), "case.go", source, 0)
-		if err != nil {
-			t.Fatalf("%s: %v", name, err)
-		}
-		if problems, _ := effectDigestTagProblems([]*ast.File{file}); len(problems) == 0 {
+		file := parseTagCase(t, source)
+		if problems, _ := effectDigestTagProblems([]*ast.File{prelude, file});
+			len(problems) == 0 {
 			t.Errorf("%s: no problem reported", name)
 		}
 	}
+}
+
+func parseTagCase(t *testing.T, source string) *ast.File {
+	t.Helper()
+	file, err := parser.ParseFile(token.NewFileSet(), "case.go", source, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return file
 }
 
 func parseAnalysisSources(t *testing.T) []*ast.File {
@@ -207,16 +249,56 @@ func effectDigestTagProblems(files []*ast.File) ([]string, map[string]uint64) {
 	if blocks > 1 {
 		problems = append(problems, "effectDigestTag constants span several blocks")
 	}
+	taking := make(map[string][]int)
+	for _, file := range files {
+		ast.Inspect(
+			file,
+			func(node ast.Node) bool {
+				call, ok := node.(*ast.CallExpr)
+				if ok && nameOf(identifierOf(call.Fun)) == "effectDigestTag" {
+					problems = append(
+						problems,
+						"a value is converted to effectDigestTag",
+					)
+				}
+				return true
+			},
+		)
+		for _, declaration := range file.Decls {
+			if function, ok := declaration.(*ast.FuncDecl); ok {
+				if indexes := tagParameters(function); len(indexes) > 0 {
+					taking[function.Name.Name] = indexes
+				}
+			}
+		}
+	}
 	for _, file := range files {
 		for _, declaration := range file.Decls {
 			function, ok := declaration.(*ast.FuncDecl)
 			if !ok || function.Body == nil {
 				continue
 			}
-			problems = append(problems, functionTagProblems(function, tags)...)
+			problems = append(problems, functionTagProblems(function, tags, taking)...)
 		}
 	}
 	return problems, tags
+}
+
+// tagParameters returns the positions of function's effectDigestTag
+// parameters.
+func tagParameters(function *ast.FuncDecl) []int {
+	var indexes []int
+	position := 0
+	for _, field := range function.Type.Params.List {
+		count := max(len(field.Names), 1)
+		if nameOf(identifierOf(field.Type)) == "effectDigestTag" {
+			for offset := range count {
+				indexes = append(indexes, position + offset)
+			}
+		}
+		position += count
+	}
+	return indexes
 }
 
 func declaresEffectDigestTag(declaration *ast.GenDecl) bool {
@@ -230,14 +312,19 @@ func declaresEffectDigestTag(declaration *ast.GenDecl) bool {
 	return false
 }
 
-// functionTagProblems reports a tag write that names no tag constant and,
-// in a function writing a tag, any byte slice literal holding a literal.
-func functionTagProblems(function *ast.FuncDecl, tags map[string]uint64) []string {
+// functionTagProblems reports a tag argument that names no tag constant
+// and, in a function writing a tag or an identity, any byte slice literal
+// holding a literal.
+func functionTagProblems(
+	function *ast.FuncDecl,
+	tags map[string]uint64,
+	taking map[string][]int,
+) []string {
 	var problems []string
 	// A tag parameter only forwards a constant its callers pass.
 	parameters := make(map[string]bool)
 	for _, field := range function.Type.Params.List {
-		if typed, _ := field.Type.(*ast.Ident); nameOf(typed) == "effectDigestTag" {
+		if nameOf(identifierOf(field.Type)) == "effectDigestTag" {
 			for _, name := range field.Names {
 				parameters[name.Name] = true
 			}
@@ -251,27 +338,20 @@ func functionTagProblems(function *ast.FuncDecl, tags map[string]uint64) []strin
 			if !ok {
 				return true
 			}
-			callee, _ := call.Fun.(*ast.Ident)
-			argument := -1
-			switch {
-			case callee == nil:
-			case callee.Name == "writeEffectDigestTag":
-				argument = 1
-			case callee.Name == "writeResultIndexes":
-				argument = 2
+			callee := nameOf(identifierOf(call.Fun))
+			if callee == "writeEffectIdentity" {
+				writesTag = true
 			}
-			if argument < 0 {
-				return true
-			}
-			writesTag = true
-			name, _ := call.Args[argument].(*ast.Ident)
-			if _, constant := tags[nameOf(name)];
-				!constant && !parameters[nameOf(name)] {
-				problems = append(
-					problems,
-					function.Name.Name +
-						" writes a tag that is no tag constant",
-				)
+			for _, index := range taking[callee] {
+				writesTag = true
+				name := nameOf(identifierOf(call.Args[index]))
+				if _, constant := tags[name]; !constant && !parameters[name] {
+					problems = append(
+						problems,
+						function.Name.Name +
+							" passes a tag that is no tag constant",
+					)
+				}
 			}
 			return true
 		},
