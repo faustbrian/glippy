@@ -1044,8 +1044,9 @@ one control-flow node as running on only some paths. go/cfg keeps a
 whole `if` or `for` condition, return, assignment or call argument in
 one node, so `return flag && r.Body.Close() == nil` ended the body on
 every path and callers missed the leak where `flag` is false. Unless
-the left operand is a nil guard of the parameter or of its body,
-`r == nil ||`, `r != nil &&`, `r.Body == nil ||` or `r.Body != nil &&`,
+the left operand proves the parameter or its body nil whenever it skips
+the end, as `rules.HTTPResponseShortCircuitGuard` decides for chained,
+reversed and negated guards such as `r != nil && r.Body != nil &&`,
 such an end in an expression statement or an assignment to blank
 identifiers now counts as a borrow, so the caller keeps the obligation.
 Anywhere else, such as a return or a condition, the operator's value

@@ -103,6 +103,30 @@ func conditionGuardHelper(response *http.Response) {
 	if response.Body != nil && response.Body.Close() != nil { return }
 }
 
+func comparedCloseHelper(response *http.Response) { _ = nil != response.Body.Close() }
+
+func chainedGuardHelper(response *http.Response) {
+	_ = response != nil && response.Body != nil && response.Body.Close() == nil
+}
+
+func chainedOrGuardHelper(response *http.Response) {
+	_ = response == nil || response.Body == nil || response.Body.Close() == nil
+}
+
+func reversedGuardHelper(response *http.Response) { _ = nil != response && response.Body.Close() == nil }
+
+func negatedGuardHelper(response *http.Response) {
+	_ = !(response == nil) && response.Body.Close() == nil
+}
+
+func negatedBodyGuardHelper(response *http.Response) {
+	_ = !(response.Body != nil) || response.Body.Close() == nil
+}
+
+func flagGuardHelper(response *http.Response, flag bool) {
+	_ = flag && response != nil && response.Body.Close() == nil
+}
+
 func readCloserGuardHelper(body io.ReadCloser) { _ = body == nil || body.Close() == nil }
 
 func viaGuardHelper(response *http.Response) { _ = response != nil && closeAll(response) }
@@ -258,6 +282,48 @@ func callConditionGuard() {
 	conditionGuardHelper(response)
 }
 
+func callComparedClose() {
+	response, err := http.Get("https://example.com/compared-close")
+	if err != nil { return }
+	comparedCloseHelper(response)
+}
+
+func callChainedGuard() {
+	response, err := http.Get("https://example.com/chained-guard")
+	if err != nil { return }
+	chainedGuardHelper(response)
+}
+
+func callChainedOrGuard() {
+	response, err := http.Get("https://example.com/chained-or-guard")
+	if err != nil { return }
+	chainedOrGuardHelper(response)
+}
+
+func callReversedGuard() {
+	response, err := http.Get("https://example.com/reversed-guard")
+	if err != nil { return }
+	reversedGuardHelper(response)
+}
+
+func callNegatedGuard() {
+	response, err := http.Get("https://example.com/negated-guard")
+	if err != nil { return }
+	negatedGuardHelper(response)
+}
+
+func callNegatedBodyGuard() {
+	response, err := http.Get("https://example.com/negated-body-guard")
+	if err != nil { return }
+	negatedBodyGuardHelper(response)
+}
+
+func callFlagGuard(flag bool) {
+	response, err := http.Get("https://example.com/flag-guard")
+	if err != nil { return }
+	flagGuardHelper(response, flag)
+}
+
 func callReadCloserGuard() {
 	response, err := http.Get("https://example.com/read-closer-guard")
 	if err != nil { return }
@@ -330,6 +396,7 @@ func callHandOff(flag bool) {
 		"callComparisonGuard",
 		"callInvertedGuard",
 		"callNested",
+		"callFlagGuard",
 		"callFetch",
 	}
 	if !reflect.DeepEqual(got, want) {

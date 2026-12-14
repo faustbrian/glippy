@@ -185,6 +185,25 @@ other rules that read it report the same findings as before;
 go-bulkhead, go-config and the RabbitMQ libraries, where an earlier
 shared version of this change moved findings, match the base run again.
 
+## 2026-12-13 Short-Circuit Body Closes
+
+DEVELOP-7560 made the shared obligation walk read a close on the right
+of `&&` or `||` as conditional, but this rule checks a direct
+`Body.Close` call before that walk, so
+`_ = flag && resp.Body.Close() == nil` still closed the body on every
+path (DEVELOP-7584). go/cfg keeps these operators in one node even in
+an if or for condition. A direct body Close there now leaves the
+obligation open unless the left operand proves the response or its
+body nil whenever it skips the Close: false for `&&`, true for `||`.
+The exported `rules.HTTPResponseShortCircuitGuard` decides this with
+the existing failure-condition prover, so chained guards such as
+`resp != nil && resp.Body != nil &&`, reversed ones such as
+`nil != resp &&` and negated ones such as `!(resp.Body == nil) &&`
+all count, while `flag && resp != nil &&` does not. A first version
+that accepted only one plain comparison reported those three shapes
+in review. The change only adds reports, each on a path where the
+body stays open.
+
 ## 2026-12-13 Short-Circuit Closes In Body Helpers
 
 The strict body summary read a helper's own body `Close` as ending the
@@ -204,9 +223,11 @@ that returns when the helper reports true, a borrow would report a
 caller that closes only on the other path, so such an end, in a
 return, an `if` or `for` condition or any other statement, makes the
 summary unknown and the caller treats the call as a hand-off. A left
-operand that is a nil guard of the parameter or of its body,
-`r == nil ||`, `r != nil &&`, `r.Body == nil ||` or `r.Body != nil &&`,
-still lets the end count, a `Close` on the left still ends the body,
+operand that proves the parameter or its body nil whenever it skips the
+end, as `rules.HTTPResponseShortCircuitGuard` decides above, still lets
+the end count, including chained, `||`, reversed and negated guards,
+while `flag && r != nil &&` does not. A `Close` on the left still ends
+the body,
 and a possible hand-off there still hands it off. The earlier note that
 a close inside an `if` condition counts on every path no longer holds.
 
@@ -215,8 +236,10 @@ pins reporting callers for each operator, a call argument, an
 `io.ReadCloser` helper, a closing helper call, guards on another
 response and its body, a nil guard of another field, a body compared
 with something other than nil, an inverted guard, a guard nested inside
-a conditional operand and an owned-response factory, and silent callers
-for returns, `if` and `for` conditions, assignments to a variable and
-a field, a discard-style helper, left-hand closes, each nil guard, a later
+a conditional operand, a guard behind a flag and an owned-response
+factory, and silent callers for returns, `if` and `for` conditions,
+assignments to a variable and a field, a discard-style helper, left-hand
+closes, a close compared with nil on the right, each nil guard,
+including chained, `||`, reversed and negated ones, a later
 unconditional close and a hand-off. Summaries change, so the schema
 becomes 78.

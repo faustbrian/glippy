@@ -48,13 +48,13 @@ func (httpResponseBodyNotClosedRule) Metadata() Metadata {
 			UnionSafe: "each target that reports it has a real leak there, though its fix may need to be platform-specific",
 		},
 		KnownLimitations: []string{
-			"A body Close on the right of && or || in an if or for condition, a plain expression, an assignment's right-hand side, a return or a call argument, as in return ok && resp.Body.Close() == nil, directly or through a helper or method whose own Close sits there, runs only on some paths, so it does not close the body unless the left operand is the value's own nil guard, value == nil || or value != nil &&. A hand-off there, or a callee that may hand the value off, still ends the obligation.",
+			"A body Close on the right of && or || in an if or for condition, a plain expression, an assignment's right-hand side, a return or a call argument, as in return ok && resp.Body.Close() == nil, directly or through a helper or method whose own Close sits there, runs only on some paths, so it does not close the body unless the left operand is the value's own nil guard, value == nil || or value != nil &&, or, for a direct body Close, any left operand that proves the response or its Body nil whenever it skips the Close, comparing either with nil in either order and combining such comparisons with &&, || and !, as in resp != nil && resp.Body != nil &&, nil != resp && or !(resp.Body == nil) &&. A hand-off there, or a callee that may hand the value off, still ends the obligation.",
 			"Taking the value's address, as in cleanup(&value) or p := &value, hands it off, without checking what the holder of the pointer does, except as a formatting argument.",
 			"Responses are recognized from net/http Get, Head, Post, and PostForm functions, Client.Do, Get, Head, Post, and PostForm methods, the RoundTrip method of *http.Transport, and statically resolved functions and methods whose owned-response fact holds, bound by an assignment or by any specification of a local var declaration, including declarations with several specifications. Parallel multi-expression assignments such as a, b := f(), g() remain conservative, and a response assigned to a parameter, named result or package variable is handed on.",
 			"A function's result has the owned-response fact when every explicit return yields nil, a recognized acquisition, or a local bound once to one beside only nil errors, the local is used otherwise only for field reads, nil comparisons, formatting and calls whose *http.Response parameter provably borrows it, and no use of its Body, no method call on it, no other call receiving it, and no defer, go statement or function literal mentioning it can reach a return that yields it. A result whose name a defer or function literal mentions, bare returns of named results, recursion, interface dispatch, function values and helpers outside the selected modules do not have the fact, so their callers are not checked.",
 			"The request error may be checked anywhere after the call, but on every path its first read must be an if condition that only compares it with nil; an error read first by errors.Is, os.IsTimeout, a switch case or any other expression leaves the acquisition untracked, while a discarded error does not. A condition proves failure through err != nil, response == nil or response.Body == nil, combined with &&, || and !, only while err still holds the acquisition's error on every path to it.",
 			"Returning, sending, storing, or capturing the response, or copying it with *response, including as a call argument or channel value other than for formatting, transfers ownership. A body argument transfers ownership only when the destination parameter itself has Close() error or the body is the request body of the net/http Post function, the Client Post method, NewRequest or NewRequestWithContext; passing Body as another io.Reader does not discharge the obligation. A body passed into a variadic parameter is judged by its element type alone, because the strict body summary does not follow the slice's elements.",
-			"Passing the response to a statically resolved selected-module function completes the obligation when the strict body summary of its *http.Response parameter ends the body on every normally returning path, and leaves it open when the helper only reads Body, through Read or the exact io reads, fields, Cookies, Location or ProtoAtLeast on every path. A close or ending call on the right of && or || in one control-flow step runs only on some paths, unless the left operand is a nil guard of the parameter or its body: value == nil ||, value != nil &&, value.Body == nil || or value.Body != nil &&. In an expression statement or an assignment to blank identifiers the helper counts as borrowing the body there, so its caller keeps the obligation; in a return, an if or for condition or any other statement the operator's value may tell the caller whether the body closed, so the helper takes over the response. Any other destination, including a helper that closes on some paths only, a parameter of another type, a function value or a dynamic call, takes over the response.",
+			"Passing the response to a statically resolved selected-module function completes the obligation when the strict body summary of its *http.Response parameter ends the body on every normally returning path, and leaves it open when the helper only reads Body, through Read or the exact io reads, fields, Cookies, Location or ProtoAtLeast on every path. A close or ending call on the right of && or || in one control-flow step runs only on some paths, unless the left operand proves the parameter or its Body nil whenever it skips the right one, as for a direct body Close, such as value != nil && value.Body != nil &&, nil != value && or !(value == nil) &&. In an expression statement or an assignment to blank identifiers the helper counts as borrowing the body there, so its caller keeps the obligation; in a return, an if or for condition or any other statement the operator's value may tell the caller whether the body closed, so the helper takes over the response. Any other destination, including a helper that closes on some paths only, a parameter of another type, a function value or a dynamic call, takes over the response.",
 			"A statically resolved helper in a selected local-source module that provably borrows Body leaves the obligation open; guaranteed closure or transfer must cover every normally returning helper path. For a *http.Response or io.ReadCloser parameter the rule uses its own strict body summary, in which any use outside its allowlist, such as a method value or the address of the parameter, is unknown, so the call hands the value on.",
 			"RoundTrip through an http.RoundTripper interface, function values and other dynamic calls are not tracked, because a test double or a transport that builds a fresh response may stand behind them; a middleware or custom transport is followed only through the owned-response fact, as when its RoundTrip returns the result of a *http.Transport.",
 			"Passing the response or its Body to a fmt function, or as an any-typed argument of a log or log/slog function or method, only formats it and leaves the obligation open.",
@@ -720,7 +720,7 @@ func nodeContainsResponseBodyClose(info *types.Info, node ast.Node, response typ
 	ast.PreorderStack(
 		node,
 		nil,
-		func(current ast.Node, _ []ast.Node) bool {
+		func(current ast.Node, stack []ast.Node) bool {
 			if closed {
 				return false
 			}
@@ -728,7 +728,9 @@ func nodeContainsResponseBodyClose(info *types.Info, node ast.Node, response typ
 				return false
 			}
 			call, ok := current.(*ast.CallExpr)
-			if ok && responseBodyCloseCall(info, call, response) {
+			if ok &&
+				responseBodyCloseCall(info, call, response) &&
+				!responseBodyCloseShortCircuit(info, call, stack, response) {
 				closed = true
 				return false
 			}
@@ -736,6 +738,45 @@ func nodeContainsResponseBodyClose(info *types.Info, node ast.Node, response typ
 		},
 	)
 	return closed
+}
+
+// responseBodyCloseShortCircuit reports whether a body Close lies on the
+// right of && or ||, so it runs only on some paths, unless the left
+// operand is an HTTPResponseShortCircuitGuard of the response.
+func responseBodyCloseShortCircuit(
+	info *types.Info,
+	call *ast.CallExpr,
+	stack []ast.Node,
+	response types.Object,
+) bool {
+	return shortCircuitOperandUnless(
+		call,
+		stack,
+		func(binary *ast.BinaryExpr) bool {
+			return HTTPResponseShortCircuitGuard(info, binary, response)
+		},
+	)
+}
+
+// HTTPResponseShortCircuitGuard reports whether the left operand of
+// binary, an && or || operator, proves the response object, a
+// *net/http.Response variable, or its Body field nil whenever it skips the
+// right operand: when it is false for && or true for ||. Such a guard
+// leaves nothing to close on the skipped path, so a Close or a closing
+// call in the right operand counts as running. It proves what
+// conditionProvesNoResponse proves without an error variable: a nil
+// comparison of the response or its Body in either operand order,
+// combined with &&, || and !, as in resp != nil && resp.Body != nil,
+// nil != resp or !(resp.Body == nil). Any other operator is never a guard.
+func HTTPResponseShortCircuitGuard(
+	info *types.Info,
+	binary *ast.BinaryExpr,
+	response types.Object,
+) bool {
+	if binary.Op != token.LAND && binary.Op != token.LOR {
+		return false
+	}
+	return conditionProvesNoResponse(info, binary.X, binary.Op == token.LOR, response, nil)
 }
 
 func responseBodyCloseCall(info *types.Info, call *ast.CallExpr, response types.Object) bool {

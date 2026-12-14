@@ -12733,7 +12733,10 @@ None.
   assignment's right-hand side, a return or a call argument, as in return ok && resp.Body.Close() ==
   nil, directly or through a helper or method whose own Close sits there, runs only on some paths,
   so it does not close the body unless the left operand is the value's own nil guard, value == nil
-  || or value != nil &&. A hand-off there, or a callee that may hand the value off, still ends the
+  || or value != nil &&, or, for a direct body Close, any left operand that proves the response or
+  its Body nil whenever it skips the Close, comparing either with nil in either order and combining
+  such comparisons with &&, || and !, as in resp != nil && resp.Body != nil &&, nil != resp && or
+  !(resp.Body == nil) &&. A hand-off there, or a callee that may hand the value off, still ends the
   obligation.
 - Taking the value's address, as in cleanup(&value) or p := &value, hands it off, without checking
   what the holder of the pointer does, except as a formatting argument.
@@ -12768,14 +12771,14 @@ None.
   when the strict body summary of its *http.Response parameter ends the body on every normally
   returning path, and leaves it open when the helper only reads Body, through Read or the exact io
   reads, fields, Cookies, Location or ProtoAtLeast on every path. A close or ending call on the
-  right of && or || in one control-flow step runs only on some paths, unless the left operand is a
-  nil guard of the parameter or its body: value == nil ||, value != nil &&, value.Body == nil || or
-  value.Body != nil &&. In an expression statement or an assignment to blank identifiers the helper
-  counts as borrowing the body there, so its caller keeps the obligation; in a return, an if or for
-  condition or any other statement the operator's value may tell the caller whether the body closed,
-  so the helper takes over the response. Any other destination, including a helper that closes on
-  some paths only, a parameter of another type, a function value or a dynamic call, takes over the
-  response.
+  right of && or || in one control-flow step runs only on some paths, unless the left operand proves
+  the parameter or its Body nil whenever it skips the right one, as for a direct body Close, such as
+  value != nil && value.Body != nil &&, nil != value && or !(value == nil) &&. In an expression
+  statement or an assignment to blank identifiers the helper counts as borrowing the body there, so
+  its caller keeps the obligation; in a return, an if or for condition or any other statement the
+  operator's value may tell the caller whether the body closed, so the helper takes over the
+  response. Any other destination, including a helper that closes on some paths only, a parameter of
+  another type, a function value or a dynamic call, takes over the response.
 - A statically resolved helper in a selected local-source module that provably borrows Body leaves
   the obligation open; guaranteed closure or transfer must cover every normally returning helper
   path. For a *http.Response or io.ReadCloser parameter the rule uses its own strict body summary,

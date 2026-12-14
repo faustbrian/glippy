@@ -78,12 +78,14 @@ copy group, and `t.Cleanup(func() { _ = flag && f.Close() == nil })` no
 longer manages a test helper's result, whose callers report it again.
 The native effect cache component becomes `native-effects-v76`.
 
-`http-response-body-not-closed` now reports the caller of a helper
-whose body close sits on the right of `&&` or `||` in a statement that
+`http-response-body-not-closed` now reports the caller of a helper whose
+body close sits on the right of `&&` or `||` in a statement that
 discards the result, as in `_ = flag && r.Body.Close() == nil`, because
 the body stays open where `flag` is false. A helper that may return or
 branch on that value, as in
 `return r.StatusCode != 200 && r.Body.Close() == nil`, takes over the
-response instead, so its callers stay silent, and a nil guard of the
-response or its body, as in `r.Body != nil &&`, still lets the close
-count. The native effect cache component becomes `native-effects-v78`.
+response instead, so its callers stay silent, and a left operand that
+proves the response or its body nil, as in
+`r != nil && r.Body != nil &&`, `nil != r &&` or `!(r == nil) &&`, still
+lets the close count. The native effect cache component becomes
+`native-effects-v78`.

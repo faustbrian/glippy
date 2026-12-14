@@ -189,9 +189,10 @@ func (ends httpBodyEnds) reaches(node ast.Node) bool {
 // httpBodyShortCircuit reports whether a use of the parameter lies on the
 // right of && or || in one control-flow node, so it runs only when the
 // left operand does not decide the result. go/cfg keeps a whole condition,
-// return, assignment or call argument in one node. A left operand that is
-// a nil guard of the parameter, or of a response parameter's body, lets
-// the right operand run whenever there is a body to end.
+// return, assignment or call argument in one node. A left operand that
+// proves the parameter or a response parameter's body nil whenever it
+// skips the right one, as rules.HTTPResponseShortCircuitGuard decides,
+// lets the right operand run whenever there is a body to end.
 func httpBodyShortCircuit(
 	info *types.Info,
 	use ast.Node,
@@ -201,8 +202,9 @@ func httpBodyShortCircuit(
 	for _, ancestor := range stack {
 		binary, ok := ancestor.(*ast.BinaryExpr)
 		if ok &&
-			rules.ShortCircuitOperand(info, use, []ast.Node{binary}, parameter) &&
-			!httpBodyNilGuard(info, binary, parameter) {
+			(binary.Op == token.LAND || binary.Op == token.LOR) &&
+			use.Pos() >= binary.Y.Pos() &&
+			!rules.HTTPResponseShortCircuitGuard(info, binary, parameter) {
 			return true
 		}
 	}
@@ -245,27 +247,6 @@ func statementNode(node ast.Node) bool {
 func notBlank(target ast.Expr) bool {
 	identifier, _ := target.(*ast.Ident)
 	return identifier == nil || identifier.Name != "_"
-}
-
-// httpBodyNilGuard reports whether the operator's left operand is exactly
-// parameter.Body == nil for || or parameter.Body != nil for &&.
-func httpBodyNilGuard(info *types.Info, binary *ast.BinaryExpr, parameter *types.Var) bool {
-	comparison, _ := ast.Unparen(binary.X).(*ast.BinaryExpr)
-	if comparison == nil {
-		return false
-	}
-	guard := token.NEQ
-	if binary.Op == token.LOR {
-		guard = token.EQL
-	}
-	body, _ := ast.Unparen(comparison.X).(*ast.SelectorExpr)
-	if body == nil || body.Sel.Name != "Body" {
-		return false
-	}
-	response, _ := ast.Unparen(body.X).(*ast.Ident)
-	return comparison.Op == guard &&
-		info.Uses[response] == parameter &&
-		info.Types[comparison.Y].IsNil()
 }
 
 // useEffect classifies one use of the parameter. A *http.Response may be
