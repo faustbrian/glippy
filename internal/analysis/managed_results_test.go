@@ -89,7 +89,7 @@ func stop() { panic("stop") }
 		[]*packages.Package{package_},
 		nil,
 		noReturns,
-		nil,
+		newReturnStateAnalysis(ctx, nil, nil, noReturns),
 	)
 	analysis.buildAll()
 
@@ -169,12 +169,13 @@ func FromLookalike(t CleanupOnly) *Resource {
 `,
 	)
 	ctx := context.Background()
+	noReturns := newNoReturnAnalysis(ctx, []*packages.Package{package_}, nil)
 	analysis := newManagedResultAnalysis(
 		ctx,
 		[]*packages.Package{package_},
 		nil,
-		newNoReturnAnalysis(ctx, []*packages.Package{package_}, nil),
-		nil,
+		noReturns,
+		newReturnStateAnalysis(ctx, nil, nil, noReturns),
 	)
 	analysis.buildAll()
 
@@ -392,7 +393,13 @@ func CountedDefinition(t *testing.T) *Resource {
 			t.Fatalf("%s summary = %#v, want unknown", name, got)
 		}
 	}
-	withoutFacts := newManagedResultAnalysis(ctx, packages_, nil, noReturns, nil)
+	withoutFacts := newManagedResultAnalysis(
+		ctx,
+		packages_,
+		nil,
+		noReturns,
+		newReturnStateAnalysis(ctx, nil, nil, noReturns),
+	)
 	withoutFacts.buildAll()
 	withoutLocalFacts := newManagedResultAnalysis(
 		ctx,
@@ -591,6 +598,98 @@ func FieldSelection(t *testing.T) (record Record) {
 	for _, name := range []string{"RecoveredNamed", "RecoveredRanged", "PointerMethod"} {
 		if managedResultForTest(analysis, package_, name, 0) {
 			t.Fatalf("%s result is unexpectedly cleanup-managed", name)
+		}
+	}
+}
+
+func TestManagedResultAnalysisRequiresReturnStates(t *testing.T) {
+	t.Parallel()
+
+	defer func() {
+		if got := recover();
+			got != "managed result analysis requires a return-state analysis" {
+			t.Fatalf("missing return states panic = %#v", got)
+		}
+	}()
+	newManagedResultAnalysis(context.Background(), nil, nil, nil, nil)
+}
+
+func TestManagedResultAnalysisSkipsNamedResultsNamedRecoverHandlersChange(t *testing.T) {
+	t.Parallel()
+
+	package_ := returnStateTestPackage(
+		t,
+		`package fixture
+
+import "testing"
+
+type Resource struct{}
+
+func (*Resource) Close() error { return nil }
+
+func handler() { _ = recover() }
+func cleanup() {}
+func factory() func() { return handler }
+
+func HandlerNamed(t *testing.T) (value *Resource) {
+	defer handler()
+	value = &Resource{}
+	native := &Resource{}
+	t.Cleanup(func() { _ = native.Close() })
+	return native
+}
+
+func FactoryNamed(t *testing.T) (value *Resource) {
+	defer factory()()
+	value = &Resource{}
+	native := &Resource{}
+	t.Cleanup(func() { _ = native.Close() })
+	return native
+}
+
+func HandlerUnwritten(t *testing.T) (value *Resource) {
+	defer handler()
+	native := &Resource{}
+	t.Cleanup(func() { _ = native.Close() })
+	return native
+}
+
+func CleanupNamed(t *testing.T) (value *Resource) {
+	defer cleanup()
+	value = &Resource{}
+	native := &Resource{}
+	t.Cleanup(func() { _ = native.Close() })
+	return native
+}
+`,
+	)
+	ctx := context.Background()
+	packages_ := []*packages.Package{package_}
+	noReturns := newNoReturnAnalysis(ctx, packages_, nil)
+	facts := newNativeEffectFacts()
+	facts.addRecoverHandlers(packages_)
+	// A handler in this package comes from its declaration; one in
+	// another package comes from the facts alone.
+	for source, returnStates := range
+		map[string]*returnStateAnalysis{
+			"declarations": newReturnStateAnalysis(ctx, packages_, nil, noReturns),
+			"facts": newReturnStateAnalysis(ctx, nil, facts, nil),
+		} {
+		analysis := newManagedResultAnalysis(ctx, packages_, nil, noReturns, returnStates)
+		analysis.buildAll()
+		for _, name := range []string{"HandlerUnwritten", "CleanupNamed"} {
+			if !managedResultForTest(analysis, package_, name, 0) {
+				t.Errorf("%s result is not cleanup-managed from %s", name, source)
+			}
+		}
+		for _, name := range []string{"HandlerNamed", "FactoryNamed"} {
+			if managedResultForTest(analysis, package_, name, 0) {
+				t.Errorf(
+					"%s result is unexpectedly cleanup-managed from %s",
+					name,
+					source,
+				)
+			}
 		}
 	}
 }
@@ -1026,12 +1125,13 @@ func (r Resource) Handle(handle uintptr) *Resource {
 	)
 	ctx := context.Background()
 	packages_ := []*packages.Package{package_}
+	noReturns := newNoReturnAnalysis(ctx, packages_, nil)
 	analysis := newManagedResultAnalysis(
 		ctx,
 		packages_,
 		nil,
-		newNoReturnAnalysis(ctx, packages_, nil),
-		nil,
+		noReturns,
+		newReturnStateAnalysis(ctx, nil, nil, noReturns),
 	)
 	analysis.buildAll()
 

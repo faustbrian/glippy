@@ -3511,11 +3511,19 @@ func TestResourceNotClosedReportsHelpersDeferredCodeCanChange(t *testing.T) {
 		filepath.Join(root, "go.mod"),
 		"module example.com/deferredcleanup\n\ngo 1.26.0\n",
 	)
+	writeFixture(
+		t,
+		filepath.Join(root, "report", "report.go"),
+		"package report\n\nfunc Recover() { _ = recover() }\n",
+	)
 	input := `package sample
 
 import (
 	"errors"
+	"sync"
 	"testing"
+
+	"example.com/deferredcleanup/report"
 )
 
 type Client struct{}
@@ -3536,6 +3544,55 @@ func NewRecoveringClient(fail bool) (*Client, error) {
 
 func recoveringGuarded(t *testing.T) (*Client, error) {
 	native, err := NewRecoveringClient(false)
+	if err == nil { t.Cleanup(func() { _ = native.Close() }) }
+	return native, err
+}
+
+func handler() { _ = recover() }
+
+// A recovered step panic returns the client beside the error, so a
+// caller that registers the cleanup only for a nil error leaks it.
+func NewHandledClient() (client *Client, err error) {
+	defer handler()
+	client = &Client{}
+	err = errors.New("unavailable")
+	step(true)
+	return nil, errors.New("unavailable")
+}
+
+func NewReportedClient() (client *Client, err error) {
+	defer report.Recover()
+	client = &Client{}
+	err = errors.New("unavailable")
+	step(true)
+	return nil, errors.New("unavailable")
+}
+
+var mu sync.Mutex
+
+func NewUnlockedClient() (client *Client, err error) {
+	mu.Lock()
+	defer mu.Unlock()
+	client = &Client{}
+	err = errors.New("unavailable")
+	step(true)
+	return nil, errors.New("unavailable")
+}
+
+func handledGuarded(t *testing.T) (*Client, error) {
+	native, err := NewHandledClient()
+	if err == nil { t.Cleanup(func() { _ = native.Close() }) }
+	return native, err
+}
+
+func reportedGuarded(t *testing.T) (*Client, error) {
+	native, err := NewReportedClient()
+	if err == nil { t.Cleanup(func() { _ = native.Close() }) }
+	return native, err
+}
+
+func unlockedGuarded(t *testing.T) (*Client, error) {
+	native, err := NewUnlockedClient()
 	if err == nil { t.Cleanup(func() { _ = native.Close() }) }
 	return native, err
 }
@@ -3601,6 +3658,12 @@ func use(t *testing.T) {
 	_ = swappedClients.peek()
 	peekedClients := peeked(t)
 	_ = peekedClients.peek()
+	handled, _ := handledGuarded(t)
+	_ = handled.Ping()
+	reported, _ := reportedGuarded(t)
+	_ = reported.Ping()
+	unlocked, _ := unlockedGuarded(t)
+	_ = unlocked.Ping()
 }
 `
 	writeFixture(t, filepath.Join(root, "sample.go"), input)
@@ -3633,6 +3696,8 @@ func use(t *testing.T) {
 	want := map[int]string{
 		strings.Index(input, "named := recoveredNamed"): "named",
 		strings.Index(input, "swappedClients := swapped"): "swappedClients",
+		strings.Index(input, "handled, _ :="): "handled",
+		strings.Index(input, "reported, _ :="): "reported",
 	}
 	for _, diagnostic := range result.Files[0].Diagnostics {
 		name, found := want[diagnostic.Range.Start]
@@ -3645,6 +3710,153 @@ func use(t *testing.T) {
 	}
 	if len(want) != 0 {
 		t.Fatalf("missing deferred cleanup-managed diagnostics = %#v", want)
+	}
+}
+
+func TestResourceNotClosedReportsHelpersNamedRecoverHandlersCanChange(t *testing.T) {
+	t.Parallel()
+
+	root := t.TempDir()
+	writeFixture(
+		t,
+		filepath.Join(root, "go.mod"),
+		"module example.com/namedrecover\n\ngo 1.26.0\n",
+	)
+	writeFixture(
+		t,
+		filepath.Join(root, "recovery", "recovery.go"),
+		"package recovery\n\nfunc Recover() { _ = recover() }\n",
+	)
+	input := `package sample
+
+import (
+	"errors"
+	"testing"
+
+	"example.com/namedrecover/recovery"
+)
+
+type Client struct{}
+
+func (*Client) Close() error { return nil }
+func (*Client) Ping() error { return nil }
+
+func NewClient(fail bool) (*Client, error) {
+	if fail { return nil, errors.New("unavailable") }
+	return &Client{}, nil
+}
+
+func handler() { _ = recover() }
+func cleanup() {}
+func factory() func() { return func() { _ = recover() } }
+
+func step(explode bool) {
+	if explode { panic("step") }
+}
+
+func local(t *testing.T, explode bool) (client *Client) {
+	defer handler()
+	client = &Client{}
+	step(explode)
+	native, _ := NewClient(false)
+	t.Cleanup(func() { _ = native.Close() })
+	return native
+}
+
+func imported(t *testing.T, explode bool) (client *Client) {
+	defer recovery.Recover()
+	client = &Client{}
+	step(explode)
+	native, _ := NewClient(false)
+	t.Cleanup(func() { _ = native.Close() })
+	return native
+}
+
+func produced(t *testing.T, explode bool) (client *Client) {
+	defer factory()()
+	client = &Client{}
+	step(explode)
+	native, _ := NewClient(false)
+	t.Cleanup(func() { _ = native.Close() })
+	return native
+}
+
+func cleaned(t *testing.T, explode bool) (client *Client) {
+	defer cleanup()
+	client = &Client{}
+	step(explode)
+	native, _ := NewClient(false)
+	t.Cleanup(func() { _ = native.Close() })
+	return native
+}
+
+func use(t *testing.T) {
+	localClient := local(t, false)
+	_ = localClient.Ping()
+	importedClient := imported(t, false)
+	_ = importedClient.Ping()
+	producedClient := produced(t, false)
+	_ = producedClient.Ping()
+	cleanedClient := cleaned(t, false)
+	_ = cleanedClient.Ping()
+}
+`
+	writeFixture(t, filepath.Join(root, "sample.go"), input)
+	registry, err := rulecatalog.NewRegistry()
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := []int{
+		strings.Index(input, "localClient :="),
+		strings.Index(input, "importedClient :="),
+		strings.Index(input, "producedClient :="),
+	}
+	for name, session := range
+		map[string]*analysis.PackageSession{
+			"cold": nil,
+			"session": analysis.NewPackageSession(),
+		} {
+		result, err := runFixturePackages(
+			context.Background(),
+			registry,
+			analysis.RunOptions{
+				Presets: []rules.Preset{},
+				Overrides: map[string]rules.Severity{
+					"resource-not-closed": rules.SeverityWarn,
+				},
+				SourceGoVersion: "go1.26",
+				PackageSession: session,
+			},
+			analysis.PackageLoadOptions{
+				Dir: root,
+				Patterns: []string{"."},
+				ModuleMode: analysis.ModuleReadonly,
+			},
+		)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var got []int
+		for _, file := range result.Files {
+			for _, diagnostic := range file.Diagnostics {
+				if diagnostic.RuleID != "resource-not-closed" {
+					t.Fatalf(
+						"%s named recover handler diagnostic = %#v",
+						name,
+						diagnostic,
+					)
+				}
+				got = append(got, diagnostic.Range.Start)
+			}
+		}
+		if !reflect.DeepEqual(got, want) {
+			t.Errorf(
+				"%s named recover handler diagnostics = %v, want %v",
+				name,
+				got,
+				want,
+			)
+		}
 	}
 }
 

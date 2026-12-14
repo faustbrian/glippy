@@ -830,6 +830,15 @@ callers of such code can still see facts a recovered panic breaks.
 Cleanup-managed results still look only for handler literals. The
 active schema becomes 61 and the cache component `native-effects-v61`.
 
+On 2026-12-14 cleanup-managed results count a deferred named recover
+handler the same way. A result an assignment writes before a
+`defer handler()`, `defer pkg.Recover()`, `defer s.Recover()` or
+`defer factory()()` handler can recover a panic is no longer
+cleanup-managed, since the recovered call returns that value and its
+cleanup never registered. A deferred call without the recover fact,
+such as `defer cleanup()`, keeps the result managed. The active
+schema becomes 62 and the cache component `native-effects-v62`.
+
 On 2026-12-14 a receiver summary whose walk passes a call with an
 unknown summary also ends a path at a call of a function whose every
 path ends the process. A native fact records each such function: every
@@ -847,8 +856,8 @@ forever in its own body or returns on some path has no fact and keeps
 the summary unknown. A wrapper that contains any `defer` has no fact
 either, because go/cfg treats a defer as a possible return. Wrappers outside the selected source, such as `klog.Fatal`,
 have no fact and no exact model. The digest binds the new fact. The
-active schema becomes 63 and the cache component
-`native-effects-v63`.
+active schema becomes 64 and the cache component
+`native-effects-v64`.
 
 ## Alternatives
 
