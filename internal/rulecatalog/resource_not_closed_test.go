@@ -807,6 +807,7 @@ func (*pool) Close() error { return nil }
 type Client struct {
 	pool *pool
 	origin string
+	timeout int
 }
 
 func NewClient(fail bool) (*Client, error) {
@@ -837,6 +838,147 @@ func (c Client) WithOrigin(origin string) (*Client, error) {
 	peer := c
 	peer.origin = origin
 	return &peer, nil
+}
+
+func (c *Client) WithTimeout(timeout int) (*Client, error) {
+	peer := *c
+	peer.timeout = timeout
+	return &peer, nil
+}
+
+func (c Client) WithFreshPool() *Client {
+	peer := c
+	peer.pool = &pool{}
+	return &peer
+}
+
+func NewOnly() *Client { return &Client{pool: &pool{}} }
+
+type Holder struct{ Client *Client }
+
+func NewHolder() Holder { return Holder{Client: NewOnly()} }
+
+func managedOnly(t *testing.T) *Client {
+	native := NewOnly()
+	t.Cleanup(func() { _ = native.Close() })
+	return native
+}
+
+func (c *Client) Fresh() *Client {
+	fresh := Client{pool: &pool{}}
+	return &fresh
+}
+
+func dial() (Client, error) { return Client{pool: &pool{}}, nil }
+
+func (c *Client) DialedValue() *Client {
+	peer, _ := dial()
+	return &peer
+}
+
+func (_ Client) Blank() *Client {
+	peer := Client{pool: &pool{}}
+	return &peer
+}
+
+type Box[T any] struct {
+	pool *pool
+	label string
+}
+
+func (b *Box[T]) Close() error { return b.pool.Close() }
+
+func (b *Box[T]) Labeled(label string) *Box[T] {
+	peer := *b
+	peer.label = label
+	return &peer
+}
+
+var global = NewOnly()
+
+func pin(client **Client) {}
+
+func copies(c *Client, box *Box[int]) {
+	original, err := NewClient(false)
+	if err != nil { return }
+	copied, _ := original.WithTimeout(5)
+	_ = copied.Ping()
+	value, err := NewClient(false)
+	if err != nil { return }
+	viaValue, _ := value.WithOrigin("https://origin.example")
+	_ = viaValue.Ping()
+	kept, err := NewClient(false)
+	if err != nil { return }
+	kept, _ = kept.WithTimeout(5)
+	_ = kept.Ping()
+	closed, err := NewClient(false)
+	if err != nil { return }
+	closed, _ = closed.WithTimeout(5)
+	defer closed.Close()
+	source, err := NewClient(false)
+	if err != nil { return }
+	handed, _ := source.WithTimeout(5)
+	defer handed.Close()
+	expression, err := NewClient(false)
+	if err != nil { return }
+	viaExpression, _ := (*Client).WithTimeout(expression, 5)
+	_ = viaExpression.Ping()
+	first, err := NewClient(false)
+	if err != nil { return }
+	second, _ := first.WithTimeout(1)
+	third, _ := second.WithTimeout(2)
+	_ = third.Ping()
+	receiverClosed, err := NewClient(false)
+	if err != nil { return }
+	defer receiverClosed.Close()
+	// Closing the original does not discharge its copy.
+	loose, _ := receiverClosed.WithTimeout(5)
+	_ = loose.Ping()
+	chained, _ := NewOnly().WithTimeout(5)
+	_ = chained.Ping()
+	chainedExpression, _ := (*Client).WithTimeout(NewOnly(), 5)
+	_ = chainedExpression.Ping()
+	parameter, _ := c.WithTimeout(5)
+	_ = parameter.Ping()
+	held, _ := NewHolder().Client.WithTimeout(5)
+	_ = held.Ping()
+	dereferenced, _ := (*NewOnly()).WithOrigin("https://origin.example")
+	_ = dereferenced.Ping()
+	alias, err := NewClient(false)
+	if err != nil { return }
+	alt := alias
+	aliased, _ := alt.WithTimeout(5)
+	_ = aliased.Ping()
+	field := NewHolder().Client
+	fielded, _ := field.WithTimeout(5)
+	_ = fielded.Ping()
+	var resource any = global
+	asserted := resource.(*Client)
+	viaAssertion, _ := asserted.WithTimeout(5)
+	_ = viaAssertion.Ping()
+	left, right := NewOnly(), 1
+	parallel, _ := left.WithTimeout(right)
+	_ = parallel.Ping()
+	labeled := box.Labeled("copy")
+	_ = labeled
+	fromGlobal, _ := global.WithTimeout(5)
+	_ = fromGlobal.Ping()
+	for _, ranged := range []*Client{NewOnly()} {
+		viaRange, _ := ranged.WithTimeout(5)
+		_ = viaRange.Ping()
+	}
+	for range 2 {
+		looped, err := NewClient(false)
+		if err != nil { return }
+		again, _ := looped.WithTimeout(5)
+		_ = again.Ping()
+	}
+	fresh := c.Fresh()
+	_ = fresh.Ping()
+	dialed := c.DialedValue()
+	_ = dialed.Ping()
+	blank := c.Blank()
+	_ = blank.Ping()
 }
 
 func newTestClient(t *testing.T, fail bool) (*Client, error) {
@@ -895,6 +1037,14 @@ func use(t *testing.T) {
 	rebound, err = rebound.WithOrigin("https://origin.example")
 	if err != nil { t.Fatal(err) }
 	_ = rebound.Ping()
+	derived, err := newTestClient(t, false)
+	if err != nil { t.Fatal(err) }
+	derived, err = derived.WithTimeout(5)
+	if err != nil { t.Fatal(err) }
+	_ = derived.Ping()
+	shared, _ := newTestClient(t, false)
+	repooled := shared.WithFreshPool()
+	_ = repooled.Ping()
 	early, _ := nilEarlyReturn(t, false)
 	_ = early.Ping()
 	guarded, _ := errorGuarded(t, false)
@@ -905,6 +1055,33 @@ func use(t *testing.T) {
 	_ = deferred.Ping()
 	unrelated, _ := unrelatedGuard(t, false)
 	_ = unrelated.Ping()
+	// An inline managed receiver is not a variable, so its copy is owned.
+	inline, _ := managedOnly(t).WithTimeout(5)
+	_ = inline.Ping()
+	captured, _ := newTestClient(t, false)
+	t.Run("copy", func(t *testing.T) {
+		inner, _ := captured.WithTimeout(5)
+		_ = inner.Ping()
+	})
+	outer, err := NewClient(false)
+	if err != nil { t.Fatal(err) }
+	t.Run("owned", func(t *testing.T) {
+		viaClosure, _ := outer.WithTimeout(5)
+		_ = viaClosure.Ping()
+	})
+	replaced, _ := newTestClient(t, false)
+	replaced = NewOnly()
+	viaReplaced, _ := replaced.WithTimeout(5)
+	_ = viaReplaced.Ping()
+	addressed, _ := newTestClient(t, false)
+	pin(&addressed)
+	viaAddress, _ := addressed.WithTimeout(5)
+	_ = viaAddress.Ping()
+	rangedOver, _ := newTestClient(t, false)
+	for _, rangedOver = range []*Client{NewOnly()} {
+	}
+	viaRangeAssign, _ := rangedOver.WithTimeout(5)
+	_ = viaRangeAssign.Ping()
 }
 `
 	writeFixture(t, filepath.Join(root, "sample.go"), input)
@@ -932,16 +1109,41 @@ func use(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(result.Files) != 1 || len(result.Files[0].Diagnostics) != 4 {
-		t.Fatalf("nil-guarded cleanup-managed result diagnostics = %#v", result)
-	}
 	want := map[int]string{
-		// The copy shares the managed client's pool, but receiver copies
-		// are not recognized yet: DEVELOP-7480.
-		strings.Index(input, "rebound, err = rebound.WithOrigin"): "rebound",
+		// An unclosed original's obligation moves to its copy.
+		strings.Index(input, "copied, _ := original"): "copied",
+		strings.Index(input, "viaValue, _ := value"): "viaValue",
+		strings.Index(input, "kept, _ = kept"): "kept",
+		strings.Index(input, "viaExpression, _ :="): "viaExpression",
+		strings.Index(input, "third, _ :="): "third",
+		strings.Index(input, "chained, _ :="): "chained",
+		strings.Index(input, "chainedExpression, _ :="): "chainedExpression",
+		strings.Index(input, "held, _ :="): "held",
+		strings.Index(input, "parameter, _ :="): "parameter",
+		strings.Index(input, "labeled :="): "labeled",
+		strings.Index(input, "viaRange, _ :="): "viaRange",
+		strings.Index(input, "viaClosure, _ :="): "viaClosure",
+		strings.Index(input, "viaReplaced, _ :="): "viaReplaced",
+		strings.Index(input, "viaAddress, _ :="): "viaAddress",
+		strings.Index(input, "viaRangeAssign, _ :="): "viaRangeAssign",
+		strings.Index(input, "aliased, _ :="): "aliased",
+		strings.Index(input, "fielded, _ :="): "fielded",
+		strings.Index(input, "viaAssertion, _ :="): "viaAssertion",
+		strings.Index(input, "parallel, _ :="): "parallel",
+		strings.Index(input, "dereferenced, _ :="): "dereferenced",
+		strings.Index(input, "inline, _ :="): "inline",
+		strings.Index(input, "loose, _ :="): "loose",
+		strings.Index(input, "again, _ :="): "again",
+		strings.Index(input, "fresh := c.Fresh"): "fresh",
+		strings.Index(input, "dialed := c.DialedValue"): "dialed",
+		strings.Index(input, "blank := c.Blank"): "blank",
+		strings.Index(input, "repooled := shared.WithFreshPool"): "repooled",
 		strings.Index(input, "partial, _ := partialErrorGuarded"): "partial",
 		strings.Index(input, "deferred, _ := deferredErrorGuarded"): "deferred",
 		strings.Index(input, "unrelated, _ := unrelatedGuard"): "unrelated",
+	}
+	if len(result.Files) != 1 || len(result.Files[0].Diagnostics) != len(want) {
+		t.Fatalf("nil-guarded cleanup-managed result diagnostics = %#v", result)
 	}
 	for _, diagnostic := range result.Files[0].Diagnostics {
 		name, found := want[diagnostic.Range.Start]

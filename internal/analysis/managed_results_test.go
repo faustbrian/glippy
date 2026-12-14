@@ -439,3 +439,119 @@ func CountedDefinition(t *testing.T) *Resource {
 		}
 	}
 }
+
+func TestManagedResultAnalysisAcceptsResourceSharingReceiverCopies(t *testing.T) {
+	t.Parallel()
+
+	package_ := returnStateTestPackage(
+		t,
+		`package fixture
+
+import "errors"
+
+type Resource struct {
+	count int
+	handle uintptr
+}
+
+func (*Resource) Close() error { return nil }
+
+func (r *Resource) WithCount() (*Resource, error) {
+	if r == nil { return nil, errors.New("missing") }
+	peer := *r
+	peer.count = 3
+	return &peer, nil
+}
+
+func (r Resource) BareReturn() (result *Resource) {
+	result = &r
+	return
+}
+
+func (r Resource) Composite() *Resource { return &Resource{} }
+
+func (r Resource) MutatedReceiver() *Resource {
+	r.count = 1
+	peer := r
+	return &peer
+}
+
+func (r Resource) CopiedTwice() *Resource {
+	other := r
+	peer := other
+	return &peer
+}
+
+func (r Resource) LocalValue() *Resource {
+	count := 2
+	peer := r
+	peer.count = count
+	return &peer
+}
+
+func keepValue(value Resource) {}
+
+func (r Resource) PeerRead() *Resource {
+	peer := r
+	_ = peer.count
+	return &peer
+}
+
+func (r Resource) PeerPassed() *Resource {
+	peer := r
+	keepValue(peer)
+	return &peer
+}
+
+func (r Resource) Handle(handle uintptr) *Resource {
+	peer := r
+	peer.handle = handle
+	return &peer
+}
+`,
+	)
+	ctx := context.Background()
+	packages_ := []*packages.Package{package_}
+	analysis := newManagedResultAnalysis(
+		ctx,
+		packages_,
+		nil,
+		newNoReturnAnalysis(ctx, packages_, nil),
+		nil,
+	)
+	analysis.buildAll()
+
+	resource, _ := package_.Types.Scope().Lookup("Resource").(*types.TypeName)
+	managed := func(name string) bool {
+		method, _, _ := types.LookupFieldOrMethod(
+			types.NewPointer(resource.Type()),
+			true,
+			package_.Types,
+			name,
+		)
+		function, _ := method.(*types.Func)
+		if _, managed := analysis.summaries[function][0]; managed {
+			t.Fatalf("%s receiver copy is recorded as cleanup-managed", name)
+		}
+		_, found := analysis.receiverCopies[function][0]
+		return found
+	}
+	if !managed("WithCount") {
+		t.Fatal("WithCount result is not a resource-sharing receiver copy")
+	}
+	for _, name := range
+		[]string{
+			"BareReturn",
+			"Composite",
+			"MutatedReceiver",
+			"CopiedTwice",
+			"LocalValue",
+			"PeerPassed",
+			"PeerRead",
+			"Handle",
+		} {
+		if managed(name) {
+			t.Fatalf("%s result is unexpectedly a resource-sharing receiver copy", name)
+		}
+	}
+}
