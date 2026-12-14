@@ -1313,3 +1313,113 @@ func dereferenced() (http.Response, error) {
 		t.Fatalf("response helper diagnostics = %#v, want %#v", got, want)
 	}
 }
+
+// TestHTTPResponseBodyNotClosedAcceptsBodyNilGuardBeforeHelper covers a
+// closing helper on the right of && or ||. The helper closes the body on
+// every path only behind a nil guard of the response itself or of its
+// own body, response.Body == nil || or response.Body != nil &&; a guard
+// on another response's body, one that lets only a nil body through, or
+// a comparison with something other than nil leaves the close
+// conditional.
+func TestHTTPResponseBodyNotClosedAcceptsBodyNilGuardBeforeHelper(t *testing.T) {
+	t.Parallel()
+
+	input := `package sample
+
+import "net/http"
+
+func closeBody(response *http.Response) bool { return response.Body.Close() == nil }
+
+func helperClose() {
+	helperResponse, err := http.Get("https://example.com/helper")
+	if err != nil { return }
+	_ = closeBody(helperResponse)
+}
+
+func flagClose(flag bool) {
+	flagResponse, err := http.Get("https://example.com/flag")
+	if err != nil { return }
+	_ = flag && closeBody(flagResponse)
+}
+
+func bodyGuardAnd() {
+	bodyAndResponse, err := http.Get("https://example.com/body-and")
+	if err != nil { return }
+	_ = bodyAndResponse.Body != nil && closeBody(bodyAndResponse)
+}
+
+func bodyGuardOr() {
+	bodyOrResponse, err := http.Get("https://example.com/body-or")
+	if err != nil { return }
+	_ = bodyOrResponse.Body == nil || closeBody(bodyOrResponse)
+}
+
+func bodyGuardParenthesized() bool {
+	parenthesizedResponse, err := http.Get("https://example.com/parenthesized")
+	if err != nil { return false }
+	return (parenthesizedResponse.Body) != nil && closeBody(parenthesizedResponse)
+}
+
+func bodyGuardCondition() {
+	conditionResponse, err := http.Get("https://example.com/condition")
+	if err != nil { return }
+	if conditionResponse.Body == nil || closeBody(conditionResponse) { return }
+}
+
+func responseGuardAnd() {
+	responseAndResponse, err := http.Get("https://example.com/response-and")
+	if err != nil { return }
+	_ = responseAndResponse != nil && closeBody(responseAndResponse)
+}
+
+func responseGuardParenthesized() {
+	responseOrResponse, err := http.Get("https://example.com/response-or")
+	if err != nil { return }
+	_ = (responseOrResponse) == nil || closeBody(responseOrResponse)
+}
+
+func otherBodyGuard(other *http.Response) {
+	otherResponse, err := http.Get("https://example.com/other")
+	if err != nil { return }
+	_ = other.Body != nil && closeBody(otherResponse)
+}
+
+func invertedBodyGuard() {
+	invertedResponse, err := http.Get("https://example.com/inverted")
+	if err != nil { return }
+	_ = invertedResponse.Body == nil && closeBody(invertedResponse)
+}
+
+func comparedBodyGuard(other *http.Response) {
+	comparedResponse, err := http.Get("https://example.com/compared")
+	if err != nil { return }
+	_ = comparedResponse.Body != other.Body && closeBody(comparedResponse)
+}
+
+func nestedBodyGuard(flag bool) {
+	nestedResponse, err := http.Get("https://example.com/nested")
+	if err != nil { return }
+	_ = nestedResponse.Body != nil && (flag && closeBody(nestedResponse))
+}
+`
+	result := runHTTPResponseBodyNotClosed(t, input, "go1.25")
+	want := []string{
+		"flagResponse",
+		"otherResponse",
+		"invertedResponse",
+		"comparedResponse",
+		"nestedResponse",
+	}
+	if len(result.Files) != 1 || len(result.Files[0].Diagnostics) != len(want) {
+		t.Fatalf("http-response-body-not-closed body guard result = %#v", result)
+	}
+	for index, name := range want {
+		diagnostic := result.Files[0].Diagnostics[index]
+		start := strings.Index(input, name + ", err")
+		if diagnostic.RuleID != "http-response-body-not-closed" ||
+			diagnostic.Range.Start != start ||
+			diagnostic.Range.End != start + len(name) {
+			t.Fatalf("diagnostic[%d] = %#v", index, diagnostic)
+		}
+	}
+}

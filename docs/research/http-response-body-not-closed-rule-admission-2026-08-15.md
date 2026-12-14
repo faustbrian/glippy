@@ -184,3 +184,19 @@ change move the fact schema to 34 and the cache component to
 other rules that read it report the same findings as before;
 go-bulkhead, go-config and the RabbitMQ libraries, where an earlier
 shared version of this change moved findings, match the base run again.
+
+## 2026-12-13 Body Nil Guard Before A Closing Helper
+
+The shared obligation walk accepted a short-circuit nil guard only on
+the tracked value itself, so `resp.Body != nil && closeBody(resp)` and
+`resp.Body == nil || closeBody(resp)` read the helper's close as
+conditional and reported a body that is closed whenever it exists
+(DEVELOP-7586). The walk now takes the guards it accepts from the rule
+that runs it. This rule passes a nil guard of the response or of its
+own body, `resp.Body == nil ||` or `resp.Body != nil &&`, where `Body`
+is the net/http field of that same response. Every other obligation
+keeps the value's own nil guard alone, so a `Body` field on any other
+type changes nothing. A guard on another response's body, one that
+lets only a nil body through, or a comparison with something other
+than nil still leaves the close conditional. The change only removes
+reports.

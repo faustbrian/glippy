@@ -141,6 +141,36 @@ func objectObligationEffect(
 	acceptedEffects ParameterEffectKind,
 	returnsAlias func(*ast.CallExpr, int, int) bool,
 ) obligationEffect {
+	return guardedObjectObligationEffect(
+		info,
+		node,
+		object,
+		func(binary *ast.BinaryExpr) bool {
+			return ShortCircuitNilGuard(info, binary, object)
+		},
+		complete,
+		receiverEffect,
+		parameterEffect,
+		acceptedEffects,
+		returnsAlias,
+	)
+}
+
+// guardedObjectObligationEffect is objectObligationEffect with the nil
+// guards that let a short-circuit right operand run whenever the
+// obligation is live: guarded reports whether an && or || operator's left
+// operand is one.
+func guardedObjectObligationEffect(
+	info *types.Info,
+	node ast.Node,
+	object types.Object,
+	guarded func(*ast.BinaryExpr) bool,
+	complete func(*ast.CallExpr) bool,
+	receiverEffect func(*ast.CallExpr) ParameterEffectSummary,
+	parameterEffect func(*ast.CallExpr, int) ParameterEffectSummary,
+	acceptedEffects ParameterEffectKind,
+	returnsAlias func(*ast.CallExpr, int, int) bool,
+) obligationEffect {
 	effect := obligationOpen
 	assignment, _ := node.(*ast.AssignStmt)
 	ast.PreorderStack(
@@ -158,7 +188,7 @@ func objectObligationEffect(
 			}
 			switch current := current.(type) {
 			case *ast.CallExpr:
-				conditional := ShortCircuitOperand(info, current, stack, object)
+				conditional := shortCircuitOperandUnless(current, stack, guarded)
 				if complete != nil && !conditional && complete(current) {
 					effect = obligationCompleted
 					return false
@@ -347,12 +377,29 @@ func ShortCircuitOperand(
 	stack []ast.Node,
 	object types.Object,
 ) bool {
+	return shortCircuitOperandUnless(
+		node,
+		stack,
+		func(binary *ast.BinaryExpr) bool {
+			return ShortCircuitNilGuard(info, binary, object)
+		},
+	)
+}
+
+// shortCircuitOperandUnless reports whether the node lies in the right
+// operand of && or || within the stack, outermost first, of an operator
+// whose left operand guarded does not accept.
+func shortCircuitOperandUnless(
+	node ast.Node,
+	stack []ast.Node,
+	guarded func(*ast.BinaryExpr) bool,
+) bool {
 	for _, ancestor := range stack {
 		binary, ok := ancestor.(*ast.BinaryExpr)
 		if ok &&
 			(binary.Op == token.LAND || binary.Op == token.LOR) &&
 			node.Pos() >= binary.Y.Pos() &&
-			!ShortCircuitNilGuard(info, binary, object) {
+			!guarded(binary) {
 			return true
 		}
 	}
@@ -363,6 +410,24 @@ func ShortCircuitOperand(
 // exactly object == nil for || or object != nil for &&, so its right
 // operand runs whenever the object is not nil.
 func ShortCircuitNilGuard(info *types.Info, binary *ast.BinaryExpr, object types.Object) bool {
+	return shortCircuitNilGuardOf(
+		info,
+		binary,
+		func(operand ast.Expr) bool {
+			identifier, _ := operand.(*ast.Ident)
+			return identifier != nil && info.ObjectOf(identifier) == object
+		},
+	)
+}
+
+// shortCircuitNilGuardOf reports whether the operator's left operand is
+// exactly a nil comparison, == for || or != for &&, of an expression
+// guarded accepts.
+func shortCircuitNilGuardOf(
+	info *types.Info,
+	binary *ast.BinaryExpr,
+	guarded func(ast.Expr) bool,
+) bool {
 	comparison, _ := ast.Unparen(binary.X).(*ast.BinaryExpr)
 	if comparison == nil {
 		return false
@@ -371,10 +436,8 @@ func ShortCircuitNilGuard(info *types.Info, binary *ast.BinaryExpr, object types
 	if binary.Op == token.LOR {
 		guard = token.EQL
 	}
-	identifier, _ := ast.Unparen(comparison.X).(*ast.Ident)
 	return comparison.Op == guard &&
-		identifier != nil &&
-		info.ObjectOf(identifier) == object &&
+		guarded(ast.Unparen(comparison.X)) &&
 		info.Types[comparison.Y].IsNil()
 }
 

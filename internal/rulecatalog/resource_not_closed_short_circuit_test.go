@@ -284,3 +284,92 @@ func comparedGuard() {
 		t.Fatalf("missing short-circuit diagnostics = %#v", want)
 	}
 }
+
+// TestResourceNotClosedKeepsBodyFieldGuardConditional covers a value of a
+// type other than an HTTP response with its own Body field. Only the
+// response obligation accepts a nil guard on its body, so a guard on this
+// field leaves a closing helper on the right of && or || conditional,
+// while the value's own nil guard still lets it close.
+func TestResourceNotClosedKeepsBodyFieldGuardConditional(t *testing.T) {
+	t.Parallel()
+
+	root := t.TempDir()
+	writeFixture(
+		t,
+		filepath.Join(root, "go.mod"),
+		"module example.com/bodyfield\n\ngo 1.26.0\n",
+	)
+	input := `package sample
+
+import "os"
+
+type Envelope struct {
+	Body *os.File
+}
+
+func OpenEnvelope() (*Envelope, error) {
+	body, err := os.Open("input")
+	if err != nil { return nil, err }
+	return &Envelope{Body: body}, nil
+}
+
+func (e *Envelope) Close() error { return e.Body.Close() }
+
+func closeEnvelope(envelope *Envelope) bool { return envelope.Close() == nil }
+
+func bodyGuardAnd() {
+	bodyAndEnvelope, err := OpenEnvelope()
+	if err != nil { return }
+	_ = bodyAndEnvelope.Body != nil && closeEnvelope(bodyAndEnvelope)
+}
+
+func bodyGuardOr() {
+	bodyOrEnvelope, err := OpenEnvelope()
+	if err != nil { return }
+	_ = bodyOrEnvelope.Body == nil || closeEnvelope(bodyOrEnvelope)
+}
+
+func ownGuard() {
+	ownEnvelope, err := OpenEnvelope()
+	if err != nil { return }
+	_ = ownEnvelope != nil && closeEnvelope(ownEnvelope)
+}
+`
+	writeFixture(t, filepath.Join(root, "sample.go"), input)
+	registry, err := rulecatalog.NewRegistry()
+	if err != nil {
+		t.Fatal(err)
+	}
+	result, err := runFixturePackages(
+		context.Background(),
+		registry,
+		analysis.RunOptions{
+			Presets: []rules.Preset{},
+			Overrides: map[string]rules.Severity{
+				"resource-not-closed": rules.SeverityWarn,
+			},
+			SourceGoVersion: "go1.26",
+		},
+		analysis.PackageLoadOptions{
+			Dir: root,
+			Patterns: []string{"."},
+			ModuleMode: analysis.ModuleReadonly,
+		},
+	)
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := []string{"bodyAndEnvelope", "bodyOrEnvelope"}
+	if len(result.Files) != 1 || len(result.Files[0].Diagnostics) != len(want) {
+		t.Fatalf("body field guard diagnostics = %#v", result)
+	}
+	for index, name := range want {
+		diagnostic := result.Files[0].Diagnostics[index]
+		start := strings.Index(input, name + ", err")
+		if diagnostic.RuleID != "resource-not-closed" ||
+			diagnostic.Range.Start != start ||
+			diagnostic.Range.End != start + len(name) {
+			t.Fatalf("body field guard diagnostic[%d] = %#v", index, diagnostic)
+		}
+	}
+}
