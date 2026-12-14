@@ -6,7 +6,6 @@ import (
 	"strings"
 	"sync"
 	"testing"
-	"time"
 
 	"github.com/faustbrian/glippy/internal/analysis"
 	"github.com/faustbrian/glippy/internal/rules"
@@ -229,11 +228,20 @@ func inspect(w *walker) {
 }
 
 // TestReceiverSummariesSolveDenseCyclesOnce covers twelve methods that all
-// dispatch to each other: each summary is computed once, so the component
-// is solved quickly, and every member is unknown.
+// dispatch to each other: each summary is computed once, so the number of
+// walks stays linear in the methods, and every member is unknown. It is not
+// parallel because the step hook is package-wide.
 func TestReceiverSummariesSolveDenseCyclesOnce(t *testing.T) {
-	t.Parallel()
-
+	var mutex sync.Mutex
+	walks := 0
+	restore := analysis.SetSummaryWalkSteps(
+		func(int, int) {
+			mutex.Lock()
+			defer mutex.Unlock()
+			walks++
+		},
+	)
+	defer restore()
 	var source strings.Builder
 	source.WriteString(
 		"package project\n\ntype conn struct{}\n\nfunc (*conn) Close() error { return nil }\n",
@@ -246,10 +254,10 @@ func TestReceiverSummariesSolveDenseCyclesOnce(t *testing.T) {
 		source.WriteString("\t}\n}\n")
 	}
 	source.WriteString("func inspect(c *conn) {\n\tc.m0(1)\n\tc.m11(1)\n}\n")
-	started := time.Now()
 	summaries := receiverEffects(t, source.String())
-	if elapsed := time.Since(started); elapsed > 30 * time.Second {
-		t.Errorf("dense cycle took %s", elapsed)
+	t.Logf("dense cycle took %d walks", walks)
+	if walks > 4 * 14 {
+		t.Errorf("dense cycle took %d walks, want at most four per function", walks)
 	}
 	for _, name := range []string{"m0", "m11"} {
 		if summary := summaries[name]; summary.Known {

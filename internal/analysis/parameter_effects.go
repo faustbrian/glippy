@@ -672,6 +672,8 @@ func (a *parameterEffectAnalysis) summarizeParameter(
 	var tainted, reached []parameterEffectWork
 	var ends map[parameterEffectWork]bool
 	var callers map[parameterEffectWork][]parameterEffectWork
+	// steps counts the work of the walk for summaryWalkSteps; any loop
+	// added to the walk must count its steps too.
 	steps := 0
 	for len(work) > 0 {
 		if a.ctx.Err() != nil {

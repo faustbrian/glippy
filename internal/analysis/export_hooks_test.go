@@ -12,8 +12,9 @@ func WithAfterRunListing(ctx context.Context, hook func()) context.Context {
 // SetSummaryWalkSteps makes every effect summary walk report its graph's
 // block count and the steps it took to hook until restore is called.
 func SetSummaryWalkSteps(hook func(blocks, steps int)) (restore func()) {
+	previous := summaryWalkSteps
 	summaryWalkSteps = hook
 	return func() {
-		summaryWalkSteps = nil
+		summaryWalkSteps = previous
 	}
 }
