@@ -620,6 +620,20 @@ receiver is reached through an embedded pointer. `nilness` and
 helper whose result such code may replace. The active schema becomes
 48 and the cache component `native-effects-v48`.
 
+On 2026-12-14 a receiver summary whose walk passes a call with an
+unknown summary also ends a path at a call that stops the process:
+`os.Exit`, `syscall.Exit`, the `log.Fatal`, `log.Fatalf` and
+`log.Fatalln` functions and `*log.Logger` methods, and the built-in
+`panic` in a declaration with no `defer` statement. So
+`func (c *conn) FinishByExit() { c.drain(); os.Exit(1) }` borrows its
+receiver. A block that only has no successors still ends nothing:
+`runtime.Goexit`, the testing `FailNow`, `Skip` and `Fatal` methods,
+`log.Panic`, a panic in a declaration that defers a call, which may
+recover it, and a branch without a target in a range-body graph leave
+the value to code that still runs, so they keep the summary unknown
+and `Start() { time.AfterFunc(d, c.stop) }` keeps its hand-off. The
+active schema becomes 52 and the cache component `native-effects-v52`.
+
 ## Alternatives
 
 - Load the complete dependency syntax closure with `packages.NeedDeps`:

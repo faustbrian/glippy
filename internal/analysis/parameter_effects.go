@@ -20,6 +20,9 @@ type parameterEffectDefinition struct {
 	signature *types.Signature
 	closeMethod bool
 	noOpClose bool
+	// defers marks a declaration with a deferred call, which may recover
+	// a panic.
+	defers bool
 	// variant marks a definition in a build-variant or cgo file. It
 	// exports only its no-op Close fact, which can only hide a report.
 	variant bool
@@ -124,6 +127,7 @@ func newParameterEffectAnalysis(
 					signature: signature,
 					closeMethod: conventionalCloseMethod(object, signature),
 					noOpClose: sourceProvesNoOpClose(function, pkg.TypesInfo),
+					defers: containsDefer(function.Body),
 					summaries: make(map[int]rules.ParameterEffectSummary),
 				}
 				markReboundVariables(pkg.TypesInfo, function.Body, analysis.rebound)
@@ -812,7 +816,7 @@ func (a *parameterEffectAnalysis) summarizeParameter(
 					map[parameterEffectWork]bool,
 				), make(map[parameterEffectWork][]parameterEffectWork)
 			}
-			if pathTerminated {
+			if pathTerminated || a.endsProcess(info, current.block) {
 				ends[state], reached = true, append(reached, state)
 			}
 		}
@@ -866,6 +870,47 @@ func (a *parameterEffectAnalysis) summarizeParameter(
 			return guaranteedKinds
 		}(),
 	}
+}
+
+// endsProcess reports whether block ends in a call that stops the
+// process: os.Exit, syscall.Exit, a log.Fatal function or *log.Logger
+// method, or a panic in a declaration without a deferred call that could
+// recover it. runtime.Goexit, the testing stops, a recoverable panic and
+// a branch without a target leave the value to code that still runs.
+func (a *parameterEffectAnalysis) endsProcess(info *types.Info, block *cfg.Block) bool {
+	call := terminalCall(block)
+	if isBuiltinPanicCall(info, call, a.noReturns.panicObject) {
+		return !a.current.definition.defers
+	}
+	callee := staticCallee(info, call)
+	if callee == nil || callee.Pkg() == nil {
+		return false
+	}
+	switch callee.Pkg().Path() {
+	case "os", "syscall":
+		return callee.Name() == "Exit"
+	case "log":
+		switch callee.Name() {
+		case "Fatal", "Fatalf", "Fatalln":
+			return true
+		}
+	}
+	return false
+}
+
+// containsDefer reports whether body, or a function literal in it, defers
+// a call.
+func containsDefer(body *ast.BlockStmt) bool {
+	defers := false
+	ast.Inspect(
+		body,
+		func(node ast.Node) bool {
+			_, deferred := node.(*ast.DeferStmt)
+			defers = defers || deferred
+			return !defers
+		},
+	)
+	return defers
 }
 
 // rangeOperandLoop returns the range statement whose operand is node.

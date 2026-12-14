@@ -307,3 +307,160 @@ func TestReceiverSummariesFollowLongTaintedPathsLinearly(t *testing.T) {
 		t.Errorf("Finish summary = %#v, want a close", summary)
 	}
 }
+
+// TestReceiverSummariesEndTaintedPathsOnlyAtProcessExits covers a method's
+// own receiver passing an unknown call and then stopping. Only a call that
+// ends the process, or a panic that no deferred call can recover, ends the
+// path; leaving the goroutine or the test, a recoverable panic and a
+// range-body branch without a target leave the summary unknown.
+func TestReceiverSummariesEndTaintedPathsOnlyAtProcessExits(t *testing.T) {
+	t.Parallel()
+
+	summaries := receiverEffects(
+		t,
+		`package project
+
+import (
+	"log"
+	"os"
+	"runtime"
+	"syscall"
+	"testing"
+)
+
+type conn struct {
+	count int
+	logger *log.Logger
+}
+
+func (c *conn) drain() {
+	if c.count > 0 { c.drain() }
+}
+func (c *conn) FinishByExit() {
+	c.drain()
+	os.Exit(1)
+}
+func (c *conn) FinishByPanic() {
+	c.drain()
+	panic("stop")
+}
+func (c *conn) FinishBySyscallExit() {
+	c.drain()
+	syscall.Exit(1)
+}
+func (c *conn) FinishByFatal() {
+	c.drain()
+	if c.count > 0 { log.Fatal("stop") }
+	log.Fatalf("stop %d", c.count)
+}
+func (c *conn) FinishByLoggerFatal() {
+	c.drain()
+	c.logger.Fatalln("stop")
+}
+func (c *conn) ExitOrReturn(stop bool) {
+	c.drain()
+	if stop { os.Exit(1) }
+}
+func (c *conn) ServeWithPid() {
+	for {
+		c.drain()
+		os.Getpid()
+	}
+}
+func (c *conn) FinishByGoexit() {
+	c.drain()
+	runtime.Goexit()
+}
+func (c *conn) FailNowWith(t *testing.T) {
+	c.drain()
+	t.FailNow()
+}
+func (c *conn) SkipWith(t *testing.T) {
+	c.drain()
+	t.Skip("stop")
+}
+func (c *conn) FatalWith(t *testing.T) {
+	c.drain()
+	t.Fatal("stop")
+}
+func (c *conn) PanicRecovered() {
+	defer func() { _ = recover() }()
+	c.drain()
+	panic("stop")
+}
+func (c *conn) PanicDeferred() {
+	defer log.Println("stopped")
+	c.drain()
+	panic("stop")
+}
+func (c *conn) FinishByLogPanic() {
+	c.drain()
+	log.Panic("stop")
+}
+
+type group []*conn
+
+func (g group) DrainBreak() {
+	for _, item := range g {
+		item.drain()
+		break
+	}
+}
+func (g group) DrainContinue() {
+	for _, item := range g {
+		item.drain()
+		continue
+	}
+}
+
+func inspect(c *conn, t *testing.T) {
+	c.FinishByExit()
+	c.FinishByPanic()
+	c.FinishBySyscallExit()
+	c.FinishByFatal()
+	c.FinishByLoggerFatal()
+	c.ExitOrReturn(true)
+	c.ServeWithPid()
+	c.FinishByGoexit()
+	c.FailNowWith(t)
+	c.SkipWith(t)
+	c.FatalWith(t)
+	c.PanicRecovered()
+	c.PanicDeferred()
+	c.FinishByLogPanic()
+	group(nil).DrainBreak()
+	group(nil).DrainContinue()
+}
+`,
+	)
+	for _, name := range
+		[]string{
+			"FinishByExit",
+			"FinishByPanic",
+			"FinishBySyscallExit",
+			"FinishByFatal",
+			"FinishByLoggerFatal",
+		} {
+		if summary := summaries[name]; !summary.Known || summary.Kinds != 0 {
+			t.Errorf("%s summary = %#v, want a borrow", name, summary)
+		}
+	}
+	for _, name := range
+		[]string{
+			"ExitOrReturn",
+			"ServeWithPid",
+			"FinishByGoexit",
+			"FailNowWith",
+			"SkipWith",
+			"FatalWith",
+			"PanicRecovered",
+			"PanicDeferred",
+			"FinishByLogPanic",
+			"DrainBreak",
+			"DrainContinue",
+		} {
+		if summary := summaries[name]; summary.Known {
+			t.Errorf("%s summary = %#v, want unknown", name, summary)
+		}
+	}
+}
