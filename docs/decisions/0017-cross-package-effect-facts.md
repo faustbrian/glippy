@@ -536,23 +536,23 @@ resource the receiver holds. A copy is skipped only when the declaring
 scope of its receiver proves the receiver unowned: the receiver is a
 package variable nothing in the function rebinds, or a local that its
 declaring function binds with `:=` to a cleanup-managed result or to a
-skipped copy and otherwise rebinds only to one, as in
-`client, err = client.WithTimeout(d)`. A closure is judged by the
-function that declares the variable it captures, so a `t.Run` closure
-over such a local stays quiet. Only `:=` bindings are recognized. Every
-other copy is an obligation, as on main: a copy of a parameter or
-receiver, whose caller may own it; of a captured variable its declaring
-function owns; of an alias such as `alt := c`; of a local bound by a
-type assertion, a range clause or a parallel assignment; of a variable
-that is reassigned or address-taken; of a field read; and of any
-receiver that is not a plain variable, such as a call result, a field or
-an index, even a cleanup-managed call result written inline, as in
-`newTestClient(t).WithTimeout(d)`. When the function owns the receiver,
-the receiver summary hands its obligation to the copy, so an unclosed
-original is reported at its copy, and closing the copy discharges it.
-Closing the original does not discharge the copy, so
-`defer c.Close(); d := c.WithTimeout(t)` still reports `d`, a known
-false positive (DEVELOP-7492). A discarded or unbound copy, as in
+skipped copy and otherwise rebinds only to a cleanup-managed result or
+to a copy of itself, as in `client, err = client.WithTimeout(d)`. A
+closure is judged by the function that declares the variable it
+captures, so a `t.Run` closure over such a local stays quiet. Only `:=`
+bindings are recognized. Every other copy is an obligation, as on main:
+a copy of a parameter or receiver, whose caller may own it; of a
+captured variable its declaring function owns; of an alias such as
+`alt := c`; of a local bound by a type assertion, a range clause or a
+parallel assignment; of a variable that is reassigned or address-taken;
+of a field read; and of any receiver that is not a plain variable, such
+as a call result, a field or an index, even a cleanup-managed call
+result written inline, as in `newTestClient(t).WithTimeout(d)`. When the
+function owns the receiver, the receiver summary hands its obligation to
+the copy, so an unclosed original is reported at its copy, and closing
+the copy discharges it. Closing the original does not discharge the
+copy, so `defer c.Close(); d := c.WithTimeout(t)` still reports `d`, a
+known false positive (DEVELOP-7492). A discarded or unbound copy, as in
 `_, _ = c.WithTimeout(5)` or `c.WithName("x")`, still discharges the
 original, and nothing reports it (DEVELOP-7493). An integer field can
 still hold a handle, which stays a known limit. The fact is kept apart
