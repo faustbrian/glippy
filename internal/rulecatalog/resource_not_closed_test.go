@@ -824,7 +824,7 @@ func (c *Client) Close() error { return c.pool.Close() }
 
 func (c *Client) Ping() error { return nil }
 
-func (c Client) WithPortalOrigin(origin string) (*Client, error) {
+func (c Client) WithOrigin(origin string) (*Client, error) {
 	peer := c
 	peer.origin = origin
 	return &peer, nil
@@ -875,7 +875,7 @@ func use(t *testing.T) {
 	_ = direct.Ping()
 	rebound, err := newTestClient(t, false)
 	if err != nil { t.Fatal(err) }
-	rebound, err = rebound.WithPortalOrigin("https://portal.example")
+	rebound, err = rebound.WithOrigin("https://origin.example")
 	if err != nil { t.Fatal(err) }
 	_ = rebound.Ping()
 	early, _ := nilEarlyReturn(t, false)
@@ -919,7 +919,7 @@ func use(t *testing.T) {
 	want := map[int]string{
 		// The copy shares the managed client's pool, but receiver copies
 		// are not recognized yet: DEVELOP-7480.
-		strings.Index(input, "rebound, err = rebound.WithPortalOrigin"): "rebound",
+		strings.Index(input, "rebound, err = rebound.WithOrigin"): "rebound",
 		strings.Index(input, "partial, _ := partialErrorGuarded"): "partial",
 		strings.Index(input, "unrelated, _ := unrelatedGuard"): "unrelated",
 	}
