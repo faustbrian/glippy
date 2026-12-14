@@ -513,6 +513,27 @@ conditional hand-offs and helpers that pass the value to an unknown
 callee, which stay silent. A unit test pins the receiver summaries of
 each form.
 
+## 2026-12-13 Short-Circuit Closes In Groups And Cleanups
+
+The receiver-copy group walk and the cleanup callback walk of
+cleanup-managed results had the same flaw: `_ = flag && closeIt()`
+discharged a group, and
+`t.Cleanup(func() { _ = flag && f.Close() == nil })` made the result
+cleanup-managed (DEVELOP-7560). Both now read a call on the right of
+`&&` or `||` as conditional, with the same nil-guard exception, so a
+direct Close, a closing call through a summary and a bound literal
+that closes there neither discharge a group nor manage a result. A
+callee that may hand the value off still manages a cleanup result.
+Inside a literal that runs with a group, a close on either side still
+discharges the group, as a close under a condition there does.
+
+The fixtures cover groups through a bound literal, a direct close and
+a summary, before and after the copy, and cleanups that close on the
+right directly or through a helper, which report, and the same closes
+on the left, behind the member's nil guard or inside a deferred
+literal, and a cleanup that hands the value off conditionally, which
+stay silent.
+
 ## Revisit Trigger
 
 Add interprocedural completion and transfer facts only when real missed-defect
