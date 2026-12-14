@@ -1071,6 +1071,26 @@ func checkPackageVariableArgument(t *testing.T, found bool) {
 	if err == nil || value != nil { t.Fatal(io.EOF) }
 }
 
+func checkComparisonInArgument(t *testing.T, found bool, closer func()) {
+	value, err := lookup(found)
+	if err == nil || value != nil || closer != nil { t.Fatalf("lookup = (%#v, close=%t, %v)", value, closer != nil, err) }
+}
+
+func checkNegatedArgument(t *testing.T, found bool, ok bool, count int) {
+	value, err := lookup(found)
+	if err == nil || value != nil { t.Fatal(!ok, -count == 0, &count) }
+}
+
+func checkNestedBinaryArgument(t *testing.T, found bool, count int) {
+	value, err := lookup(found)
+	if err == nil || value != nil { t.Fatal((count > 0 && value == nil) || (err != nil && !found)) }
+}
+
+func checkArithmeticArgument(t *testing.T, found bool, total int, extra int) {
+	value, err := lookup(found)
+	if err == nil || value != nil { t.Fatal(total + extra, "a" + "b", fmt.Sprint(total * extra != 0)) }
+}
+
 func checkElseIf(t *testing.T, found bool) {
 	value, err := lookup(found)
 	if found {
@@ -1166,6 +1186,36 @@ func checkReceiveStatement(found bool, done <-chan struct{}) {
 func checkPackageCallStatement(found bool) {
 	value, err := lookup(found)
 	if err == nil || value != nil { fmt.Print("accepted") } // report:!=
+}
+
+func checkReceiveInArgument(t *testing.T, found bool, done <-chan int) {
+	value, err := lookup(found)
+	if err == nil || value != nil { t.Fatal(<-done + 1) } // report:!=
+}
+
+func checkNegatedReceiveArgument(t *testing.T, found bool, done <-chan bool) {
+	value, err := lookup(found)
+	if err == nil || value != nil { t.Fatal(!<-done) } // report:!=
+}
+
+func checkCallInBinaryArgument(t *testing.T, found bool) {
+	value, err := lookup(found)
+	if err == nil || value != nil { t.Fatal(mutate() + "x") } // report:!=
+}
+
+func checkFormattingInBinaryArgument(t *testing.T, found bool) {
+	value, err := lookup(found)
+	if err == nil || value != nil { t.Fatal("x" + fmt.Sprint(value)) } // report:!=
+}
+
+func checkNegatedCallArgument(t *testing.T, found bool) {
+	value, err := lookup(found)
+	if err == nil || value != nil { t.Fatal(!holds(found)) } // report:!=
+}
+
+func checkCallInRightOperand(t *testing.T, found bool) {
+	value, err := lookup(found)
+	if err == nil || value != nil { t.Fatal("x" == mutate()) } // report:!=
 }
 
 func checkLog(t *testing.T, found bool) {
