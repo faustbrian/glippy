@@ -524,6 +524,41 @@ closes a chain of values or stores it while replacing it, and only then
 rebinds it, would stop managing a value it does end. The active schema
 becomes 45 and the cache component `native-effects-v45`.
 
+On 2026-12-14 a new fact kind records method results that return a copy
+of the receiver. A result counts when every return of it is nil or
+`&peer` for one `peer := receiver` or `peer := *receiver`, the receiver
+is otherwise only compared with nil, and the copy is otherwise only
+changed by assigning a never-reassigned parameter or a literal to a
+direct basic-typed field other than `uintptr` or `unsafe.Pointer`. A
+copy made from anything but the receiver, such as a composite literal or
+another call's result, records nothing. Such a copy shares every
+resource the receiver holds. A copy is skipped only when its receiver is
+proven unowned: a parameter, receiver, package variable or captured
+variable the function never rebinds, or a local bound once to a
+cleanup-managed result or to a skipped copy, where rebinding the
+variable to such a result keeps it unowned. Every other copy is an
+obligation, as on main: an alias such as `alt := c`, a local bound by a
+type assertion, a parallel assignment or a field read, and any receiver
+that is not a plain variable, such as a call result, a field or an
+index, even a cleanup-managed call result written inline, as in
+`newTestClient(t).WithTimeout(d)`. When the function owns the receiver,
+the receiver summary hands its obligation to the copy, so an unclosed
+original is reported at its copy, and closing the copy discharges it.
+Closing the original does not discharge the copy, so
+`defer c.Close(); d := c.WithTimeout(t)` still reports `d`, as main did
+before; that stays a known limit. A discarded or unbound copy, as in
+`_, _ = c.WithTimeout(5)` or `c.WithName("x")`, still discharges the
+original, and nothing reports it (DEVELOP-7493). An integer field can
+still hold a handle, which stays a known limit. The fact is kept apart
+from cleanup-managed results, which claim that a cleanup closes the
+value; a copy is closed by nothing of its own. It is not derived from
+the receiver summary either, which describes what a method does to its
+receiver rather than what one of its results is. Package variants must
+agree, as for cleanup-managed results. Any other use of the copy or the
+receiver, or any other field change, records nothing, which keeps the
+report. The active schema becomes 46 and the cache component
+`native-effects-v46`.
+
 ## Alternatives
 
 - Load the complete dependency syntax closure with `packages.NeedDeps`:

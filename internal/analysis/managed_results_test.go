@@ -450,11 +450,19 @@ func TestManagedResultAnalysisAcceptsResourceSharingReceiverCopies(t *testing.T)
 import "errors"
 
 type Resource struct {
+	name string
 	count int
+	next *Resource
 	handle uintptr
 }
 
 func (*Resource) Close() error { return nil }
+
+func (r Resource) WithName(name string) *Resource {
+	peer := r
+	peer.name = name
+	return &peer
+}
 
 func (r *Resource) WithCount() (*Resource, error) {
 	if r == nil { return nil, errors.New("missing") }
@@ -463,16 +471,33 @@ func (r *Resource) WithCount() (*Resource, error) {
 	return &peer, nil
 }
 
+func (Resource) Unnamed() *Resource { return &Resource{} }
+
 func (r Resource) BareReturn() (result *Resource) {
 	result = &r
 	return
 }
 
+func (r Resource) Field() *Resource { return r.next }
+
 func (r Resource) Composite() *Resource { return &Resource{} }
 
+func (r Resource) TwoPeers(first bool) *Resource {
+	left := r
+	right := r
+	if first { return &left }
+	return &right
+}
+
 func (r Resource) MutatedReceiver() *Resource {
-	r.count = 1
+	r.next = nil
 	peer := r
+	return &peer
+}
+
+func (r *Resource) ComparedWithOther(other *Resource) *Resource {
+	if r == other { return nil }
+	peer := *r
 	return &peer
 }
 
@@ -482,24 +507,71 @@ func (r Resource) CopiedTwice() *Resource {
 	return &peer
 }
 
-func (r Resource) LocalValue() *Resource {
-	count := 2
+func (r Resource) PointerParameter(next *Resource) *Resource {
 	peer := r
-	peer.count = count
+	peer.next = next
+	return &peer
+}
+
+func (r Resource) LocalValue() *Resource {
+	name := "local"
+	peer := r
+	peer.name = name
+	return &peer
+}
+
+func keep(value *Resource) {}
+
+func (r Resource) PeerAddressed() *Resource {
+	peer := r
+	keep(&peer)
 	return &peer
 }
 
 func keepValue(value Resource) {}
 
-func (r Resource) PeerRead() *Resource {
-	peer := r
-	_ = peer.count
-	return &peer
-}
-
 func (r Resource) PeerPassed() *Resource {
 	peer := r
 	keepValue(peer)
+	return &peer
+}
+
+func (r Resource) PeerRead() *Resource {
+	peer := r
+	_ = peer.name
+	return &peer
+}
+
+func (r Resource) ParameterPeer(peer Resource) *Resource { return &peer }
+
+func (r Resource) ClosureReturn() *Resource {
+	peer := r
+	escape := func() *Resource { return &peer }
+	keep(escape())
+	return &peer
+}
+
+func (r *Resource) Fresh() *Resource {
+	fresh := Resource{next: &Resource{}}
+	return &fresh
+}
+
+func dial() (Resource, error) { return Resource{}, nil }
+
+func (r *Resource) Dialed() *Resource {
+	peer, _ := dial()
+	return &peer
+}
+
+func (_ Resource) Blank() *Resource {
+	peer := Resource{}
+	return &peer
+}
+
+func (r Resource) ReassignedParameter(count int) *Resource {
+	count++
+	peer := r
+	peer.count = count
 	return &peer
 }
 
@@ -536,18 +608,32 @@ func (r Resource) Handle(handle uintptr) *Resource {
 		_, found := analysis.receiverCopies[function][0]
 		return found
 	}
-	if !managed("WithCount") {
-		t.Fatal("WithCount result is not a resource-sharing receiver copy")
+	for _, name := range []string{"WithName", "WithCount"} {
+		if !managed(name) {
+			t.Fatalf("%s result is not a resource-sharing receiver copy", name)
+		}
 	}
 	for _, name := range
 		[]string{
+			"Unnamed",
 			"BareReturn",
+			"Field",
 			"Composite",
+			"TwoPeers",
 			"MutatedReceiver",
+			"ComparedWithOther",
 			"CopiedTwice",
+			"PointerParameter",
 			"LocalValue",
+			"PeerAddressed",
 			"PeerPassed",
 			"PeerRead",
+			"ParameterPeer",
+			"ClosureReturn",
+			"Fresh",
+			"Dialed",
+			"Blank",
+			"ReassignedParameter",
 			"Handle",
 		} {
 		if managed(name) {
