@@ -22160,10 +22160,11 @@ None.
   behavior or return-state relationships because an unloaded platform, tag or !cgo variant may have
   a different contract.
 - Return relationships require explicit results with exact nil, definitely non-nil allocation forms,
-  errors.New, or fmt.Errorf. Exact static same-arity delegation may reuse a selected local-source
-  relationship through a bounded recursion-rejecting summary. Bare returns, dynamic or recursive
-  results, &*x expressions, unknown error construction, aliases, and conflicting returns remain
-  unknown.
+  errors.New, fmt.Errorf, or an interface-typed local error variable returned where an err != nil or
+  err == nil guard on that variable proves it non-nil, with no reassignment, closure capture or
+  address taken. Exact static same-arity delegation may reuse a selected local-source relationship
+  through a bounded recursion-rejecting summary. Bare returns, dynamic or recursive results, &*x
+  expressions, unknown error construction, aliases, and conflicting returns remain unknown.
 - Functions marked with //go:cgo_unsafe_args are excluded because their runtime behavior is not
   represented faithfully in SSA.
 - A load, store, field or index address, or array slice of a pointer that an earlier such

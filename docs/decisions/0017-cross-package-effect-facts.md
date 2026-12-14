@@ -528,8 +528,9 @@ non-nil, so a helper's `err == nil` cleanup guard manages the value,
 constructor whose success return is a literal non-nil value, as in
 `return &Client{file: file}, nil`, also proves the value non-nil
 whenever the error is nil, so `nilness` reports a value comparison under
-either branch of an error comparison as an impossible condition. The
-active schema becomes 48 and the cache component `native-effects-v48`.
+either branch of an error comparison as an impossible or tautological
+condition. The active schema becomes 48 and the cache component
+`native-effects-v48`.
 
 ## Alternatives
 
