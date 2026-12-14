@@ -534,8 +534,8 @@ not derived from the receiver summary either, which describes what a
 method does to its receiver rather than what one of its results is.
 Package variants must agree, as for cleanup-managed results. Any other
 use of the copy or the receiver, or any other field change, records
-nothing, which keeps the report. The active schema becomes 45 and the
-cache component `native-effects-v45`.
+nothing, which keeps the report. The active schema becomes 46 and the
+cache component `native-effects-v46`.
 
 ## Alternatives
 
