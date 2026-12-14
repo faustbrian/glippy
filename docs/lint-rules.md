@@ -28292,10 +28292,14 @@ None.
   field read, or any receiver that is not a plain variable, even a cleanup-managed call result
   written inline, so an unclosed original is reported at its copy. A discarded or unbound copy, as
   in _, _ = c.WithTimeout(5) or c.WithName("x"), still discharges the original, and nothing reports
-  it. Closing the original does not discharge a copy taken from it, so a copy of a closed original
-  is a known false positive. A copy made from anything but the receiver, any other use of the copy,
-  a receiver used other than as the copy source or in a nil comparison, and any other field change
-  keep the result an obligation. An integer field holding a handle remains a known limit.
+  it. An original and its copies, including copies of copies, form one alias group: closing any
+  member, directly, inside a function literal, or through a call whose summary guarantees closing
+  it, discharges every member, a Close deferred on every path before a copy is taken included, and
+  an unclosed group reports once, at its first reported member. Handing a member off, or making
+  another copy, does not discharge the others, and a variable later rebound to another value stays
+  in its group. A copy made from anything but the receiver, any other use of the copy, a receiver
+  used other than as the copy source or in a nil comparison, and any other field change keep the
+  result an obligation. An integer field holding a handle remains a known limit.
 - Receiver effects require a direct method selection; a promoted method does not prove an effect for
   the outer receiver value.
 - Dynamic calls, interface dispatch, recursion, local aliases, and helpers outside selected modules

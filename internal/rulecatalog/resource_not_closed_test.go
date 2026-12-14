@@ -931,7 +931,7 @@ func copies(c *Client, box *Box[int]) {
 	receiverClosed, err := NewClient(false)
 	if err != nil { return }
 	defer receiverClosed.Close()
-	// Closing the original does not discharge its copy.
+	// Closing the original discharges its copy.
 	loose, _ := receiverClosed.WithTimeout(5)
 	_ = loose.Ping()
 	chained, _ := NewOnly().WithTimeout(5)
@@ -1132,7 +1132,6 @@ func use(t *testing.T) {
 		strings.Index(input, "parallel, _ :="): "parallel",
 		strings.Index(input, "dereferenced, _ :="): "dereferenced",
 		strings.Index(input, "inline, _ :="): "inline",
-		strings.Index(input, "loose, _ :="): "loose",
 		strings.Index(input, "again, _ :="): "again",
 		strings.Index(input, "fresh := c.Fresh"): "fresh",
 		strings.Index(input, "dialed := c.DialedValue"): "dialed",
@@ -1156,6 +1155,310 @@ func use(t *testing.T) {
 	}
 	if len(want) != 0 {
 		t.Fatalf("missing nil-guarded cleanup-managed diagnostics = %#v", want)
+	}
+}
+
+func TestResourceNotClosedDischargesReceiverCopyGroups(t *testing.T) {
+	t.Parallel()
+
+	root := t.TempDir()
+	writeFixture(
+		t,
+		filepath.Join(root, "go.mod"),
+		"module example.com/receivercopygroups\n\ngo 1.26.0\n",
+	)
+	input := `package sample
+
+import "errors"
+
+type pool struct{}
+
+func (*pool) Close() error { return nil }
+
+type Client struct {
+	pool *pool
+	timeout int
+	name string
+}
+
+func NewClient(fail bool) (*Client, error) {
+	if fail { return nil, errors.New("unavailable") }
+	return &Client{pool: &pool{}}, nil
+}
+
+func (c *Client) Close() error { return c.pool.Close() }
+
+func (c *Client) Ping() error { return nil }
+
+func (c *Client) WithTimeout(timeout int) *Client {
+	peer := *c
+	peer.timeout = timeout
+	return &peer
+}
+
+func (c *Client) WithName(name string) *Client {
+	peer := *c
+	peer.name = name
+	return &peer
+}
+
+func (c Client) WithFreshPool() *Client {
+	peer := c
+	peer.pool = &pool{}
+	return &peer
+}
+
+func (c *Client) Split() (*Client, *Client) {
+	peer := *c
+	return &peer, &Client{pool: &pool{}}
+}
+
+func closeClient(c *Client) { _ = c.Close() }
+
+func pin(client **Client) {}
+
+func deferredOriginal() {
+	c, err := NewClient(false)
+	if err != nil { return }
+	defer c.Close()
+	deferredCopy := c.WithTimeout(5)
+	_ = deferredCopy.Ping()
+}
+
+func deferredClosureOriginal() {
+	c, err := NewClient(false)
+	if err != nil { return }
+	defer func() { _ = c.Close() }()
+	closureCopy := c.WithTimeout(5)
+	_ = closureCopy.Ping()
+}
+
+func closedOriginal() {
+	c, err := NewClient(false)
+	if err != nil { return }
+	explicitCopy := c.WithTimeout(5)
+	_ = explicitCopy.Ping()
+	_ = c.Close()
+}
+
+func helperClosedOriginal() {
+	c, err := NewClient(false)
+	if err != nil { return }
+	helperCopy := c.WithTimeout(5)
+	_ = helperCopy.Ping()
+	closeClient(c)
+}
+
+func declaredCopy() {
+	c, err := NewClient(false)
+	if err != nil { return }
+	defer c.Close()
+	var declared = c.WithTimeout(5)
+	_ = declared.Ping()
+}
+
+func closedCopy() {
+	c, err := NewClient(false)
+	if err != nil { return }
+	copied := c.WithTimeout(5)
+	defer copied.Close()
+}
+
+func closedCopyOfCopy() {
+	c, err := NewClient(false)
+	if err != nil { return }
+	first := c.WithTimeout(5)
+	second := first.WithName("x")
+	defer second.Close()
+	_ = first.Ping()
+}
+
+func closedMiddle() {
+	c, err := NewClient(false)
+	if err != nil { return }
+	middle := c.WithTimeout(5)
+	last := middle.WithName("x")
+	_ = last.Ping()
+	_ = middle.Close()
+}
+
+func closedSibling() {
+	c, err := NewClient(false)
+	if err != nil { return }
+	left := c.WithTimeout(1)
+	right := c.WithName("x")
+	_ = right.Ping()
+	_ = left.Close()
+}
+
+func closedBeforeSiblingCopy() {
+	c, err := NewClient(false)
+	if err != nil { return }
+	earlier := c.WithTimeout(1)
+	defer earlier.Close()
+	later := c.WithName("x")
+	_ = later.Ping()
+}
+
+func nothingClosed() {
+	c, err := NewClient(false)
+	if err != nil { return }
+	firstLeak := c.WithTimeout(5)
+	secondLeak := firstLeak.WithName("x")
+	_ = secondLeak.Ping()
+}
+
+func siblingsLeak() {
+	c, err := NewClient(false)
+	if err != nil { return }
+	leftLeak := c.WithTimeout(1)
+	rightLeak := c.WithName("x")
+	_ = leftLeak.Ping()
+	_ = rightLeak.Ping()
+}
+
+func branchClosed(closeIt bool) {
+	c, err := NewClient(false)
+	if err != nil { return }
+	branchCopy := c.WithTimeout(5)
+	_ = branchCopy.Ping()
+	if closeIt { _ = c.Close() }
+}
+
+func branchDeferred(closeIt bool) {
+	c, err := NewClient(false)
+	if err != nil { return }
+	if closeIt { defer c.Close() }
+	branchDeferredCopy := c.WithTimeout(5)
+	_ = branchDeferredCopy.Ping()
+}
+
+func freshPool() {
+	c, err := NewClient(false)
+	if err != nil { return }
+	defer c.Close()
+	repooled := c.WithFreshPool()
+	_ = repooled.Ping()
+}
+
+func deferredBeforeBranch(flag bool) {
+	c, err := NewClient(false)
+	if err != nil { return }
+	defer c.Close()
+	if flag { _ = c.Ping() }
+	branchedCopy := c.WithTimeout(5)
+	_ = branchedCopy.Ping()
+}
+
+func entryCopy(c *Client) {
+	entryLeak := c.WithTimeout(5)
+	_ = entryLeak.Ping()
+}
+
+func handedOff() {
+	c, err := NewClient(false)
+	if err != nil { return }
+	handedCopy := c.WithTimeout(5)
+	_ = handedCopy.Ping()
+	pin(&c)
+}
+
+func splitCopy() {
+	c, err := NewClient(false)
+	if err != nil { return }
+	defer c.Close()
+	same, separate := c.Split()
+	_ = same.Ping()
+	_ = separate.Ping()
+}
+
+func reboundCopy() {
+	c, err := NewClient(false)
+	if err != nil { return }
+	rebound := c.WithTimeout(1)
+	_ = rebound.Close()
+	rebound = c.WithTimeout(2)
+	_ = rebound.Ping()
+}
+
+func blankCopy() {
+	c, err := NewClient(false)
+	if err != nil { return }
+	blankKept := c.WithTimeout(1)
+	_ = c.WithName("x")
+	_ = (&Client{pool: &pool{}}).Close()
+	_ = blankKept.Ping()
+}
+
+func unrelatedClosed() {
+	other, err := NewClient(false)
+	if err != nil { return }
+	defer other.Close()
+	c, err := NewClient(false)
+	if err != nil { return }
+	unrelatedCopy := c.WithTimeout(5)
+	_ = unrelatedCopy.Ping()
+}
+`
+	writeFixture(t, filepath.Join(root, "sample.go"), input)
+	registry, err := rulecatalog.NewRegistry()
+	if err != nil {
+		t.Fatal(err)
+	}
+	result, err := runFixturePackages(
+		context.Background(),
+		registry,
+		analysis.RunOptions{
+			Presets: []rules.Preset{},
+			Overrides: map[string]rules.Severity{
+				"resource-not-closed": rules.SeverityWarn,
+			},
+			SourceGoVersion: "go1.26",
+		},
+		analysis.PackageLoadOptions{
+			Dir: root,
+			Patterns: []string{"."},
+			ModuleMode: analysis.ModuleReadonly,
+		},
+	)
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := map[int]string{
+		// An unclosed group reports once, at its last copy.
+		strings.Index(input, "secondLeak := firstLeak"): "secondLeak",
+		// Sibling copies of one original report once, at the first.
+		strings.Index(input, "leftLeak := c"): "leftLeak",
+		strings.Index(input, "branchCopy := c"): "branchCopy",
+		strings.Index(input, "branchDeferredCopy := c"): "branchDeferredCopy",
+		strings.Index(input, "entryLeak := c"): "entryLeak",
+		// Handing the original off closes nothing.
+		strings.Index(input, "handedCopy := c"): "handedCopy",
+		// A copy that replaces the pool is not in the original's group.
+		strings.Index(input, "repooled := c"): "repooled",
+		strings.Index(input, "unrelatedCopy := c"): "unrelatedCopy",
+		// Closing an earlier binding does not discharge a later one.
+		strings.Index(input, "rebound = c.WithTimeout(2)"): "rebound",
+		// A blank copy joins no group, and closing another value is not
+		// closing a member.
+		strings.Index(input, "blankKept := c"): "blankKept",
+		// Only the copied result joins the group.
+		strings.Index(input, "separate := c"): "separate",
+	}
+	if len(result.Files) != 1 || len(result.Files[0].Diagnostics) != len(want) {
+		t.Fatalf("receiver-copy group diagnostics = %#v", result)
+	}
+	for _, diagnostic := range result.Files[0].Diagnostics {
+		name, found := want[diagnostic.Range.Start]
+		if diagnostic.RuleID != "resource-not-closed" ||
+			!found ||
+			diagnostic.Range.End != diagnostic.Range.Start + len(name) {
+			t.Fatalf("receiver-copy group diagnostic = %#v", diagnostic)
+		}
+		delete(want, diagnostic.Range.Start)
+	}
+	if len(want) != 0 {
+		t.Fatalf("missing receiver-copy group diagnostics = %#v", want)
 	}
 }
 

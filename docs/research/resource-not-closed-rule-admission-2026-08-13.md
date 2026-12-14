@@ -213,7 +213,8 @@ the receiver summary hands its obligation to the copy, so an unclosed
 original is reported at its copy, and closing the copy discharges it.
 Closing the original does not discharge the copy, so
 `defer c.Close(); d := c.WithTimeout(t)` still reports `d`, a known
-false positive (DEVELOP-7492). A discarded or unbound copy, as in
+false positive (DEVELOP-7492), which alias groups below remove. A
+discarded or unbound copy, as in
 `_, _ = c.WithTimeout(5)` or `c.WithName("x")`, still discharges the
 original, and nothing reports it (DEVELOP-7493). A copy built from a
 literal or another call, a copy that replaces a pointer field or a
@@ -253,6 +254,34 @@ through it, as in `release(&value)`, now reports. That is an accepted
 false positive: a pointer parameter's summary describes the pointer,
 not what the callee does through it, so telling such a callee from one
 that replaces the value needs a new fact.
+
+## 2026-12-13 Receiver-Copy Alias Groups
+
+An original and the variables bound to its receiver copies, including
+copies of copies and sibling copies, now form one alias group, so
+closing any member discharges every member. A close counts when it is a
+direct Close call, one inside a function literal such as a deferred
+closure, or a call whose parameter or receiver summary guarantees
+closing the member. A Close registered before a copy is taken counts
+when every path from the function entry to the copy passes it, so
+`defer c.Close(); d := c.WithTimeout(t)` no longer reports `d`, while a
+defer under a condition still does. Handing a member off, as in
+`pin(&c)`, and taking another copy close nothing, so the other members
+stay open, as a copy of a value someone else owns does. An unclosed
+group reports once, at its first reported member: a chain reports its
+last copy, and sibling copies report the first. A copy that replaces the
+pool is not a receiver copy and stays independent, and a copy whose
+receiver is proven unowned stays skipped. Membership follows variables,
+so a variable rebound to another value stays in its group, which can
+only hide a report. The fixtures cover closing the original with and
+without a defer, through a deferred closure and through a closing
+helper, a `var` copy, closing the copy, a copy of a copy, the middle of
+a chain and a sibling, a deferred Close before a branch, nothing closed,
+sibling leaks, a close on one branch, a defer on one branch, a copy in
+the entry block, a handed-off original, a fresh-pool copy, an unrelated
+close, a closed earlier binding of a rebound copy, a two-result method
+whose second result is fresh, and a blank copy beside a close of another
+value.
 
 ## Revisit Trigger
 
