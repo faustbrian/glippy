@@ -407,8 +407,12 @@ func (a *parameterEffectAnalysis) identifierReboundUse(
 	case *ast.UnaryExpr:
 		address, enclosing, _ := unparenthesizedParent(parent, outer)
 		call, _ := enclosing.(*ast.CallExpr)
-		if parent.Op == token.AND && call != nil && slices.Contains(call.Args, address) {
-			return reboundReplaced
+		if parent.Op == token.AND && call != nil {
+			if argument := slices.Index(call.Args, address);
+				argument >= 0 &&
+					!a.argumentSummary(info, call, argument).OnlyReadsThrough {
+				return reboundReplaced
+			}
 		}
 	case *ast.SelectorExpr:
 		selection := info.Selections[parent]
@@ -460,6 +464,67 @@ func calleeReboundUse(summary rules.ParameterEffectSummary, incomplete bool) reb
 		return reboundRead
 	}
 	return reboundEnded
+}
+
+// onlyReadsThrough reports whether a pointer parameter is only
+// dereferenced to read the value it points to, so the function never
+// writes that value or lets another name write it.
+func onlyReadsThrough(info *types.Info, body *ast.BlockStmt, parameter *types.Var) bool {
+	if !isPointer(parameter.Type()) {
+		return false
+	}
+	reads := true
+	ast.PreorderStack(
+		body,
+		nil,
+		func(node ast.Node, stack []ast.Node) bool {
+			if identifier, ok := node.(*ast.Ident);
+				ok && info.Uses[identifier] == parameter {
+				reads = reads && pointeeRead(info, identifier, stack)
+			}
+			return reads
+		},
+	)
+	return reads
+}
+
+// pointeeRead reports whether one use of a pointer only reads the value it
+// points to: as the operand of a dereference whose value is used, as a
+// call argument, a comparison operand, the value of an assignment,
+// declaration, return, send or composite element, a field selection
+// through a pointer, or the receiver of a method that cannot take the
+// dereferenced value's address.
+func pointeeRead(info *types.Info, identifier *ast.Ident, stack []ast.Node) bool {
+	_, star, outer := unparenthesizedParent(identifier, stack)
+	dereference, _ := star.(*ast.StarExpr)
+	if dereference == nil {
+		return false
+	}
+	child, parent, _ := unparenthesizedParent(dereference, outer)
+	switch parent := parent.(type) {
+	case *ast.CallExpr:
+		return slices.Contains(parent.Args, child)
+	case *ast.BinaryExpr:
+		return parent.Op == token.EQL || parent.Op == token.NEQ
+	case *ast.AssignStmt:
+		return slices.Contains(parent.Rhs, child)
+	case *ast.ValueSpec:
+		return slices.Contains(parent.Values, child)
+	case *ast.ReturnStmt, *ast.CompositeLit:
+		return true
+	case *ast.SendStmt:
+		return parent.Value == child
+	case *ast.KeyValueExpr:
+		return parent.Value == child
+	case *ast.SelectorExpr:
+		selection := info.Selections[parent]
+		if selection.Kind() == types.FieldVal {
+			return isPointer(info.TypeOf(dereference))
+		}
+		return isPointer(info.TypeOf(dereference)) ||
+			!pointerReceiverMethod(selection.Obj())
+	}
+	return false
 }
 
 // sameVariable reports whether two expressions name one variable.
@@ -967,15 +1032,21 @@ func (a *parameterEffectAnalysis) build(
 			// handed off: an unknown summary would read as a borrow to
 			// some consumers.
 			parameter := definition.signature.Params().At(index)
-			if a.rebound[parameter] {
-				return handOffSummary()
+			summary := handOffSummary()
+			if !a.rebound[parameter] {
+				summary = a.summarizeParameter(
+					a.graphFor(definition),
+					definition.info,
+					parameter,
+					false,
+				)
 			}
-			return a.summarizeParameter(
-				a.graphFor(definition),
+			summary.OnlyReadsThrough = onlyReadsThrough(
 				definition.info,
+				definition.body,
 				parameter,
-				false,
 			)
+			return summary
 		},
 	)
 }

@@ -29,6 +29,7 @@ func (value *resource) Forget() {
 	value = nil
 	_ = value.Close()
 }
+func (plain) Read() {}
 func (*plain) Write() {}
 
 var (
@@ -46,6 +47,7 @@ func forget(value *resource) {
 }
 func replace(value **resource) { *value = nil }
 func release(value **resource) { _ = (*value).Close() }
+func peek(value **resource) { _ = *value == nil }
 `
 
 func TestReboundBeforeUseFollowsEveryPathToAnEnd(t *testing.T) {
@@ -60,9 +62,6 @@ func TestReboundBeforeUseFollowsEveryPathToAnEnd(t *testing.T) {
 		"conditional replacement": {body: "if now { value = nil }", want: true},
 		"replacement after a borrow": {body: "lend(value); value = other", want: true},
 		"later address": {body: "value.Ping(); replace(&value)", want: true},
-		// A known false positive: release only closes the value through
-		// its address, but no summary says so.
-		"read-only address": {body: "release(&value)", want: true},
 		"range target": {body: "for _, value = range others {}", want: true},
 		"range elsewhere": {body: "for range others {}; value = nil", want: true},
 		"unrelated literal": {body: "func() {}(); value = nil", want: true},
@@ -74,6 +73,12 @@ func TestReboundBeforeUseFollowsEveryPathToAnEnd(t *testing.T) {
 		"unreachable": {body: "return; value = nil", want: false},
 		"kept first": {body: "keep(value); value = nil", want: false},
 		"closed first": {body: "_ = value.Close(); value = nil", want: false},
+		"read-only address": {body: "release(&value); value = nil", want: false},
+		// A read-only peek counts like a releasing read, DEVELOP-7524.
+		"read-only peek": {
+			body: "peek(&value); value = other; _ = value.Close()",
+			want: false,
+		},
 		"stored address": {body: "p := &value; _ = p; value = nil", want: false},
 		"stored while replaced": {body: "value, kept = nil, value", want: false},
 		"assigned elsewhere": {body: "alias := value; _ = alias; value = nil", want: false},
@@ -135,6 +140,134 @@ func TestReboundBeforeUseReadsOnlyEqualityOfOtherValues(t *testing.T) {
 	)
 	if analysis.reboundBeforeUse(definition, variable) {
 		t.Fatal("a method that takes the value's address counts as a read")
+	}
+}
+
+func TestParameterSummariesMarkPointersOnlyReadThrough(t *testing.T) {
+	t.Parallel()
+
+	cases := map[string]struct {
+		declaration string
+		want bool
+	}{
+		"value": {
+			declaration: "func target(value resource) { _ = value.Close() }",
+			want: false,
+		},
+		"unused": {declaration: "func target(*resource) {}", want: true},
+		"closed": {
+			declaration: "func target(value **resource) { _ = (*value).Close() }",
+			want: true,
+		},
+		"passed on": {
+			declaration: "func target(value **resource) { keep(*value) }",
+			want: true,
+		},
+		"compared": {
+			declaration: "func target(value **resource) { _ = *value == nil }",
+			want: true,
+		},
+		"value method": {
+			declaration: "func target(value *plain) { (*value).Read() }",
+			want: true,
+		},
+		"written": {
+			declaration: "func target(value **resource) { *value = nil }",
+			want: false,
+		},
+		"copied": {
+			declaration: "func target(value **resource) { copied := *value; keep(copied) }",
+			want: true,
+		},
+		"declared": {
+			declaration: "func target(value **resource) { var copied = *value; keep(copied) }",
+			want: true,
+		},
+		"stored": {
+			declaration: "func target(value **resource) { kept = *value }",
+			want: true,
+		},
+		"returned": {
+			declaration: "func target(value **resource) *resource { return *value }",
+			want: true,
+		},
+		"sent": {
+			declaration: "func target(value **resource, sink chan *resource) { sink <- *value }",
+			want: true,
+		},
+		"element": {
+			declaration: "func target(value **resource) { _ = []*resource{*value} }",
+			want: true,
+		},
+		"keyed element": {
+			declaration: "func target(value **resource) { _ = map[int]*resource{0: *value} }",
+			want: true,
+		},
+		"field": {
+			declaration: "func target(value **resource) { _ = (*value).next }",
+			want: true,
+		},
+		"field of a value": {
+			declaration: "func target(value *resource) { _ = (*value).next }",
+			want: false,
+		},
+		"incremented": {declaration: "func target(value *int) { *value++ }", want: false},
+		"address": {
+			declaration: "func target(value **resource) { _ = &*value }",
+			want: false,
+		},
+		"range target": {
+			declaration: "func target(value **resource) { for _, *value = range others {} }",
+			want: false,
+		},
+		"send channel": {
+			declaration: "func target(value *chan *resource) { *value <- nil }",
+			want: false,
+		},
+		"key": {
+			declaration: "func target(value **resource) { _ = map[*resource]int{*value: 0} }",
+			want: false,
+		},
+		"address method": {
+			declaration: "func target(value *plain) { (*value).Write() }",
+			want: false,
+		},
+		"pointer handed on": {
+			declaration: "func target(value **resource) { replace(value) }",
+			want: false,
+		},
+	}
+	for name, test := range cases {
+		t.Run(
+			name,
+			func(t *testing.T) {
+				t.Parallel()
+
+				analysis, definition, _ := reboundFixture(
+					t,
+					test.declaration + "\n",
+					"",
+				)
+				target := definition.signature
+				for function, candidate := range analysis.definitions {
+					if candidate.signature == target {
+						if got := analysis.
+							summary(function, 0).
+							OnlyReadsThrough;
+							got != test.want {
+							t.Fatalf(
+								"%s OnlyReadsThrough = %v, want %v",
+								test.declaration,
+								got,
+								test.want,
+							)
+						}
+						return
+					}
+				}
+				t.Fatal("target not found")
+			},
+		)
 	}
 }
 

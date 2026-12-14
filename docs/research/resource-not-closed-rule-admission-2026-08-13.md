@@ -342,6 +342,39 @@ in a function literal counts only when it is deferred, launched or
 called in place, and then on any path through the literal, as in
 `defer func() { if fail { c.Close() } }()`.
 
+## 2026-12-13 Cleanups That Lose The Value Later
+
+The rebound mark from the section on cleanups that lose the value now
+follows every path to the value's end instead of only the first
+statement that names it. A path that may assign the variable, range into
+it, pass its address to a call that may write through it, or hand it to
+a call whose own summary is rebound, after only comparing it and lending
+it to calls that borrow it, marks the summary. A conditional
+replacement, as in `if replace { value = other }; value.Close()`, a
+replacement after a read, as in
+`_ = value.Name(); value = other; value.Close()`, a later address, as in
+`value.Ping(); reset(&value); value.Close()`, and a method that
+delegates to one that loses the value therefore report again. These were
+the known false negatives of DEVELOP-7494.
+
+Any other use, such as sending, returning, storing or passing on the
+value, a field read, a deferred or `go` call, or a closure, may end it
+and stops that path, so the hand-offs stay managed. A path on which a
+comparison proves the variable nil stops too, so
+`if c == nil { c = def }` and nested defaults stay managed. The accepted
+`release(&value)` false positive is gone: a parameter summary now
+records whether a pointer parameter is only dereferenced to read the
+value it points to, and an address passed to such a callee, in the same
+or another package, is not a rebind. A read uses the dereferenced value
+as a call argument, a comparison operand, the value of an assignment,
+declaration, return, send or composite element, a field selection when
+that value is a pointer, or the receiver of a method that cannot take
+its address, so `if r := *p; r != nil { r.Close() }` and `stored = *p`
+count. A callee that assigns through the pointer, increments, ranges
+into or takes the address of the value it points to, or hands the
+pointer itself on still counts as a rebind, which can only keep a
+report.
+
 ## Revisit Trigger
 
 Add interprocedural completion and transfer facts only when real missed-defect

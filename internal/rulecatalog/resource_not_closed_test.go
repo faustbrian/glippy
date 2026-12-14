@@ -2116,6 +2116,14 @@ func release(value **resource) { _ = (*value).Close() }
 
 func keepAddress(value **resource) { keep(*value) }
 
+func releaseCopy(value **resource) {
+	if current := *value; current != nil {
+		_ = current.Close()
+	}
+}
+
+func keepStored(value **resource) { stored = *value }
+
 func forward(value **resource) { replace(value) }
 
 func (value *resource) Send() { sink <- value }
@@ -2220,6 +2228,10 @@ func (value *resource) Forward() {
 
 func (value *resource) KeepAddress() { keepAddress(&value) }
 
+func (value *resource) ReleaseCopy() { releaseCopy(&value) }
+
+func (value *resource) KeepStored() { keepStored(&value) }
+
 func delegateForget(value *resource) { value.ForgetThenClose() }
 
 func delegateReassign(value *resource) { reassignThenClose(value) }
@@ -2310,10 +2322,7 @@ func defaultParameterManaged(t *testing.T) *resource {
 	return value
 }
 
-// releasedUnmanaged is a known false positive: release closes the value
-// through its address, but no summary says what a callee does through a
-// pointer, so an address passed to it counts as losing the value.
-func releasedUnmanaged(t *testing.T) *resource {
+func releasedManaged(t *testing.T) *resource {
 	value := &resource{}
 	t.Cleanup(func() { value.Release() })
 	return value
@@ -2385,8 +2394,19 @@ func delegatedArgumentUnmanaged(t *testing.T) *resource {
 	return value
 }
 
-// keptAddressUnmanaged is a known false positive of the same kind.
-func keptAddressUnmanaged(t *testing.T) *resource {
+func releasedCopyManaged(t *testing.T) *resource {
+	value := &resource{}
+	t.Cleanup(func() { value.ReleaseCopy() })
+	return value
+}
+
+func keptStoredManaged(t *testing.T) *resource {
+	value := &resource{}
+	t.Cleanup(func() { value.KeepStored() })
+	return value
+}
+
+func keptAddressManaged(t *testing.T) *resource {
 	value := &resource{}
 	t.Cleanup(func() { value.KeepAddress() })
 	return value
@@ -2431,7 +2451,7 @@ func use(t *testing.T) {
 	_ = defaulted
 	defaultedParameter := defaultParameterManaged(t)
 	_ = defaultedParameter
-	released := releasedUnmanaged(t)
+	released := releasedManaged(t)
 	_ = released
 	swapped := swapManaged(t)
 	_ = swapped
@@ -2455,8 +2475,12 @@ func use(t *testing.T) {
 	_ = forwardValue
 	delegatedArgumentValue := delegatedArgumentUnmanaged(t)
 	_ = delegatedArgumentValue
-	keptAddressValue := keptAddressUnmanaged(t)
+	keptAddressValue := keptAddressManaged(t)
 	_ = keptAddressValue
+	releasedCopy := releasedCopyManaged(t)
+	_ = releasedCopy
+	keptStored := keptStoredManaged(t)
+	_ = keptStored
 	nestedDefaultValue := nestedDefaultManaged(t)
 	_ = nestedDefaultValue
 	closeOrDefaultValue := closeOrDefaultManaged(t)
@@ -2491,13 +2515,13 @@ func use(t *testing.T) {
 	}
 	// Sending, returning, storing or passing on the value hands it off, as
 	// does a goroutine or deferred call that closes it before the method
-	// forgets it, a loop that closes it before moving on, or storing it
-	// while replacing it, so the cleanup manages it. A nil default keeps the
-	// hand-off as well, since only a nil value is lost. A method or function
-	// that may replace the value, or hand its address to a call, on some
-	// path before it ends the value, or that delegates to one that does, may
-	// close another value, so the cleanup does not; released and
-	// keptAddressValue are known false positives of that rule.
+	// forgets it, a loop that closes it before moving on, storing it while replacing it, or
+	// passing its address to a callee that only reads through it, so the
+	// cleanup manages it. A nil default keeps the hand-off as well, since
+	// only a nil value is lost. A method or function that may replace the
+	// value, or hand its address to a callee that may write through it, on
+	// some path before it ends the value, or that delegates to one that
+	// does, may close another value, so the cleanup does not.
 	want := map[int]string{
 		strings.Index(
 			input,
@@ -2530,11 +2554,6 @@ func use(t *testing.T) {
 			"delegatedParameterValue := delegatedParameterUnmanaged",
 		): "delegatedParameterValue",
 		strings.Index(input, "forwardValue := forwardUnmanaged"): "forwardValue",
-		strings.Index(input, "released := releasedUnmanaged"): "released",
-		strings.Index(
-			input,
-			"keptAddressValue := keptAddressUnmanaged",
-		): "keptAddressValue",
 		strings.Index(
 			input,
 			"delegatedArgumentValue := delegatedArgumentUnmanaged",
@@ -2552,6 +2571,100 @@ func use(t *testing.T) {
 	}
 	if len(want) != 0 {
 		t.Fatalf("missing cleanup hand-off diagnostics = %#v", want)
+	}
+}
+
+// TestResourceNotClosedCleanupReadsAddressFactsAcrossPackages covers an
+// address passed to a callee in another package: one that only closes
+// the value through the pointer manages it, one that writes through it
+// does not.
+func TestResourceNotClosedCleanupReadsAddressFactsAcrossPackages(t *testing.T) {
+	t.Parallel()
+
+	root := t.TempDir()
+	writeFixture(
+		t,
+		filepath.Join(root, "go.mod"),
+		"module example.com/cleanupaddress\n\ngo 1.26.0\n",
+	)
+	writeFixture(
+		t,
+		filepath.Join(root, "lib", "lib.go"),
+		`package lib
+
+type Resource struct{}
+
+func (*Resource) Close() error { return nil }
+
+func Release(value **Resource) { _ = (*value).Close() }
+
+func Reset(value **Resource) { *value = &Resource{} }
+`,
+	)
+	input := `package sample
+
+import (
+	"testing"
+
+	"example.com/cleanupaddress/lib"
+)
+
+func release(value *lib.Resource) { lib.Release(&value) }
+
+func reset(value *lib.Resource) {
+	lib.Reset(&value)
+	_ = value.Close()
+}
+
+func releasedManaged(t *testing.T) *lib.Resource {
+	value := &lib.Resource{}
+	t.Cleanup(func() { release(value) })
+	return value
+}
+
+func resetUnmanaged(t *testing.T) *lib.Resource {
+	value := &lib.Resource{}
+	t.Cleanup(func() { reset(value) })
+	return value
+}
+
+func use(t *testing.T) {
+	released := releasedManaged(t)
+	_ = released
+	reset := resetUnmanaged(t)
+	_ = reset
+}
+`
+	writeFixture(t, filepath.Join(root, "sample.go"), input)
+	registry, err := rulecatalog.NewRegistry()
+	if err != nil {
+		t.Fatal(err)
+	}
+	result, err := runFixturePackages(
+		context.Background(),
+		registry,
+		analysis.RunOptions{
+			Presets: []rules.Preset{},
+			Overrides: map[string]rules.Severity{
+				"resource-not-closed": rules.SeverityWarn,
+			},
+			SourceGoVersion: "go1.26",
+		},
+		analysis.PackageLoadOptions{
+			Dir: root,
+			Patterns: []string{"."},
+			ModuleMode: analysis.ModuleReadonly,
+		},
+	)
+	if err != nil {
+		t.Fatal(err)
+	}
+	start := strings.Index(input, "reset := resetUnmanaged")
+	if len(result.Files) != 1 ||
+		len(result.Files[0].Diagnostics) != 1 ||
+		result.Files[0].Diagnostics[0].Range.Start != start ||
+		result.Files[0].Diagnostics[0].Range.End != start + len("reset") {
+		t.Fatalf("cross-package address diagnostics = %#v", result)
 	}
 }
 
