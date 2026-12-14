@@ -410,24 +410,6 @@ func shortCircuitOperandUnless(
 // exactly object == nil for || or object != nil for &&, so its right
 // operand runs whenever the object is not nil.
 func ShortCircuitNilGuard(info *types.Info, binary *ast.BinaryExpr, object types.Object) bool {
-	return shortCircuitNilGuardOf(
-		info,
-		binary,
-		func(operand ast.Expr) bool {
-			identifier, _ := operand.(*ast.Ident)
-			return identifier != nil && info.ObjectOf(identifier) == object
-		},
-	)
-}
-
-// shortCircuitNilGuardOf reports whether the operator's left operand is
-// exactly a nil comparison, == for || or != for &&, of an expression
-// guarded accepts.
-func shortCircuitNilGuardOf(
-	info *types.Info,
-	binary *ast.BinaryExpr,
-	guarded func(ast.Expr) bool,
-) bool {
 	comparison, _ := ast.Unparen(binary.X).(*ast.BinaryExpr)
 	if comparison == nil {
 		return false
@@ -436,8 +418,10 @@ func shortCircuitNilGuardOf(
 	if binary.Op == token.LOR {
 		guard = token.EQL
 	}
+	identifier, _ := ast.Unparen(comparison.X).(*ast.Ident)
 	return comparison.Op == guard &&
-		guarded(ast.Unparen(comparison.X)) &&
+		identifier != nil &&
+		info.ObjectOf(identifier) == object &&
 		info.Types[comparison.Y].IsNil()
 }
 
