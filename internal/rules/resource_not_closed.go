@@ -186,8 +186,8 @@ func newReceiverCopies(ctx *ControlFlowContext) receiverCopies {
 // failure returns the copy failure a node makes when it is the last
 // statement before its block's closing branch.
 func (r receiverCopies) failure(block *cfg.Block, node ast.Node) *copyFailure {
-	statement, _ := node.(ast.Stmt)
-	acquisition, found := localCallAcquisitionAtStatement(statement)
+	// The graph holds a var declaration as its ValueSpec.
+	acquisition, found := localCallAcquisitionAtNode(node)
 	if !found {
 		return nil
 	}

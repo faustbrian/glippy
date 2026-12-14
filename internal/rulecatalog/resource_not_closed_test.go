@@ -2787,6 +2787,22 @@ func rebinding() error {
 	return rebound.Close()
 }
 
+func failingDeclared() error {
+	declaredFail, err := NewClient()
+	if err != nil { return err }
+	var copied, copyErr = declaredFail.WithTimeout(5)
+	if copyErr != nil { return copyErr }
+	return copied.Close()
+}
+
+func failingSuccessBranch() error {
+	successOnly, err := NewClient()
+	if err != nil { return err }
+	successCopy, err := successOnly.WithTimeout(5)
+	if err == nil { return successCopy.Close() }
+	return err
+}
+
 func failingInline() error {
 	scoped, err := NewClient()
 	if err != nil { return err }
@@ -2973,9 +2989,15 @@ func closedAfterInline() error {
 			"failed",
 			"rebound",
 			"scoped",
+			"declaredFail",
+			"successOnly",
 		} {
 		want[strings.Index(input, name + ", err := NewClient")] = name
 	}
+	// An err == nil guard does not start an acquisition's obligation after
+	// the guard, so the copy reports on the failing path too, as any
+	// acquisition does.
+	want[strings.Index(input, "successCopy, err :=")] = "successCopy"
 	diagnostics := 0
 	for _, file := range result.Files {
 		for _, diagnostic := range file.Diagnostics {
