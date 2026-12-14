@@ -896,6 +896,8 @@ func (b *Box[T]) Labeled(label string) *Box[T] {
 
 var global = NewOnly()
 
+func pin(client **Client) {}
+
 func copies(c *Client, box *Box[int]) {
 	original, err := NewClient(false)
 	if err != nil { return }
@@ -961,6 +963,10 @@ func copies(c *Client, box *Box[int]) {
 	_ = labeled
 	fromGlobal, _ := global.WithTimeout(5)
 	_ = fromGlobal.Ping()
+	for _, ranged := range []*Client{NewOnly()} {
+		viaRange, _ := ranged.WithTimeout(5)
+		_ = viaRange.Ping()
+	}
 	for range 2 {
 		looped, err := NewClient(false)
 		if err != nil { return }
@@ -1057,6 +1063,20 @@ func use(t *testing.T) {
 		inner, _ := captured.WithTimeout(5)
 		_ = inner.Ping()
 	})
+	outer, err := NewClient(false)
+	if err != nil { t.Fatal(err) }
+	t.Run("owned", func(t *testing.T) {
+		viaClosure, _ := outer.WithTimeout(5)
+		_ = viaClosure.Ping()
+	})
+	replaced, _ := newTestClient(t, false)
+	replaced = NewOnly()
+	viaReplaced, _ := replaced.WithTimeout(5)
+	_ = viaReplaced.Ping()
+	addressed, _ := newTestClient(t, false)
+	pin(&addressed)
+	viaAddress, _ := addressed.WithTimeout(5)
+	_ = viaAddress.Ping()
 }
 `
 	writeFixture(t, filepath.Join(root, "sample.go"), input)
@@ -1094,6 +1114,12 @@ func use(t *testing.T) {
 		strings.Index(input, "chained, _ :="): "chained",
 		strings.Index(input, "chainedExpression, _ :="): "chainedExpression",
 		strings.Index(input, "held, _ :="): "held",
+		strings.Index(input, "parameter, _ :="): "parameter",
+		strings.Index(input, "labeled :="): "labeled",
+		strings.Index(input, "viaRange, _ :="): "viaRange",
+		strings.Index(input, "viaClosure, _ :="): "viaClosure",
+		strings.Index(input, "viaReplaced, _ :="): "viaReplaced",
+		strings.Index(input, "viaAddress, _ :="): "viaAddress",
 		strings.Index(input, "aliased, _ :="): "aliased",
 		strings.Index(input, "fielded, _ :="): "fielded",
 		strings.Index(input, "viaAssertion, _ :="): "viaAssertion",
