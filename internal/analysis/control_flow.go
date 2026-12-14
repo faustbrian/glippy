@@ -76,6 +76,9 @@ func RunControlFlow(
 			return nil, err
 		}
 		effects.addWriterBorrows(writerBorrows)
+		// Return states skip variant files, so the roots' handlers there
+		// come from the facts.
+		effects.addRecoverHandlers(packages_)
 		returnStates := newReturnStateAnalysis(ctx, packages_, effects, noReturns)
 		managedResults := newManagedResultAnalysis(
 			ctx,

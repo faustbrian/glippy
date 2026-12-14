@@ -26,19 +26,35 @@ func (*Conn) Rollback(int) error { return nil }
 type Stream struct{}
 
 func (*Stream) Close(...bool) error { return nil }
+func (*Stream) Release() {}
 
 type Valve struct{}
 
 func (*Valve) Close(int) error { return nil }
+func (*Valve) Release() {}
 
 type Lease struct{}
 
 func (*Lease) Release() {}
 func (*Lease) Hijack() {}
 
+type Pooled interface{ Release() }
+
+type Closer interface {
+	Release()
+	Close() error
+}
+
 func run(...any) {}
 
-func use(conn *Conn, stream *Stream, valve *Valve, lease *Lease) {
+func use(
+	conn *Conn,
+	stream *Stream,
+	valve *Valve,
+	lease *Lease,
+	pooled Pooled,
+	closer Closer,
+) {
 	run(conn.Ping)
 	run(conn.Close)
 	run(stream.Close)
@@ -51,14 +67,19 @@ func use(conn *Conn, stream *Stream, valve *Valve, lease *Lease) {
 	run(conn.Park)
 	run(conn.Wait)
 	run((conn).Ping)
+	run(stream.Release)
+	run(valve.Release)
+	run(pooled.Release)
+	run(closer.Release)
 }
 `
 
 // TestMethodValueArgumentsHandOffOnlyWhatMayEndTheValue checks each
 // method value against the summary a call of it would have. Every method
-// here has a known borrowing summary except Release, which records a
-// release, Park, which hands its receiver on, and Wait, which is unknown,
-// so the names alone decide Close, Release, Hijack, Commit and Rollback.
+// here has a known borrowing summary except the Release of Conn, Stream
+// and Valve, which records a release, Park, which hands its receiver on,
+// and Wait and the Release of Closer, which are unknown, so the names
+// alone decide Close, Commit, Rollback and a pgxpool-shaped Release.
 func TestMethodValueArgumentsHandOffOnlyWhatMayEndTheValue(t *testing.T) {
 	t.Parallel()
 
@@ -77,16 +98,25 @@ func TestMethodValueArgumentsHandOffOnlyWhatMayEndTheValue(t *testing.T) {
 		err != nil {
 		t.Fatal(err)
 	}
+	released := ParameterEffectSummary{Known: true, Kinds: ParameterEffectRelease}
 	summaries := map[string]ParameterEffectSummary{
-		"Release": {Known: true, Kinds: ParameterEffectRelease},
-		"Park": {Known: true, Kinds: ParameterEffectTransfer},
-		"Wait": {},
+		"Conn.Release": released,
+		"Stream.Release": released,
+		"Valve.Release": released,
+		"Conn.Park": {Known: true, Kinds: ParameterEffectTransfer},
+		"Conn.Wait": {},
+		"Closer.Release": {},
 	}
 	receiverEffect := func(call *ast.CallExpr) ParameterEffectSummary {
 		if len(call.Args) != 0 {
 			t.Fatalf("method value summary read with arguments %v", call.Args)
 		}
-		name := info.Selections[call.Fun.(*ast.SelectorExpr)].Obj().Name()
+		selection := info.Selections[call.Fun.(*ast.SelectorExpr)]
+		receiver := selection.Recv()
+		if pointer, ok := receiver.(*types.Pointer); ok {
+			receiver = pointer.Elem()
+		}
+		name := receiver.(*types.Named).Obj().Name() + "." + selection.Obj().Name()
 		if summary, found := summaries[name]; found {
 			return summary
 		}
@@ -104,13 +134,17 @@ func TestMethodValueArgumentsHandOffOnlyWhatMayEndTheValue(t *testing.T) {
 		obligationTransferred, // stream.Close is callable with no arguments.
 		obligationOpen, // valve.Close needs an argument, so it ends nothing.
 		obligationOpen, // conn.Release does not end a value with Close.
-		obligationTransferred, // lease.Release ends a value without Close.
-		obligationTransferred, // lease.Hijack takes the value over.
+		obligationOpen, // lease.Release lacks the pgxpool shape and borrows.
+		obligationOpen, // lease.Hijack lacks it too.
 		obligationTransferred, // conn.Commit completes a transaction.
 		obligationOpen, // conn.Rollback with an argument does not.
 		obligationTransferred, // conn.Park hands the value on.
 		obligationTransferred, // conn.Wait has no known summary.
 		obligationOpen, // (conn).Ping borrows like conn.Ping.
+		obligationOpen, // stream.Release: a variadic Close may still end it.
+		obligationTransferred, // valve.Release: Close(int) cannot end it.
+		obligationTransferred, // pooled.Release has the pgxpool shape.
+		obligationTransferred, // closer.Release has no known summary.
 	}
 	statements := use.Body.List
 	if len(statements) != len(want) {

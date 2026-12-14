@@ -45,6 +45,10 @@ func newManagedResultAnalysis(
 	noReturns *noReturnAnalysis,
 	returnStates *returnStateAnalysis,
 ) *managedResultAnalysis {
+	if returnStates == nil {
+		// Named results read its recover handlers (DEVELOP-7523).
+		panic("managed result analysis requires a return-state analysis")
+	}
 	analysis := &managedResultAnalysis{
 		ctx: ctx,
 		definitions: make([]managedResultDefinition, 0),
@@ -188,7 +192,7 @@ func (a *managedResultAnalysis) summarizeDefinition(
 	summaries := make(map[int]struct{})
 	for result := range definition.signature.Results().Len() {
 		// A closure or an address may write a named result after a return.
-		if namedResultMayChangeAfterReturn(
+		if a.namedResultMayChange(
 			definition.declaration.Body,
 			definition.signature.Results().At(result),
 			definition.info,
@@ -233,6 +237,22 @@ func (a *managedResultAnalysis) summarizeDefinition(
 		}
 	}
 	return summaries
+}
+
+// namedResultMayChange reports whether code may write the named result
+// after a return set it, counting a deferred named recover handler as
+// the return states do (DEVELOP-7523).
+func (a *managedResultAnalysis) namedResultMayChange(
+	body *ast.BlockStmt,
+	result *types.Var,
+	info *types.Info,
+) bool {
+	return namedResultMayChangeUnderRecover(
+		body,
+		result,
+		info,
+		a.returnStates.hasRecoverHandler,
+	)
 }
 
 func (a *managedResultAnalysis) delegatedResultIsManaged(
@@ -845,7 +865,7 @@ func (a *managedResultAnalysis) nilOnErrorObject(
 	errorVariable, _ := found.(*types.Var)
 	if errorVariable == nil ||
 		localObjectIsReassigned(body, info, found) ||
-		namedResultMayChangeAfterReturn(body, errorVariable, info) {
+		a.namedResultMayChange(body, errorVariable, info) {
 		return nil
 	}
 	return found
@@ -1046,8 +1066,8 @@ func (a *managedResultAnalysis) nodeClosesObject(
 			if !ok {
 				return true
 			}
-			if directParameterCompletion(info, call, object) ==
-				rules.ParameterEffectClose {
+			if completion, _ := directParameterCompletion(info, call, object);
+				completion == rules.ParameterEffectClose {
 				closed = true
 				return false
 			}

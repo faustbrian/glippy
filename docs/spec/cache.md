@@ -164,13 +164,14 @@ loaded-graph input.
 Every native entry MUST include the `nilability-models-v1` component, the
 SHA-256 digest of the paths and bytes of the library nilability model files
 embedded in the binary, so an entry computed with different models never
-hits. An effect-aware native entry MUST include the `native-effects-v61` component.
+hits. An effect-aware native entry MUST include the `native-effects-v65` component.
 Its digest binds the effect schema version, canonically ordered no-return
 identities, testing-skip identities, testing-failure identities, and every
 exported parameter-effect identity, parameter index,
 known/always state, possible effect-kind bitset, independently guaranteed
-effect-kind bitset, and rebound state, plus every receiver-effect method
-identity and the same summary fields, plus every exact source-proven no-op Close method identity. A
+effect-kind bitset, rebound state, and read-only pointer state, plus every
+receiver-effect method identity and the same summary fields other than the
+read-only pointer state, plus every exact source-proven no-op Close method identity. A
 no-op Close identity MUST be present only when selected source proves the
 version-13 return-field contract and all package variants agree. It also binds
 every returned-state function identity, value
@@ -189,7 +190,9 @@ every receiver-copy method result index inferred from the same modules. It
 also binds every interface-result typedness identity, its triviality, and the
 outer and stored-value nilness of each of its results, every owned HTTP
 response result index inferred from selected local-source modules, every
-identity of a function that always returns a new `*exec.Cmd`, and, when
+identity of a function that always returns a new `*exec.Cmd`, every
+identity of a function that calls the built-in `recover` directly or
+returns such a function, and, when
 a selected rule requires nilability facts, every nilability fact's package
 path, objectpath and canonical encoding, and the package path and
 objectpath of every exported package variable recorded non-nil after

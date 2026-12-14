@@ -759,6 +759,102 @@ calls `ListenAndServe` through an embedded `*http.Server` still borrows
 its receiver. The active schema becomes 57 and the cache component
 `native-effects-v57`.
 
+On 2026-12-14 a method's own receiver, passed as an argument to a
+statically resolved helper analyzed from source whose parameter summary
+is unknown, is handed off at that call, as calling the helper directly
+with the value is. So `func (l *Local) Park() { Keep(l) }`, where `Keep`
+passes its value to a function variable, is a hand-off instead of
+unknown, and callers of `Park` no longer report the value. A callee
+without source, such as `json.NewEncoder` or `runtime.KeepAlive`, a
+plain parameter, a copy of the receiver and a range element keep the
+call ambiguous, so their summaries stay as before. A helper that is
+unknown because it calls the method back, as in
+`func again(c *conn) { c.Retry() }` with
+`func (c *conn) Retry() { again(c) }`, is in the receiver's cycle, so
+the receiver stays unknown and callers still report it. For
+`resource-used-after-close`, a call of an operation-named method such as
+`Write` on a closed value is still an operation when its receiver
+summary is such a hand-off. The active schema becomes 58 and the cache
+component `native-effects-v58`.
+
+On 2026-12-14 the rebound mark follows every path to the value's end.
+A summary that ends the value on every path is rebound when some path
+from the entry may assign the variable, range into it, pass its address
+to a call or hand it to a call whose own summary is rebound, after only
+comparing it and lending it to calls that borrow it. So a conditional
+replacement, a replacement after a read, a later address and delegation
+to a method that loses the value are marked, and a cleanup that calls
+them no longer manages the value. Any other use may end the value and
+stops that path, and a path on which a comparison proves the variable
+nil stops too, so a nil default stays a hand-off. An address passed to
+any call still counts as a rebind, so `release(&value)` stays a known
+false positive. Marking reads callee summaries, so it runs once every
+summary is final and repeats until no mark changes: run inside the
+summary solver, those reads would add call edges, and a rebound
+parameter in mutual recursion would close a cycle that leaves a
+receiver summary unknown. No fact field changes, but summaries do, so
+the active schema becomes 59 and the cache component
+`native-effects-v59`.
+
+On 2026-12-14 a parameter summary also records whether a pointer
+parameter is only dereferenced to read the value it points to: to call
+a method on it, pass it on, compare it, assign, return, send or list it,
+or select a field when it is a pointer. An address passed to such a
+callee is not a rebind, so `release(&value)` manages the value again, in
+another package too, while a callee that writes through the pointer or
+hands it on still rebinds it. The digest binds the new state. The
+active schema becomes 60 and the cache component
+`native-effects-v60`.
+
+On 2026-12-14 a deferred call of a named recover handler counts like a
+recover handler literal. A native fact records each function or method
+that calls the built-in `recover` in its own body, and another records
+each function that returns, on some path, such a function or a
+function literal that calls `recover` directly. `defer handler()`,
+`defer pkg.Recover()`, `defer s.Recover()` and `defer factory()()` then
+keep a function's nil states and drop its non-nil ones, and a named
+result an assignment writes gives no facts. The facts travel across
+packages like the other effect facts, and a function of the analyzed
+packages is read from its declaration. A deferred call of a function
+without the fact, as in `defer mu.Unlock()`, `defer cancel()` or
+`defer body.Close()`, keeps the facts, as do a deferred interface
+method, a deferred dynamic call and a call that a deferred literal
+makes, since `recover` stops a panic only when the deferred function
+calls it. The rule tiers record the facts of their own packages too,
+so a root handler defined in a build-variant file counts in a package
+session as it does in a cold run. Only direct forms count. A factory
+that delegates, as in `func indirect() func() { return factory() }`, a
+handler held in a variable, as in `h := func() { recover() }; return h`
+or `h := handler; defer h()`, and other value forms keep the facts, so
+callers of such code can still see facts a recovered panic breaks.
+Cleanup-managed results still look only for handler literals. The
+active schema becomes 61 and the cache component `native-effects-v61`.
+
+On 2026-12-14 cleanup-managed results count a deferred named recover
+handler the same way. A result an assignment writes before a
+`defer handler()`, `defer pkg.Recover()`, `defer s.Recover()` or
+`defer factory()()` handler can recover a panic is no longer
+cleanup-managed, since the recovered call returns that value and its
+cleanup never registered. A deferred call without the recover fact,
+such as `defer cleanup()`, keeps the result managed. The active
+schema becomes 62 and the cache component `native-effects-v62`.
+
+On 2026-12-14 receiver summaries and obligation call sites decide
+through one helper which method calls end a value by name. The
+`Release` or `Hijack` that pgxpool declares still borrows a value that
+also has `Close`, without reading pgxpool's summary, which is often
+unknown. The same method declared on an interface no longer makes a
+method value of it a borrow without its summary: that summary must be
+known and borrow, ignoring a release in it. A `Release` without the
+pgxpool shape ends nothing by name at call sites either, and only a
+`Close` callable without arguments, variadic ones included, keeps a
+release from ending a value in summaries. A method value whose name
+already ends the value no longer reads the method's summary, so a frame
+that sat in a cycle only through that read, such as a method passing
+its own `Close` method value on from a method `Close` calls, becomes
+known. No fact field changes, but summaries do, so the active schema
+becomes 63 and the cache component `native-effects-v63`.
+
 On 2026-12-14 return-state facts read the nil-error relations of the
 standard library models. A relation between a value and an error result
 gives the callee's return state for that pair, as a configured
@@ -773,8 +869,8 @@ and `DB.QueryContext` keep only a non-nil value beside a nil error.
 `resource-not-closed` reads the os relations from these facts instead of
 its own list, `nilness` reports comparisons that the relations decide
 outside testing assertions, and a local helper that returns such a call
-delegates to them. The active schema becomes 61 and the cache component
-`native-effects-v61`.
+delegates to them. The active schema becomes 65 and the cache component
+`native-effects-v65`.
 
 ## Alternatives
 

@@ -21,7 +21,7 @@ import (
 	"golang.org/x/tools/go/packages"
 )
 
-const nativeEffectFactSchemaVersion = 61
+const nativeEffectFactSchemaVersion = 65
 
 type returnStateKey struct {
 	value int
@@ -60,6 +60,10 @@ type nativeEffectFacts struct {
 	// staleExecCommands holds the functions a layer showed not to return
 	// a new command. Neither the digest nor execCommands carries them.
 	staleExecCommands map[string]struct{}
+	// recoverers holds the functions that call the built-in recover
+	// directly, and recovererFactories those that return such a function.
+	recoverers map[string]struct{}
+	recovererFactories map[string]struct{}
 	pure map[string]struct{}
 	typedness map[string]rules.TypednessSummary
 	// nilability holds nilability facts by package path and objectpath,
@@ -133,6 +137,8 @@ func newNativeEffectFacts() *nativeEffectFacts {
 		httpBodies: make(map[string]map[int]rules.HTTPBodyEffect),
 		execCommands: make(map[string]struct{}),
 		staleExecCommands: make(map[string]struct{}),
+		recoverers: make(map[string]struct{}),
+		recovererFactories: make(map[string]struct{}),
 		pure: make(map[string]struct{}),
 		typedness: make(map[string]rules.TypednessSummary),
 		nilability: make(map[string]nilability.FunctionNilability),
@@ -229,6 +235,8 @@ func cloneNativeEffectFacts(facts *nativeEffectFacts) *nativeEffectFacts {
 	}
 	maps.Copy(result.execCommands, facts.execCommands)
 	maps.Copy(result.staleExecCommands, facts.staleExecCommands)
+	maps.Copy(result.recoverers, facts.recoverers)
+	maps.Copy(result.recovererFactories, facts.recovererFactories)
 	for identity := range facts.pure {
 		result.pure[identity] = struct{}{}
 	}
@@ -1157,6 +1165,11 @@ func (f *nativeEffectFacts) digest() cache.Digest {
 		} else {
 			_, _ = digest.Write([]byte{0})
 		}
+		if parameter.summary.OnlyReadsThrough {
+			_, _ = digest.Write([]byte{1})
+		} else {
+			_, _ = digest.Write([]byte{0})
+		}
 	}
 	type writerBorrowRecord struct {
 		identity string
@@ -1399,6 +1412,14 @@ func (f *nativeEffectFacts) digest() cache.Digest {
 	}
 	for _, identity := range slices.Sorted(maps.Keys(f.execCommands)) {
 		_, _ = digest.Write([]byte{24})
+		writeEffectIdentity(digest, version[:], identity)
+	}
+	for _, identity := range slices.Sorted(maps.Keys(f.recoverers)) {
+		_, _ = digest.Write([]byte{27})
+		writeEffectIdentity(digest, version[:], identity)
+	}
+	for _, identity := range slices.Sorted(maps.Keys(f.recovererFactories)) {
+		_, _ = digest.Write([]byte{28})
 		writeEffectIdentity(digest, version[:], identity)
 	}
 	pure := make([]string, 0)
@@ -1874,6 +1895,7 @@ func addEffectLayer(
 		return err
 	}
 	facts.addNoReturns(analysis)
+	facts.addRecoverHandlers(layer)
 	parameterEffects := newParameterEffectAnalysis(ctx, layer, facts, analysis)
 	parameterEffects.buildAll()
 	if err := ctx.Err(); err != nil {

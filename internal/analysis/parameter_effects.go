@@ -195,62 +195,332 @@ func markReboundVariables(info *types.Info, body *ast.BlockStmt, rebound map[typ
 	)
 }
 
-// handOffSummary is the summary of a value handed off on every path; rebound
-// marks a value the function loses track of before it uses it.
-func handOffSummary(rebound bool) rules.ParameterEffectSummary {
+// handOffSummary is the summary of a value handed off on every path.
+func handOffSummary() rules.ParameterEffectSummary {
 	return rules.ParameterEffectSummary{
 		Known: true,
 		Always: true,
 		Kinds: rules.ParameterEffectTransfer,
 		GuaranteedKinds: rules.ParameterEffectTransfer,
-		Rebound: rebound,
 	}
 }
 
-// reboundBeforeUse reports whether the first statement of body that names
-// variable names it once, as the target of a plain assignment or as an
-// address passed straight to the call of a call statement, so the function
-// replaces the value or hands its address on before it uses it.
-func reboundBeforeUse(info *types.Info, body *ast.BlockStmt, variable types.Object) bool {
-	var first ast.Stmt
-	var use *ast.Ident
-	uses := 0
-	for _, statement := range body.List {
-		ast.Inspect(
-			statement,
-			func(node ast.Node) bool {
-				if identifier, ok := node.(*ast.Ident);
-					ok && info.ObjectOf(identifier) == variable {
-					uses++
-					use = identifier
+// markRebounds marks each final summary that ends its value on every
+// path when the function may lose the value first, so the value it ends
+// may not be the caller's. Marking reads callee summaries, so it runs
+// after every summary is final, where those reads cannot close a cycle
+// in solve, and it repeats until no mark changes: a mark only turns on,
+// and a summary that delegates to a marked one is marked in turn.
+func (a *parameterEffectAnalysis) markRebounds() {
+	for changed := true; changed && a.ctx.Err() == nil; {
+		changed = false
+		for _, definition := range a.ordered {
+			if definition.withheld {
+				continue
+			}
+			if definition.receiverBuilt {
+				changed = a.markRebound(
+					definition,
+					definition.signature.Recv(),
+					&definition.receiver,
+				) ||
+					changed
+			}
+			for index, summary := range definition.summaries {
+				if a.markRebound(
+					definition,
+					definition.signature.Params().At(index),
+					&summary,
+				) {
+					definition.summaries[index] = summary
+					changed = true
 				}
-				return true
-			},
-		)
-		if uses != 0 {
-			first = statement
-			break
+			}
 		}
 	}
-	if uses != 1 {
+}
+
+// markRebound marks one summary and reports whether the mark is new.
+func (a *parameterEffectAnalysis) markRebound(
+	definition *parameterEffectDefinition,
+	variable types.Object,
+	summary *rules.ParameterEffectSummary,
+) bool {
+	if summary.Rebound ||
+		!summary.Known ||
+		!summary.Always ||
+		!a.reboundBeforeUse(definition, variable) {
 		return false
 	}
-	switch first := first.(type) {
+	summary.Rebound = true
+	return true
+}
+
+// reboundUse is what one node does with a variable: it only reads it,
+// may give it another value, or may end the value.
+type reboundUse uint8
+
+const (
+	reboundRead reboundUse = iota
+	reboundReplaced
+	reboundEnded
+)
+
+// reboundBeforeUse reports whether some path through the function may
+// give variable another value before it may end the value: it assigns
+// or ranges into the variable, passes its address straight to a call
+// that may write through it, or hands it to a call whose own summary is
+// rebound, after only comparing it and lending it to calls that borrow
+// it. A path on which the variable is nil has no value to lose, so the
+// walk leaves it at the comparison that proves it.
+func (a *parameterEffectAnalysis) reboundBeforeUse(
+	definition *parameterEffectDefinition,
+	variable types.Object,
+) bool {
+	graph := a.graphFor(definition)
+	work := []*cfg.Block{graph.Blocks[0]}
+	seen := make(map[*cfg.Block]bool)
+	for len(work) > 0 {
+		block := work[len(work) - 1]
+		work = work[:len(work) - 1]
+		if seen[block] {
+			continue
+		}
+		seen[block] = true
+		use := reboundRead
+		for _, node := range block.Nodes {
+			if use = a.nodeReboundUse(definition.info, block, node, variable);
+				use != reboundRead {
+				break
+			}
+		}
+		if use == reboundReplaced {
+			return true
+		}
+		if use == reboundEnded {
+			continue
+		}
+		successors := block.Succs
+		if len(successors) == 2 && len(block.Nodes) != 0 {
+			// The last node is the condition, with the true successor
+			// first; a range loop's header has no node.
+			switch nilComparison(
+				definition.info,
+				block.Nodes[len(block.Nodes) - 1],
+				variable,
+			) {
+			case token.EQL:
+				successors = successors[1:]
+			case token.NEQ:
+				successors = successors[:1]
+			}
+		}
+		work = append(work, successors...)
+	}
+	return false
+}
+
+// nilComparison returns the operator of node when it compares variable
+// with nil, as variable == nil or nil != variable, and token.ILLEGAL
+// otherwise.
+func nilComparison(info *types.Info, node ast.Node, variable types.Object) token.Token {
+	comparison, _ := node.(ast.Expr)
+	binary, _ := ast.Unparen(comparison).(*ast.BinaryExpr)
+	if binary == nil {
+		return token.ILLEGAL
+	}
+	for _, operands := range [2][2]ast.Expr{{binary.X, binary.Y}, {binary.Y, binary.X}} {
+		identifier := identifierOf(operands[0])
+		if identifier != nil &&
+			info.Uses[identifier] == variable &&
+			info.Types[operands[1]].IsNil() {
+			return binary.Op
+		}
+	}
+	return token.ILLEGAL
+}
+
+// nodeReboundUse returns what node does with variable: its most
+// consequential use, where an end outweighs a replacement made beside it.
+func (a *parameterEffectAnalysis) nodeReboundUse(
+	info *types.Info,
+	block *cfg.Block,
+	node ast.Node,
+	variable types.Object,
+) reboundUse {
+	// go/cfg adds a range loop's key and value as bare nodes before it.
+	if loop := rangeLoopStatement(block);
+		loop != nil &&
+			(node == loop.Key || node == loop.Value) &&
+			directEffectObject(info, node.(ast.Expr)) == variable {
+		return reboundReplaced
+	}
+	use := reboundRead
+	ast.PreorderStack(
+		node,
+		nil,
+		func(current ast.Node, stack []ast.Node) bool {
+			if literal, nested := current.(*ast.FuncLit); nested {
+				if expressionUsesObjectForEffects(info, literal.Body, variable) {
+					use = reboundEnded
+				}
+				return false
+			}
+			if identifier, ok := current.(*ast.Ident);
+				ok && info.ObjectOf(identifier) == variable {
+				use = max(use, a.identifierReboundUse(info, identifier, stack))
+			}
+			return use != reboundEnded
+		},
+	)
+	return use
+}
+
+// rangeLoopStatement returns the range statement whose loop block is the
+// only successor of block, if any.
+func rangeLoopStatement(block *cfg.Block) *ast.RangeStmt {
+	if len(block.Succs) != 1 || block.Succs[0].Kind != cfg.KindRangeLoop {
+		return nil
+	}
+	return block.Succs[0].Stmt.(*ast.RangeStmt)
+}
+
+// identifierReboundUse returns what one use of a variable does with it.
+// Only a comparison and a call that borrows the value read it; any use it
+// does not recognize may end it.
+func (a *parameterEffectAnalysis) identifierReboundUse(
+	info *types.Info,
+	identifier *ast.Ident,
+	stack []ast.Node,
+) reboundUse {
+	child, parent, outer := unparenthesizedParent(identifier, stack)
+	switch parent := parent.(type) {
 	case *ast.AssignStmt:
-		return slices.Contains(first.Lhs, ast.Expr(use)) &&
-			(first.Tok == token.ASSIGN || first.Tok == token.DEFINE)
-	case *ast.ExprStmt:
-		call, _ := first.X.(*ast.CallExpr)
-		return call != nil &&
-			slices.ContainsFunc(
-				call.Args,
-				func(argument ast.Expr) bool {
-					address, _ := argument.(*ast.UnaryExpr)
-					return address != nil &&
-						address.Op == token.AND &&
-						address.X == use
-				},
-			)
+		if slices.Contains(parent.Lhs, child) &&
+			(parent.Tok == token.ASSIGN || parent.Tok == token.DEFINE) {
+			return reboundReplaced
+		}
+	case *ast.BinaryExpr:
+		if parent.Op == token.EQL || parent.Op == token.NEQ {
+			return reboundRead
+		}
+	case *ast.UnaryExpr:
+		address, enclosing, _ := unparenthesizedParent(parent, outer)
+		call, _ := enclosing.(*ast.CallExpr)
+		if parent.Op == token.AND && call != nil {
+			if argument := slices.Index(call.Args, address);
+				argument >= 0 &&
+					!a.argumentSummary(info, call, argument).OnlyReadsThrough {
+				return reboundReplaced
+			}
+		}
+	case *ast.SelectorExpr:
+		selection := info.Selections[parent]
+		_, enclosing, _ := unparenthesizedParent(parent, outer)
+		call, _ := enclosing.(*ast.CallExpr)
+		if selection.Kind() != types.MethodVal ||
+			call == nil ||
+			ast.Unparen(call.Fun) != parent ||
+			!isPointer(info.TypeOf(identifier)) &&
+				pointerReceiverMethod(selection.Obj()) {
+			break
+		}
+		method := selection.Obj().(*types.Func)
+		kind, _ := rules.NameEnding(method, callArguments(call), info.TypeOf(parent.X))
+		return calleeReboundUse(a.receiverSummary(method), kind == 0)
+	case *ast.CallExpr:
+		if argument := slices.Index(parent.Args, child); argument >= 0 {
+			return calleeReboundUse(a.argumentSummary(info, parent, argument), true)
+		}
+	}
+	return reboundEnded
+}
+
+// argumentSummary returns the summary of the parameter a statically
+// resolved call passes an argument to.
+func (a *parameterEffectAnalysis) argumentSummary(
+	info *types.Info,
+	call *ast.CallExpr,
+	argument int,
+) rules.ParameterEffectSummary {
+	callee := typeutil.StaticCallee(info, call)
+	parameter, valid := rules.StaticCallParameter(info, call, callee, argument)
+	if !valid {
+		return rules.ParameterEffectSummary{}
+	}
+	return a.summary(callee, parameter)
+}
+
+// calleeReboundUse returns what a call does with a value it is given:
+// one whose summary is rebound may lose it, and one that borrows it and
+// does not complete it only reads it.
+func calleeReboundUse(summary rules.ParameterEffectSummary, incomplete bool) reboundUse {
+	switch {
+	case summary.Rebound:
+		return reboundReplaced
+	case incomplete && borrows(summary):
+		return reboundRead
+	}
+	return reboundEnded
+}
+
+// onlyReadsThrough reports whether a pointer parameter is only
+// dereferenced to read the value it points to, so the function never
+// writes that value or lets another name write it.
+func onlyReadsThrough(info *types.Info, body *ast.BlockStmt, parameter *types.Var) bool {
+	if !isPointer(parameter.Type()) {
+		return false
+	}
+	reads := true
+	ast.PreorderStack(
+		body,
+		nil,
+		func(node ast.Node, stack []ast.Node) bool {
+			if identifier, ok := node.(*ast.Ident);
+				ok && info.Uses[identifier] == parameter {
+				reads = reads && pointeeRead(info, identifier, stack)
+			}
+			return reads
+		},
+	)
+	return reads
+}
+
+// pointeeRead reports whether one use of a pointer only reads the value it
+// points to: as the operand of a dereference whose value is used, as a
+// call argument, a comparison operand, the value of an assignment,
+// declaration, return, send or composite element, a field selection
+// through a pointer, or the receiver of a method that cannot take the
+// dereferenced value's address.
+func pointeeRead(info *types.Info, identifier *ast.Ident, stack []ast.Node) bool {
+	_, star, outer := unparenthesizedParent(identifier, stack)
+	dereference, _ := star.(*ast.StarExpr)
+	if dereference == nil {
+		return false
+	}
+	child, parent, _ := unparenthesizedParent(dereference, outer)
+	switch parent := parent.(type) {
+	case *ast.CallExpr:
+		return slices.Contains(parent.Args, child)
+	case *ast.BinaryExpr:
+		return parent.Op == token.EQL || parent.Op == token.NEQ
+	case *ast.AssignStmt:
+		return slices.Contains(parent.Rhs, child)
+	case *ast.ValueSpec:
+		return slices.Contains(parent.Values, child)
+	case *ast.ReturnStmt, *ast.CompositeLit:
+		return true
+	case *ast.SendStmt:
+		return parent.Value == child
+	case *ast.KeyValueExpr:
+		return parent.Value == child
+	case *ast.SelectorExpr:
+		selection := info.Selections[parent]
+		if selection.Kind() == types.FieldVal {
+			return isPointer(info.TypeOf(dereference))
+		}
+		return isPointer(info.TypeOf(dereference)) ||
+			!pointerReceiverMethod(selection.Obj())
 	}
 	return false
 }
@@ -339,6 +609,7 @@ func (a *parameterEffectAnalysis) buildAll() {
 			a.build(definition, index)
 		}
 	}
+	a.markRebounds()
 }
 
 func (a *parameterEffectAnalysis) receiverSummary(
@@ -383,13 +654,7 @@ func (a *parameterEffectAnalysis) buildReceiver(
 			)
 			followed, rebinds := a.receiverUses(definition, receiver, false)
 			if !followed && (rebinds || !summary.GuaranteesAny(receiverEndingEffects)) {
-				return handOffSummary(
-					reboundBeforeUse(
-						definition.info,
-						definition.body,
-						receiver,
-					),
-				)
+				return handOffSummary()
 			}
 			return summary
 		},
@@ -765,21 +1030,21 @@ func (a *parameterEffectAnalysis) build(
 			// handed off: an unknown summary would read as a borrow to
 			// some consumers.
 			parameter := definition.signature.Params().At(index)
-			if a.rebound[parameter] {
-				return handOffSummary(
-					reboundBeforeUse(
-						definition.info,
-						definition.body,
-						parameter,
-					),
+			summary := handOffSummary()
+			if !a.rebound[parameter] {
+				summary = a.summarizeParameter(
+					a.graphFor(definition),
+					definition.info,
+					parameter,
+					false,
 				)
 			}
-			return a.summarizeParameter(
-				a.graphFor(definition),
+			summary.OnlyReadsThrough = onlyReadsThrough(
 				definition.info,
+				definition.body,
 				parameter,
-				false,
 			)
+			return summary
 		},
 	)
 }
@@ -1052,10 +1317,7 @@ func mergeGuaranteedKinds(
 // block before the loop, so the statement is found through that block's
 // range-loop successor.
 func rangeOperandLoop(block *cfg.Block, node ast.Node) *ast.RangeStmt {
-	if len(block.Succs) != 1 || block.Succs[0].Kind != cfg.KindRangeLoop {
-		return nil
-	}
-	if loop, _ := block.Succs[0].Stmt.(*ast.RangeStmt); loop != nil && loop.X == node {
+	if loop := rangeLoopStatement(block); loop != nil && loop.X == node {
 		return loop
 	}
 	return nil
@@ -1172,16 +1434,16 @@ func (a *parameterEffectAnalysis) parameterNodeEffect(
 					guaranteed = effect
 					return false
 				}
-				if completion := directParameterCompletion(
+				if completion, ends := directParameterCompletion(
 					info,
 					current,
 					parameter,
 				);
 					completion != 0 {
-					if completion == rules.ParameterEffectRelease &&
-						hasCloseMethod(parameter.Type()) {
-						// A value that also has Close may still be closed
-						// after Release, so Release does not end the path.
+					if !ends {
+						// A value that is also rules.Closable may still be
+						// closed after Release, so Release does not end
+						// the path.
 						partial |= completion
 						return false
 					}
@@ -1266,6 +1528,20 @@ func (a *parameterEffectAnalysis) parameterNodeEffect(
 					}
 					summary := a.summary(callee, parameterIndex)
 					if !summary.Known {
+						// A caller reads a local helper whose summary is
+						// unknown as taking the value, so the receiver
+						// passed to one is handed off there. A helper that
+						// is unknown because it reaches this receiver back,
+						// as in a recursion, is in its cycle, which solve
+						// leaves unknown. A callee without source, a copy
+						// and a range element stay ambiguous.
+						// summarizeParameter only walks variables.
+						if parameter.(*types.Var).Kind() == types.RecvVar &&
+							a.definitions[callee] != nil {
+							effect = rules.ParameterEffectTransfer
+							guaranteed = effect
+							return false
+						}
 						ambiguous = true
 						return false
 					}
@@ -1392,7 +1668,12 @@ func fieldCompletion(info *types.Info, call *ast.CallExpr, parameter types.Objec
 	if selector == nil {
 		return ""
 	}
-	if directParameterCompletion(info, call, directEffectObject(info, selector.X)) == 0 {
+	if completion, _ := directParameterCompletion(
+		info,
+		call,
+		directEffectObject(info, selector.X),
+	);
+		completion == 0 {
 		return ""
 	}
 	return fieldPath(info, selector.X, parameter)
@@ -1674,22 +1955,25 @@ func staticCallReceiverArgument(info *types.Info, call *ast.CallExpr) (types.Obj
 	return nil, -1
 }
 
+// directParameterCompletion returns the effect a direct method call on
+// parameter has whatever the method's body does, and whether it ends the
+// value, as rules.NameEnding decides for the operand's type.
 func directParameterCompletion(
 	info *types.Info,
 	call *ast.CallExpr,
 	parameter types.Object,
-) rules.ParameterEffectKind {
+) (rules.ParameterEffectKind, bool) {
 	if info == nil || call == nil || len(call.Args) > 1 {
-		return 0
+		return 0, false
 	}
 	selector, _ := ast.Unparen(call.Fun).(*ast.SelectorExpr)
 	if selector == nil || ownedEffectObject(info, selector.X) != parameter {
-		return 0
+		return 0, false
 	}
 	selection := info.Selections[selector]
 	function, _ := selectionObjectForEffects(selection).(*types.Func)
 	if function == nil {
-		return 0
+		return 0, false
 	}
 	// pgx closes rows itself once Next returns false, so a helper that
 	// iterates pgx.Rows takes over the obligation to finish them.
@@ -1698,9 +1982,9 @@ func directParameterCompletion(
 		function.Pkg() != nil &&
 		function.Pkg().Path() == "github.com/jackc/pgx/v5" &&
 		types.TypeString(parameter.Type(), nil) == "github.com/jackc/pgx/v5.Rows" {
-		return rules.ParameterEffectTransfer
+		return rules.ParameterEffectTransfer, true
 	}
-	return methodCompletion(function, callArguments(call))
+	return rules.NameEnding(function, callArguments(call), info.TypeOf(selector.X))
 }
 
 // callArguments counts a call's arguments, where a spread variadic slice,
@@ -1712,81 +1996,36 @@ func callArguments(call *ast.CallExpr) int {
 	return len(call.Args)
 }
 
-// methodCompletion returns the effect a call of method with that many
-// arguments has on its receiver whatever the method's body does.
-func methodCompletion(function *types.Func, arguments int) rules.ParameterEffectKind {
-	switch function.Name() {
-	case "Close":
-		if arguments == 0 {
-			return rules.ParameterEffectClose
-		}
-	case "Release", "Hijack":
-		if arguments == 0 && releasesPooledConnection(function) {
-			return rules.ParameterEffectRelease
-		}
-	case "Commit", "Rollback":
-		if function.Pkg() != nil &&
-			rules.CompletesTransaction(function.Pkg().Path(), arguments) {
-			return rules.ParameterEffectTransactionComplete
-		}
-	}
-	return 0
-}
-
 // methodBorrows reports whether calling method with that many arguments
-// only borrows its receiver.
+// only borrows its receiver, as rules.MethodBorrows decides.
 func methodBorrows(
 	a *parameterEffectAnalysis,
 	method *types.Func,
 	arguments int,
 	receiver types.Type,
 ) bool {
-	completion := methodCompletion(method, arguments)
-	if completion == rules.ParameterEffectRelease && hasCloseMethod(receiver) {
-		// As with a direct call, a value with Close may still be closed
-		// after Release, so Release does not end it.
-		return true
-	}
-	// The read is a method value only for the lookup it starts, which may
-	// return a built or imported summary without reaching solve.
-	a.methodValueRead = true
-	summary := a.receiverSummary(method)
-	a.methodValueRead = false
-	if hasCloseMethod(receiver) {
-		// A Release inside the method does not end such a value either.
-		summary.Kinds &^= rules.ParameterEffectRelease
-	}
-	return completion == 0 && borrows(summary)
+	return rules.MethodBorrows(
+		method,
+		arguments,
+		receiver,
+		func() rules.ParameterEffectSummary {
+			// The read is a method value only for the lookup it starts,
+			// which may return a built or imported summary without
+			// reaching solve.
+			a.methodValueRead = true
+			summary := a.receiverSummary(method)
+			a.methodValueRead = false
+			return summary
+		},
+	)
 }
 
-// releasesPooledConnection reports whether a zero-argument Release or Hijack
-// method returns a pgxpool connection to its pool or takes it over. Release
-// must have the signature func() and Hijack func() *pgx.Conn; a method
-// declared on an interface counts too, because applications often hold an
-// acquired *pgxpool.Conn behind a narrower local interface. The effect is
-// its own kind, which only the pgx connection rule accepts.
-func releasesPooledConnection(function *types.Func) bool {
-	signature := function.Signature()
-	shape := signature.Params().Len() == 0 &&
-		(function.Name() == "Release" && signature.Results().Len() == 0 ||
-			function.Name() == "Hijack" &&
-				signature.Results().Len() == 1 &&
-				pgxConnPointer(signature.Results().At(0).Type()))
-	return shape &&
-		(function.Pkg() != nil &&
-			function.Pkg().Path() == "github.com/jackc/pgx/v5/pgxpool" ||
-			types.IsInterface(signature.Recv().Type()))
-}
-
-// hasCloseMethod reports whether type_ has a Close method in its method set.
+// hasCloseMethod reports whether type_ has a Close method in its method
+// set, whatever its parameters, so a value of it may be a resource.
 func hasCloseMethod(type_ types.Type) bool {
 	object, _, _ := types.LookupFieldOrMethod(type_, true, nil, "Close")
 	_, method := object.(*types.Func)
 	return method
-}
-
-func pgxConnPointer(type_ types.Type) bool {
-	return types.TypeString(type_, nil) == "*github.com/jackc/pgx/v5.Conn"
 }
 
 // ownedEffectObject returns the value an expression refers to for

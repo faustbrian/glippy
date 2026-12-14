@@ -2098,6 +2098,10 @@ type resource struct{ next *resource }
 
 func (*resource) Close() error { return nil }
 
+func (*resource) Name() string { return "" }
+
+func (*resource) Ping() {}
+
 var (
 	sink = make(chan *resource, 1)
 	stored *resource
@@ -2109,6 +2113,18 @@ func keep(value *resource) { stored = value }
 func replace(value **resource) { *value = &resource{} }
 
 func release(value **resource) { _ = (*value).Close() }
+
+func keepAddress(value **resource) { keep(*value) }
+
+func releaseCopy(value **resource) {
+	if current := *value; current != nil {
+		_ = current.Close()
+	}
+}
+
+func keepStored(value **resource) { stored = *value }
+
+func forward(value **resource) { replace(value) }
 
 func (value *resource) Send() { sink <- value }
 
@@ -2186,6 +2202,66 @@ func conditionallyReplaceThenClose(value *resource, now bool) {
 	_ = value.Close()
 }
 
+func (value *resource) ConditionallyReplace(now bool) {
+	if now {
+		value = &resource{}
+	}
+	_ = value.Close()
+}
+
+func (value *resource) ReadThenReplace() {
+	_ = value.Name()
+	value = &resource{}
+	_ = value.Close()
+}
+
+func (value *resource) PingThenReset() {
+	value.Ping()
+	replace(&value)
+	_ = value.Close()
+}
+
+func (value *resource) Forward() {
+	forward(&value)
+	_ = value.Close()
+}
+
+func (value *resource) KeepAddress() { keepAddress(&value) }
+
+func (value *resource) ReleaseCopy() { releaseCopy(&value) }
+
+func (value *resource) KeepStored() { keepStored(&value) }
+
+func delegateForget(value *resource) { value.ForgetThenClose() }
+
+func delegateReassign(value *resource) { reassignThenClose(value) }
+
+func (value *resource) NestedDefault(now bool) {
+	if value == nil {
+		if now {
+			value = fallback
+		} else {
+			value = &resource{}
+		}
+	}
+	_ = value.Close()
+}
+
+func (value *resource) CloseOrDefault() {
+	if value != nil {
+		_ = value.Close()
+		return
+	}
+	value = fallback
+	_ = value.Close()
+}
+
+func (value *resource) DeferThenReplace() {
+	defer value.Close()
+	value = &resource{}
+	value.Ping()
+}
+
 func sendManaged(t *testing.T) *resource {
 	value := &resource{}
 	t.Cleanup(func() { value.Send() })
@@ -2228,10 +2304,7 @@ func chainParameterManaged(t *testing.T) *resource {
 	return value
 }
 
-// conditionalParameterManaged is a known false negative, DEVELOP-7494:
-// the call replaces the value before closing, but the replacement is
-// conditional, so the summary stays a hand-off.
-func conditionalParameterManaged(t *testing.T) *resource {
+func conditionalParameterUnmanaged(t *testing.T) *resource {
 	value := &resource{}
 	t.Cleanup(func() { conditionallyReplaceThenClose(value, true) })
 	return value
@@ -2249,10 +2322,7 @@ func defaultParameterManaged(t *testing.T) *resource {
 	return value
 }
 
-// releasedUnmanaged is a known false positive: release closes the value
-// through its address, but no summary says what a callee does through a
-// pointer, so an address passed first counts as losing the value.
-func releasedUnmanaged(t *testing.T) *resource {
+func releasedManaged(t *testing.T) *resource {
 	value := &resource{}
 	t.Cleanup(func() { value.Release() })
 	return value
@@ -2264,7 +2334,7 @@ func swapManaged(t *testing.T) *resource {
 	return value
 }
 
-func delegatedManaged(t *testing.T) *resource {
+func delegatedUnmanaged(t *testing.T) *resource {
 	value := &resource{}
 	t.Cleanup(func() { value.DelegateForget() })
 	return value
@@ -2288,6 +2358,78 @@ func escapedParameterUnmanaged(t *testing.T) *resource {
 	return value
 }
 
+func conditionalUnmanaged(t *testing.T) *resource {
+	value := &resource{}
+	t.Cleanup(func() { value.ConditionallyReplace(true) })
+	return value
+}
+
+func readThenReplaceUnmanaged(t *testing.T) *resource {
+	value := &resource{}
+	t.Cleanup(func() { value.ReadThenReplace() })
+	return value
+}
+
+func pingThenResetUnmanaged(t *testing.T) *resource {
+	value := &resource{}
+	t.Cleanup(func() { value.PingThenReset() })
+	return value
+}
+
+func delegatedParameterUnmanaged(t *testing.T) *resource {
+	value := &resource{}
+	t.Cleanup(func() { delegateForget(value) })
+	return value
+}
+
+func forwardUnmanaged(t *testing.T) *resource {
+	value := &resource{}
+	t.Cleanup(func() { value.Forward() })
+	return value
+}
+
+func delegatedArgumentUnmanaged(t *testing.T) *resource {
+	value := &resource{}
+	t.Cleanup(func() { delegateReassign(value) })
+	return value
+}
+
+func releasedCopyManaged(t *testing.T) *resource {
+	value := &resource{}
+	t.Cleanup(func() { value.ReleaseCopy() })
+	return value
+}
+
+func keptStoredManaged(t *testing.T) *resource {
+	value := &resource{}
+	t.Cleanup(func() { value.KeepStored() })
+	return value
+}
+
+func keptAddressManaged(t *testing.T) *resource {
+	value := &resource{}
+	t.Cleanup(func() { value.KeepAddress() })
+	return value
+}
+
+func nestedDefaultManaged(t *testing.T) *resource {
+	value := &resource{}
+	t.Cleanup(func() { value.NestedDefault(true) })
+	return value
+}
+
+func closeOrDefaultManaged(t *testing.T) *resource {
+	value := &resource{}
+	t.Cleanup(func() { value.CloseOrDefault() })
+	return value
+}
+
+func deferManaged(t *testing.T) *resource {
+	value := &resource{}
+	t.Cleanup(func() { value.DeferThenReplace() })
+	return value
+}
+
 func use(t *testing.T) {
 	sent := sendManaged(t)
 	_ = sent
@@ -2303,17 +2445,17 @@ func use(t *testing.T) {
 	_ = chain
 	chainParameter := chainParameterManaged(t)
 	_ = chainParameter
-	conditionalParameter := conditionalParameterManaged(t)
+	conditionalParameter := conditionalParameterUnmanaged(t)
 	_ = conditionalParameter
 	defaulted := defaultManaged(t)
 	_ = defaulted
 	defaultedParameter := defaultParameterManaged(t)
 	_ = defaultedParameter
-	released := releasedUnmanaged(t)
+	released := releasedManaged(t)
 	_ = released
 	swapped := swapManaged(t)
 	_ = swapped
-	delegated := delegatedManaged(t)
+	delegated := delegatedUnmanaged(t)
 	_ = delegated
 	forgotten := forgottenUnmanaged(t)
 	_ = forgotten
@@ -2321,6 +2463,30 @@ func use(t *testing.T) {
 	_ = reassignedParameter
 	escapedParameter := escapedParameterUnmanaged(t)
 	_ = escapedParameter
+	conditionalValue := conditionalUnmanaged(t)
+	_ = conditionalValue
+	readThenReplaceValue := readThenReplaceUnmanaged(t)
+	_ = readThenReplaceValue
+	pingThenResetValue := pingThenResetUnmanaged(t)
+	_ = pingThenResetValue
+	delegatedParameterValue := delegatedParameterUnmanaged(t)
+	_ = delegatedParameterValue
+	forwardValue := forwardUnmanaged(t)
+	_ = forwardValue
+	delegatedArgumentValue := delegatedArgumentUnmanaged(t)
+	_ = delegatedArgumentValue
+	keptAddressValue := keptAddressManaged(t)
+	_ = keptAddressValue
+	releasedCopy := releasedCopyManaged(t)
+	_ = releasedCopy
+	keptStored := keptStoredManaged(t)
+	_ = keptStored
+	nestedDefaultValue := nestedDefaultManaged(t)
+	_ = nestedDefaultValue
+	closeOrDefaultValue := closeOrDefaultManaged(t)
+	_ = closeOrDefaultValue
+	deferValue := deferManaged(t)
+	_ = deferValue
 }
 `
 	writeFixture(t, filepath.Join(root, "sample.go"), input)
@@ -2348,16 +2514,20 @@ func use(t *testing.T) {
 		t.Fatal(err)
 	}
 	// Sending, returning, storing or passing on the value hands it off, as
-	// does a goroutine that closes it before the method forgets it, a
-	// loop that closes it before moving on, or storing it while replacing
-	// it, so the cleanup manages it. A nil default at the top, a
-	// conditional replacement (a known false negative), and a method that
-	// delegates to one that forgets the value keep the hand-off as well. A
-	// method or function that replaces the value, or hands its address on,
-	// before it uses it may close another value, so the cleanup does not;
-	// released is a known false positive of that rule.
+	// does a goroutine or deferred call that closes it before the method
+	// forgets it, a loop that closes it before moving on, storing it while replacing it, or
+	// passing its address to a callee that only reads through it, so the
+	// cleanup manages it. A nil default keeps the hand-off as well, since
+	// only a nil value is lost. A method or function that may replace the
+	// value, or hand its address to a callee that may write through it, on
+	// some path before it ends the value, or that delegates to one that
+	// does, may close another value, so the cleanup does not.
 	want := map[int]string{
-		strings.Index(input, "released := releasedUnmanaged"): "released",
+		strings.Index(
+			input,
+			"conditionalParameter := conditionalParameterUnmanaged",
+		): "conditionalParameter",
+		strings.Index(input, "delegated := delegatedUnmanaged"): "delegated",
 		strings.Index(input, "forgotten := forgottenUnmanaged"): "forgotten",
 		strings.Index(
 			input,
@@ -2367,6 +2537,27 @@ func use(t *testing.T) {
 			input,
 			"escapedParameter := escapedParameterUnmanaged",
 		): "escapedParameter",
+		strings.Index(
+			input,
+			"conditionalValue := conditionalUnmanaged",
+		): "conditionalValue",
+		strings.Index(
+			input,
+			"readThenReplaceValue := readThenReplaceUnmanaged",
+		): "readThenReplaceValue",
+		strings.Index(
+			input,
+			"pingThenResetValue := pingThenResetUnmanaged",
+		): "pingThenResetValue",
+		strings.Index(
+			input,
+			"delegatedParameterValue := delegatedParameterUnmanaged",
+		): "delegatedParameterValue",
+		strings.Index(input, "forwardValue := forwardUnmanaged"): "forwardValue",
+		strings.Index(
+			input,
+			"delegatedArgumentValue := delegatedArgumentUnmanaged",
+		): "delegatedArgumentValue",
 	}
 	if len(result.Files) != 1 || len(result.Files[0].Diagnostics) != len(want) {
 		t.Fatalf("cleanup hand-off diagnostics = %#v", result)
@@ -2380,6 +2571,100 @@ func use(t *testing.T) {
 	}
 	if len(want) != 0 {
 		t.Fatalf("missing cleanup hand-off diagnostics = %#v", want)
+	}
+}
+
+// TestResourceNotClosedCleanupReadsAddressFactsAcrossPackages covers an
+// address passed to a callee in another package: one that only closes
+// the value through the pointer manages it, one that writes through it
+// does not.
+func TestResourceNotClosedCleanupReadsAddressFactsAcrossPackages(t *testing.T) {
+	t.Parallel()
+
+	root := t.TempDir()
+	writeFixture(
+		t,
+		filepath.Join(root, "go.mod"),
+		"module example.com/cleanupaddress\n\ngo 1.26.0\n",
+	)
+	writeFixture(
+		t,
+		filepath.Join(root, "lib", "lib.go"),
+		`package lib
+
+type Resource struct{}
+
+func (*Resource) Close() error { return nil }
+
+func Release(value **Resource) { _ = (*value).Close() }
+
+func Reset(value **Resource) { *value = &Resource{} }
+`,
+	)
+	input := `package sample
+
+import (
+	"testing"
+
+	"example.com/cleanupaddress/lib"
+)
+
+func release(value *lib.Resource) { lib.Release(&value) }
+
+func reset(value *lib.Resource) {
+	lib.Reset(&value)
+	_ = value.Close()
+}
+
+func releasedManaged(t *testing.T) *lib.Resource {
+	value := &lib.Resource{}
+	t.Cleanup(func() { release(value) })
+	return value
+}
+
+func resetUnmanaged(t *testing.T) *lib.Resource {
+	value := &lib.Resource{}
+	t.Cleanup(func() { reset(value) })
+	return value
+}
+
+func use(t *testing.T) {
+	released := releasedManaged(t)
+	_ = released
+	reset := resetUnmanaged(t)
+	_ = reset
+}
+`
+	writeFixture(t, filepath.Join(root, "sample.go"), input)
+	registry, err := rulecatalog.NewRegistry()
+	if err != nil {
+		t.Fatal(err)
+	}
+	result, err := runFixturePackages(
+		context.Background(),
+		registry,
+		analysis.RunOptions{
+			Presets: []rules.Preset{},
+			Overrides: map[string]rules.Severity{
+				"resource-not-closed": rules.SeverityWarn,
+			},
+			SourceGoVersion: "go1.26",
+		},
+		analysis.PackageLoadOptions{
+			Dir: root,
+			Patterns: []string{"."},
+			ModuleMode: analysis.ModuleReadonly,
+		},
+	)
+	if err != nil {
+		t.Fatal(err)
+	}
+	start := strings.Index(input, "reset := resetUnmanaged")
+	if len(result.Files) != 1 ||
+		len(result.Files[0].Diagnostics) != 1 ||
+		result.Files[0].Diagnostics[0].Range.Start != start ||
+		result.Files[0].Diagnostics[0].Range.End != start + len("reset") {
+		t.Fatalf("cross-package address diagnostics = %#v", result)
 	}
 }
 
@@ -3226,11 +3511,19 @@ func TestResourceNotClosedReportsHelpersDeferredCodeCanChange(t *testing.T) {
 		filepath.Join(root, "go.mod"),
 		"module example.com/deferredcleanup\n\ngo 1.26.0\n",
 	)
+	writeFixture(
+		t,
+		filepath.Join(root, "report", "report.go"),
+		"package report\n\nfunc Recover() { _ = recover() }\n",
+	)
 	input := `package sample
 
 import (
 	"errors"
+	"sync"
 	"testing"
+
+	"example.com/deferredcleanup/report"
 )
 
 type Client struct{}
@@ -3251,6 +3544,55 @@ func NewRecoveringClient(fail bool) (*Client, error) {
 
 func recoveringGuarded(t *testing.T) (*Client, error) {
 	native, err := NewRecoveringClient(false)
+	if err == nil { t.Cleanup(func() { _ = native.Close() }) }
+	return native, err
+}
+
+func handler() { _ = recover() }
+
+// A recovered step panic returns the client beside the error, so a
+// caller that registers the cleanup only for a nil error leaks it.
+func NewHandledClient() (client *Client, err error) {
+	defer handler()
+	client = &Client{}
+	err = errors.New("unavailable")
+	step(true)
+	return nil, errors.New("unavailable")
+}
+
+func NewReportedClient() (client *Client, err error) {
+	defer report.Recover()
+	client = &Client{}
+	err = errors.New("unavailable")
+	step(true)
+	return nil, errors.New("unavailable")
+}
+
+var mu sync.Mutex
+
+func NewUnlockedClient() (client *Client, err error) {
+	mu.Lock()
+	defer mu.Unlock()
+	client = &Client{}
+	err = errors.New("unavailable")
+	step(true)
+	return nil, errors.New("unavailable")
+}
+
+func handledGuarded(t *testing.T) (*Client, error) {
+	native, err := NewHandledClient()
+	if err == nil { t.Cleanup(func() { _ = native.Close() }) }
+	return native, err
+}
+
+func reportedGuarded(t *testing.T) (*Client, error) {
+	native, err := NewReportedClient()
+	if err == nil { t.Cleanup(func() { _ = native.Close() }) }
+	return native, err
+}
+
+func unlockedGuarded(t *testing.T) (*Client, error) {
+	native, err := NewUnlockedClient()
 	if err == nil { t.Cleanup(func() { _ = native.Close() }) }
 	return native, err
 }
@@ -3316,6 +3658,12 @@ func use(t *testing.T) {
 	_ = swappedClients.peek()
 	peekedClients := peeked(t)
 	_ = peekedClients.peek()
+	handled, _ := handledGuarded(t)
+	_ = handled.Ping()
+	reported, _ := reportedGuarded(t)
+	_ = reported.Ping()
+	unlocked, _ := unlockedGuarded(t)
+	_ = unlocked.Ping()
 }
 `
 	writeFixture(t, filepath.Join(root, "sample.go"), input)
@@ -3348,6 +3696,8 @@ func use(t *testing.T) {
 	want := map[int]string{
 		strings.Index(input, "named := recoveredNamed"): "named",
 		strings.Index(input, "swappedClients := swapped"): "swappedClients",
+		strings.Index(input, "handled, _ :="): "handled",
+		strings.Index(input, "reported, _ :="): "reported",
 	}
 	for _, diagnostic := range result.Files[0].Diagnostics {
 		name, found := want[diagnostic.Range.Start]
@@ -3360,6 +3710,153 @@ func use(t *testing.T) {
 	}
 	if len(want) != 0 {
 		t.Fatalf("missing deferred cleanup-managed diagnostics = %#v", want)
+	}
+}
+
+func TestResourceNotClosedReportsHelpersNamedRecoverHandlersCanChange(t *testing.T) {
+	t.Parallel()
+
+	root := t.TempDir()
+	writeFixture(
+		t,
+		filepath.Join(root, "go.mod"),
+		"module example.com/namedrecover\n\ngo 1.26.0\n",
+	)
+	writeFixture(
+		t,
+		filepath.Join(root, "recovery", "recovery.go"),
+		"package recovery\n\nfunc Recover() { _ = recover() }\n",
+	)
+	input := `package sample
+
+import (
+	"errors"
+	"testing"
+
+	"example.com/namedrecover/recovery"
+)
+
+type Client struct{}
+
+func (*Client) Close() error { return nil }
+func (*Client) Ping() error { return nil }
+
+func NewClient(fail bool) (*Client, error) {
+	if fail { return nil, errors.New("unavailable") }
+	return &Client{}, nil
+}
+
+func handler() { _ = recover() }
+func cleanup() {}
+func factory() func() { return func() { _ = recover() } }
+
+func step(explode bool) {
+	if explode { panic("step") }
+}
+
+func local(t *testing.T, explode bool) (client *Client) {
+	defer handler()
+	client = &Client{}
+	step(explode)
+	native, _ := NewClient(false)
+	t.Cleanup(func() { _ = native.Close() })
+	return native
+}
+
+func imported(t *testing.T, explode bool) (client *Client) {
+	defer recovery.Recover()
+	client = &Client{}
+	step(explode)
+	native, _ := NewClient(false)
+	t.Cleanup(func() { _ = native.Close() })
+	return native
+}
+
+func produced(t *testing.T, explode bool) (client *Client) {
+	defer factory()()
+	client = &Client{}
+	step(explode)
+	native, _ := NewClient(false)
+	t.Cleanup(func() { _ = native.Close() })
+	return native
+}
+
+func cleaned(t *testing.T, explode bool) (client *Client) {
+	defer cleanup()
+	client = &Client{}
+	step(explode)
+	native, _ := NewClient(false)
+	t.Cleanup(func() { _ = native.Close() })
+	return native
+}
+
+func use(t *testing.T) {
+	localClient := local(t, false)
+	_ = localClient.Ping()
+	importedClient := imported(t, false)
+	_ = importedClient.Ping()
+	producedClient := produced(t, false)
+	_ = producedClient.Ping()
+	cleanedClient := cleaned(t, false)
+	_ = cleanedClient.Ping()
+}
+`
+	writeFixture(t, filepath.Join(root, "sample.go"), input)
+	registry, err := rulecatalog.NewRegistry()
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := []int{
+		strings.Index(input, "localClient :="),
+		strings.Index(input, "importedClient :="),
+		strings.Index(input, "producedClient :="),
+	}
+	for name, session := range
+		map[string]*analysis.PackageSession{
+			"cold": nil,
+			"session": analysis.NewPackageSession(),
+		} {
+		result, err := runFixturePackages(
+			context.Background(),
+			registry,
+			analysis.RunOptions{
+				Presets: []rules.Preset{},
+				Overrides: map[string]rules.Severity{
+					"resource-not-closed": rules.SeverityWarn,
+				},
+				SourceGoVersion: "go1.26",
+				PackageSession: session,
+			},
+			analysis.PackageLoadOptions{
+				Dir: root,
+				Patterns: []string{"."},
+				ModuleMode: analysis.ModuleReadonly,
+			},
+		)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var got []int
+		for _, file := range result.Files {
+			for _, diagnostic := range file.Diagnostics {
+				if diagnostic.RuleID != "resource-not-closed" {
+					t.Fatalf(
+						"%s named recover handler diagnostic = %#v",
+						name,
+						diagnostic,
+					)
+				}
+				got = append(got, diagnostic.Range.Start)
+			}
+		}
+		if !reflect.DeepEqual(got, want) {
+			t.Errorf(
+				"%s named recover handler diagnostics = %v, want %v",
+				name,
+				got,
+				want,
+			)
+		}
 	}
 }
 
