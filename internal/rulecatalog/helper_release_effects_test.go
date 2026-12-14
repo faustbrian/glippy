@@ -14,10 +14,10 @@ import (
 
 // TestResourceRulesFollowHelpersThatReleaseTheirValue covers helpers that
 // release a caller's resource in ways a summary used to read as a borrow: a
-// method value of a parameter, a close through a receiver field, a close on
-// one path and a hand-off on the other, and a recursive receiver. Their
-// callers are silent, a use after them gains no report, and a helper that
-// only reads still leaves its caller reported.
+// method value of a parameter, a close through a receiver field, and a
+// close on one path and a hand-off on the other. Their callers are silent,
+// a use after them gains no report, and a helper that only reads still
+// leaves its caller reported.
 func TestResourceRulesFollowHelpersThatReleaseTheirValue(t *testing.T) {
 	t.Parallel()
 
@@ -97,13 +97,6 @@ func (value *Resource) CloseOrPark(keep bool) error {
 	if keep {
 		parked <- value
 		return nil
-	}
-	return value.Close()
-}
-
-func (value *Resource) CloseAfter(rounds int) error {
-	if rounds > 0 {
-		return value.CloseAfter(rounds - 1)
 	}
 	return value.Close()
 }
@@ -223,12 +216,6 @@ func closeOrParkMethod(keep bool) error {
 	return value.CloseOrPark(keep)
 }
 
-func closeAfter() error {
-	value, err := helper.Open()
-	if err != nil { return err }
-	return value.CloseAfter(2)
-}
-
 func shutdown() error {
 	conn, err := helper.Dial()
 	if err != nil { return err }
@@ -259,14 +246,6 @@ func readAfterCloseOrPark(keep bool) error {
 	value, err := helper.Open()
 	if err != nil { return err }
 	_ = value.CloseOrPark(keep)
-	_, err = value.Read()
-	return err
-}
-
-func readAfterCloseAfter() error {
-	value, err := helper.Open()
-	if err != nil { return err }
-	_ = value.CloseAfter(1)
 	_, err = value.Read()
 	return err
 }
@@ -316,6 +295,130 @@ func readAfterClose() error {
 }
 `
 	writeFixture(t, path, sample)
+	assertHelperDiagnostics(t, root, path, sample)
+}
+
+// TestResourceNotClosedStillReportsPromotedAndForwardedReceivers records
+// the helper shapes an obligation still cannot follow, because a summary
+// for them is missing or unknown. A promoted method is never summarized for
+// the embedding value, whether the embedded type is in another package or
+// the standard library, so a promoted Shutdown that closes it leaves the
+// caller reported, directly or through a method that forwards to it
+// (DEVELOP-7481). A method that forwards its receiver to a helper with an
+// unknown summary is unknown itself and leaves its caller reported, while
+// calling that helper directly hands the value off (DEVELOP-7482). Each
+// such report is a known false positive.
+func TestResourceNotClosedStillReportsPromotedAndForwardedReceivers(t *testing.T) {
+	t.Parallel()
+
+	root := t.TempDir()
+	writeFixture(t, filepath.Join(root, "go.mod"), "module example.com/promoted\n\ngo 1.26.0\n")
+	writeFixture(
+		t,
+		filepath.Join(root, "base", "base.go"),
+		`package base
+
+type Base struct{ open bool }
+
+func (*Base) Close() error { return nil }
+func (base *Base) Shutdown() error { return base.Close() }
+func (base *Base) Name() string { return "" }
+`,
+	)
+	writeFixture(
+		t,
+		filepath.Join(root, "helper", "helper.go"),
+		`package helper
+
+import (
+	"context"
+	"net/http"
+
+	"example.com/promoted/base"
+)
+
+type Local struct{ *base.Base }
+
+func OpenLocal() (*Local, error) { return &Local{Base: &base.Base{}}, nil }
+
+// Stop forwards to a promoted method of an embedded type.
+func (local *Local) Stop() error { return local.Shutdown() }
+
+// Sink is a dynamic function, so the summary of Keep is unknown.
+var Sink = func(*Local) {}
+
+func Keep(local *Local) { Sink(local) }
+
+// Park forwards its receiver to Keep.
+func (local *Local) Park() { Keep(local) }
+
+type Server struct{ *http.Server }
+
+func NewServer() (*Server, error) { return &Server{Server: &http.Server{}}, nil }
+
+// Stop forwards to a promoted method of a standard library type.
+func (server *Server) Stop(ctx context.Context) error { return server.Shutdown(ctx) }
+`,
+	)
+	path := filepath.Join(root, "sample.go")
+	sample := `package sample
+
+import (
+	"context"
+
+	"example.com/promoted/helper"
+)
+
+// DEVELOP-7481: a promoted method is never summarized.
+func promotedLocal() error {
+	value, err := helper.OpenLocal() // want resource-not-closed
+	if err != nil { return err }
+	return value.Shutdown()
+}
+
+// DEVELOP-7481
+func forwardedLocal() error {
+	value, err := helper.OpenLocal() // want resource-not-closed
+	if err != nil { return err }
+	return value.Stop()
+}
+
+// DEVELOP-7481
+func promotedExternal(ctx context.Context) error {
+	server, err := helper.NewServer() // want resource-not-closed
+	if err != nil { return err }
+	return server.Shutdown(ctx)
+}
+
+// DEVELOP-7481
+func forwardedExternal(ctx context.Context) error {
+	server, err := helper.NewServer() // want resource-not-closed
+	if err != nil { return err }
+	return server.Stop(ctx)
+}
+
+func kept() {
+	value, err := helper.OpenLocal()
+	if err != nil { return }
+	helper.Keep(value)
+}
+
+// DEVELOP-7482: Park forwards to Keep, whose summary is unknown.
+func parked() {
+	value, err := helper.OpenLocal() // want resource-not-closed
+	if err != nil { return }
+	value.Park()
+}
+`
+	writeFixture(t, path, sample)
+	assertHelperDiagnostics(t, root, path, sample)
+}
+
+// assertHelperDiagnostics checks that the rules named by the sample's want
+// comments report exactly those lines of the analyzed sample.
+func assertHelperDiagnostics(t *testing.T, root, path, sample string) {
+	t.Helper()
+
 	want := make(map[string][]int)
 	for index, line := range strings.Split(sample, "\n") {
 		if _, rule, found := strings.Cut(line, "// want "); found {

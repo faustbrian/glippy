@@ -448,7 +448,7 @@ the receiver first: a range or increment target or a pointer-receiver
 method selected on a value receiver. The active schema becomes 41 and
 the cache component `native-effects-v41`.
 
-On 2026-12-13 four more helper shapes stop reading as a borrow. A
+On 2026-12-13 three more helper shapes stop reading as a borrow. A
 method value of a parameter or a local copy, as in `f := c.Close`, hands
 the value off unless the method only borrows its receiver and is not
 one the rules end a value with; a method receiver keeps its allowlist. A
@@ -456,11 +456,10 @@ one the rules end a value with; a method receiver keeps its allowlist. A
 field of the value, as in `c.file.Close()`, hands the value off, since
 the value itself may hold more. Two paths that end the value in
 different ways, such as a close and a hand-off, guarantee at least a
-hand-off instead of nothing. A receiver walk that cannot decide, as in
-recursion, hands the receiver off instead of leaving an unknown summary.
-None of these claims a close, so `resource-used-after-close` gains no
-report. The active schema becomes 43 and the cache component
-`native-effects-v43`.
+hand-off instead of nothing. A receiver summary the walk cannot decide,
+as in recursion, stays unknown. None of these claims a close, so
+`resource-used-after-close` gains no report. The active schema becomes
+43 and the cache component `native-effects-v43`.
 
 ## Alternatives
 

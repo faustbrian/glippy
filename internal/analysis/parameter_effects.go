@@ -289,8 +289,7 @@ func (a *parameterEffectAnalysis) buildReceiver(
 	// the receiver is handed off: callers read an unknown receiver summary
 	// as no effect at all. A summary that ends the receiver itself on every
 	// path stays true whatever other names it has, unless one of those
-	// uses may rebind it first. A walk that cannot decide, as in recursion,
-	// hands the receiver off for the same reason.
+	// uses may rebind it first.
 	receiver := definition.signature.Recv()
 	definition.receiver = a.summarizeParameter(
 		a.graphFor(definition),
@@ -299,9 +298,7 @@ func (a *parameterEffectAnalysis) buildReceiver(
 		true,
 	)
 	followed, rebinds := a.receiverUses(definition, receiver, false)
-	if !definition.receiver.Known ||
-		!followed &&
-			(rebinds || !definition.receiver.GuaranteesAny(receiverEndingEffects)) {
+	if !followed && (rebinds || !definition.receiver.GuaranteesAny(receiverEndingEffects)) {
 		definition.receiver = handOffSummary()
 	}
 	definition.receiverBuilt = true
