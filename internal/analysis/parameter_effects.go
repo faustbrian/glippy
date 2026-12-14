@@ -5,6 +5,7 @@ import (
 	"go/ast"
 	"go/token"
 	"go/types"
+	"slices"
 
 	"github.com/faustbrian/glippy/internal/rules"
 	"golang.org/x/tools/go/cfg"
@@ -284,14 +285,164 @@ func (a *parameterEffectAnalysis) buildReceiver(
 		definition.receiverStarted = false
 	}()
 
+	// A use off the allowlist may end the receiver under another name, so
+	// the receiver is handed off: callers read an unknown receiver summary
+	// as no effect at all. A summary that ends the receiver itself on every
+	// path stays true whatever other names it has, unless one of those
+	// uses may rebind it first.
+	receiver := definition.signature.Recv()
 	definition.receiver = a.summarizeParameter(
 		a.graphFor(definition),
 		definition.info,
-		definition.signature.Recv(),
+		receiver,
 		true,
 	)
+	followed, rebinds := a.receiverUses(definition, receiver, false)
+	if !followed && (rebinds || !definition.receiver.GuaranteesAny(receiverEndingEffects)) {
+		definition.receiver = handOffSummary()
+	}
 	definition.receiverBuilt = true
 	return definition.receiver
+}
+
+// receiverEndingEffects are the effects that end a receiver itself.
+const receiverEndingEffects = rules.ParameterEffectClose |
+	rules.ParameterEffectTransactionComplete |
+	rules.ParameterEffectCancelInvoke |
+	rules.ParameterEffectRelease
+
+// receiverUses reports whether every use of a receiver is one the summary
+// follows, and whether any use may rebind it.
+func (a *parameterEffectAnalysis) receiverUses(
+	definition *parameterEffectDefinition,
+	receiver types.Object,
+	copied bool,
+) (bool, bool) {
+	info := definition.info
+	followed, rebinds := true, false
+	ast.PreorderStack(
+		definition.body,
+		nil,
+		func(node ast.Node, stack []ast.Node) bool {
+			if identifier, ok := node.(*ast.Ident);
+				ok && info.Uses[identifier] == receiver {
+				followed = a.receiverUseFollowed(
+					definition,
+					identifier,
+					stack,
+					copied,
+				) &&
+					followed
+				rebinds = rebinds || receiverUseRebinds(info, identifier, stack)
+			}
+			return true
+		},
+	)
+	return followed, rebinds
+}
+
+// receiverUseRebinds reports whether a use may give the receiver variable
+// another value where the receiver walk does not see it: as a range or
+// increment target, or through a pointer-receiver method that takes its
+// address implicitly. The walk already makes an assignment to the receiver
+// or its explicit address ambiguous on any path before the end.
+func receiverUseRebinds(info *types.Info, identifier *ast.Ident, stack []ast.Node) bool {
+	child, parent, _ := unparenthesizedParent(identifier, stack)
+	switch parent := parent.(type) {
+	case *ast.RangeStmt:
+		return child != parent.X
+	case *ast.IncDecStmt:
+		return true
+	case *ast.SelectorExpr:
+		selection := info.Selections[parent]
+		return selection.Kind() == types.MethodVal &&
+			!isPointer(info.TypeOf(identifier)) &&
+			pointerReceiverMethod(selection.Obj())
+	}
+	return false
+}
+
+// receiverUseFollowed accepts a field read, a method call that cannot take
+// the receiver's address, an argument of a statically resolved call, a
+// comparison, a return, a send, a composite element, a range operand and
+// a discard. It also accepts a switch tag or case, which is only compared,
+// and a method value of a method that only borrows its receiver and that
+// no rule treats as ending it, since calling it cannot end the receiver.
+// A copy := *receiver is followed when every use of the copy is, where a
+// copy may also lend its address to a method that borrows it; the walk
+// then decides whether the copy borrows.
+func (a *parameterEffectAnalysis) receiverUseFollowed(
+	definition *parameterEffectDefinition,
+	identifier *ast.Ident,
+	stack []ast.Node,
+	copied bool,
+) bool {
+	info := definition.info
+	child, parent, outer := unparenthesizedParent(identifier, stack)
+	switch parent := parent.(type) {
+	case *ast.SelectorExpr:
+		selection := info.Selections[parent]
+		if selection.Kind() == types.FieldVal {
+			return true
+		}
+		method := selection.Obj().(*types.Func)
+		if !isPointer(info.TypeOf(identifier)) && pointerReceiverMethod(method) {
+			return copied && valueMethodBorrows(a, method)
+		}
+		_, enclosing, _ := unparenthesizedParent(parent, outer)
+		call, _ := enclosing.(*ast.CallExpr)
+		return call != nil && ast.Unparen(call.Fun) == parent ||
+			valueMethodBorrows(a, method)
+	case *ast.StarExpr:
+		_, enclosing, _ := unparenthesizedParent(parent, outer)
+		locals, _ := valueCopy(info, enclosing, info.Uses[identifier])
+		followed := locals != nil
+		for _, local := range locals {
+			uses, _ := a.receiverUses(definition, local, true)
+			followed = followed && uses
+		}
+		return followed
+	case *ast.CallExpr:
+		return child == parent.Fun || typeutil.StaticCallee(info, parent) != nil
+	case *ast.BinaryExpr:
+		return parent.Op == token.EQL || parent.Op == token.NEQ
+	case *ast.RangeStmt:
+		return child == parent.X
+	case *ast.SwitchStmt, *ast.CaseClause:
+		return true
+	case *ast.AssignStmt:
+		// A bare receiver on the right always has its own target. A target
+		// may take a copied value, which the walk then judges.
+		index := slices.Index(parent.Rhs, child)
+		if index < 0 {
+			target := slices.Index(parent.Lhs, child)
+			if target < 0 || len(parent.Lhs) != len(parent.Rhs) {
+				return false
+			}
+			_, star := ast.Unparen(parent.Rhs[target]).(*ast.StarExpr)
+			return star
+		}
+		blank, _ := parent.Lhs[index].(*ast.Ident)
+		return blank != nil && blank.Name == "_"
+	case *ast.ReturnStmt, *ast.SendStmt, *ast.CompositeLit, *ast.KeyValueExpr:
+		return true
+	}
+	return false
+}
+
+// unparenthesizedParent returns the outermost parenthesized form of node,
+// its first enclosing node that is not a parenthesis, and the stack above
+// that enclosing node.
+func unparenthesizedParent(node ast.Expr, stack []ast.Node) (ast.Expr, ast.Node, []ast.Node) {
+	index := len(stack) - 1
+	for {
+		parenthesized, ok := stack[index].(*ast.ParenExpr)
+		if !ok {
+			return node, stack[index], stack[:index]
+		}
+		node = parenthesized
+		index--
+	}
 }
 
 func (a *parameterEffectAnalysis) summary(
@@ -904,31 +1055,48 @@ func directParameterCompletion(
 	if function == nil {
 		return 0
 	}
+	// pgx closes rows itself once Next returns false, so a helper that
+	// iterates pgx.Rows takes over the obligation to finish them.
+	if function.Name() == "Next" &&
+		len(call.Args) == 0 &&
+		function.Pkg() != nil &&
+		function.Pkg().Path() == "github.com/jackc/pgx/v5" &&
+		types.TypeString(parameter.Type(), nil) == "github.com/jackc/pgx/v5.Rows" {
+		return rules.ParameterEffectTransfer
+	}
+	return methodCompletion(function, len(call.Args))
+}
+
+// methodCompletion returns the effect a call of method with that many
+// arguments has on its receiver whatever the method's body does.
+func methodCompletion(function *types.Func, arguments int) rules.ParameterEffectKind {
 	switch function.Name() {
 	case "Close":
-		if len(call.Args) == 0 {
+		if arguments == 0 {
 			return rules.ParameterEffectClose
 		}
-	case "Next":
-		// pgx closes rows itself once Next returns false, so a helper
-		// that iterates pgx.Rows takes over the obligation to finish them.
-		if len(call.Args) == 0 &&
-			function.Pkg() != nil &&
-			function.Pkg().Path() == "github.com/jackc/pgx/v5" &&
-			types.TypeString(parameter.Type(), nil) == "github.com/jackc/pgx/v5.Rows" {
-			return rules.ParameterEffectTransfer
-		}
 	case "Release", "Hijack":
-		if len(call.Args) == 0 && releasesPooledConnection(function) {
+		if arguments == 0 && releasesPooledConnection(function) {
 			return rules.ParameterEffectRelease
 		}
 	case "Commit", "Rollback":
 		if function.Pkg() != nil &&
-			rules.CompletesTransaction(function.Pkg().Path(), len(call.Args)) {
+			rules.CompletesTransaction(function.Pkg().Path(), arguments) {
 			return rules.ParameterEffectTransactionComplete
 		}
 	}
 	return 0
+}
+
+// valueMethodBorrows reports whether a method value of method only borrows
+// its receiver whenever it is called.
+func valueMethodBorrows(a *parameterEffectAnalysis, method *types.Func) bool {
+	// A variadic method can be called without its variadic arguments.
+	arguments := method.Signature().Params().Len()
+	if method.Signature().Variadic() {
+		arguments--
+	}
+	return methodCompletion(method, arguments) == 0 && borrows(a.receiverSummary(method))
 }
 
 // releasesPooledConnection reports whether a zero-argument Release or Hijack

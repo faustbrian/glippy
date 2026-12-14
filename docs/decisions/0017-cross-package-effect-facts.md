@@ -432,6 +432,22 @@ file, so its run keeps every variable state, as it keeps the other
 facts. The active schema becomes 40 and the cache component
 `native-effects-v40`.
 
+On 2026-12-13 a receiver summary follows only an allowlist of uses: a
+field read, a method call that cannot take the receiver's address, an
+argument of a statically resolved call, `==` and `!=`, a return, a send,
+a composite element, a range operand, a discard, a switch tag or case,
+a method value of a borrowing method other than a conventional ending
+one such as Close, and a copy `copy := *receiver` whose every use is
+followed. Any other use, such as another method value, a copy into an
+interface or another variable, a conversion or the receiver's address,
+may end the receiver under another name, so the summary becomes a
+transfer, not an unknown summary, which the obligation rules read as
+no effect. A summary that ends the receiver itself on every path, as in
+`c.once.Do(c.cancel); return c.Close()`, stays unless a use may rebind
+the receiver first: a range or increment target or a pointer-receiver
+method selected on a value receiver. The active schema becomes 41 and
+the cache component `native-effects-v41`.
+
 ## Alternatives
 
 - Load the complete dependency syntax closure with `packages.NeedDeps`:

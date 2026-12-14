@@ -45,11 +45,19 @@ type closerList []io.Closer
 
 func (list *closerList) reset() { *list = nil }
 
-// CloseAfterReset reaches the range guard through a receiver, which the
-// parameter guard does not cover.
+// CloseAfterReset may rebind its receiver before the range.
 func (list closerList) CloseAfterReset() {
 	list.reset()
 	for _, closer := range list { _ = closer.Close() }
+}
+
+// CloseThenClear reaches the range guard through a receiver: the later
+// assignment is off the receiver allowlist without rebinding it first, so
+// only the range guard keeps the summary from a guaranteed close.
+func (list closerList) CloseThenClear() {
+	for _, closer := range list { _ = closer.Close() }
+	list = nil
+	_ = list
 }
 
 type resettable struct{ count int }
@@ -150,6 +158,7 @@ func inspect() {
 	closeBodyOther(nil, nil)
 	closeDoubled(0)
 	closerList(nil).CloseAfterReset()
+	closerList(nil).CloseThenClear()
 }
 `,
 	)
@@ -183,15 +192,14 @@ func inspect() {
 			"rollbackOther",
 			"closeBodyOther",
 			"closeDoubled",
+			"CloseAfterReset",
+			"CloseThenClear",
 		} {
 		summary := summaries[name]
 		if !summary.GuaranteesAny(rules.ParameterEffectTransfer) ||
 			summary.Kinds != rules.ParameterEffectTransfer {
 			t.Errorf("%s summary = %#v, want a hand-off", name, summary)
 		}
-	}
-	if summary := summaries["CloseAfterReset"]; summary.Known {
-		t.Errorf("CloseAfterReset summary = %#v, want an ambiguous summary", summary)
 	}
 }
 

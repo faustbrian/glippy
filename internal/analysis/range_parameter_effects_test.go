@@ -147,8 +147,18 @@ func rangeFunc(sequence func(func(io.Closer) bool)) {
 }
 type closerList []io.Closer
 
-func (list *closerList) reset() { *list = nil }
+// reset hands its receiver to a helper so that its own summary stays a
+// borrow; only the range guard then sees that it may rebind the list.
+func (list *closerList) reset() { clearList(list) }
+func clearList(list *closerList) { *list = nil }
 func closeReset(closers closerList) {
+	closers.reset()
+	for _, closer := range closers { _ = closer.Close() }
+}
+type naturalList []io.Closer
+
+func (list *naturalList) reset() { *list = nil }
+func closeNaturalReset(closers naturalList) {
 	closers.reset()
 	for _, closer := range closers { _ = closer.Close() }
 }
@@ -201,6 +211,7 @@ func inspect() {
 	rangeFunc(nil)
 	closeReset(nil)
 	closeResetValue(nil)
+	closeNaturalReset(nil)
 	closeOverwriting(nil, nil)
 	closeArrayWriting(nil, [2]io.Closer{})
 }
@@ -265,8 +276,9 @@ func inspect() {
 			t.Errorf("%s summary = %#v, want every element ended", name, summary)
 		}
 	}
-	// A parameter the function may rebind is handed off before its range
-	// is reached.
+	// A parameter the function may rebind, including through a reset that
+	// writes through its receiver, is handed off before its range is
+	// reached.
 	for _, name := range
 		[]string{
 			"closeUnlessSkip",
@@ -275,6 +287,7 @@ func inspect() {
 			"closeRangedInto",
 			"closeReset",
 			"closeResetValue",
+			"closeNaturalReset",
 		} {
 		summary := summaries[name]
 		if !summary.GuaranteesAny(rules.ParameterEffectTransfer) ||
