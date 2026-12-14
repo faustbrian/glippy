@@ -22186,8 +22186,12 @@ None.
   it fails, so it rules nothing out.
 - Generated files and packages with type errors are excluded.
 - An impossible return-state comparison in a _test.go file is treated as an intentional contract
-  assertion when its only branch action is an exact testing failure-reporting method with
-  side-effect-free receiver and arguments.
+  assertion when it is the condition of an if statement without an else, or an operand reached from
+  that condition through parentheses, || and &&, and the branch only calls testing failure or skip
+  methods (Error, Errorf, Fail, FailNow, Fatal, Fatalf, Skip, Skipf, SkipNow on testing.T, B, F or
+  TB), optionally followed by a bare return. Receivers must be side-effect free; arguments must be
+  side-effect free or fmt.Sprint, Sprintf or Sprintln of such values. A comparison under !, inside a
+  call, or guarding any other statement still reports.
 
 ### Example: Dereference in a nil branch
 
@@ -28287,6 +28291,12 @@ None.
   and transfers ownership.
 - Pipes returned by os/exec.Cmd are owned by Cmd.Start and Cmd.Wait under the standard-library
   contract and are not treated as caller-owned closers.
+- A cleanup callback whose method or function replaces the value, or passes its address straight to
+  a call, before any other use of it does not manage the value. A replacement after another use, or
+  under a condition, still counts as a hand-off, and so does a call whose own method hands the value
+  to such a method. Passing the address to a callee that only closes or keeps the value through it,
+  as in release(&value), is a known false positive, because no summary says what a callee does
+  through a pointer.
 - Cleanup and ownership transfer must cover every normally returning path after a conventional
   acquisition guard when one is present.
 - Only call results whose static type has Close() error are considered resources; zero-result Close

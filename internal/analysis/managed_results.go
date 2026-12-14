@@ -904,6 +904,13 @@ func (a *managedResultAnalysis) nodeClosesObject(
 // counts too.
 const cleanupEndingEffects = rules.ParameterEffectClose | rules.ParameterEffectTransfer
 
+// cleanupEnds reports whether a cleanup callback's call manages the value
+// it passes: a hand-off of a value the callee rebinds before using it may
+// end another value.
+func cleanupEnds(summary rules.ParameterEffectSummary) bool {
+	return summary.GuaranteesAny(cleanupEndingEffects) && !summary.Rebound
+}
+
 func (a *managedResultAnalysis) callReceiverEndsValue(
 	info *types.Info,
 	call *ast.CallExpr,
@@ -915,7 +922,7 @@ func (a *managedResultAnalysis) callReceiverEndsValue(
 	callee := typeutil.StaticCallee(info, call)
 	return callee != nil &&
 		staticCallReceiverObject(info, call) == object &&
-		a.effects.ReceiverEffect(callee).GuaranteesAny(cleanupEndingEffects)
+		cleanupEnds(a.effects.ReceiverEffect(callee))
 }
 
 func (a *managedResultAnalysis) callArgumentEndsValue(
@@ -939,7 +946,7 @@ func (a *managedResultAnalysis) callArgumentEndsValue(
 	parameter, valid := rules.StaticCallParameter(info, call, callee, argument)
 	return valid &&
 		a.effects != nil &&
-		a.effects.ParameterEffect(callee, parameter).GuaranteesAny(cleanupEndingEffects)
+		cleanupEnds(a.effects.ParameterEffect(callee, parameter))
 }
 
 func (a *managedResultAnalysis) callMayReturn(info *types.Info) func(*ast.CallExpr) bool {
