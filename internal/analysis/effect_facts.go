@@ -1133,6 +1133,11 @@ func (f *nativeEffectFacts) digest() cache.Digest {
 		} else {
 			_, _ = digest.Write([]byte{0})
 		}
+		if parameter.summary.OnlyReadsThrough {
+			_, _ = digest.Write([]byte{1})
+		} else {
+			_, _ = digest.Write([]byte{0})
+		}
 	}
 	type writerBorrowRecord struct {
 		identity string

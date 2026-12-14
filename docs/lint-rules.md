@@ -28323,11 +28323,13 @@ None.
   the standard library, which has no summary, proves nothing, so a value ended only by calling a
   promoted standard library method such as http.Server.Shutdown is still reported, while the
   method-expression form (*Server).Shutdown(server, ctx) passes the value to a callee without a
-  summary, which hands it off. A promoted local callee with an unknown summary is skipped the same
-  way, so a method that only calls it, as in func (h *Holder) Stash() error { h.Park(); return nil }
-  where Park hands the value to unknown code, still borrows its receiver and passing h.Stash as a
-  method value is no hand-off, while a method whose own receiver call is unknown, such as Rest
-  calling Park directly, hands it off.
+  summary, which hands it off. A promoted local callee whose summary stays unknown, as in a cycle,
+  is skipped the same way, so a method that only calls it still borrows its receiver and passing it
+  as a method value is no hand-off. A method that passes its own receiver to a helper analyzed from
+  source whose parameter summary is unknown, as in func (l *Local) Park() { Keep(l) }, hands it off,
+  as calling the helper directly does. A helper that calls the method back, as in a recursion,
+  leaves the method unknown, so its callers are still reported, and so does a callee without source,
+  such as json.NewEncoder.
 - Dynamic calls, interface dispatch, recursion, local aliases, and helpers outside selected modules
   retain the conservative ownership-transfer behavior when no summary is available.
 - Passing the value to a fmt function, or as an any-typed argument of a log or log/slog function or
@@ -28336,12 +28338,12 @@ None.
   and transfers ownership.
 - Pipes returned by os/exec.Cmd are owned by Cmd.Start and Cmd.Wait under the standard-library
   contract and are not treated as caller-owned closers.
-- A cleanup callback whose method or function replaces the value, or passes its address straight to
-  a call, before any other use of it does not manage the value. A replacement after another use, or
-  under a condition, still counts as a hand-off, and so does a call whose own method hands the value
-  to such a method. Passing the address to a callee that only closes or keeps the value through it,
-  as in release(&value), is a known false positive, because no summary says what a callee does
-  through a pointer.
+- A cleanup callback does not manage the value through a method or function that, on some path and
+  after only comparing the value or lending it to calls that borrow it, replaces it, ranges into it,
+  passes its address to a call that may write through it, or hands it to such a method or function.
+  A replacement on a path where a comparison proves the value nil, as in if c == nil { c = def },
+  still counts as a hand-off, and so does passing the address to a callee that only reads the value
+  through the pointer, as in release(&value) or a callee that copies or stores *p.
 - Cleanup and ownership transfer must cover every normally returning path after a conventional
   acquisition guard when one is present. When the acquisition's error is compared with nil right
   after the call, and return-state facts or the standard contract of os.Open, os.Create or
