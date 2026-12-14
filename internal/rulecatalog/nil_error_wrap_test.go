@@ -222,6 +222,29 @@ func Conflicting(found bool) (*Value, error) {
 	if found { return nil, errors.New("missing") }
 	return &Value{}, errors.New("also missing")
 }
+
+type Values []int
+
+func (values *Values) fill() { *values = Values{1} }
+
+func Filled(found bool) (values Values, err error) {
+	defer values.fill()
+	if !found { return nil, errors.New("missing") }
+	return Values{1}, nil
+}
+
+func Recovered(found bool) (err error) {
+	defer func() { _ = recover() }()
+	err = errors.New("partial")
+	if found { panic("found") }
+	return nil
+}
+
+func Unrecovered(found bool) (err error) {
+	err = errors.New("partial")
+	if found { panic("found") }
+	return nil
+}
 `,
 	)
 	writeFixture(
@@ -276,6 +299,21 @@ func conflicting(found bool) error {
 		return fmt.Errorf("conflicting result: %w", err)
 	}
 	return err
+}
+
+func filled(found bool) error {
+	values, err := helper.Filled(found)
+	if values != nil { return fmt.Errorf("filled: %w", err) }
+	return err
+}
+
+func recovered(found bool) error {
+	return fmt.Errorf("recovered: %w", helper.Recovered(found))
+}
+
+func unrecovered(found bool) error {
+	err := helper.Unrecovered(found)
+	return fmt.Errorf("unrecovered: %w", err)
 }
 
 func delegatedNonNilSibling(found bool) error {
@@ -335,12 +373,13 @@ func delegatedConflicting(found bool) error {
 	}
 	if len(result.Files) != 1 ||
 		result.Files[0].Path != path ||
-		len(result.Files[0].Diagnostics) != 4 {
+		len(result.Files[0].Diagnostics) != 5 {
 		t.Fatalf("return-state nil-error-wrap result = %#v", result)
 	}
 	want := []string{
 		`fmt.Errorf("lookup succeeded: %w", err)`,
 		`fmt.Errorf("reverse succeeded: %w", err)`,
+		`fmt.Errorf("unrecovered: %w", err)`,
 		`fmt.Errorf("delegated lookup succeeded: %w", err)`,
 		`fmt.Errorf("delegated reverse succeeded: %w", err)`,
 	}

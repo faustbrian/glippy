@@ -2253,3 +2253,115 @@ func siblings(p *int, c bool) {
 		t.Fatalf("nilness findings by line = %v, want %v", got, want)
 	}
 }
+
+func TestNilnessIgnoresReturnStatesDeferredCodeCanBreak(t *testing.T) {
+	t.Parallel()
+
+	input := `package sample
+
+import "example.com/nilness/helper"
+
+func inspect(found bool) {
+	recovered, err := helper.Recovered(found)
+	if err == nil && recovered == nil { println("recovered") }
+	swapped, err := helper.Swapped(found)
+	if err == nil && swapped == nil { println("swapped") }
+	plain, err := helper.Plain(found)
+	if err == nil && plain == nil { println("plain") }
+	peeked, err := helper.Peeked(found)
+	if err == nil && peeked == nil { println("peeked") }
+	elsewhere, err := helper.RecoveredElsewhere(found)
+	if err == nil && elsewhere == nil { println("elsewhere") }
+}
+`
+	root, path := writeNilnessModule(t, input)
+	if err := os.MkdirAll(filepath.Join(root, "helper"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(
+		filepath.Join(root, "helper", "helper.go"),
+		[]byte(
+			`package helper
+
+import "errors"
+
+type Value struct{}
+type Values []int
+
+func (values *Values) swap() { *values = nil }
+func (values Values) peek() int { return len(values) }
+
+func Recovered(found bool) (*Value, error) {
+	defer func() { _ = recover() }()
+	if !found { return nil, errors.New("missing") }
+	return &Value{}, nil
+}
+
+func Swapped(found bool) (values Values, err error) {
+	defer values.swap()
+	if !found { return nil, errors.New("missing") }
+	return Values{1}, nil
+}
+
+func Plain(found bool) (value *Value, err error) {
+	defer println("done")
+	if !found { return nil, errors.New("missing") }
+	return &Value{}, nil
+}
+
+func Peeked(found bool) (values Values, err error) {
+	defer values.peek()
+	if !found { return nil, errors.New("missing") }
+	return Values{1}, nil
+}
+
+func RecoveredElsewhere(found bool) (*Value, error) {
+	go func() {
+		defer func() { _ = recover() }()
+	}()
+	if !found { return nil, errors.New("missing") }
+	return &Value{}, nil
+}
+`,
+		),
+		0o600,
+	);
+		err != nil {
+		t.Fatal(err)
+	}
+	registry, err := rules.NewDefaultRegistry()
+	if err != nil {
+		t.Fatal(err)
+	}
+	result, err := analysis.RunPackages(
+		context.Background(),
+		registry,
+		analysis.RunOptions{
+			Presets: []rules.Preset{},
+			Overrides: map[string]rules.Severity{"nilness": rules.SeverityWarn},
+		},
+		analysis.PackageLoadOptions{Dir: root, Patterns: []string{"."}},
+	)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(result.Files) != 1 || result.Files[0].Path != path {
+		t.Fatalf("deferred return-state files = %#v", result.Files)
+	}
+	got := make([]int, len(result.Files[0].Diagnostics))
+	for index, diagnostic := range result.Files[0].Diagnostics {
+		if diagnostic.MessageKey != "cond" ||
+			diagnostic.Message != "impossible condition: non-nil == nil" {
+			t.Fatalf("deferred return-state diagnostic %d = %#v", index, diagnostic)
+		}
+		got[index] = diagnostic.Range.Start
+	}
+	want := []int{
+		strings.Index(input, "plain == nil") + len("plain "),
+		strings.Index(input, "peeked == nil") + len("peeked "),
+		strings.Index(input, "elsewhere == nil") + len("elsewhere "),
+	}
+	if !reflect.DeepEqual(got, want) {
+		t.Fatalf("deferred return-state diagnostics = %#v, want %#v", got, want)
+	}
+}

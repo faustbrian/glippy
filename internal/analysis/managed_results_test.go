@@ -5,6 +5,7 @@ import (
 	"go/types"
 	"testing"
 
+	"github.com/faustbrian/glippy/internal/rules"
 	"golang.org/x/tools/go/packages"
 )
 
@@ -381,14 +382,16 @@ func CountedDefinition(t *testing.T) *Resource {
 	ctx := context.Background()
 	packages_ := []*packages.Package{package_}
 	noReturns := newNoReturnAnalysis(ctx, packages_, nil)
-	analysis := newManagedResultAnalysis(
-		ctx,
-		packages_,
-		nil,
-		noReturns,
-		newReturnStateAnalysis(ctx, packages_, nil, noReturns),
-	)
+	returnStates := newReturnStateAnalysis(ctx, packages_, nil, noReturns)
+	analysis := newManagedResultAnalysis(ctx, packages_, nil, noReturns, returnStates)
 	analysis.buildAll()
+	// Nilness and nil-error-wrap read the same facts as the error guards.
+	for _, name := range []string{"OpenDeferred", "OpenRecovered", "OpenReplaced"} {
+		if got := returnStateForTest(returnStates, package_, name);
+			got != (rules.ReturnStateSummary{}) {
+			t.Fatalf("%s summary = %#v, want unknown", name, got)
+		}
+	}
 	withoutFacts := newManagedResultAnalysis(ctx, packages_, nil, noReturns, nil)
 	withoutFacts.buildAll()
 	withoutLocalFacts := newManagedResultAnalysis(
@@ -436,6 +439,158 @@ func CountedDefinition(t *testing.T) *Resource {
 		if managedResultForTest(withoutFacts, package_, name, 0) ||
 			managedResultForTest(withoutLocalFacts, package_, name, 0) {
 			t.Fatalf("%s result is cleanup-managed without error facts", name)
+		}
+	}
+}
+
+func TestManagedResultAnalysisSkipsNamedResultsDeferredCodeCanChange(t *testing.T) {
+	t.Parallel()
+
+	package_ := returnStateTestPackage(
+		t,
+		`package fixture
+
+import (
+	"errors"
+	"testing"
+)
+
+type Resource struct{}
+
+func (*Resource) Close() error { return nil }
+
+type Pool []*Resource
+
+func (Pool) Close() error { return nil }
+func (pool *Pool) swap() { *pool = Pool{&Resource{}} }
+func (pool Pool) peek() int { return len(pool) }
+
+type Record struct{ resource *Resource }
+
+type Inner struct{}
+
+func (*Inner) reset() {}
+
+type Holder struct{ *Inner }
+
+func (Holder) Close() error { return nil }
+
+func OpenRecovering(fail bool) (*Resource, error) {
+	defer func() { _ = recover() }()
+	if fail { return nil, errors.New("unavailable") }
+	return &Resource{}, nil
+}
+
+func RecoveringErrorGuard(t *testing.T) (*Resource, error) {
+	value, err := OpenRecovering(false)
+	if err == nil { t.Cleanup(func() { _ = value.Close() }) }
+	return value, err
+}
+
+func PromotedMethod(t *testing.T) (holder Holder) {
+	defer holder.reset()
+	native := Holder{&Inner{}}
+	t.Cleanup(func() { _ = native.Close() })
+	return native
+}
+
+func (Record) Close() error { return nil }
+
+func Open(fail bool) (*Resource, error) {
+	if fail { return nil, errors.New("unavailable") }
+	return &Resource{}, nil
+}
+
+func RecoveredUnnamed(t *testing.T) *Resource {
+	defer func() { _ = recover() }()
+	native := &Resource{}
+	t.Cleanup(func() { _ = native.Close() })
+	return native
+}
+
+func RecoveredErrorGuard(t *testing.T) (*Resource, error) {
+	defer func() { _ = recover() }()
+	value, err := Open(false)
+	if err == nil { t.Cleanup(func() { _ = value.Close() }) }
+	return value, err
+}
+
+func RecoveredUnwritten(t *testing.T) (value *Resource) {
+	defer func() { _ = recover() }()
+	native := &Resource{}
+	t.Cleanup(func() { _ = native.Close() })
+	return native
+}
+
+func RecoveredNamed(t *testing.T) (value *Resource) {
+	defer func() { _ = recover() }()
+	value = &Resource{}
+	native := &Resource{}
+	t.Cleanup(func() { _ = native.Close() })
+	return native
+}
+
+func RecoveredRanged(t *testing.T, values []*Resource) (value *Resource) {
+	defer func() { _ = recover() }()
+	for _, value = range values {}
+	native := &Resource{}
+	t.Cleanup(func() { _ = native.Close() })
+	return native
+}
+
+func PointerMethod(t *testing.T) (pool Pool) {
+	defer pool.swap()
+	native := Pool{}
+	t.Cleanup(func() { _ = native.Close() })
+	return native
+}
+
+func ValueMethod(t *testing.T) (pool Pool) {
+	defer pool.peek()
+	native := Pool{}
+	t.Cleanup(func() { _ = native.Close() })
+	return native
+}
+
+func FieldSelection(t *testing.T) (record Record) {
+	defer println(record.resource)
+	native := Record{}
+	t.Cleanup(func() { _ = native.Close() })
+	return native
+}
+`,
+	)
+	ctx := context.Background()
+	packages_ := []*packages.Package{package_}
+	noReturns := newNoReturnAnalysis(ctx, packages_, nil)
+	analysis := newManagedResultAnalysis(
+		ctx,
+		packages_,
+		nil,
+		noReturns,
+		newReturnStateAnalysis(ctx, packages_, nil, noReturns),
+	)
+	analysis.buildAll()
+
+	// A recovered panic returns the zero value of a result that only
+	// returns write, which needs no cleanup, and no local variable.
+	for _, name := range
+		[]string{
+			"RecoveredUnnamed",
+			"RecoveredUnwritten",
+			"RecoveredErrorGuard",
+			"RecoveringErrorGuard",
+			"ValueMethod",
+			"PromotedMethod",
+			"FieldSelection",
+		} {
+		if !managedResultForTest(analysis, package_, name, 0) {
+			t.Fatalf("%s result is not cleanup-managed", name)
+		}
+	}
+	for _, name := range []string{"RecoveredNamed", "RecoveredRanged", "PointerMethod"} {
+		if managedResultForTest(analysis, package_, name, 0) {
+			t.Fatalf("%s result is unexpectedly cleanup-managed", name)
 		}
 	}
 }

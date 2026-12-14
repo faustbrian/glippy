@@ -472,6 +472,7 @@ func (a *returnStateAnalysis) summarizeResultStates(
 		return nil
 	}
 	states := make(map[int]rules.NilState)
+	recovers := functionHasRecoverHandler(function.Body, info)
 	for index := range results.Len() {
 		result := results.At(index)
 		resultType := result.Type()
@@ -482,7 +483,8 @@ func (a *returnStateAnalysis) summarizeResultStates(
 			continue
 		}
 		state := a.aggregateResultState(returns, results.Len(), index, resultType, info)
-		if state != rules.NilStateUnknown {
+		// A recovered panic returns a nil zero value or what a return set.
+		if state != rules.NilStateUnknown && (!recovers || state == rules.NilStateNil) {
 			states[index] = state
 		}
 	}
@@ -580,6 +582,13 @@ func resultFactCallMayReturn(
 	return !isAuthoritativeNoReturn(function) && (effects == nil || !effects.noReturn(function))
 }
 
+// namedResultMayChangeAfterReturn reports whether code may write the
+// named result after a return statement set it: a closure that refers to
+// it, an explicit or implicit address of it, such as a pointer-receiver
+// method on the value, or a recover handler that turns a panic into a
+// normal return of whatever an assignment left in the result. A recover
+// handler returns no local variable, so only a variable declared outside
+// body counts.
 func namedResultMayChangeAfterReturn(
 	body *ast.BlockStmt,
 	result *types.Var,
@@ -588,6 +597,11 @@ func namedResultMayChangeAfterReturn(
 	if body == nil || result == nil || result.Name() == "" || info == nil {
 		return false
 	}
+	if (result.Pos() < body.Pos() || result.Pos() >= body.End()) &&
+		functionHasRecoverHandler(body, info) &&
+		objectAssignedInBody(body, result, info) {
+		return true
+	}
 	risky := false
 	ast.Inspect(
 		body,
@@ -595,21 +609,109 @@ func namedResultMayChangeAfterReturn(
 			if risky || node == nil {
 				return false
 			}
-			if literal, ok := node.(*ast.FuncLit); ok {
-				risky = syntaxUsesObject(literal.Body, result, info)
+			switch node := node.(type) {
+			case *ast.FuncLit:
+				risky = syntaxUsesObject(node.Body, result, info)
+				return false
+			case *ast.UnaryExpr:
+				risky = node.Op == token.AND &&
+					directSyntaxObject(node.X, info) == result
+			case *ast.SelectorExpr:
+				risky = directSyntaxObject(node.X, info) == result &&
+					methodTakesOperandAddress(node, info)
+			}
+			return !risky
+		},
+	)
+	return risky
+}
+
+// methodTakesOperandAddress reports whether selector is a method value or
+// call that passes the address of its non-pointer operand to a pointer
+// receiver, rather than a pointer reached through an embedded field.
+// Indirect also holds for a pointer operand (Go issue #8353), so a
+// pointer operand needs no separate check.
+func methodTakesOperandAddress(selector *ast.SelectorExpr, info *types.Info) bool {
+	selection := info.Selections[selector]
+	if selection.Kind() != types.MethodVal {
+		return false
+	}
+	receiver := selection.Obj().Type().(*types.Signature).Recv().Type()
+	_, pointerReceiver := types.Unalias(receiver).(*types.Pointer)
+	return pointerReceiver && !selection.Indirect()
+}
+
+// objectAssignedInBody reports whether an assignment or range clause in
+// body writes object. A result
+// that only return statements write holds its zero value or a returned
+// value whenever a deferred recover handler returns it.
+func objectAssignedInBody(body *ast.BlockStmt, object types.Object, info *types.Info) bool {
+	found := false
+	ast.Inspect(
+		body,
+		func(node ast.Node) bool {
+			if found {
 				return false
 			}
-			unary, ok := node.(*ast.UnaryExpr)
-			if ok &&
-				unary.Op.String() == "&" &&
-				directSyntaxObject(unary.X, info) == result {
-				risky = true
+			targets := []ast.Expr(nil)
+			switch node := node.(type) {
+			case *ast.AssignStmt:
+				targets = node.Lhs
+			case *ast.RangeStmt:
+				targets = []ast.Expr{node.Key, node.Value}
+			}
+			for _, target := range targets {
+				found = found || directSyntaxObject(target, info) == object
+			}
+			return !found
+		},
+	)
+	return found
+}
+
+// functionHasRecoverHandler reports whether a function literal declared
+// in body itself, rather than in a nested literal, calls the built-in
+// recover directly, so deferring it can stop a panic of this function.
+func functionHasRecoverHandler(body *ast.BlockStmt, info *types.Info) bool {
+	found := false
+	ast.Inspect(
+		body,
+		func(node ast.Node) bool {
+			if found {
+				return false
+			}
+			if literal, ok := node.(*ast.FuncLit); ok {
+				found = callsRecoverDirectly(literal.Body, info)
 				return false
 			}
 			return true
 		},
 	)
-	return risky
+	return found
+}
+
+func callsRecoverDirectly(body *ast.BlockStmt, info *types.Info) bool {
+	found := false
+	ast.Inspect(
+		body,
+		func(node ast.Node) bool {
+			if found {
+				return false
+			}
+			if _, nested := node.(*ast.FuncLit); nested {
+				return false
+			}
+			call, ok := node.(*ast.CallExpr)
+			if !ok {
+				return true
+			}
+			identifier, _ := ast.Unparen(call.Fun).(*ast.Ident)
+			builtin, _ := info.ObjectOf(identifier).(*types.Builtin)
+			found = builtin != nil && builtin.Name() == "recover"
+			return !found
+		},
+	)
+	return found
 }
 
 func syntaxUsesObject(node ast.Node, object types.Object, info *types.Info) bool {
@@ -766,6 +868,7 @@ func (a *returnStateAnalysis) summarizeReturnStates(
 	}
 	guards := newErrorGuards(function, returns, results.Len(), errorIndexes, info)
 	summaries := make(map[returnStateKey]rules.ReturnStateSummary)
+	recovers := functionHasRecoverHandler(function.Body, info)
 	for _, valueIndex := range valueIndexes {
 		for _, errorIndex := range errorIndexes {
 			// A deferred write to either named result may replace what a
@@ -803,6 +906,11 @@ func (a *returnStateAnalysis) summarizeReturnStates(
 				false,
 				guards,
 			)
+			// A recovered panic returns nil for both results or what a
+			// return set, so it can falsify only a non-nil value.
+			if recovers && whenNil == rules.NilStateNonNil {
+				whenNil = rules.NilStateUnknown
+			}
 			if whenNil == rules.NilStateUnknown && whenNonNil == rules.NilStateUnknown {
 				continue
 			}

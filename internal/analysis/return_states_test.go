@@ -692,3 +692,208 @@ func Guarded() (*Value, error) {
 		}
 	}
 }
+
+func TestReturnStateAnalysisSkipsResultsDeferredCodeCanChange(t *testing.T) {
+	t.Parallel()
+
+	package_ := returnStateTestPackage(
+		t,
+		`package fixture
+
+import "errors"
+
+type Value struct{}
+type Values []int
+
+func (values *Values) reset() { *values = nil }
+func (values Values) peek() int { return len(values) }
+
+type valuesPointer = *Values
+
+func (values valuesPointer) clear() { *values = nil }
+
+func recoverer() { _ = recover() }
+
+func Recovered(fail bool) (*Value, error) {
+	defer func() { _ = recover() }()
+	if fail { return nil, errors.New("failed") }
+	return &Value{}, nil
+}
+
+func RecoveredNamed(fail bool) (value *Value, err error) {
+	defer func() { _ = recover() }()
+	if fail { return nil, errors.New("failed") }
+	return &Value{}, nil
+}
+
+func RecoveredHandler(fail bool) (*Value, error) {
+	handler := func() { _ = recover() }
+	defer handler()
+	if fail { return nil, errors.New("failed") }
+	return &Value{}, nil
+}
+
+func RecoveredReverse(found bool) (*Value, error) {
+	defer func() { _ = recover() }()
+	if found { return nil, nil }
+	return &Value{}, errors.New("unexpected")
+}
+
+func RecoveredAssigned(fail bool) (value *Value, err error) {
+	defer func() { _ = recover() }()
+	err = errors.New("pending")
+	if fail { return nil, err }
+	return &Value{}, nil
+}
+
+func RecoveredNilError() error {
+	defer func() { _ = recover() }()
+	return nil
+}
+
+func PointerMethod(fail bool) (values Values, err error) {
+	defer values.reset()
+	if fail { return nil, errors.New("failed") }
+	return Values{1}, nil
+}
+
+func PointerMethodValue(fail bool) (values Values, err error) {
+	reset := values.reset
+	defer reset()
+	if fail { return nil, errors.New("failed") }
+	return Values{1}, nil
+}
+
+func AliasedPointerMethod(fail bool) (values Values, err error) {
+	defer values.clear()
+	if fail { return nil, errors.New("failed") }
+	return Values{1}, nil
+}
+
+func Harmless(fail bool) (value *Value, err error) {
+	defer func() { println("done") }()
+	if fail { return nil, errors.New("failed") }
+	return &Value{}, nil
+}
+
+func (*Value) touch() {}
+
+func PointerOperand(fail bool) (value *Value, err error) {
+	defer value.touch()
+	if fail { return nil, errors.New("failed") }
+	return &Value{}, nil
+}
+
+func Received(fail bool) (events chan int, err error) {
+	select { case <-events: default: }
+	if fail { return nil, errors.New("failed") }
+	return make(chan int), nil
+}
+
+func OtherPointerMethod(fail bool) (values Values, err error) {
+	var other Values
+	defer other.reset()
+	if fail { return nil, errors.New("failed") }
+	return Values{1}, nil
+}
+
+func ValueMethod(fail bool) (values Values, err error) {
+	defer values.peek()
+	if fail { return nil, errors.New("failed") }
+	return Values{1}, nil
+}
+
+func GoroutineRecover(fail bool) (*Value, error) {
+	go func() {
+		defer func() { _ = recover() }()
+	}()
+	if fail { return nil, errors.New("failed") }
+	return &Value{}, nil
+}
+
+func CalledRecoverer(fail bool) (*Value, error) {
+	recoverer()
+	if fail { return nil, errors.New("failed") }
+	return &Value{}, nil
+}
+
+func ShadowedRecover(fail bool) (*Value, error) {
+	recover := func() any { return nil }
+	defer func() { _ = recover() }()
+	if fail { return nil, errors.New("failed") }
+	return &Value{}, nil
+}
+
+func RecoveredResult() *Value {
+	defer func() { _ = recover() }()
+	return &Value{}
+}
+
+func PointerMethodResult() (values Values) {
+	defer values.reset()
+	return Values{1}
+}
+`,
+	)
+	ctx := context.Background()
+	noReturns := newNoReturnAnalysis(ctx, []*packages.Package{package_}, nil)
+	analysis := newReturnStateAnalysis(ctx, []*packages.Package{package_}, nil, noReturns)
+	analysis.buildAll()
+
+	for _, name := range
+		[]string{
+			"RecoveredAssigned",
+			"PointerMethod",
+			"PointerMethodValue",
+			"AliasedPointerMethod",
+		} {
+		if got := returnStateForTest(analysis, package_, name);
+			got != (rules.ReturnStateSummary{}) {
+			t.Fatalf("%s summary = %#v, want unknown", name, got)
+		}
+	}
+	// A recovered panic returns zero unnamed results or what a return
+	// set, so it falsifies only non-nil states.
+	wantRecovered := rules.ReturnStateSummary{WhenErrorNonNil: rules.NilStateNil}
+	for _, name := range []string{"Recovered", "RecoveredNamed", "RecoveredHandler"} {
+		if got := returnStateForTest(analysis, package_, name); got != wantRecovered {
+			t.Fatalf("%s summary = %#v, want %#v", name, got, wantRecovered)
+		}
+	}
+	wantReverse := rules.ReturnStateSummary{
+		WhenErrorNil: rules.NilStateNil,
+		WhenErrorNonNil: rules.NilStateNonNil,
+	}
+	if got := returnStateForTest(analysis, package_, "RecoveredReverse"); got != wantReverse {
+		t.Fatalf("RecoveredReverse summary = %#v, want %#v", got, wantReverse)
+	}
+	if got := resultStateForTest(analysis, package_, "RecoveredNilError", 0);
+		got != rules.NilStateNil {
+		t.Fatalf("RecoveredNilError result state = %v, want nil", got)
+	}
+	wantKnown := rules.ReturnStateSummary{
+		WhenErrorNil: rules.NilStateNonNil,
+		WhenErrorNonNil: rules.NilStateNil,
+	}
+	for _, name := range
+		[]string{
+			"Harmless",
+			"OtherPointerMethod",
+			"PointerOperand",
+			"Received",
+			"ValueMethod",
+			"GoroutineRecover",
+			"CalledRecoverer",
+			"ShadowedRecover",
+		} {
+		if got := returnStateForTest(analysis, package_, name); got != wantKnown {
+			t.Fatalf("%s summary = %#v, want %#v", name, got, wantKnown)
+		}
+	}
+	for _, name := range []string{"RecoveredResult", "PointerMethodResult"} {
+		if got := resultStateForTest(analysis, package_, name, 0);
+			got != rules.NilStateUnknown {
+			t.Fatalf("%s result state = %v, want unknown", name, got)
+		}
+	}
+}
