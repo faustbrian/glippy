@@ -147,7 +147,7 @@ func (resourceUsedAfterCloseRule) Metadata() Metadata {
 			"A CFG node containing multiple tracked calls becomes unknown because AST preorder does not by itself prove Go evaluation order for every nested call shape.",
 			"A statically resolved helper parameter or direct method receiver with a proven close effect establishes closed state; every other helper use becomes unknown because ownership borrowing does not prove resource state preservation.",
 			"Receiver effects require a direct method selection; dynamic dispatch and promoted methods on an outer receiver remain unknown.",
-			"Deferred close calls do not close the resource at registration time and therefore do not affect later statements in the same function. A deferred call likewise runs a method value passed straight to it only at return, so passing a reopening method value to it leaves the value closed until then, while a call nested in the deferred call's arguments runs at the defer statement and may reopen it.",
+			"Deferred close calls do not close the resource at registration time and therefore do not affect later statements in the same function. A deferred call likewise runs a method value passed straight to it only at return, so passing a reopening method value to it leaves the value closed until then, while a call nested in the deferred call's arguments runs at the defer statement and may reopen it. Such a nested call, or an immediately invoked function literal there, is judged at the defer statement as an immediate call is, so one given the address of the resource or a literal that refers to it becomes unknown.",
 			"The rule remains in nursery because a conventional Close method does not standardize every concrete resource's post-close behavior, and intentional closed-state contract tests are indistinguishable from defective uses without stronger semantic evidence.",
 		},
 		Examples: []Example{
@@ -586,11 +586,14 @@ func (b *resourceUseBuilder) transferObject(
 			value = resourceUseUnknown
 		}
 	}
-	if deferred, ok := node.(*ast.DeferStmt); ok && deferred.Call != nil {
-		// The deferred call runs only at return, but a call nested in its
-		// arguments runs here and may call a method value it receives.
-		if b.passesReopeningMethodValue(node, object) {
-			value = resourceUseUnknown
+	if _, ok := node.(*ast.DeferStmt); ok {
+		// The deferred call runs only at return, but Go evaluates its
+		// arguments here, so a call nested in them is judged here as an
+		// immediate call is.
+		for _, call := range callsInLockNode(node) {
+			if b.handsOff(call, object) {
+				value = resourceUseUnknown
+			}
 		}
 		state.values[object] = value
 		return closes
@@ -602,6 +605,21 @@ func (b *resourceUseBuilder) transferObject(
 		state.values[object] = resourceUseUnknown
 		return false
 	}
+	if b.handsOff(node, object) {
+		value = resourceUseUnknown
+	}
+	if assignmentReplacesObject(b.ctx.Info(), node, object, b.ctx.ReturnAliasesArgument) {
+		value = resourceUseUnknown
+	}
+	state.values[object] = value
+	return closes
+}
+
+// handsOff reports whether node hands object to code that may change its
+// state: it transfers or loses the value's obligation, as a function
+// literal that refers to it or a callee given its address may, or passes a
+// method value that may reopen it.
+func (b *resourceUseBuilder) handsOff(node ast.Node, object types.Object) bool {
 	effect := objectObligationEffect(
 		b.ctx.Info(),
 		node,
@@ -612,16 +630,9 @@ func (b *resourceUseBuilder) transferObject(
 		ParameterEffectClose | ParameterEffectTransfer,
 		nil,
 	)
-	if effect == obligationTransferred ||
+	return effect == obligationTransferred ||
 		effect == obligationLost ||
-		b.passesReopeningMethodValue(node, object) {
-		value = resourceUseUnknown
-	}
-	if assignmentReplacesObject(b.ctx.Info(), node, object, b.ctx.ReturnAliasesArgument) {
-		value = resourceUseUnknown
-	}
-	state.values[object] = value
-	return closes
+		b.passesReopeningMethodValue(node, object)
 }
 
 // passesReopeningMethodValue reports whether node passes a method value of
