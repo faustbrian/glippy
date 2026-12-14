@@ -448,9 +448,10 @@ func doneAfterAsynchronousInvokedLiteral(run func(int)) {
 // transaction, and a statement there runs on it, as in an immediate call,
 // while a literal that rebinds the transaction or a helper given it makes
 // its state unknown. The deferred call itself, a deferred literal and a
-// literal passed straight to it run only at return. A go statement that
-// refers to the transaction may run its call at any time, so it stops the
-// check even when the transaction is completed in its arguments.
+// literal passed straight to it run only at return. A go statement's
+// arguments are likewise evaluated at the statement, but its call may run
+// at any time, so a call that still refers to the transaction itself stops
+// the check.
 func TestSQLTransactionUsedAfterCompletionJudgesDeferredArgumentsAtTheDefer(t *testing.T) {
 	t.Parallel()
 
@@ -551,6 +552,30 @@ func execAfterAsynchronousNestedRollback(db *sql.DB) error {
 	tx, err := db.Begin()
 	if err != nil { return err }
 	go log.Print(tx.Rollback())
+	_, err = tx.Exec("update") // want sql-transaction-used-after-completion
+	return err
+}
+
+func execInAsynchronousArgumentsAfterCommit(db *sql.DB) error {
+	tx, err := db.Begin()
+	if err != nil { return err }
+	if err := tx.Commit(); err != nil { return err }
+	go log.Print(tx.Exec("update")) // want sql-transaction-used-after-completion
+	return nil
+}
+
+func execAfterAsynchronousCallGivenTransaction(db *sql.DB, run func(*sql.Tx, error)) error {
+	tx, err := db.Begin()
+	if err != nil { return err }
+	go run(tx, tx.Rollback())
+	_, err = tx.Exec("update")
+	return err
+}
+
+func execAfterAsynchronousLiteral(db *sql.DB, begin func() *sql.Tx) error {
+	tx, err := db.Begin()
+	if err != nil { return err }
+	go func(error) { tx = begin() }(tx.Rollback())
 	_, err = tx.Exec("update")
 	return err
 }

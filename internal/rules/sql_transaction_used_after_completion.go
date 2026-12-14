@@ -78,7 +78,7 @@ func (sqlTransactionUsedAfterCompletionRule) Metadata() Metadata {
 			"The contract recognizes direct database/sql DB.Begin, DB.BeginTx, and Conn.BeginTx assignments and sqlx Beginx and BeginTxx assignments followed immediately by a returning acquisition-error guard, and sqlx DB.MustBegin and DB.MustBeginTx assignments.",
 			"On an sqlx transaction, the embedded *sql.Tx, tx.Tx, and the copy tx.Unsafe() returns are the same transaction. Every *sqlx.Tx method except BindNamed, DriverName, Rebind and Unsafe runs a statement, and so does a package-level sqlx function such as sqlx.Get that receives the transaction as its query interface.",
 			"A finding requires every reaching path to have completed the transaction; conditional completion, aliases, ownership transfer, reassignment, asynchronous use, and unknown helpers become conservative unknown state.",
-			"Deferred calls, including deferred helpers that complete the transaction, are not applied at registration time, and a CFG node containing multiple transaction calls becomes unknown instead of assuming nested evaluation order. A call nested in a deferred call's arguments, or an immediately invoked function literal there, runs at the defer statement and is judged there as an immediate call is, so defer log.Print(tx.Rollback()) completes the transaction there, while a literal that rebinds it or a helper given it becomes unknown. A go statement that refers to the transaction anywhere, even only in its arguments, makes its state unknown.",
+			"Deferred calls, including deferred helpers that complete the transaction, are not applied at registration time, and a CFG node containing multiple transaction calls becomes unknown instead of assuming nested evaluation order. A call nested in a deferred call's arguments, or an immediately invoked function literal there, runs at the defer statement and is judged there as an immediate call is, so defer log.Print(tx.Rollback()) completes the transaction there, while a literal that rebinds it or a helper given it becomes unknown. Go likewise evaluates a go statement's arguments at the statement, so go log.Print(tx.Rollback()) completes the transaction there, while a go statement whose call still refers to the transaction, as its function, a function literal, or a value it receives, makes its state unknown.",
 			"Generated files and packages with type errors are excluded.",
 		},
 		Examples: []Example{
@@ -246,13 +246,6 @@ func (b *sqlTransactionStateBuilder) transfer(flow sqlTransactionFlowState, node
 		*flow.value = sqlTransactionUnknown
 		return true
 	}
-	if asynchronous, ok := node.(*ast.GoStmt);
-		ok && expressionUsesObject(b.ctx.Info(), asynchronous.Call, b.candidate.object) {
-		// The call may run at any time, so even a completion in its
-		// arguments, which runs here, does not prove an order.
-		*flow.value = sqlTransactionUnknown
-		return true
-	}
 	effects := b.callEffects(node)
 	if len(effects) > 1 {
 		*flow.value = sqlTransactionUnknown
@@ -274,13 +267,19 @@ func (b *sqlTransactionStateBuilder) transfer(flow sqlTransactionFlowState, node
 			state = sqlTransactionUnknown
 		}
 	}
-	if _, deferred := node.(*ast.DeferStmt); deferred {
+	switch statement := node.(type) {
+	case *ast.DeferStmt, *ast.GoStmt:
 		// A deferred call, such as defer finish(tx), runs when the function
-		// returns, after every statement this analysis follows, but Go
-		// evaluates its arguments here, so a call nested in them is judged
-		// here as an immediate call is.
+		// returns, after every statement this analysis follows, and a go
+		// statement's call may run at any time, but Go evaluates their
+		// arguments here, so a call nested in them is judged here as an
+		// immediate call is.
 		for _, call := range callsInLockNode(node) {
 			state = b.obligationState(call, state)
+		}
+		if asynchronous, ok := statement.(*ast.GoStmt);
+			ok && b.asynchronousCallUsesTransaction(asynchronous.Call) {
+			state = sqlTransactionUnknown
 		}
 		*flow.value = state
 		return true
@@ -320,6 +319,37 @@ func (b *sqlTransactionStateBuilder) obligationState(
 		return sqlTransactionUnknown
 	}
 	return state
+}
+
+// asynchronousCallUsesTransaction reports whether a go statement's call
+// refers to the transaction outside the calls nested in it, which run at
+// the statement: as its function, a function literal, or a value it
+// receives.
+func (b *sqlTransactionStateBuilder) asynchronousCallUsesTransaction(call *ast.CallExpr) bool {
+	found := false
+	ast.Inspect(
+		call,
+		func(current ast.Node) bool {
+			if found {
+				return false
+			}
+			switch current := current.(type) {
+			case *ast.FuncLit:
+				found = expressionUsesObject(
+					b.ctx.Info(),
+					current,
+					b.candidate.object,
+				)
+				return false
+			case *ast.CallExpr:
+				return current == call
+			case *ast.Ident:
+				found = b.ctx.Info().ObjectOf(current) == b.candidate.object
+			}
+			return true
+		},
+	)
+	return found
 }
 
 func (b *sqlTransactionStateBuilder) callEffects(node ast.Node) []sqlTransactionCallEffect {
