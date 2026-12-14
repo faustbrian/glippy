@@ -1463,6 +1463,18 @@ func (entry packageSessionEntry) reload(
 				return PackageLoadResult{}, false, nil
 			}
 		}
+		// A resolved import that imports a root, as a helper that a root's
+		// test newly imports does, holds its own copy of that root, which
+		// the reload below does not replace. A cold load builds the helper
+		// over the root, or over its test variant when the test recompiles
+		// it, so the edit loads in full (DEVELOP-7472).
+		resolved := make([]*packages.Package, 0, len(resolvedImports))
+		for _, pkg := range resolvedImports {
+			resolved = append(resolved, pkg)
+		}
+		if importsPackageSessionRoot(variants, resolved) {
+			return PackageLoadResult{}, false, nil
+		}
 		for index, variantMissing := range missingByVariant {
 			if len(variantMissing) == 0 {
 				continue
@@ -2803,24 +2815,34 @@ func packageSessionPathWithin(root, path string) bool {
 // facts. A session with one is not kept, so every run loads in full
 // (DEVELOP-7454).
 func retainsStaleRootCopy(variants []packageSessionVariant) bool {
+	from := make([]*packages.Package, len(variants))
+	for index := range variants {
+		from[index] = &variants[index].root
+	}
+	return importsPackageSessionRoot(variants, from)
+}
+
+// importsPackageSessionRoot reports whether a package reachable from
+// from, other than one of the variants' roots, imports a root. Such a
+// package was type-checked against a copy of the root that the session's
+// reload of the roots does not replace.
+func importsPackageSessionRoot(variants []packageSessionVariant, from []*packages.Package) bool {
 	roots := make(map[string]bool, len(variants))
 	for _, variant := range variants {
 		roots[variant.root.ID] = true
 	}
-	stale := false
-	for index := range variants {
-		packages.Visit(
-			[]*packages.Package{&variants[index].root},
-			nil,
-			func(pkg *packages.Package) {
-				if roots[pkg.ID] {
-					return
-				}
-				for _, dependency := range pkg.Imports {
-					stale = stale || roots[dependency.ID]
-				}
-			},
-		)
-	}
-	return stale
+	found := false
+	packages.Visit(
+		from,
+		nil,
+		func(pkg *packages.Package) {
+			if roots[pkg.ID] {
+				return
+			}
+			for _, dependency := range pkg.Imports {
+				found = found || roots[dependency.ID]
+			}
+		},
+	)
+	return found
 }

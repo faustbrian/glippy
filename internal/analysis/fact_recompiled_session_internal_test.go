@@ -84,8 +84,9 @@ func TestMissesRecompiledDependency(t *testing.T) {
 // helper, which imports p, to p's external test. A full load recompiles
 // helper for p's test when p has internal test files; an import the
 // session resolves without tests would not, so the session loads in full.
-// Without internal test files nothing is recompiled, and the session stays
-// incremental.
+// Without internal test files nothing is recompiled, but the resolved
+// helper still holds its own copy of p, which the reload of p does not
+// replace, so the session loads in full there too (DEVELOP-7472).
 func TestPackageSessionLoadsInFullForANewRecompiledImport(t *testing.T) {
 	t.Parallel()
 
@@ -150,17 +151,14 @@ func TestPackageSessionLoadsInFullForANewRecompiledImport(t *testing.T) {
 				internalTest,
 			)
 		}
-		statistics := session.Statistics()
-		wantFull := uint64(1)
-		if internalTest {
-			wantFull = 2
+		if _, _, err := packageGraphPaths(loaded.Packages); err != nil {
+			t.Errorf("internal test %t: %v", internalTest, err)
 		}
-		if statistics.FullLoads != wantFull {
+		if statistics := session.Statistics(); statistics.FullLoads != 2 {
 			t.Errorf(
-				"internal test %t: session statistics = %#v, want %d full loads",
+				"internal test %t: session statistics = %#v, want 2 full loads",
 				internalTest,
 				statistics,
-				wantFull,
 			)
 		}
 	}
