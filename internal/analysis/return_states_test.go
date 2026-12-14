@@ -918,6 +918,10 @@ func Known(found bool) (*Value, error) {
 }
 func DelegatedOpaque() (*Value, error) { return Opaque() }
 func DelegatedKnown(found bool) (*Value, error) { return Known(found) }
+func Pair(found bool) (*Value, *Value, error) {
+	if found { return &Value{}, &Value{}, nil }
+	return nil, nil, errors.New("missing")
+}
 `,
 	)
 	// A configured nil_error contract seeds the facts before the pass; it
@@ -932,6 +936,10 @@ func DelegatedKnown(found bool) (*Value, error) { return Known(found) }
 			key: configured,
 		}
 	}
+	pairFunction, _ := package_.Types.Scope().Lookup("Pair").(*types.Func)
+	effects.returns[stableFunctionIdentity(pairFunction)] = map[returnStateKey]rules.ReturnStateSummary{
+		{value: 0, error: 2}: configured,
+	}
 	ctx := context.Background()
 	noReturns := newNoReturnAnalysis(ctx, []*packages.Package{package_}, nil)
 	analysis := newReturnStateAnalysis(ctx, []*packages.Package{package_}, effects, noReturns)
@@ -941,10 +949,19 @@ func DelegatedKnown(found bool) (*Value, error) { return Known(found) }
 			t.Errorf("%s summary = %#v, want %#v", name, got, configured)
 		}
 	}
-	known, _ := package_.Types.Scope().Lookup("Known").(*types.Func)
-	if got := analysis.returnState(known, 1, 0); got != (rules.ReturnStateSummary{}) {
-		t.Errorf("Known unrecorded pair = %#v, want unknown", got)
+	// Pair's contract names only its first value; the second keeps its
+	// own summary.
+	if got := analysis.returnState(pairFunction, 0, 2); got != configured {
+		t.Errorf("Pair named pair = %#v, want %#v", got, configured)
 	}
+	local := rules.ReturnStateSummary{
+		WhenErrorNil: rules.NilStateNonNil,
+		WhenErrorNonNil: rules.NilStateNil,
+	}
+	if got := analysis.returnState(pairFunction, 1, 2); got != local {
+		t.Errorf("Pair unnamed pair = %#v, want %#v", got, local)
+	}
+	known, _ := package_.Types.Scope().Lookup("Known").(*types.Func)
 	// A function neither recorded nor defined in the pass has no relation.
 	foreign := types.NewFunc(token.NoPos, nil, "Foreign", known.Signature())
 	if got := analysis.returnState(foreign, 0, 1); got != (rules.ReturnStateSummary{}) {
