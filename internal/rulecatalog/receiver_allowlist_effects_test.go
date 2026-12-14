@@ -31,6 +31,7 @@ func TestResourceRulesFollowReceiversClosedUnderAnotherName(t *testing.T) {
 		`package helper
 
 import (
+	"context"
 	"io"
 	"sync"
 )
@@ -42,6 +43,8 @@ func (*Resource) Close() error { return nil }
 func (value *Resource) Read() (int, error) { return value.count, nil }
 func (value *Resource) Shutdown() error { return value.Close() }
 func (value *Resource) Count() int { return value.count }
+func (value *Resource) Stop() { value.count = 0 }
+func (value *Resource) StopOn(ctx context.Context) { context.AfterFunc(ctx, value.Stop) }
 func (value *Resource) Owns(active *Resource) bool {
 	switch active {
 	case value:
@@ -81,6 +84,7 @@ func (value *Resource) ShutdownViaInterface() error {
 	sample := `package sample
 
 import (
+	"context"
 	"testing"
 
 	"example.com/receivers/helper"
@@ -133,6 +137,13 @@ func validated(run func(func() error) error) error {
 	value, err := helper.Open() // want resource-not-closed
 	if err != nil { return err }
 	return value.Validate(run)
+}
+
+func stoppedOn(ctx context.Context) error {
+	value, err := helper.Open() // want resource-not-closed
+	if err != nil { return err }
+	value.StopOn(ctx)
+	return nil
 }
 
 func counted() int {

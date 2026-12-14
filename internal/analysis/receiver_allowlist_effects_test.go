@@ -40,10 +40,7 @@ func (*resource) Close() error { return nil }
 func (value *resource) read() int { return value.count }
 func (value *resource) Shutdown() error { return value.Close() }
 func (value *resource) ShutdownParenthesized() error { return (value).Close() }
-func (value *resource) ShutdownDiscarding() error {
-	_ = value
-	return value.Close()
-}
+func (value *resource) ShutdownDiscarding() error { _ = value; return value.Close() }
 func (value *resource) Switched(other *resource) int {
 	switch value {
 	case other:
@@ -64,41 +61,23 @@ func (value *resource) Observe(other *resource) int {
 }
 func (value *resource) Hand(keep func(*resource)) { keep(value) }
 func (value *resource) Return() *resource { return value }
-func (value *resource) ViaMethodValue() error {
-	closeIt := value.Close
-	return closeIt()
-}
-func (value *resource) ViaInterface() error {
-	var closer io.Closer = value
-	return closer.Close()
-}
+func (value *resource) ViaMethodValue() error { closeIt := value.Close; return closeIt() }
+func (value *resource) ViaInterface() error { var closer io.Closer = value; return closer.Close() }
 func (value *resource) ViaConversion() error { return io.Closer(value).Close() }
-func (value *resource) ViaAlias() error {
-	alias := value
-	return alias.Close()
-}
-func (value *resource) ViaAddress() error {
-	retain(&value)
-	return value.Close()
-}
+func (value *resource) ViaAlias() error { alias := value; return alias.Close() }
+func (value *resource) ViaAddress() error { retain(&value); return value.Close() }
 func retain(**resource) {}
 func (value *resource) CopyRead() int { copied := *value; return copied.read() }
 func (value *resource) ViaCopiedMethodValue() error { c := *value; f := c.Close; return f() }
 func (value *resource) CopyEscapes() *resource { copied := *value; return &copied }
 func (value *resource) TupleCopy() int { a, b := *value, *value; f := a.Close; _ = f; return b.read() }
 func (value *resource) CopyDeclared() int { var copied = *value; return copied.read() }
-func (value *resource) ViaDereference() error {
-	copied := *value
-	return copied.Close()
-}
+func (value *resource) ViaDereference() error { copied := *value; return copied.Close() }
 func (value *resource) ViaParenthesizedMethodValue() error { return (value.Close)() }
 
 func (value *resource) ViaLiteral() { defer func() { _ = value.Close() }() }
 func (value *resource) ViaGoroutine() { go value.Close() }
-func (value *resource) Replace(other *resource) error {
-	value = other
-	return value.Close()
-}
+func (value *resource) Replace(other *resource) error { value = other; return value.Close() }
 
 func (value *resource) ViaMethodArgument() error { return run(value.Close) }
 func run(operation func() error) error { return operation() }
@@ -130,9 +109,7 @@ func (value *resource) KeepWrapped(keep bool) *holder {
 
 type closers []io.Closer
 
-func (list closers) CloseAll() {
-	for _, closer := range list { _ = closer.Close() }
-}
+func (list closers) CloseAll() { for _, closer := range list { _ = closer.Close() } }
 func (list closers) CloseRanged() {
 	for _, list = range []closers{} {}
 	_ = list
