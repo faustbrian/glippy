@@ -507,6 +507,24 @@ or never returns, as a loop that serves forever, leaves the summary
 unknown. The active schema becomes 44 and the cache component
 `native-effects-v44`.
 
+On 2026-12-14 return states also count a returned local error variable
+as non-nil where a nil comparison proves it so on every path to the
+return, as in `if err != nil { return nil, err }` or the return after
+`if err == nil { return value, nil }`. Guards are intersected over the
+function's control-flow graph: an `err != nil` true edge or an
+`err == nil` false edge proves the variable, also through `!`, the true
+edge of `&&`, the false edge of `||` and a tagless switch case, and any
+assignment to it, including a range or select target, ends the proof. A
+tagged switch case proves nothing. Only an interface variable declared
+in the function counts, and only while no closure refers to it and its
+address is never taken; named results keep the deferred-write exclusion.
+A constructor that wraps `os.Open` or `sql.Open` this way now proves its
+value nil whenever its error is non-nil, so a helper's `err == nil`
+cleanup guard manages the value, `nilness` reports a dereference of it
+under `err != nil`, and `nil-error-wrap` reports a `%w` of the error
+under `value != nil`. The active schema becomes 48 and the cache
+component `native-effects-v48`.
+
 ## Alternatives
 
 - Load the complete dependency syntax closure with `packages.NeedDeps`:

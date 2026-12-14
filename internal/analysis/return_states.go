@@ -763,6 +763,7 @@ func (a *returnStateAnalysis) summarizeReturnStates(
 	if len(returns) == 0 {
 		return nil
 	}
+	guards := newErrorGuards(function, returns, results.Len(), errorIndexes, info)
 	summaries := make(map[returnStateKey]rules.ReturnStateSummary)
 	for _, valueIndex := range valueIndexes {
 		for _, errorIndex := range errorIndexes {
@@ -789,7 +790,7 @@ func (a *returnStateAnalysis) summarizeReturnStates(
 				results.At(valueIndex).Type(),
 				results.At(errorIndex).Type(),
 				true,
-				info,
+				guards,
 			)
 			whenNonNil := a.aggregateReturnState(
 				returns,
@@ -799,7 +800,7 @@ func (a *returnStateAnalysis) summarizeReturnStates(
 				results.At(valueIndex).Type(),
 				results.At(errorIndex).Type(),
 				false,
-				info,
+				guards,
 			)
 			if whenNil == rules.NilStateUnknown && whenNonNil == rules.NilStateUnknown {
 				continue
@@ -838,8 +839,9 @@ func (a *returnStateAnalysis) aggregateReturnState(
 	valueType types.Type,
 	errorType types.Type,
 	errorIsNil bool,
-	info *types.Info,
+	guards *errorGuards,
 ) rules.NilState {
+	info := guards.info
 	state := rules.NilStateUnknown
 	found := false
 	for _, returned := range returns {
@@ -852,6 +854,9 @@ func (a *returnStateAnalysis) aggregateReturnState(
 			len(returned.Results) > valueIndex &&
 			len(returned.Results) > errorIndex:
 			errorState := classifyErrorExpression(returned.Results[errorIndex], info)
+			if guards.provesNonNil(returned, returned.Results[errorIndex]) {
+				errorState = rules.NilStateNonNil
+			}
 			if errorState == rules.NilStateUnknown {
 				return rules.NilStateUnknown
 			}
@@ -890,6 +895,247 @@ func (a *returnStateAnalysis) aggregateReturnState(
 		return rules.NilStateUnknown
 	}
 	return state
+}
+
+// errorGuards records, for each return statement, which local error
+// variables a dominating nil comparison proves non-nil there. A variable
+// is tracked only while no closure refers to it and its address is never
+// taken, so only an assignment the function itself makes can change it.
+type errorGuards struct {
+	info *types.Info
+	// variables numbers the tracked variables. Past the 64th, 1 << bit is
+	// zero, so such a variable is never proven non-nil.
+	variables map[*types.Var]uint
+	nonNil map[*ast.ReturnStmt]uint64
+}
+
+func newErrorGuards(
+	function *ast.FuncDecl,
+	returns []*ast.ReturnStmt,
+	resultCount int,
+	errorIndexes []int,
+	info *types.Info,
+) *errorGuards {
+	guards := &errorGuards{
+		info: info,
+		variables: make(map[*types.Var]uint),
+		nonNil: make(map[*ast.ReturnStmt]uint64),
+	}
+	escaped := escapedVariables(function.Body, info)
+	for _, returned := range returns {
+		if len(returned.Results) != resultCount {
+			continue
+		}
+		for _, index := range errorIndexes {
+			variable, _ := directSyntaxObject(
+				returned.Results[index],
+				info,
+			).(*types.Var)
+			_, tracked := guards.variables[variable]
+			// A package variable may change in any call, and only an
+			// interface variable has no method that may rewrite it.
+			if variable == nil ||
+				tracked ||
+				escaped[variable] ||
+				variable.Pos() < function.Pos() ||
+				variable.Pos() >= function.End() ||
+				!types.IsInterface(variable.Type()) {
+				continue
+			}
+			guards.variables[variable] = uint(len(guards.variables))
+		}
+	}
+	if len(guards.variables) != 0 {
+		guards.solve(function.Body)
+	}
+	return guards
+}
+
+// escapedVariables returns the objects that a closure refers to or whose
+// address is taken in body.
+func escapedVariables(body *ast.BlockStmt, info *types.Info) map[types.Object]bool {
+	escaped := make(map[types.Object]bool)
+	ast.Inspect(
+		body,
+		func(node ast.Node) bool {
+			switch node := node.(type) {
+			case *ast.FuncLit:
+				ast.Inspect(
+					node.Body,
+					func(nested ast.Node) bool {
+						if identifier, ok := nested.(*ast.Ident); ok {
+							escaped[info.ObjectOf(identifier)] = true
+						}
+						return true
+					},
+				)
+				return false
+			case *ast.UnaryExpr:
+				if node.Op == token.AND {
+					escaped[directSyntaxObject(node.X, info)] = true
+				}
+			}
+			return true
+		},
+	)
+	return escaped
+}
+
+// solve intersects the guard facts of every path into each block of the
+// function's control-flow graph until they settle, then records the facts
+// that hold at each return statement. A block no path reaches keeps none.
+func (g *errorGuards) solve(body *ast.BlockStmt) {
+	tagged := make(map[ast.Node]bool)
+	ast.Inspect(
+		body,
+		func(node ast.Node) bool {
+			// A tagged case compares its expression with the tag, so the
+			// expression's own value does not select the branch.
+			if switch_, ok := node.(*ast.SwitchStmt); ok && switch_.Tag != nil {
+				for _, clause := range switch_.Body.List {
+					for _, expression := range clause.(*ast.CaseClause).List {
+						tagged[expression] = true
+					}
+				}
+			}
+			return true
+		},
+	)
+	graph := cfg.New(
+		body,
+		func(*ast.CallExpr) bool {
+			return true
+		},
+	)
+	type edge struct {
+		from *cfg.Block
+		successor int
+	}
+	predecessors := make([][]edge, len(graph.Blocks))
+	for _, block := range graph.Blocks {
+		for index, successor := range block.Succs {
+			predecessors[successor.Index] = append(
+				predecessors[successor.Index],
+				edge{from: block, successor: index},
+			)
+		}
+	}
+	entry := make([]uint64, len(graph.Blocks))
+	reached := make([]bool, len(graph.Blocks))
+	reached[0] = true
+	for changed := true; changed; {
+		changed = false
+		for _, block := range graph.Blocks[1:] {
+			facts, found := ^uint64(0), false
+			for _, edge := range predecessors[block.Index] {
+				if reached[edge.from.Index] {
+					facts &= g.exit(
+						edge.from,
+						entry[edge.from.Index],
+						edge.successor,
+						tagged,
+					)
+					found = true
+				}
+			}
+			if found && (!reached[block.Index] || facts != entry[block.Index]) {
+				entry[block.Index], reached[block.Index], changed = facts, true, true
+			}
+		}
+	}
+	for _, block := range graph.Blocks {
+		facts := entry[block.Index]
+		for _, node := range block.Nodes {
+			if returned, ok := node.(*ast.ReturnStmt); ok {
+				g.nonNil[returned] = facts
+			}
+			facts &^= g.assigned(node)
+		}
+	}
+}
+
+// exit returns the facts that leave block along its successor edge: those
+// that entered it and survive its assignments, plus those its branch
+// condition proves on that edge.
+func (g *errorGuards) exit(
+	block *cfg.Block,
+	facts uint64,
+	successor int,
+	tagged map[ast.Node]bool,
+) uint64 {
+	for _, node := range block.Nodes {
+		facts &^= g.assigned(node)
+	}
+	if len(block.Succs) != 2 || len(block.Nodes) == 0 {
+		return facts
+	}
+	// A select or type switch branches after a statement, which proves
+	// nothing.
+	condition, _ := block.Nodes[len(block.Nodes) - 1].(ast.Expr)
+	if tagged[condition] {
+		return facts
+	}
+	return facts | g.proven(condition, successor == 0)
+}
+
+// proven returns the tracked variables that are non-nil whenever
+// condition evaluates to outcome.
+func (g *errorGuards) proven(condition ast.Expr, outcome bool) uint64 {
+	switch condition := ast.Unparen(condition).(type) {
+	case *ast.UnaryExpr:
+		if condition.Op == token.NOT {
+			return g.proven(condition.X, !outcome)
+		}
+	case *ast.BinaryExpr:
+		switch {
+		case condition.Op == token.LAND && outcome, condition.Op == token.LOR && !outcome:
+			return g.proven(condition.X, outcome) | g.proven(condition.Y, outcome)
+		case condition.Op == token.NEQ && outcome, condition.Op == token.EQL && !outcome:
+			return g.comparedWithNil(condition.X, condition.Y) |
+				g.comparedWithNil(condition.Y, condition.X)
+		}
+	}
+	return 0
+}
+
+func (g *errorGuards) comparedWithNil(operand ast.Expr, other ast.Expr) uint64 {
+	variable, _ := directSyntaxObject(operand, g.info).(*types.Var)
+	bit, tracked := g.variables[variable]
+	if !tracked || !isNilExpression(other, g.info) {
+		return 0
+	}
+	return 1 << bit
+}
+
+// assigned returns the tracked variables node may assign. A bare
+// identifier is a range key or value, a received select value, or a
+// switch tag or case, so it counts as an assignment too. A var
+// declaration proves nothing either way: every path reaches it first
+// with its variable unproven, so the intersection drops the variable.
+func (g *errorGuards) assigned(node ast.Node) uint64 {
+	var targets []ast.Expr
+	switch node := node.(type) {
+	case *ast.Ident:
+		targets = []ast.Expr{node}
+	case *ast.AssignStmt:
+		targets = node.Lhs
+	}
+	mask := uint64(0)
+	for _, target := range targets {
+		variable, _ := directSyntaxObject(target, g.info).(*types.Var)
+		if bit, tracked := g.variables[variable]; tracked {
+			mask |= 1 << bit
+		}
+	}
+	return mask
+}
+
+// provesNonNil reports whether expression is a tracked variable that a
+// guard proves non-nil at returned.
+func (g *errorGuards) provesNonNil(returned *ast.ReturnStmt, expression ast.Expr) bool {
+	variable, _ := directSyntaxObject(expression, g.info).(*types.Var)
+	bit, tracked := g.variables[variable]
+	return tracked && g.nonNil[returned] & (1 << bit) != 0
 }
 
 func (a *returnStateAnalysis) delegatedReturnState(

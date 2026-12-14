@@ -369,6 +369,82 @@ func Lookup(found bool) (*helper.Value, error) { return helper.Lookup(found) }
 	}
 }
 
+func TestNilnessUsesReturnStatesOfGuardedErrorPropagation(t *testing.T) {
+	t.Parallel()
+
+	input := `package sample
+
+import "example.com/nilness/helper"
+
+func inspect(name string) {
+	value, err := helper.Open(name)
+	if err != nil {
+		_ = *value
+	}
+	other, err := helper.OtherGuard(name)
+	if err != nil {
+		_ = *other
+	}
+}
+`
+	root, path := writeNilnessModule(t, input)
+	if err := os.MkdirAll(filepath.Join(root, "helper"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(
+		filepath.Join(root, "helper", "helper.go"),
+		[]byte(
+			`package helper
+
+import "os"
+
+type Value struct{ file *os.File }
+
+func Open(name string) (*Value, error) {
+	file, err := os.Open(name)
+	if err != nil { return nil, err }
+	return &Value{file: file}, nil
+}
+
+func OtherGuard(name string) (*Value, error) {
+	file, err := os.Open(name)
+	_, other := os.Stat(name)
+	if other != nil { return nil, err }
+	return &Value{file: file}, nil
+}
+`,
+		),
+		0o600,
+	);
+		err != nil {
+		t.Fatal(err)
+	}
+	registry, err := rules.NewDefaultRegistry()
+	if err != nil {
+		t.Fatal(err)
+	}
+	result, err := analysis.RunPackages(
+		context.Background(),
+		registry,
+		analysis.RunOptions{
+			Presets: []rules.Preset{},
+			Overrides: map[string]rules.Severity{"nilness": rules.SeverityWarn},
+		},
+		analysis.PackageLoadOptions{Dir: root, Patterns: []string{"."}},
+	)
+	if err != nil {
+		t.Fatal(err)
+	}
+	start := strings.Index(input, "*value")
+	if len(result.Files) != 1 ||
+		result.Files[0].Path != path ||
+		len(result.Files[0].Diagnostics) != 1 ||
+		result.Files[0].Diagnostics[0].MessageKey != "nilderef" ||
+		result.Files[0].Diagnostics[0].Range.Start != start {
+		t.Fatalf("guarded propagation nilness result = %#v", result.Files)
+	}
+}
+
 func TestNilnessDoesNotExportBuildVariantReturnStates(t *testing.T) {
 	t.Parallel()
 
