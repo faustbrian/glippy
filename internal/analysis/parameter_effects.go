@@ -1091,8 +1091,12 @@ func methodCompletion(function *types.Func, arguments int) rules.ParameterEffect
 // valueMethodBorrows reports whether a method value of method only borrows
 // its receiver whenever it is called.
 func valueMethodBorrows(a *parameterEffectAnalysis, method *types.Func) bool {
-	return methodCompletion(method, method.Signature().Params().Len()) == 0 &&
-		borrows(a.receiverSummary(method))
+	// A variadic method can be called without its variadic arguments.
+	arguments := method.Signature().Params().Len()
+	if method.Signature().Variadic() {
+		arguments--
+	}
+	return methodCompletion(method, arguments) == 0 && borrows(a.receiverSummary(method))
 }
 
 // releasesPooledConnection reports whether a zero-argument Release or Hijack
