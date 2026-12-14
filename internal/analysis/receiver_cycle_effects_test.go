@@ -630,6 +630,22 @@ func exitOrReturn(stop bool) {
 	if stop { os.Exit(1) }
 }
 func fatalWith(t *testing.T) { t.Fatal("stop") }
+func exitInGoroutine() {
+	go os.Exit(1)
+	select {}
+}
+
+var exitFunction = os.Exit
+
+func exitThroughValue() { exitFunction(1) }
+
+type exiter interface{ Exit(code int) }
+
+func exitThroughInterface(target exiter) { target.Exit(1) }
+func deferThenExit() {
+	defer println("stopped")
+	os.Exit(1)
+}
 
 func (c *conn) FinishByDie() {
 	c.drain()
@@ -688,6 +704,22 @@ func (c *conn) FatalWith(t *testing.T) {
 	c.drain()
 	fatalWith(t)
 }
+func (c *conn) FinishByExitInGoroutine() {
+	c.drain()
+	exitInGoroutine()
+}
+func (c *conn) FinishByExitThroughValue() {
+	c.drain()
+	exitThroughValue()
+}
+func (c *conn) FinishByExitThroughInterface(target exiter) {
+	c.drain()
+	exitThroughInterface(target)
+}
+func (c *conn) FinishByDeferThenExit() {
+	c.drain()
+	deferThenExit()
+}
 
 func inspect(c *conn, t *testing.T) {
 	c.FinishByDie()
@@ -704,6 +736,10 @@ func inspect(c *conn, t *testing.T) {
 	c.FinishByExitOrServe()
 	c.FinishByExitOrReturn()
 	c.FatalWith(t)
+	c.FinishByExitInGoroutine()
+	c.FinishByExitThroughValue()
+	c.FinishByExitThroughInterface(nil)
+	c.FinishByDeferThenExit()
 }
 `,
 	)
@@ -735,6 +771,10 @@ func inspect(c *conn, t *testing.T) {
 			"FinishByExitOrServe",
 			"FinishByExitOrReturn",
 			"FatalWith",
+			"FinishByExitInGoroutine",
+			"FinishByExitThroughValue",
+			"FinishByExitThroughInterface",
+			"FinishByDeferThenExit",
 		} {
 		if summary := summaries[name]; summary.Known {
 			t.Errorf("%s summary = %#v, want unknown", name, summary)

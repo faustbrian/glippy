@@ -842,9 +842,10 @@ the testing-skip and testing-failure facts. A local `die` helper and
 an imported wrapper with the fact then end the path with the same
 possible, never guaranteed, hand-off as a direct exit, so a method
 value of such a method still hands its receiver off. A wrapper that
-panics, recovers a panic, leaves the goroutine or the test, may serve
-forever or returns on some path has no fact and keeps the summary
-unknown. Wrappers outside the selected source, such as `klog.Fatal`,
+panics, recovers a panic, leaves the goroutine or the test, loops
+forever in its own body or returns on some path has no fact and keeps
+the summary unknown. A wrapper that contains any `defer` has no fact
+either, because go/cfg treats a defer as a possible return. Wrappers outside the selected source, such as `klog.Fatal`,
 have no fact and no exact model. The digest binds the new fact. The
 active schema becomes 63 and the cache component
 `native-effects-v63`.

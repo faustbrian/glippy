@@ -1283,7 +1283,9 @@ func (a *parameterEffectAnalysis) summarizeParameter(
 // method, or a function whose every path ends in one of them.
 // runtime.Goexit, the testing stops and any panic, which a deferred call
 // here or in a caller may recover, leave the value to code that still
-// runs, and so does a wrapper that may return or serve forever.
+// runs, and so does a wrapper that may return or that loops forever in
+// its own body. A wrapper that contains any defer has no fact, because
+// go/cfg treats a defer as a possible return.
 func (a *parameterEffectAnalysis) endsProcess(info *types.Info, block *cfg.Block) bool {
 	callee := staticCallee(info, terminalCall(block))
 	return callee != nil && a.noReturns.processExit(callee)
