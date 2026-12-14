@@ -920,7 +920,7 @@ its identity, so a body record and a nilability record with aligned
 lengths wrote the same bytes, and facts that differ could reuse one cache
 entry. Every tag is now a named constant of one block, and a test
 requires each to have its own value and every tag write to name one. The
-active schema becomes 69 and the cache component `native-effects-v69`.
+active schema becomes 68 and the cache component `native-effects-v68`.
 
 ## Alternatives
 
