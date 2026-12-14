@@ -3226,11 +3226,19 @@ func TestResourceNotClosedReportsHelpersDeferredCodeCanChange(t *testing.T) {
 		filepath.Join(root, "go.mod"),
 		"module example.com/deferredcleanup\n\ngo 1.26.0\n",
 	)
+	writeFixture(
+		t,
+		filepath.Join(root, "report", "report.go"),
+		"package report\n\nfunc Recover() { _ = recover() }\n",
+	)
 	input := `package sample
 
 import (
 	"errors"
+	"sync"
 	"testing"
+
+	"example.com/deferredcleanup/report"
 )
 
 type Client struct{}
@@ -3251,6 +3259,50 @@ func NewRecoveringClient(fail bool) (*Client, error) {
 
 func recoveringGuarded(t *testing.T) (*Client, error) {
 	native, err := NewRecoveringClient(false)
+	if err == nil { t.Cleanup(func() { _ = native.Close() }) }
+	return native, err
+}
+
+func handler() { _ = recover() }
+
+func NewHandledClient(fail bool) (client *Client, err error) {
+	defer handler()
+	client = nil
+	if fail { return nil, errors.New("unavailable") }
+	return &Client{}, nil
+}
+
+func NewReportedClient(fail bool) (client *Client, err error) {
+	defer report.Recover()
+	client = nil
+	if fail { return nil, errors.New("unavailable") }
+	return &Client{}, nil
+}
+
+var mu sync.Mutex
+
+func NewUnlockedClient(fail bool) (client *Client, err error) {
+	mu.Lock()
+	defer mu.Unlock()
+	client = nil
+	if fail { return nil, errors.New("unavailable") }
+	return &Client{}, nil
+}
+
+func handledGuarded(t *testing.T) (*Client, error) {
+	native, err := NewHandledClient(false)
+	if err == nil { t.Cleanup(func() { _ = native.Close() }) }
+	return native, err
+}
+
+func reportedGuarded(t *testing.T) (*Client, error) {
+	native, err := NewReportedClient(false)
+	if err == nil { t.Cleanup(func() { _ = native.Close() }) }
+	return native, err
+}
+
+func unlockedGuarded(t *testing.T) (*Client, error) {
+	native, err := NewUnlockedClient(false)
 	if err == nil { t.Cleanup(func() { _ = native.Close() }) }
 	return native, err
 }
@@ -3316,6 +3368,12 @@ func use(t *testing.T) {
 	_ = swappedClients.peek()
 	peekedClients := peeked(t)
 	_ = peekedClients.peek()
+	handled, _ := handledGuarded(t)
+	_ = handled.Ping()
+	reported, _ := reportedGuarded(t)
+	_ = reported.Ping()
+	unlocked, _ := unlockedGuarded(t)
+	_ = unlocked.Ping()
 }
 `
 	writeFixture(t, filepath.Join(root, "sample.go"), input)
@@ -3348,6 +3406,8 @@ func use(t *testing.T) {
 	want := map[int]string{
 		strings.Index(input, "named := recoveredNamed"): "named",
 		strings.Index(input, "swappedClients := swapped"): "swappedClients",
+		strings.Index(input, "handled, _ :="): "handled",
+		strings.Index(input, "reported, _ :="): "reported",
 	}
 	for _, diagnostic := range result.Files[0].Diagnostics {
 		name, found := want[diagnostic.Range.Start]

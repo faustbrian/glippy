@@ -737,6 +737,24 @@ a naked or an explicit return follows the loop, since the element walk
 covers only the loop body. The active schema becomes 56 and the cache
 component `native-effects-v56`.
 
+On 2026-12-14 a deferred call of a named recover handler counts like a
+recover handler literal. A native fact records each function or method
+that calls the built-in `recover` in its own body, and another records
+each function that returns, on some path, such a function or a
+function literal that calls `recover` directly. `defer handler()`,
+`defer pkg.Recover()`, `defer s.Recover()` and `defer factory()()` then
+keep a function's nil states and drop its non-nil ones, and a named
+result an assignment writes gives no facts. The facts travel across
+packages like the other effect facts, and a function of the analyzed
+packages is read from its declaration. A deferred call of a function
+without the fact, as in `defer mu.Unlock()`, `defer cancel()` or
+`defer body.Close()`, keeps the facts, as do a deferred interface
+method, a deferred dynamic call and a call that a deferred literal
+makes, since `recover` stops a panic only when the deferred function
+calls it. Cleanup-managed results still look only for handler
+literals. The active schema becomes 60 and the cache component
+`native-effects-v60`.
+
 ## Alternatives
 
 - Load the complete dependency syntax closure with `packages.NeedDeps`:
