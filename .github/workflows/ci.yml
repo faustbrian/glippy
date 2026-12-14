@@ -61,7 +61,7 @@ jobs:
           # the product five times: it took 364-456 s of the default 600 s
           # on passing runs before DEVELOP-7467 and timed out twice. 15m
           # keeps about twice the slowest observed run. Under -race that
-          # test is skipped, so the race pass keeps the default.
+          # test is skipped; the Race job sets its own budget.
           go test -timeout=15m "${packages[@]}" -count=1
           # Print the NilAway parity scoreboard, which the run above
           # verified without showing it.
@@ -156,6 +156,6 @@ jobs:
           test "${#packages[@]}" -gt 0
           # -timeout applies to each package's test binary. The slowest,
           # internal/rulecatalog, took 461 s under -race, close to the
-          # default 600 s; 20m keeps about twice that and stays below the
+          # default 600 s; 20m keeps about 2.5 times that and stays below the
           # job limit, so a hung test still fails with a stack dump.
           go test -race -p=1 -timeout=20m "${packages[@]}" -count=1
