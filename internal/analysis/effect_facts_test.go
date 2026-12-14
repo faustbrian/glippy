@@ -635,6 +635,15 @@ func TestCleanupManagedFactsIntersectPackageVariants(t *testing.T) {
 	}
 }
 
+func TestNilEffectFactDigestMatchesEmptyFacts(t *testing.T) {
+	t.Parallel()
+
+	var missing *nativeEffectFacts
+	if missing.digest() != newNativeEffectFacts().digest() {
+		t.Fatal("nil effect facts digest differs from empty facts")
+	}
+}
+
 func TestReceiverCopyFactsIntersectPackageVariantsAndStayDistinct(t *testing.T) {
 	t.Parallel()
 

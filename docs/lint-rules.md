@@ -28279,7 +28279,8 @@ None.
   receiver or peer := *receiver and changed only by assigning a never-reassigned parameter or a
   literal to a direct basic-typed field other than uintptr or unsafe.Pointer, shares the receiver's
   resources: it takes over the receiver's obligation when the function owns the receiver, and is no
-  obligation when it does not, as for a cleanup-managed result or a parameter. A copy made from
+  obligation when it does not, as for a cleanup-managed result or a parameter. Closing the original
+  does not discharge a copy taken from it, so the copy still needs its own close. A copy made from
   anything but the receiver, any other use of the copy, a receiver used other than as the copy
   source or in a nil comparison, and any other field change keep the result an obligation. An
   integer field holding a handle remains a known limit.

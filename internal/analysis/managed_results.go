@@ -421,10 +421,11 @@ func receiverUseIsSafe(
 	return info.Defs[target] == peer, info.Defs[target] == peer
 }
 
-// peerUseIsSafe accepts a returned &peer and a peer.field = value assignment
-// of a never-reassigned parameter or a literal to a direct basic-typed
-// field other than uintptr or unsafe.Pointer, which cannot replace or reach
-// a resource the receiver shares. An integer field may still hold a handle.
+// peerUseIsSafe accepts &peer returned by the method itself and a
+// peer.field = value assignment of a never-reassigned parameter or a literal
+// to a direct basic-typed field other than uintptr or unsafe.Pointer, which
+// cannot replace or reach a resource the receiver shares. An integer field
+// may still hold a handle.
 func peerUseIsSafe(
 	body *ast.BlockStmt,
 	info *types.Info,
@@ -435,7 +436,8 @@ func peerUseIsSafe(
 	parent := stack[len(stack) - 1]
 	if address, ok := parent.(*ast.UnaryExpr); ok {
 		_, returned := stack[len(stack) - 2].(*ast.ReturnStmt)
-		return address.Op == token.AND && returned
+		// A return inside a closure hands the copy to its caller.
+		return address.Op == token.AND && returned && enclosingFunctionLiteral(stack) == nil
 	}
 	selector, _ := parent.(*ast.SelectorExpr)
 	if selector == nil {

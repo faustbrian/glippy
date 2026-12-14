@@ -544,6 +544,13 @@ func (r Resource) PeerRead() *Resource {
 
 func (r Resource) ParameterPeer(peer Resource) *Resource { return &peer }
 
+func (r Resource) ClosureReturn() *Resource {
+	peer := r
+	escape := func() *Resource { return &peer }
+	keep(escape())
+	return &peer
+}
+
 func (r *Resource) Fresh() *Resource {
 	fresh := Resource{next: &Resource{}}
 	return &fresh
@@ -622,6 +629,7 @@ func (r Resource) Handle(handle uintptr) *Resource {
 			"PeerPassed",
 			"PeerRead",
 			"ParameterPeer",
+			"ClosureReturn",
 			"Fresh",
 			"Dialed",
 			"Blank",

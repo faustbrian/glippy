@@ -1349,8 +1349,10 @@ func (f *nativeEffectFacts) digest() cache.Digest {
 		binary.BigEndian.PutUint64(version[:], uint64(record.key.argument))
 		_, _ = digest.Write(version[:])
 	}
-	writeResultIndexes(digest, version[:], 6, f.cleanupManaged)
-	writeResultIndexes(digest, version[:], 25, f.receiverCopies)
+	if f != nil {
+		writeResultIndexes(digest, version[:], 6, f.cleanupManaged)
+		writeResultIndexes(digest, version[:], 25, f.receiverCopies)
+	}
 	httpResponses := make([]indexedRecord, 0)
 	if f != nil {
 		for identity, indexes := range f.httpResponses {
@@ -1377,17 +1379,19 @@ func (f *nativeEffectFacts) digest() cache.Digest {
 		binary.BigEndian.PutUint64(version[:], uint64(record.index))
 		_, _ = digest.Write(version[:])
 	}
-	for _, identity := range slices.Sorted(maps.Keys(f.httpBodies)) {
-		for _, index := range slices.Sorted(maps.Keys(f.httpBodies[identity])) {
-			_, _ = digest.Write([]byte{21, byte(f.httpBodies[identity][index])})
-			writeEffectIdentity(digest, version[:], identity)
-			binary.BigEndian.PutUint64(version[:], uint64(index))
-			_, _ = digest.Write(version[:])
+	if f != nil {
+		for _, identity := range slices.Sorted(maps.Keys(f.httpBodies)) {
+			for _, index := range slices.Sorted(maps.Keys(f.httpBodies[identity])) {
+				_, _ = digest.Write([]byte{21, byte(f.httpBodies[identity][index])})
+				writeEffectIdentity(digest, version[:], identity)
+				binary.BigEndian.PutUint64(version[:], uint64(index))
+				_, _ = digest.Write(version[:])
+			}
 		}
-	}
-	for _, identity := range slices.Sorted(maps.Keys(f.execCommands)) {
-		_, _ = digest.Write([]byte{24})
-		writeEffectIdentity(digest, version[:], identity)
+		for _, identity := range slices.Sorted(maps.Keys(f.execCommands)) {
+			_, _ = digest.Write([]byte{24})
+			writeEffectIdentity(digest, version[:], identity)
+		}
 	}
 	pure := make([]string, 0)
 	if f != nil {

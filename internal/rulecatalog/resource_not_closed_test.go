@@ -903,6 +903,27 @@ func copies(c *Client) {
 	if err != nil { return }
 	handed, _ := source.WithTimeout(5)
 	defer handed.Close()
+	expression, err := NewClient(false)
+	if err != nil { return }
+	viaExpression, _ := (*Client).WithTimeout(expression, 5)
+	_ = viaExpression.Ping()
+	first, err := NewClient(false)
+	if err != nil { return }
+	second, _ := first.WithTimeout(1)
+	third, _ := second.WithTimeout(2)
+	_ = third.Ping()
+	receiverClosed, err := NewClient(false)
+	if err != nil { return }
+	defer receiverClosed.Close()
+	// Closing the original does not discharge its copy.
+	loose, _ := receiverClosed.WithTimeout(5)
+	_ = loose.Ping()
+	for range 2 {
+		looped, err := NewClient(false)
+		if err != nil { return }
+		again, _ := looped.WithTimeout(5)
+		_ = again.Ping()
+	}
 	box := &Box[int]{pool: &pool{}}
 	defer box.Close()
 	labeled := box.Labeled("copy")
@@ -1021,6 +1042,10 @@ func use(t *testing.T) {
 		strings.Index(input, "copied, _ := original"): "copied",
 		strings.Index(input, "viaValue, _ := value"): "viaValue",
 		strings.Index(input, "kept, _ = kept"): "kept",
+		strings.Index(input, "viaExpression, _ :="): "viaExpression",
+		strings.Index(input, "third, _ :="): "third",
+		strings.Index(input, "loose, _ :="): "loose",
+		strings.Index(input, "again, _ :="): "again",
 		strings.Index(input, "fresh := c.Fresh"): "fresh",
 		strings.Index(input, "dialed := c.DialedValue"): "dialed",
 		strings.Index(input, "blank := c.Blank"): "blank",

@@ -500,18 +500,21 @@ another call's result, records nothing. Such a copy shares every
 resource the receiver holds. When the function owns the receiver, the
 receiver summary hands its obligation to the copy, so
 `resource-not-closed` tracks the copy instead: an unclosed original is
-reported at its copy, and closing either one discharges it. When the
-function does not own the receiver, such as a cleanup-managed result or
-a parameter, the copy owns nothing new and starts no obligation. An
-integer field can still hold a handle, which stays a known limit. The
-fact is kept apart from cleanup-managed results, which claim that a
-cleanup closes the value; a copy is closed by nothing of its own. It is
-not derived from the receiver summary either, which describes what a
-method does to its receiver rather than what one of its results is.
-Package variants must agree, as for cleanup-managed results. Any other
-use of the copy or the receiver, or any other field change, records
-nothing, which keeps the report. The active schema becomes 45 and the
-cache component `native-effects-v45`.
+reported at its copy, and closing the copy discharges it. Closing the
+original does not discharge the copy, so
+`defer c.Close(); d := c.WithTimeout(t)` still reports `d`, as main did
+before; that stays a known limit. When the function does not own the
+receiver, such as a cleanup-managed result or a parameter, the copy owns
+nothing new and starts no obligation. An integer field can still hold a
+handle, which stays a known limit. The fact is kept apart from
+cleanup-managed results, which claim that a cleanup closes the value; a
+copy is closed by nothing of its own. It is not derived from the
+receiver summary either, which describes what a method does to its
+receiver rather than what one of its results is. Package variants must
+agree, as for cleanup-managed results. Any other use of the copy or the
+receiver, or any other field change, records nothing, which keeps the
+report. The active schema becomes 45 and the cache component
+`native-effects-v45`.
 
 ## Alternatives
 
