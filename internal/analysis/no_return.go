@@ -18,6 +18,8 @@ type noReturnDefinition struct {
 	noReturn bool
 	testingSkip bool
 	testingFailure bool
+	// processExit marks a function whose every path ends the process.
+	processExit bool
 	// variant marks a definition of a build-variant file, whose facts
 	// are not exported.
 	variant bool
@@ -26,12 +28,12 @@ type noReturnDefinition struct {
 }
 
 // noReturnAnalysis decides which loaded functions never return, and which
-// of those only skip or fail a test. Each answer is the least fixed point
-// over every loaded definition: a function never returns only when that
-// follows without assuming it of any function in a cycle with it. So the
-// answer does not depend on which function is asked about first or on the
-// order of declarations; it still depends on which packages are loaded
-// with their syntax.
+// of those only skip or fail a test or only exit the process. Each answer
+// is the least fixed point over every loaded definition: a function never
+// returns only when that follows without assuming it of any function in a
+// cycle with it. So the answer does not depend on which function is asked
+// about first or on the order of declarations; it still depends on which
+// packages are loaded with their syntax.
 type noReturnAnalysis struct {
 	ctx context.Context
 	definitions map[*types.Func]*noReturnDefinition
@@ -150,6 +152,54 @@ func (a *noReturnAnalysis) resolve() {
 	for _, definition := range a.ordered {
 		definition.callers = nil
 	}
+	// A function that may serve forever on some path leaves the value to
+	// code that still runs, so a process exit must end every path.
+	a.fixpoint(
+		terminating,
+		func(definition *noReturnDefinition) bool {
+			return everyPathEnds(definition.graph) &&
+				a.terminalCallsAll(definition, a.processExit)
+		},
+		func(definition *noReturnDefinition) *bool {
+			return &definition.processExit
+		},
+	)
+	for _, definition := range a.ordered {
+		definition.callers = nil
+	}
+}
+
+// everyPathEnds reports whether every live block of graph reaches a block
+// without successors, so no path loops forever.
+func everyPathEnds(graph *cfg.CFG) bool {
+	predecessors := make(map[*cfg.Block][]*cfg.Block)
+	reached := make(map[*cfg.Block]bool)
+	pending := make([]*cfg.Block, 0)
+	live := 0
+	for _, block := range graph.Blocks {
+		if !block.Live {
+			continue
+		}
+		live++
+		for _, successor := range block.Succs {
+			predecessors[successor] = append(predecessors[successor], block)
+		}
+		if len(block.Succs) == 0 {
+			reached[block] = true
+			pending = append(pending, block)
+		}
+	}
+	for len(pending) != 0 {
+		block := pending[len(pending) - 1]
+		pending = pending[:len(pending) - 1]
+		for _, predecessor := range predecessors[block] {
+			if !reached[predecessor] {
+				reached[predecessor] = true
+				pending = append(pending, predecessor)
+			}
+		}
+	}
+	return len(reached) == live
 }
 
 // fixpoint computes a monotone property of the given definitions: each is
@@ -294,6 +344,26 @@ func isAuthoritativeNoReturn(function *types.Func) bool {
 	return false
 }
 
+// isAuthoritativeProcessExit reports whether function ends the process:
+// os.Exit, syscall.Exit, or a log.Fatal function or *log.Logger method.
+// runtime.Goexit, the testing stops and log.Panic leave code running.
+func isAuthoritativeProcessExit(function *types.Func) bool {
+	if function == nil || function.Pkg() == nil {
+		return false
+	}
+	receiver := function.Signature().Recv() != nil
+	switch function.Pkg().Path() {
+	case "os", "syscall":
+		return !receiver && function.Name() == "Exit"
+	case "log":
+		switch function.Name() {
+		case "Fatal", "Fatalf", "Fatalln":
+			return true
+		}
+	}
+	return false
+}
+
 func isAuthoritativeTestingFailure(function *types.Func) bool {
 	if function == nil || function.Pkg() == nil {
 		return false
@@ -376,6 +446,19 @@ func (a *noReturnAnalysis) testingFailure(function *types.Func) bool {
 	}
 	definition := a.lookup(function)
 	return definition != nil && definition.testingFailure
+}
+
+// processExit reports whether every path through function ends the
+// process, directly or through another such function.
+func (a *noReturnAnalysis) processExit(function *types.Func) bool {
+	if isAuthoritativeProcessExit(function) {
+		return true
+	}
+	if a.effects.processExit(function) {
+		return true
+	}
+	definition := a.lookup(function)
+	return definition != nil && definition.processExit
 }
 
 func terminalCall(block *cfg.Block) *ast.CallExpr {
