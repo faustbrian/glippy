@@ -31754,7 +31754,13 @@ None.
   conservative unknown state.
 - Deferred calls, including deferred helpers that complete the transaction, are not applied at
   registration time, and a CFG node containing multiple transaction calls becomes unknown instead of
-  assuming nested evaluation order.
+  assuming nested evaluation order. A call nested in a deferred call's arguments, or an immediately
+  invoked function literal there, runs at the defer statement and is judged there as an immediate
+  call is, so defer log.Print(tx.Rollback()) completes the transaction there, while a literal that
+  rebinds it or a helper given it becomes unknown. Go likewise evaluates a go statement's arguments
+  at the statement, so go log.Print(tx.Rollback()) completes the transaction there, while a go
+  statement whose call still refers to the transaction, as its function, a function literal, or a
+  value it receives, makes its state unknown.
 - Generated files and packages with type errors are excluded.
 
 ### Example: Do not execute after committing a transaction

@@ -441,3 +441,168 @@ func doneAfterAsynchronousInvokedLiteral(run func(int)) {
 	writeFixture(t, path, sample)
 	assertHelperDiagnostics(t, root, path, sample)
 }
+
+// TestSQLTransactionUsedAfterCompletionJudgesDeferredArgumentsAtTheDefer
+// covers code nested in a deferred call's arguments, which Go evaluates at
+// the defer statement. A Commit or Rollback there completes the
+// transaction, and a statement there runs on it, as in an immediate call,
+// while a literal that rebinds the transaction or a helper given it makes
+// its state unknown. The deferred call itself, a deferred literal and a
+// literal passed straight to it run only at return. A go statement's
+// arguments are likewise evaluated at the statement, but its call may run
+// at any time, so a call that still refers to the transaction itself stops
+// the check.
+func TestSQLTransactionUsedAfterCompletionJudgesDeferredArgumentsAtTheDefer(t *testing.T) {
+	t.Parallel()
+
+	root := t.TempDir()
+	writeFixture(
+		t,
+		filepath.Join(root, "go.mod"),
+		"module example.com/transactions\n\ngo 1.26.0\n",
+	)
+	path := filepath.Join(root, "sample.go")
+	sample := `package sample
+
+import (
+	"database/sql"
+	"log"
+)
+
+func execAfterDeferredNestedRollback(db *sql.DB) error {
+	tx, err := db.Begin()
+	if err != nil { return err }
+	defer log.Print(tx.Rollback())
+	_, err = tx.Exec("update") // want sql-transaction-used-after-completion
+	return err
+}
+
+func execInDeferredArgumentsAfterCommit(db *sql.DB) error {
+	tx, err := db.Begin()
+	if err != nil { return err }
+	if err := tx.Commit(); err != nil { return err }
+	defer log.Print(tx.Exec("update")) // want sql-transaction-used-after-completion
+	return nil
+}
+
+func execAfterDeferredInvokedLiteral(
+	db *sql.DB,
+	run func(*sql.Tx),
+	begin func() *sql.Tx,
+) error {
+	tx, err := db.Begin()
+	if err != nil { return err }
+	_ = tx.Commit()
+	defer run(func() *sql.Tx { tx = begin(); return tx }())
+	_, err = tx.Exec("update")
+	return err
+}
+
+func execAfterDeferredNestedHandOff(
+	db *sql.DB,
+	run func(int),
+	keep func(*sql.Tx) int,
+) error {
+	tx, err := db.Begin()
+	if err != nil { return err }
+	_ = tx.Commit()
+	defer run(keep(tx))
+	_, err = tx.Exec("update")
+	return err
+}
+
+func execBeforeDeferredRollback(db *sql.DB) error {
+	tx, err := db.Begin()
+	if err != nil { return err }
+	defer tx.Rollback()
+	_, err = tx.Exec("update")
+	return err
+}
+
+func execBeforeDeferredCompletingHelper(db *sql.DB) error {
+	tx, err := db.Begin()
+	if err != nil { return err }
+	defer finish(tx)
+	_, err = tx.Exec("update")
+	return err
+}
+
+func execBeforeDeferredLiteral(db *sql.DB) error {
+	tx, err := db.Begin()
+	if err != nil { return err }
+	defer func() { _ = tx.Rollback() }()
+	_, err = tx.Exec("update")
+	return err
+}
+
+func execBeforeDeferredLiteralArgument(
+	db *sql.DB,
+	run func(func()),
+	begin func() *sql.Tx,
+) error {
+	tx, err := db.Begin()
+	if err != nil { return err }
+	_ = tx.Commit()
+	defer run(func() { tx = begin() })
+	_, err = tx.Exec("update") // want sql-transaction-used-after-completion
+	return err
+}
+
+func execAfterAsynchronousNestedRollback(db *sql.DB) error {
+	tx, err := db.Begin()
+	if err != nil { return err }
+	go log.Print(tx.Rollback())
+	_, err = tx.Exec("update") // want sql-transaction-used-after-completion
+	return err
+}
+
+func execInAsynchronousArgumentsAfterCommit(db *sql.DB) error {
+	tx, err := db.Begin()
+	if err != nil { return err }
+	if err := tx.Commit(); err != nil { return err }
+	go log.Print(tx.Exec("update")) // want sql-transaction-used-after-completion
+	return nil
+}
+
+func execAfterAsynchronousCallGivenTransaction(db *sql.DB, run func(*sql.Tx, error)) error {
+	tx, err := db.Begin()
+	if err != nil { return err }
+	go run(tx, tx.Rollback())
+	_, err = tx.Exec("update")
+	return err
+}
+
+func execAfterAsynchronousLiteral(db *sql.DB, begin func() *sql.Tx) error {
+	tx, err := db.Begin()
+	if err != nil { return err }
+	go func(error) { tx = begin() }(tx.Rollback())
+	_, err = tx.Exec("update")
+	return err
+}
+
+func execAfterAsynchronousCompletingHelper(db *sql.DB) error {
+	tx, err := db.Begin()
+	if err != nil { return err }
+	go finish(tx)
+	_, err = tx.Exec("update")
+	return err
+}
+
+func execAfterAsynchronousInvokedLiteral(
+	db *sql.DB,
+	run func(*sql.Tx),
+	begin func() *sql.Tx,
+) error {
+	tx, err := db.Begin()
+	if err != nil { return err }
+	_ = tx.Commit()
+	go run(func() *sql.Tx { tx = begin(); return tx }())
+	_, err = tx.Exec("update")
+	return err
+}
+
+func finish(tx *sql.Tx) { _ = tx.Rollback() }
+`
+	writeFixture(t, path, sample)
+	assertHelperDiagnostics(t, root, path, sample)
+}
