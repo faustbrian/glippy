@@ -543,11 +543,9 @@ func probe() { server, _ := helper.Listen(); helper.Probe(server) } // want reso
 // reported whether it is promoted or not, a known false positive, and a
 // promoted standard library call is skipped as before: a method that only
 // calls one still borrows its receiver, so passing it as a method value is
-// no hand-off. A method
-// that forwards its receiver to a helper with an unknown summary is
-// unknown itself and leaves its caller reported, while calling that
-// helper directly hands the value off (DEVELOP-7482), another known false
-// positive.
+// no hand-off. A method that forwards its receiver to a helper with an
+// unknown summary hands the value off, as calling that helper directly
+// does (DEVELOP-7482).
 func TestResourceNotClosedFollowsPromotedReceivers(t *testing.T) {
 	t.Parallel()
 
@@ -571,6 +569,18 @@ var parked []*Parker
 
 func (parker *Parker) Park() { parked = append(parked, parker) }
 `,
+	)
+	// Settle has build variants, so its summary is withheld and unknown
+	// without any cycle, as a unit-level probe of ReceiverEffect showed.
+	writeFixture(
+		t,
+		filepath.Join(root, "helper", "settle_linux.go"),
+		"package helper\n\nfunc (drifter *Drifter) Settle() error { return drifter.Close() }\n",
+	)
+	writeFixture(
+		t,
+		filepath.Join(root, "helper", "settle_other.go"),
+		"//go:build !linux\n\npackage helper\n\nfunc (drifter *Drifter) Settle() error { return nil }\n",
 	)
 	writeFixture(
 		t,
@@ -601,7 +611,7 @@ func Keep(local *Local) { Sink(local) }
 // Park forwards its receiver to Keep.
 func (local *Local) Park() { Keep(local) }
 
-// Rest calls Park, whose summary is unknown, so Rest is unknown too.
+// Rest calls Park, which hands its receiver off, so Rest does too.
 func (local *Local) Rest() error { local.Park(); return nil }
 
 // Owned declares its own Close, which a promoted Shutdown never calls.
@@ -684,12 +694,13 @@ func (*back) Close() error { return nil }
 
 func (value *back) Shutdown() error { return value.Close() }
 
-// Holder embeds Local, whose Park has an unknown summary.
+// Holder embeds Local, whose Park hands its receiver off.
 type Holder struct{ *Local }
 
 func OpenHolder() (*Holder, error) { return &Holder{Local: &Local{Base: &base.Base{}}}, nil }
 
-// Stash calls the promoted Park, which is skipped, so Stash borrows.
+// Stash calls the promoted Park, which hands its receiver off, so Stash
+// does too.
 func (holder *Holder) Stash() error { holder.Park(); return nil }
 
 // inner is summarized in the same pass as Outer.
@@ -705,6 +716,18 @@ func OpenOuterLocal() (*Outer, error) { return &Outer{inner: &inner{}}, nil }
 
 // Stop forwards to a promoted method of the same package.
 func (outer *Outer) Stop() error { return outer.Shutdown() }
+
+// Drifter's Settle has an unknown summary; see settle_linux.go.
+type Drifter struct{}
+
+func (*Drifter) Close() error { return nil }
+
+type Anchor struct{ *Drifter }
+
+func OpenAnchor() (*Anchor, error) { return &Anchor{Drifter: &Drifter{}}, nil }
+
+// Moor calls the promoted Settle, which is skipped, so Moor borrows.
+func (anchor *Anchor) Moor() error { return anchor.Settle() }
 
 // Group runs functions later.
 type Group struct{}
@@ -800,16 +823,16 @@ func forwardedReadAfterStop() error {
 	return err
 }
 
-// An unknown method value hands the value off.
+// Rest hands its receiver off, so its method value hands the value off.
 func rested(group *helper.Group) {
 	value, err := helper.OpenLocal()
 	if err != nil { return }
 	group.Go(value.Rest)
 }
 
-// DEVELOP-7482, as for a direct call of Park.
+// Park hands its receiver to an opaque helper, as a direct call does.
 func parkedExpression() {
-	value, err := helper.OpenLocal() // want resource-not-closed
+	value, err := helper.OpenLocal()
 	if err != nil { return }
 	(*helper.Local).Park(value)
 }
@@ -826,15 +849,25 @@ func declaredLater() error {
 	return front.Stop()
 }
 
-// A promoted callee with an unknown summary is skipped, so Stash borrows
-// and its method value is no hand-off, unlike the unknown Rest.
+// The promoted Park hands its receiver off, so Stash does too and its
+// method value is a hand-off, like Rest.
 func stashed(group *helper.Group) {
-	holder, err := helper.OpenHolder() // want resource-not-closed
+	holder, err := helper.OpenHolder()
 	if err != nil { return }
 	group.Go(holder.Stash)
 }
 
 // A borrowing method value is no hand-off.
+// A promoted local callee with an unknown summary is skipped, as the
+// standard library one in served is, so Moor borrows and its method value
+// is no hand-off.
+func moored(group *helper.Group) error {
+	anchor, err := helper.OpenAnchor() // want resource-not-closed
+	if err != nil { return err }
+	group.Go(anchor.Moor)
+	return nil
+}
+
 func served(group *helper.Group) error {
 	server, err := helper.NewServer() // want resource-not-closed
 	if err != nil { return err }
@@ -883,9 +916,9 @@ func kept() {
 	helper.Keep(value)
 }
 
-// DEVELOP-7482: Park forwards to Keep, whose summary is unknown.
+// Park forwards to Keep, whose summary is unknown.
 func parked() {
-	value, err := helper.OpenLocal() // want resource-not-closed
+	value, err := helper.OpenLocal()
 	if err != nil { return }
 	value.Park()
 }
