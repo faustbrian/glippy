@@ -7,7 +7,6 @@ import (
 	"go/token"
 	"go/types"
 	"path/filepath"
-	"slices"
 	"strings"
 
 	"github.com/faustbrian/glippy/internal/rules"
@@ -1070,28 +1069,13 @@ func (g *errorGuards) exit(
 	if len(block.Succs) != 2 || len(block.Nodes) == 0 {
 		return facts
 	}
+	// A select or type switch branches after a statement, which proves
+	// nothing.
 	condition, _ := block.Nodes[len(block.Nodes) - 1].(ast.Expr)
-	if tagged[condition] || !branchesOn(block.Succs[0], condition) {
+	if tagged[condition] {
 		return facts
 	}
 	return facts | g.proven(condition, successor == 0)
-}
-
-// branchesOn reports whether then is the block an if, for or switch case
-// enters when condition is true, so the graph's layout is checked, not
-// assumed. A select or type switch branches after a statement, which
-// proves nothing.
-func branchesOn(then *cfg.Block, condition ast.Expr) bool {
-	switch statement := then.Stmt.(type) {
-	case *ast.IfStmt:
-		return then.Kind == cfg.KindIfThen && statement.Cond == condition
-	case *ast.ForStmt:
-		return then.Kind == cfg.KindForBody && statement.Cond == condition
-	case *ast.CaseClause:
-		return then.Kind == cfg.KindSwitchCaseBody &&
-			slices.Contains(statement.List, condition)
-	}
-	return false
 }
 
 // proven returns the tracked variables that are non-nil whenever
