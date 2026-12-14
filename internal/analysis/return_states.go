@@ -492,6 +492,11 @@ func (a *returnStateAnalysis) hasDeferredNoReturn(body *ast.BlockStmt, info *typ
 	if a == nil || info == nil {
 		return false
 	}
+	// A recovered panic returns without a return statement, with zero
+	// unnamed results, so no return proves what the function gives back.
+	if functionHasRecoverHandler(body, info) {
+		return true
+	}
 	return functionHasDeferredNoReturn(
 		body,
 		func(call *ast.CallExpr, depth int) bool {
@@ -579,6 +584,13 @@ func resultFactCallMayReturn(
 	return !isAuthoritativeNoReturn(function) && (effects == nil || !effects.noReturn(function))
 }
 
+// namedResultMayChangeAfterReturn reports whether code may write the
+// named result after a return statement set it: a closure that refers to
+// it, an explicit or implicit address of it, such as a pointer-receiver
+// method on the value, or a recover handler that turns a panic into a
+// normal return of whatever an assignment left in the result. A recover
+// handler returns no local variable, so only a variable declared outside
+// body counts.
 func namedResultMayChangeAfterReturn(
 	body *ast.BlockStmt,
 	result *types.Var,
@@ -587,6 +599,11 @@ func namedResultMayChangeAfterReturn(
 	if body == nil || result == nil || result.Name() == "" || info == nil {
 		return false
 	}
+	if (result.Pos() < body.Pos() || result.Pos() >= body.End()) &&
+		functionHasRecoverHandler(body, info) &&
+		objectAssignedInBody(body, result, info) {
+		return true
+	}
 	risky := false
 	ast.Inspect(
 		body,
@@ -594,21 +611,108 @@ func namedResultMayChangeAfterReturn(
 			if risky || node == nil {
 				return false
 			}
-			if literal, ok := node.(*ast.FuncLit); ok {
-				risky = syntaxUsesObject(literal.Body, result, info)
+			switch node := node.(type) {
+			case *ast.FuncLit:
+				risky = syntaxUsesObject(node.Body, result, info)
+				return false
+			case *ast.UnaryExpr:
+				risky = node.Op == token.AND &&
+					directSyntaxObject(node.X, info) == result
+			case *ast.SelectorExpr:
+				risky = directSyntaxObject(node.X, info) == result &&
+					methodTakesOperandAddress(node, info)
+			}
+			return !risky
+		},
+	)
+	return risky
+}
+
+// methodTakesOperandAddress reports whether selector is a method value or
+// call that passes the address of its non-pointer operand to a
+// pointer receiver.
+func methodTakesOperandAddress(selector *ast.SelectorExpr, info *types.Info) bool {
+	selection := info.Selections[selector]
+	if selection.Kind() != types.MethodVal {
+		return false
+	}
+	receiver := selection.Obj().Type().(*types.Signature).Recv().Type()
+	_, pointerReceiver := types.Unalias(receiver).(*types.Pointer)
+	_, pointerOperand := selection.Recv().Underlying().(*types.Pointer)
+	return pointerReceiver && !pointerOperand
+}
+
+// objectAssignedInBody reports whether an assignment or range clause in
+// body writes object. A result
+// that only return statements write holds its zero value or a returned
+// value whenever a deferred recover handler returns it.
+func objectAssignedInBody(body *ast.BlockStmt, object types.Object, info *types.Info) bool {
+	found := false
+	ast.Inspect(
+		body,
+		func(node ast.Node) bool {
+			if found {
 				return false
 			}
-			unary, ok := node.(*ast.UnaryExpr)
-			if ok &&
-				unary.Op.String() == "&" &&
-				directSyntaxObject(unary.X, info) == result {
-				risky = true
+			targets := []ast.Expr(nil)
+			switch node := node.(type) {
+			case *ast.AssignStmt:
+				targets = node.Lhs
+			case *ast.RangeStmt:
+				targets = []ast.Expr{node.Key, node.Value}
+			}
+			for _, target := range targets {
+				found = found || directSyntaxObject(target, info) == object
+			}
+			return !found
+		},
+	)
+	return found
+}
+
+// functionHasRecoverHandler reports whether a function literal declared
+// in body itself, rather than in a nested literal, calls the built-in
+// recover directly, so deferring it can stop a panic of this function.
+func functionHasRecoverHandler(body *ast.BlockStmt, info *types.Info) bool {
+	found := false
+	ast.Inspect(
+		body,
+		func(node ast.Node) bool {
+			if found {
+				return false
+			}
+			if literal, ok := node.(*ast.FuncLit); ok {
+				found = callsRecoverDirectly(literal.Body, info)
 				return false
 			}
 			return true
 		},
 	)
-	return risky
+	return found
+}
+
+func callsRecoverDirectly(body *ast.BlockStmt, info *types.Info) bool {
+	found := false
+	ast.Inspect(
+		body,
+		func(node ast.Node) bool {
+			if found {
+				return false
+			}
+			if _, nested := node.(*ast.FuncLit); nested {
+				return false
+			}
+			call, ok := node.(*ast.CallExpr)
+			if !ok {
+				return true
+			}
+			identifier, _ := ast.Unparen(call.Fun).(*ast.Ident)
+			builtin, _ := info.ObjectOf(identifier).(*types.Builtin)
+			found = builtin != nil && builtin.Name() == "recover"
+			return !found
+		},
+	)
+	return found
 }
 
 func syntaxUsesObject(node ast.Node, object types.Object, info *types.Info) bool {

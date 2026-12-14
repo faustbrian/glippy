@@ -2136,3 +2136,135 @@ func unsupportedMultipleSpecifications() {
 		}
 	}
 }
+
+func TestResourceNotClosedReportsHelpersDeferredCodeCanChange(t *testing.T) {
+	t.Parallel()
+
+	root := t.TempDir()
+	writeFixture(
+		t,
+		filepath.Join(root, "go.mod"),
+		"module example.com/deferredcleanup\n\ngo 1.26.0\n",
+	)
+	input := `package sample
+
+import (
+	"errors"
+	"testing"
+)
+
+type Client struct{}
+
+func (*Client) Close() error { return nil }
+func (*Client) Ping() error { return nil }
+
+func NewClient(fail bool) (*Client, error) {
+	if fail { return nil, errors.New("unavailable") }
+	return &Client{}, nil
+}
+
+type Clients []*Client
+
+func NewClients() Clients { return Clients{&Client{}} }
+func (Clients) Close() error { return nil }
+func (clients *Clients) swap() { *clients = NewClients() }
+func (clients Clients) peek() int { return len(clients) }
+
+func step(explode bool) {
+	if explode { panic("step") }
+}
+
+func recoveredNamed(t *testing.T, explode bool) (client *Client) {
+	defer func() { _ = recover() }()
+	client = &Client{}
+	step(explode)
+	native, _ := NewClient(false)
+	t.Cleanup(func() { _ = native.Close() })
+	return native
+}
+
+func recoveredUnwritten(t *testing.T) (client *Client) {
+	defer func() { _ = recover() }()
+	native, _ := NewClient(false)
+	t.Cleanup(func() { _ = native.Close() })
+	return native
+}
+
+func recoveredGuard(t *testing.T) (*Client, error) {
+	defer func() { _ = recover() }()
+	native, err := NewClient(false)
+	if err == nil { t.Cleanup(func() { _ = native.Close() }) }
+	return native, err
+}
+
+func swapped(t *testing.T) (clients Clients) {
+	defer clients.swap()
+	native := NewClients()
+	t.Cleanup(func() { _ = native.Close() })
+	return native
+}
+
+func peeked(t *testing.T) (clients Clients) {
+	defer clients.peek()
+	native := NewClients()
+	t.Cleanup(func() { _ = native.Close() })
+	return native
+}
+
+func use(t *testing.T) {
+	named := recoveredNamed(t, false)
+	_ = named.Ping()
+	unwritten := recoveredUnwritten(t)
+	_ = unwritten.Ping()
+	guarded, _ := recoveredGuard(t)
+	_ = guarded.Ping()
+	swappedClients := swapped(t)
+	_ = swappedClients.peek()
+	peekedClients := peeked(t)
+	_ = peekedClients.peek()
+}
+`
+	writeFixture(t, filepath.Join(root, "sample.go"), input)
+	registry, err := rulecatalog.NewRegistry()
+	if err != nil {
+		t.Fatal(err)
+	}
+	result, err := runFixturePackages(
+		context.Background(),
+		registry,
+		analysis.RunOptions{
+			Presets: []rules.Preset{},
+			Overrides: map[string]rules.Severity{
+				"resource-not-closed": rules.SeverityWarn,
+			},
+			SourceGoVersion: "go1.26",
+		},
+		analysis.PackageLoadOptions{
+			Dir: root,
+			Patterns: []string{"."},
+			ModuleMode: analysis.ModuleReadonly,
+		},
+	)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(result.Files) != 1 {
+		t.Fatalf("deferred cleanup-managed result = %#v", result)
+	}
+	want := map[int]string{
+		strings.Index(input, "named := recoveredNamed"): "named",
+		strings.Index(input, "swappedClients := swapped"): "swappedClients",
+	}
+	for _, diagnostic := range result.Files[0].Diagnostics {
+		name, found := want[diagnostic.Range.Start]
+		if diagnostic.RuleID != "resource-not-closed" ||
+			!found ||
+			diagnostic.Range.End != diagnostic.Range.Start + len(name) {
+			t.Fatalf("deferred cleanup-managed diagnostic = %#v", diagnostic)
+		}
+		delete(want, diagnostic.Range.Start)
+	}
+	if len(want) != 0 {
+		t.Fatalf("missing deferred cleanup-managed diagnostics = %#v", want)
+	}
+}

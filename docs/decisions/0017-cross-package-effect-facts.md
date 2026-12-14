@@ -507,6 +507,25 @@ or never returns, as a loop that serves forever, leaves the summary
 unknown. The active schema becomes 44 and the cache component
 `native-effects-v44`.
 
+On 2026-12-14 two more deferred forms count as changing a result after a
+return. A function literal declared in the function body itself that
+calls the built-in `recover` directly can turn a panic into a normal
+return without any return statement, with zero unnamed results, so a
+function with one gives no return-state or result-state facts. It also
+returns whatever an assignment or range clause of the body left in a
+named result, so such a named result is never cleanup-managed; a named
+result that only return statements write holds its zero value or a
+returned value and stays managed. A recover in a nested literal, in a
+goroutine or in a function called without `defer` counts for nothing,
+and a named function deferred as a handler, such as `defer handler()`,
+is not seen yet. A method value or call with a pointer receiver on a
+non-pointer named result, as in `defer values.reset()`, takes the
+result's address implicitly and counts like `&values`; a value receiver
+counts for nothing. `nilness` and `nil-error-wrap` only lose reports,
+and `resource-not-closed` reports callers of a helper whose result such
+code may replace. The active schema becomes 49 and the cache component
+`native-effects-v49`.
+
 ## Alternatives
 
 - Load the complete dependency syntax closure with `packages.NeedDeps`:
