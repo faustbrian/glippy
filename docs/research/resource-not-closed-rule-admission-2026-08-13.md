@@ -179,9 +179,20 @@ contract applies directly across packages; one in the same package
 yields to the local summary. Fixtures cover each guard, the full helper
 shape with a direct caller, the reporting boundaries and a constructor,
 helper and caller in three packages; `resource-used-after-close` gains
-no report on them. A caller that rebinds the result through a method
-returning the address of a receiver copy is still reported; DEVELOP-7480
-covers it.
+no report on them.
+
+A caller that rebinds such a result through a method returning the
+address of a copy of its receiver was still reported: the copy shares
+the receiver's connection pool, so it holds no resource of its own.
+The corpus run over private application modules showed 7 more false
+positives of this shape on top of the nil-guard change. A method result
+that is nil or the address of one receiver copy, changed only by
+assigning a parameter or a literal to a direct basic-typed field, is
+now its own receiver-copy fact and starts no obligation. A copy that
+replaces a pointer field, any other use of the copy, and a receiver
+used other than as the copy source or in a nil comparison still report.
+The fixture covers rebinding through a value-receiver copy and through
+a pointer-receiver `*c` copy, and a copy that swaps in a new pool.
 
 ## Revisit Trigger
 

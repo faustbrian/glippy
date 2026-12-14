@@ -249,6 +249,8 @@ func TestNativeEffectFactDigestIsOrderedAndContentSensitive(t *testing.T) {
 	}
 	first.cleanupManaged["function"] = map[int]struct{}{1: {}, 0: {}}
 	second.cleanupManaged["function"] = map[int]struct{}{0: {}, 1: {}}
+	first.receiverCopies["method"] = map[int]struct{}{1: {}, 0: {}}
+	second.receiverCopies["method"] = map[int]struct{}{0: {}, 1: {}}
 	changed := newNativeEffectFacts()
 	changed.noReturns["a"] = struct{}{}
 	if first.digest() != second.digest() {
@@ -333,6 +335,17 @@ func TestNativeEffectFactDigestIsOrderedAndContentSensitive(t *testing.T) {
 	delete(changed.cleanupManaged["function"], 1)
 	if first.digest() == changed.digest() {
 		t.Fatal("effect fact digest ignored a cleanup-managed result change")
+	}
+	changed = cloneNativeEffectFacts(first)
+	delete(changed.receiverCopies["method"], 1)
+	if first.digest() == changed.digest() {
+		t.Fatal("effect fact digest ignored a receiver-copy result change")
+	}
+	changed = cloneNativeEffectFacts(first)
+	changed.cleanupManaged["method"] = changed.receiverCopies["method"]
+	delete(changed.receiverCopies, "method")
+	if first.digest() == changed.digest() {
+		t.Fatal("effect fact digest conflated receiver copies with cleanup-managed results")
 	}
 }
 
@@ -619,6 +632,36 @@ func TestCleanupManagedFactsIntersectPackageVariants(t *testing.T) {
 	facts.addCleanupManagedResults(analysis)
 	if !facts.CleanupManagedResult(second, 0) {
 		t.Fatal("cleanup-managed result was lost across agreeing package variants")
+	}
+}
+
+func TestReceiverCopyFactsIntersectPackageVariantsAndStayDistinct(t *testing.T) {
+	t.Parallel()
+
+	first := effectTestFunction("example.com/project/resource", "With")
+	second := effectTestFunction("example.com/project/resource", "With")
+	analysis := &managedResultAnalysis{
+		definitions: []managedResultDefinition{{}, {function: first}, {function: second}},
+		receiverCopies: map[*types.Func]map[int]struct{}{first: {0: {}}},
+	}
+	var missing *nativeEffectFacts
+	missing.addCleanupManagedResults(analysis)
+	facts := newNativeEffectFacts()
+	facts.addCleanupManagedResults(analysis)
+	if facts.ReceiverCopyResult(first, 0) {
+		t.Fatal("receiver-copy result survived a disagreeing package variant")
+	}
+	analysis.receiverCopies[second] = map[int]struct{}{0: {}}
+	facts = newNativeEffectFacts()
+	facts.addCleanupManagedResults(analysis)
+	if !facts.ReceiverCopyResult(second, 0) ||
+		facts.ReceiverCopyResult(second, 1) ||
+		facts.ReceiverCopyResult(nil, 0) ||
+		facts.CleanupManagedResult(second, 0) {
+		t.Fatal("receiver-copy fact did not keep its exact identity and kind")
+	}
+	if !cloneNativeEffectFacts(facts).ReceiverCopyResult(first, 0) {
+		t.Fatal("receiver-copy fact was lost by a clone")
 	}
 }
 

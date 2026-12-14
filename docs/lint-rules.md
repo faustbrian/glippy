@@ -28273,6 +28273,11 @@ None.
   delegation, copied testing values, named interfaces embedding testing.TB, registration or closure
   under any other condition, a reassigned, closure-referenced or address-taken error, asynchronous
   or nested closure, reassignment, aliases, and non-testing cleanup APIs remain conservative.
+- A method result that is nil or the address of one local copy of its receiver, made by peer :=
+  receiver or peer := *receiver and changed only by assigning a parameter or a literal to a direct
+  basic-typed field, shares the receiver's resources and is not a new obligation. Any other use of
+  the copy, a receiver used other than as the copy source or in a nil comparison, and any other
+  field change keep the result an obligation.
 - Receiver effects require a direct method selection; a promoted method does not prove an effect for
   the outer receiver value.
 - Dynamic calls, interface dispatch, recursion, local aliases, and helpers outside selected modules

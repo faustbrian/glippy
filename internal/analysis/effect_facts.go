@@ -21,7 +21,7 @@ import (
 	"golang.org/x/tools/go/packages"
 )
 
-const nativeEffectFactSchemaVersion = 44
+const nativeEffectFactSchemaVersion = 45
 
 type returnStateKey struct {
 	value int
@@ -49,6 +49,9 @@ type nativeEffectFacts struct {
 	blocking map[string]struct{}
 	aliases map[string]map[returnAliasKey]struct{}
 	cleanupManaged map[string]map[int]struct{}
+	// receiverCopies holds the method results that return the address of
+	// a copy of the receiver sharing every resource it holds.
+	receiverCopies map[string]map[int]struct{}
 	httpResponses map[string]map[int]struct{}
 	httpBodies map[string]map[int]rules.HTTPBodyEffect
 	// execCommands holds the functions that always return a new
@@ -125,6 +128,7 @@ func newNativeEffectFacts() *nativeEffectFacts {
 		blocking: make(map[string]struct{}),
 		aliases: make(map[string]map[returnAliasKey]struct{}),
 		cleanupManaged: make(map[string]map[int]struct{}),
+		receiverCopies: make(map[string]map[int]struct{}),
 		httpResponses: make(map[string]map[int]struct{}),
 		httpBodies: make(map[string]map[int]rules.HTTPBodyEffect),
 		execCommands: make(map[string]struct{}),
@@ -211,13 +215,8 @@ func cloneNativeEffectFacts(facts *nativeEffectFacts) *nativeEffectFacts {
 		}
 		result.aliases[identity] = cloned
 	}
-	for identity, indexes := range facts.cleanupManaged {
-		cloned := make(map[int]struct{}, len(indexes))
-		for index := range indexes {
-			cloned[index] = struct{}{}
-		}
-		result.cleanupManaged[identity] = cloned
-	}
+	result.cleanupManaged = cloneResultIndexes(facts.cleanupManaged)
+	result.receiverCopies = cloneResultIndexes(facts.receiverCopies)
 	for identity, indexes := range facts.httpResponses {
 		cloned := make(map[int]struct{}, len(indexes))
 		for index := range indexes {
@@ -425,6 +424,15 @@ func (f *nativeEffectFacts) ReturnAliasesArgument(
 	_, found := f.aliases[stableFunctionIdentity(
 		function,
 	)][returnAliasKey{result: result, argument: argument}]
+	return found
+}
+
+// ReceiverCopyResult implements rules.EffectFacts.
+func (f *nativeEffectFacts) ReceiverCopyResult(function *types.Func, result int) bool {
+	if f == nil || function == nil || result < 0 {
+		return false
+	}
+	_, found := f.receiverCopies[stableFunctionIdentity(function)][result]
 	return found
 }
 
@@ -900,36 +908,64 @@ func (f *nativeEffectFacts) addCleanupManagedResults(analysis *managedResultAnal
 	if f == nil || analysis == nil {
 		return
 	}
+	replaceResultIndexes(
+		f.cleanupManaged,
+		agreeingResultIndexes(analysis.definitions, analysis.summaries),
+	)
+	replaceResultIndexes(
+		f.receiverCopies,
+		agreeingResultIndexes(analysis.definitions, analysis.receiverCopies),
+	)
+}
+
+// agreeingResultIndexes keeps, for each stable function identity, the result
+// indexes that every package variant of the function records.
+func agreeingResultIndexes(
+	definitions []managedResultDefinition,
+	summaries map[*types.Func]map[int]struct{},
+) map[string]map[int]struct{} {
 	aggregated := make(map[string]map[int]struct{})
-	seen := make(map[string]struct{})
-	for _, definition := range analysis.definitions {
+	for _, definition := range definitions {
 		identity := stableFunctionIdentity(definition.function)
 		if identity == "" {
 			continue
 		}
-		indexes := analysis.summaries[definition.function]
-		if _, found := seen[identity]; !found {
-			seen[identity] = struct{}{}
-			cloned := make(map[int]struct{}, len(indexes))
+		indexes := summaries[definition.function]
+		if _, found := aggregated[identity]; !found {
+			aggregated[identity] = make(map[int]struct{}, len(indexes))
 			for index := range indexes {
-				cloned[index] = struct{}{}
+				aggregated[identity][index] = struct{}{}
 			}
-			aggregated[identity] = cloned
 			continue
 		}
 		for index := range aggregated[identity] {
-			if _, managed := indexes[index]; !managed {
+			if _, recorded := indexes[index]; !recorded {
 				delete(aggregated[identity], index)
 			}
 		}
 	}
+	return aggregated
+}
+
+func replaceResultIndexes(
+	target map[string]map[int]struct{},
+	aggregated map[string]map[int]struct{},
+) {
 	for identity, indexes := range aggregated {
 		if len(indexes) == 0 {
-			delete(f.cleanupManaged, identity)
+			delete(target, identity)
 			continue
 		}
-		f.cleanupManaged[identity] = indexes
+		target[identity] = indexes
 	}
+}
+
+func cloneResultIndexes(source map[string]map[int]struct{}) map[string]map[int]struct{} {
+	cloned := make(map[string]map[int]struct{}, len(source))
+	for identity, indexes := range source {
+		cloned[identity] = maps.Clone(indexes)
+	}
+	return cloned
 }
 
 // addHTTPResponseResults exports owned response results, keeping a result
@@ -1313,33 +1349,8 @@ func (f *nativeEffectFacts) digest() cache.Digest {
 		binary.BigEndian.PutUint64(version[:], uint64(record.key.argument))
 		_, _ = digest.Write(version[:])
 	}
-	cleanupManaged := make([]indexedRecord, 0)
-	if f != nil {
-		for identity, indexes := range f.cleanupManaged {
-			for index := range indexes {
-				cleanupManaged = append(
-					cleanupManaged,
-					indexedRecord{identity: identity, index: index},
-				)
-			}
-		}
-	}
-	sort.Slice(
-		cleanupManaged,
-		func(left, right int) bool {
-			if cleanupManaged[left].identity != cleanupManaged[right].identity {
-				return cleanupManaged[left].identity <
-					cleanupManaged[right].identity
-			}
-			return cleanupManaged[left].index < cleanupManaged[right].index
-		},
-	)
-	for _, record := range cleanupManaged {
-		_, _ = digest.Write([]byte{6})
-		writeEffectIdentity(digest, version[:], record.identity)
-		binary.BigEndian.PutUint64(version[:], uint64(record.index))
-		_, _ = digest.Write(version[:])
-	}
+	writeResultIndexes(digest, version[:], 6, f.cleanupManaged)
+	writeResultIndexes(digest, version[:], 25, f.receiverCopies)
 	httpResponses := make([]indexedRecord, 0)
 	if f != nil {
 		for identity, indexes := range f.httpResponses {
@@ -1415,6 +1426,26 @@ func (f *nativeEffectFacts) digest() cache.Digest {
 	var result cache.Digest
 	copy(result[:], digest.Sum(nil))
 	return result
+}
+
+// writeResultIndexes writes every function identity and result index of one
+// fact kind in sorted order after its tag.
+func writeResultIndexes(
+	digest interface {
+		Write([]byte) (int, error)
+	},
+	buffer []byte,
+	tag byte,
+	facts map[string]map[int]struct{},
+) {
+	for _, identity := range slices.Sorted(maps.Keys(facts)) {
+		for _, index := range slices.Sorted(maps.Keys(facts[identity])) {
+			_, _ = digest.Write([]byte{tag})
+			writeEffectIdentity(digest, buffer, identity)
+			binary.BigEndian.PutUint64(buffer, uint64(index))
+			_, _ = digest.Write(buffer)
+		}
+	}
 }
 
 func writeEffectIdentity(

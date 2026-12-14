@@ -476,6 +476,23 @@ only lose reports that rested on a state a deferred write could falsify.
 The refinement only removes reports. The active schema becomes 44 and
 the cache component `native-effects-v44`.
 
+On 2026-12-13 a new fact kind records method results that return a
+copy of the receiver. A result counts when every return of it is nil
+or `&peer` for one `peer := receiver` or `peer := *receiver`, the
+receiver is otherwise only compared with nil, and the copy is otherwise
+only changed by assigning a parameter or a literal to a direct
+basic-typed field. Such a copy shares every resource the receiver
+holds, so the caller owns nothing new to close, and
+`resource-not-closed` does not start an obligation for it. The fact is
+kept apart from cleanup-managed results, which claim that a cleanup
+closes the value; a copy is closed by nothing of its own. It is not
+derived from the receiver summary either, which describes what a
+method does to its receiver rather than what one of its results is.
+Package variants must agree, as for cleanup-managed results. Any other
+use of the copy or the receiver, or any other field change, records
+nothing, which keeps the report. The active schema becomes 45 and the
+cache component `native-effects-v45`.
+
 ## Alternatives
 
 - Load the complete dependency syntax closure with `packages.NeedDeps`:
