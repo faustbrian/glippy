@@ -852,6 +852,8 @@ func (c Client) WithFreshPool() *Client {
 	return &peer
 }
 
+func NewOnly() *Client { return &Client{pool: &pool{}} }
+
 func (c *Client) Fresh() *Client {
 	fresh := Client{pool: &pool{}}
 	return &fresh
@@ -918,6 +920,12 @@ func copies(c *Client) {
 	// Closing the original does not discharge its copy.
 	loose, _ := receiverClosed.WithTimeout(5)
 	_ = loose.Ping()
+	chained, _ := NewOnly().WithTimeout(5)
+	_ = chained.Ping()
+	chainedExpression, _ := (*Client).WithTimeout(NewOnly(), 5)
+	_ = chainedExpression.Ping()
+	parameter, _ := c.WithTimeout(5)
+	_ = parameter.Ping()
 	for range 2 {
 		looped, err := NewClient(false)
 		if err != nil { return }
@@ -1044,6 +1052,8 @@ func use(t *testing.T) {
 		strings.Index(input, "kept, _ = kept"): "kept",
 		strings.Index(input, "viaExpression, _ :="): "viaExpression",
 		strings.Index(input, "third, _ :="): "third",
+		strings.Index(input, "chained, _ :="): "chained",
+		strings.Index(input, "chainedExpression, _ :="): "chainedExpression",
 		strings.Index(input, "loose, _ :="): "loose",
 		strings.Index(input, "again, _ :="): "again",
 		strings.Index(input, "fresh := c.Fresh"): "fresh",

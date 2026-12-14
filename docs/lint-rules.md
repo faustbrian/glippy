@@ -28278,12 +28278,14 @@ None.
 - A method result that is nil or the address of one local copy of its receiver, made by peer :=
   receiver or peer := *receiver and changed only by assigning a never-reassigned parameter or a
   literal to a direct basic-typed field other than uintptr or unsafe.Pointer, shares the receiver's
-  resources: it takes over the receiver's obligation when the function owns the receiver, and is no
-  obligation when it does not, as for a cleanup-managed result or a parameter. Closing the original
-  does not discharge a copy taken from it, so the copy still needs its own close. A copy made from
-  anything but the receiver, any other use of the copy, a receiver used other than as the copy
-  source or in a nil comparison, and any other field change keep the result an obligation. An
-  integer field holding a handle remains a known limit.
+  resources: it takes over the receiver's obligation when the function owns the receiver or the
+  receiver is a call result, so an unclosed original is reported at its copy, and is no obligation
+  when the function does not own it, as for a cleanup-managed result or a parameter. A discarded or
+  unbound copy, as in _, _ = c.WithTimeout(5) or c.WithName("x"), still discharges the original, and
+  nothing reports it. Closing the original does not discharge a copy taken from it, so the copy
+  still needs its own close. A copy made from anything but the receiver, any other use of the copy,
+  a receiver used other than as the copy source or in a nil comparison, and any other field change
+  keep the result an obligation. An integer field holding a handle remains a known limit.
 - Receiver effects require a direct method selection; a promoted method does not prove an effect for
   the outer receiver value.
 - Dynamic calls, interface dispatch, recursion, local aliases, and helpers outside selected modules

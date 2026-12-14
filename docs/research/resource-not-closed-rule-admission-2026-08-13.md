@@ -194,13 +194,17 @@ basic-typed field other than `uintptr` or `unsafe.Pointer`, is now its
 own receiver-copy fact. A copy of a receiver the function does not own
 starts no obligation; a copy of one it owns takes over the receiver's
 obligation, so an original that is never closed still reports, at its
-copy. A copy built from a literal or another call, a copy that replaces
-a pointer field, any other use of the copy, and a receiver used other
-than as the copy source or in a nil comparison still report. An integer
-field holding a handle stays a known limit. The fixtures cover rebinding
-through a value-receiver copy and through a pointer-receiver `*c` copy,
-unclosed originals behind both, a generic receiver, and copies that swap
-in a new pool or come from a literal, another call or a blank receiver.
+copy, and so does a copy of a call result such as
+`NewClient().WithTimeout(d)`. A discarded or unbound copy, as in
+`_, _ = c.WithTimeout(5)` or `c.WithName("x")`, still discharges the
+original, and nothing reports it (DEVELOP-7493). A copy built from a
+literal or another call, a copy that replaces a pointer field, any other
+use of the copy, and a receiver used other than as the copy source or in
+a nil comparison still report. An integer field holding a handle stays a
+known limit. The fixtures cover rebinding through a value-receiver copy
+and through a pointer-receiver `*c` copy, unclosed originals behind
+both, a generic receiver, and copies that swap in a new pool or come
+from a literal, another call or a blank receiver.
 
 ## Revisit Trigger
 
