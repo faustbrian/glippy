@@ -18,6 +18,9 @@ type localCloserCandidate struct {
 	acquisition ast.Node
 	acquisitionGuard *ast.IfStmt
 	guard *ast.IfStmt
+	// successGuards are the returning guards before an err != nil guard
+	// whose bodies may run while the acquisition's error is nil.
+	successGuards []*ast.IfStmt
 }
 
 // NewResourceNotClosedRule constructs the local closer-ownership rule for
@@ -46,15 +49,15 @@ func (resourceNotClosedRule) Metadata() Metadata {
 			"A direct function-literal constructor argument, or the final stable direct same-block assignment to a local argument, that captures the assigned resource conservatively transfers ownership because callback retention and execution are unknown; intervening mutation, call exposure, address escape, and conditional or nested assignments do not prove transfer.",
 			"A statically resolved helper in a selected local-source module that provably borrows the resource leaves the obligation open; guaranteed closure or transfer must cover every normally returning helper path.",
 			"An exact returned-alias contract preserves the obligation when the result is assigned back to the same resource variable; new alias bindings remain outside the tracked ownership identity.",
-			"Cleanup-managed results require one stable direct local result, or bounded exact static delegation from one, plus an exact Cleanup call on *testing.T, testing.TB, *testing.B, or *testing.F with a function-literal callback and direct Close, or parameter-effect or receiver-effect proven Close or hand-off, on every normally returning callback path. Registration must cover every return on which the result may be non-nil: a return of literal nil, a direct result == nil or result != nil guard, or an err == nil or err != nil guard on the error defined beside the result by one static call whose return-state facts prove the result nil whenever that error is non-nil, discharges a path. Return-state facts come from error returns that are literal nil, errors.New, fmt.Errorf, a delegated static call that itself has facts, or a local interface-typed error variable that an err != nil or err == nil guard proves non-nil on every path to the return while it is never reassigned there, referenced by a closure or address-taken; any closure reference to a named result, or taking its address, drops them, and drops the helper's own result the same way. A configured nil_error contract wins over the callee's own summary for the pair it names, wherever the callee is analyzed. Recursive or dynamic delegation, copied testing values, named interfaces embedding testing.TB, registration or closure under any other condition, a reassigned, closure-referenced or address-taken error, asynchronous or nested closure, reassignment, aliases, and non-testing cleanup APIs remain conservative.",
-			"A method result that is nil or the address of one local copy of its receiver, made by peer := receiver or peer := *receiver and changed only by assigning a never-reassigned parameter or a literal to a direct basic-typed field other than uintptr or unsafe.Pointer, shares the receiver's resources. Such a copy is skipped only when its declaring scope proves the receiver unowned: a package variable, or a variable, possibly captured by a closure, that its declaring function binds with := to a cleanup-managed result or to a skipped copy and otherwise rebinds only to a cleanup-managed result or to a copy of itself. Only := bindings are recognized. Every other copy is an obligation, as for any closer result, including a copy of a parameter, a receiver, an alias, a type-assertion, range or parallel-assignment local, a reassigned or address-taken variable, a field read, or any receiver that is not a plain variable, even a cleanup-managed call result written inline, so an unclosed original is reported at its copy. A copy call hands the original's obligation to the copy only when something takes the copy over: a binding other than the blank identifier, a Close call on it, or a callee parameter or method receiver that closes or keeps it or has no summary. A copy used inline, discarded, or lent to a formatting call or a borrowing callee or method, as in c.WithName(\"x\").Ping() or _, _ = c.WithTimeout(5), leaves the original's obligation open. A helper's parameter or receiver summary reads a copy of that value the same way, so a helper that only uses the copy that way borrows the value. When the copy method returns a nil copy with every non-nil error and the error is compared to nil right after the call, the original keeps its obligation on the failing branch. An original and its copies, including copies of copies, form one alias group: closing any member, directly, inside a function literal that is deferred, launched or called in place, even under a condition inside the literal, as in defer func() { if fail { c.Close() } }(), or through a call whose summary guarantees closing it, discharges every member, a Close deferred on every path before a copy is taken included, and an unclosed group reports once, at its first reported member. Handing a member off, making another copy, or closing a copy that its checked call may leave nil does not discharge the others, and a variable that is bound more than once to anything but a copy of itself, counting a parameter, receiver or named result as bound on entry, rebound by a range clause, or address-taken joins no group. A copy made from anything but the receiver, any other use of the copy, a receiver used other than as the copy source or in a nil comparison, and any other field change keep the result an obligation. An integer field holding a handle remains a known limit.",
+			"Cleanup-managed results require one stable direct local result, or bounded exact static delegation from one, plus an exact Cleanup call on *testing.T, testing.TB, *testing.B, or *testing.F with a function-literal callback and direct Close, or parameter-effect or receiver-effect proven Close or hand-off, on every normally returning callback path. Registration must cover every return on which the result may be non-nil: a return of literal nil, a direct result == nil or result != nil guard, or an err == nil or err != nil guard on the error defined beside the result by one static call whose return-state facts prove the result nil whenever that error is non-nil, discharges a path. Return-state facts come from the nil-error relations of the standard library models and from error returns that are literal nil, errors.New, fmt.Errorf, a delegated static call that itself has facts, or a local interface-typed error variable that an err != nil or err == nil guard proves non-nil on every path to the return while it is never reassigned there, referenced by a closure or address-taken; any closure reference to a named result, or taking its address, drops them, and drops the helper's own result the same way. A configured nil_error contract wins over the callee's own summary for the pair it names, wherever the callee is analyzed. Recursive or dynamic delegation, copied testing values, named interfaces embedding testing.TB, registration or closure under any other condition, a reassigned, closure-referenced or address-taken error, asynchronous or nested closure, reassignment, aliases, and non-testing cleanup APIs remain conservative.",
+			"A method result that is nil or the address of one local copy of its receiver, made by peer := receiver or peer := *receiver and changed only by assigning a never-reassigned parameter or a literal to a direct basic-typed field other than uintptr or unsafe.Pointer, shares the receiver's resources. Such a copy is skipped only when its declaring scope proves the receiver unowned: a package variable, or a variable, possibly captured by a closure, that its declaring function binds with := to a cleanup-managed result or to a skipped copy and otherwise rebinds only to a cleanup-managed result or to a copy of itself. Only := bindings are recognized. Every other copy is an obligation, as for any closer result, including a copy of a parameter, a receiver, an alias, a type-assertion, range or parallel-assignment local, a reassigned or address-taken variable, a field read, or any receiver that is not a plain variable, even a cleanup-managed call result written inline, so an unclosed original is reported at its copy. A copy call hands the original's obligation to the copy only when something takes the copy over: a binding other than the blank identifier, a Close call on it, or a callee parameter or method receiver that closes or keeps it or has no summary. A copy used inline, discarded, or lent to a formatting call or a borrowing callee or method, as in c.WithName(\"x\").Ping() or _, _ = c.WithTimeout(5), leaves the original's obligation open. A helper's parameter or receiver summary reads a copy of that value the same way, so a helper that only uses the copy that way borrows the value. When the copy method returns a nil copy with every non-nil error and the error is compared to nil right after the call, the original keeps its obligation on the failing branch. An original and its copies, including copies of copies, form one alias group: closing any member, directly, inside a function literal that is deferred, launched, called in place or passed to an exact Cleanup call on *testing.T, testing.TB, *testing.B or *testing.F, even under a condition inside the literal, as in defer func() { if fail { c.Close() } }(), inside such a literal bound with := or var to a local that is never rebound or address-taken and is then called, deferred, launched or passed to such a Cleanup, as in closer := func() { c.Close() }; defer closer(), or through a call whose summary guarantees closing it, discharges every member, a Close deferred on every path before a copy is taken included, and an unclosed group reports once, at its first reported member. Handing a member off, making another copy, closing a copy that its checked call may leave nil, storing a closing literal without calling it, calling it or registering it only on some paths, passing it to any other callee, calling it through another local or through a local that is rebound or address-taken, registering it with Cleanup on any other type, such as an interface embedding testing.TB, and registering it with Cleanup from a goroutine, directly or through a literal the goroutine runs, which may come too late to run, do not discharge the others, and a variable that is bound more than once to anything but a copy of itself, counting a parameter, receiver or named result as bound on entry, rebound by a range clause, or address-taken joins no group. A copy made from anything but the receiver, any other use of the copy, a receiver used other than as the copy source or in a nil comparison, and any other field change keep the result an obligation. An integer field holding a handle remains a known limit.",
 			"A helper that closes a field of its value, as in value.file.Close(), and returns without ending the value hands the value off, unless it assigns that field a non-nil value anywhere in the function. A field replaced through an alias of the value, through the field's address, through a dereferenced value as in (*l).file = f or *l = Log{...}, or by a method such as l.open(path) is not seen, so such a helper still hands the value off and its caller's missing Close is not reported.",
-			"A method promoted from an embedded field proves its receiver effect for the outer value only when it is a concrete method with a known summary and every Close, Release, Commit and Rollback method of the outer value comes through the same embedded field. A method of an embedded interface or of the standard library, which has no summary, proves nothing, so a value ended only by calling a promoted standard library method such as http.Server.Shutdown is still reported, while the method-expression form (*Server).Shutdown(server, ctx) passes the value to a callee without a summary, which hands it off. A promoted local callee whose summary stays unknown, as in a cycle, is skipped the same way, so a method that only calls it still borrows its receiver and passing it as a method value is no hand-off. A method that passes its own receiver to a helper analyzed from source whose parameter summary is unknown, as in func (l *Local) Park() { Keep(l) }, hands it off, as calling the helper directly does. A helper that calls the method back, as in a recursion, leaves the method unknown, so its callers are still reported, and so does a callee without source, such as json.NewEncoder.",
+			"A method promoted from an embedded field proves its receiver effect for the outer value only when it is a concrete method with a known summary and every Close, Release, Commit and Rollback method of the outer value comes through the same embedded field. A method of an embedded interface, or of the standard library other than (*http.Server).Shutdown and Close, has no summary and proves nothing, so a value ended only by calling such a promoted standard library method is still reported, while its method-expression form passes the value to a callee without a summary, which hands it off. Shutdown and Close of an *http.Server close it under an exact model of their documented contract, called directly, promoted or through a forwarding method or function. A promoted local callee whose summary stays unknown, as in a cycle, is skipped the same way, so a method that only calls it still borrows its receiver and passing it as a method value is no hand-off. A method that passes its own receiver to a helper analyzed from source whose parameter summary is unknown, as in func (l *Local) Park() { Keep(l) }, hands it off, as calling the helper directly does. A helper that calls the method back, as in a recursion, leaves the method unknown, so its callers are still reported, and so does a callee without source, such as json.NewEncoder.",
 			"Dynamic calls, interface dispatch, recursion, local aliases, and helpers outside selected modules retain the conservative ownership-transfer behavior when no summary is available.",
 			"Passing the value to a fmt function, or as an any-typed argument of a log or log/slog function or method such as log.Printf, slog.Info or slog.Any, only lends it for formatting and leaves the obligation open; a writer or handler passed to log.New, slog.New or a handler constructor is kept and transfers ownership.",
 			"Pipes returned by os/exec.Cmd are owned by Cmd.Start and Cmd.Wait under the standard-library contract and are not treated as caller-owned closers.",
 			"A cleanup callback does not manage the value through a method or function that, on some path and after only comparing the value or lending it to calls that borrow it, replaces it, ranges into it, passes its address to a call that may write through it, or hands it to such a method or function. A replacement on a path where a comparison proves the value nil, as in if c == nil { c = def }, still counts as a hand-off, and so does passing the address to a callee that only reads the value through the pointer, as in release(&value) or a callee that copies or stores *p.",
-			"Cleanup and ownership transfer must cover every normally returning path after a conventional acquisition guard when one is present. When the acquisition's error is compared with nil right after the call, and return-state facts or the standard contract of os.Open, os.Create or os.OpenFile prove the resource nil whenever that error is non-nil, the obligation holds only on the nil-error branch, as in if err == nil { defer file.Close() }. A comparison of another error, one after any other statement, or one without that proof keeps the obligation on both branches.",
+			"Cleanup and ownership transfer must cover every normally returning path after a conventional acquisition guard when one is present. When the acquisition's error is compared with nil right after the call, and return-state facts prove the resource nil whenever that error is non-nil, as the standard library models do for os.Open, os.Create and os.OpenFile, the obligation holds only on the nil-error branch, as in if err == nil { defer file.Close() }. A comparison of another error, one after any other statement, or one without that proof keeps the obligation on both branches, as for net.Dial, sql.Open and DB.QueryContext, whose documentation does not say what they return beside an error. Returning guards on the acquisition's error that come before an err != nil guard are skipped, except one whose condition is err == nil or !(err != nil), alone or in a chain of && and || whose other operands do not use the error, whose body must close or transfer the resource, as in if err == nil && cached { return nil } or if err == nil || cached { return nil }. Such a body is not checked when the condition uses the resource other than as a resource != nil operand of that chain, as in err == nil && resource == nil or err == nil && !(resource != nil). A condition such as errors.Is(err, fs.ErrNotExist) does not show a nil error, so its body is not checked.",
 			"Only call results whose static type has Close() error are considered resources; zero-result Close methods are too broad for the initial ownership contract.",
 		},
 		Examples: []Example{
@@ -82,50 +85,59 @@ func (resourceNotClosedRule) RunControlFlow(ctx *ControlFlowContext) ([]Finding,
 	copies := newReceiverCopies(ctx)
 	groups := newReceiverCopyGroups(ctx, copies.failures)
 	for _, candidate := range resourceNotClosedCandidates(ctx) {
-		start, found := localCloserObligationStart(ctx.Graph(), ctx.Info(), candidate)
+		leaks := func(start obligationStart) bool {
+			return !groups.dischargedBefore(candidate.object, start) &&
+				obligationReachesOpenReturnWithEdgeDischarge(
+					start,
+					func(node ast.Node) obligationEffect {
+						failure := copies.failures[node]
+						if failure != nil &&
+							failure.receiver == candidate.object {
+							return obligationOpen
+						}
+						return groups.extend(
+							candidate.object,
+							node,
+							objectObligationEffect(
+								ctx.Info(),
+								node,
+								candidate.object,
+								func(call *ast.CallExpr) bool {
+									return closeCallUsesObject(
+										ctx.Info(),
+										call,
+										candidate.object,
+									)
+								},
+								copies.receiverEffect,
+								ctx.ParameterEffect,
+								ParameterEffectClose |
+									ParameterEffectTransfer,
+								ctx.ReturnAliasesArgument,
+							),
+						)
+					},
+					func(from, to *cfg.Block) bool {
+						return edgeProvesResourceNil(
+							ctx.Info(),
+							from,
+							to,
+							candidate.object,
+						) ||
+							acquisitionFails(
+								ctx,
+								candidate,
+								from,
+								to,
+							) ||
+							copies.succeeds(from, to, candidate.object)
+					},
+				)
+		}
+		starts, found := localCloserObligationStarts(ctx.Graph(), ctx.Info(), candidate)
 		if !found ||
 			groups.reportedBefore(candidate.object) ||
-			groups.dischargedBefore(candidate.object, start) ||
-			!obligationReachesOpenReturnWithEdgeDischarge(
-				start,
-				func(node ast.Node) obligationEffect {
-					failure := copies.failures[node]
-					if failure != nil && failure.receiver == candidate.object {
-						return obligationOpen
-					}
-					return groups.extend(
-						candidate.object,
-						node,
-						objectObligationEffect(
-							ctx.Info(),
-							node,
-							candidate.object,
-							func(call *ast.CallExpr) bool {
-								return closeCallUsesObject(
-									ctx.Info(),
-									call,
-									candidate.object,
-								)
-							},
-							copies.receiverEffect,
-							ctx.ParameterEffect,
-							ParameterEffectClose |
-								ParameterEffectTransfer,
-							ctx.ReturnAliasesArgument,
-						),
-					)
-				},
-				func(from, to *cfg.Block) bool {
-					return edgeProvesResourceNil(
-						ctx.Info(),
-						from,
-						to,
-						candidate.object,
-					) ||
-						acquisitionFails(ctx, candidate, from, to) ||
-						copies.succeeds(from, to, candidate.object)
-				},
-			) {
+			!slices.ContainsFunc(starts, leaks) {
 			continue
 		}
 		range_, err := ctx.Range(candidate.identifier)
@@ -151,8 +163,8 @@ func (resourceNotClosedRule) RunControlFlow(ctx *ControlFlowContext) ([]Finding,
 
 // acquisitionFails reports whether an edge leaves the nil comparison of
 // the acquisition's error that directly follows the acquiring call on the
-// branch where that error is non-nil, while return-state facts or an exact
-// standard contract prove the resource nil whenever the error is non-nil.
+// branch where that error is non-nil, while return-state facts prove the
+// resource nil whenever the error is non-nil.
 // The obligation then exists only on the nil-error edge, as after an
 // err != nil early return.
 func acquisitionFails(
@@ -177,27 +189,14 @@ func acquisitionFails(
 			return info.ObjectOf(identifier) == errorObject
 		},
 	)
-	return standardNilOnError(info, acquisition.call) ||
-		ctx.
-			ReturnState(
-				acquisition.call,
-				slices.Index(acquisition.identifiers, candidate.identifier),
-				error_,
-			).
-			WhenErrorNonNil ==
-			NilStateNil
-}
-
-// standardNilOnError reports whether a call is an exact standard function
-// that documents its file result nil whenever its error is non-nil, as the
-// standard nilability model records for os.Open, os.Create and
-// os.OpenFile. Their only closer result is the file and their only error
-// result is the error.
-func standardNilOnError(info *types.Info, call *ast.CallExpr) bool {
-	callee := staticCalleeFunc(info, call)
-	return exactPackageFunction(callee, "os", "Open") ||
-		exactPackageFunction(callee, "os", "Create") ||
-		exactPackageFunction(callee, "os", "OpenFile")
+	return ctx.
+		ReturnState(
+			acquisition.call,
+			slices.Index(acquisition.identifiers, candidate.identifier),
+			error_,
+		).
+		WhenErrorNonNil ==
+		NilStateNil
 }
 
 // receiverCopies decides when a receiver-copy call hands its receiver's
@@ -532,7 +531,7 @@ func localCloserCandidates(
 							block.List,
 							statementIndex,
 						)
-						guard := followingAcquisitionErrorGuard(
+						guard, successGuards := followingAcquisitionErrorGuard(
 							info,
 							block.List[statementIndex + 1:],
 							acquisition.node,
@@ -545,6 +544,7 @@ func localCloserCandidates(
 								acquisition: acquisition.node,
 								acquisitionGuard: acquisitionGuard,
 								guard: guard,
+								successGuards: successGuards,
 							},
 						)
 					}
@@ -771,29 +771,90 @@ func immediateFollowingGuard(statements []ast.Stmt, index int) *ast.IfStmt {
 	return guard
 }
 
+// followingAcquisitionErrorGuard returns the err != nil guard among the
+// returning guards on the acquisition's error that directly follow it, or
+// else the first of those guards. With an err != nil guard it also returns
+// the earlier guards whose bodies may run while the error is nil, which
+// the obligation must cover although it starts after the err != nil guard.
 func followingAcquisitionErrorGuard(
 	info *types.Info,
 	statements []ast.Stmt,
 	acquisition ast.Node,
-) *ast.IfStmt {
+) (*ast.IfStmt, []*ast.IfStmt) {
 	errorObject := acquisitionErrorObject(info, acquisition)
 	if errorObject == nil {
-		return nil
+		return nil, nil
 	}
 	var first *ast.IfStmt
+	var successGuards []*ast.IfStmt
 	for _, statement := range statements {
 		guard, ok := statement.(*ast.IfStmt)
 		if !ok || !returningErrorBranch(info, guard, errorObject) {
-			return first
+			return first, nil
 		}
 		if first == nil {
 			first = guard
 		}
 		if returningNonNilErrorGuard(info, guard, errorObject) {
-			return guard
+			return guard, successGuards
+		}
+		if conditionAdmitsNilObject(info, guard.Cond, errorObject) {
+			successGuards = append(successGuards, guard)
 		}
 	}
-	return first
+	return first, nil
+}
+
+// conditionAdmitsNilObject reports whether a condition that uses object
+// can hold while object is nil: every operand of its chain of && and ||
+// conditions that uses object is a direct object == nil comparison or
+// !(object != nil), so no other operand's truth depends on object.
+func conditionAdmitsNilObject(info *types.Info, condition ast.Expr, object types.Object) bool {
+	for _, operand := range logicalOperands(condition) {
+		if !comparesObjectWithNil(info, operand, object, token.EQL) &&
+			expressionUsesObject(info, operand, object) {
+			return false
+		}
+	}
+	return true
+}
+
+// logicalOperands returns the operands of a condition's chain of && and ||
+// conditions, through parentheses.
+func logicalOperands(condition ast.Expr) []ast.Expr {
+	condition = ast.Unparen(condition)
+	if binary, _ := condition.(*ast.BinaryExpr);
+		binary != nil && (binary.Op == token.LAND || binary.Op == token.LOR) {
+		return append(logicalOperands(binary.X), logicalOperands(binary.Y)...)
+	}
+	return []ast.Expr{condition}
+}
+
+// comparesObjectWithNil reports whether an expression is object == nil,
+// when operator is ==, or object != nil, when operator is !=, either way
+// round, or the negation of the other comparison.
+func comparesObjectWithNil(
+	info *types.Info,
+	expression ast.Expr,
+	object types.Object,
+	operator token.Token,
+) bool {
+	expression = ast.Unparen(expression)
+	if negation, _ := expression.(*ast.UnaryExpr); negation != nil && negation.Op == token.NOT {
+		expression = ast.Unparen(negation.X)
+		operator = map[token.Token]token.Token{
+			token.EQL: token.NEQ,
+			token.NEQ: token.EQL,
+		}[operator]
+	}
+	comparison, _ := expression.(*ast.BinaryExpr)
+	nilObject := types.Universe.Lookup("nil")
+	return comparison != nil &&
+		comparison.Op == operator &&
+		(directObject(info, comparison.X) == object &&
+			directObject(info, comparison.Y) == nilObject ||
+			directObject(info, comparison.Y) == object &&
+				directObject(info, comparison.X) == nilObject)
 }
 
 func returningErrorBranch(info *types.Info, guard *ast.IfStmt, errorObject types.Object) bool {
@@ -811,28 +872,68 @@ func returningErrorBranch(info *types.Info, guard *ast.IfStmt, errorObject types
 	return returns
 }
 
-func localCloserObligationStart(
+// localCloserObligationStarts returns where a candidate's obligation
+// starts: after its err != nil guard, when one follows the acquisition,
+// and at the body of each earlier guard that may run while the error is
+// nil and whose condition uses the resource at most as a resource != nil
+// operand, or else right after the acquisition.
+func localCloserObligationStarts(
 	graph *cfg.CFG,
 	info *types.Info,
 	candidate localCloserCandidate,
-) (obligationStart, bool) {
+) ([]obligationStart, bool) {
 	if constructionFailureProvesNil(graph, info, candidate.acquisitionGuard, candidate.object) {
-		return obligationStart{}, false
+		return nil, false
 	}
 	errorObject := acquisitionErrorObject(info, candidate.acquisition)
 	if successfulAcquisitionTransfers(info, candidate.guard, errorObject, candidate.object) {
-		return obligationStart{}, false
+		return nil, false
 	}
 	if errorObject != nil && returningNonNilErrorGuard(info, candidate.guard, errorObject) {
+		var starts []obligationStart
+		done := false
 		for _, block := range graph.Blocks {
-			if block.Live &&
-				block.Kind == cfg.KindIfDone &&
-				block.Stmt == candidate.guard {
-				return obligationStartAt(block), true
+			if !block.Live {
+				continue
+			}
+			if block.Kind == cfg.KindIfDone && block.Stmt == candidate.guard {
+				done = true
+				starts = append(starts, obligationStartAt(block))
+			}
+			// A condition on the resource, such as value == nil or
+			// !rows.Next(), may prove its body owes nothing, so only a
+			// condition that leaves the resource alone, or only proves it
+			// non-nil, starts there.
+			if guard, _ := block.Stmt.(*ast.IfStmt);
+				block.Kind == cfg.KindIfThen &&
+					slices.Contains(candidate.successGuards, guard) &&
+					!usesObjectBeyondNonNilCheck(
+						info,
+						guard.Cond,
+						candidate.object,
+					) {
+				starts = append(starts, obligationStartAt(block))
 			}
 		}
+		if done {
+			return starts, true
+		}
 	}
-	return obligationStartAfter(graph, candidate.acquisition)
+	start, found := obligationStartAfter(graph, candidate.acquisition)
+	return []obligationStart{start}, found
+}
+
+// usesObjectBeyondNonNilCheck reports whether a condition uses object
+// other than in an operand of its chain of && and || conditions that is a
+// direct object != nil or nil != object comparison.
+func usesObjectBeyondNonNilCheck(info *types.Info, condition ast.Expr, object types.Object) bool {
+	for _, operand := range logicalOperands(condition) {
+		if !comparesObjectWithNil(info, operand, object, token.NEQ) &&
+			expressionUsesObject(info, operand, object) {
+			return true
+		}
+	}
+	return false
 }
 
 func constructionFailureProvesNil(

@@ -1599,6 +1599,382 @@ func unrelatedClosed() {
 	}
 }
 
+func TestResourceNotClosedDischargesReceiverCopyGroupsThroughClosures(t *testing.T) {
+	t.Parallel()
+
+	root := t.TempDir()
+	writeFixture(
+		t,
+		filepath.Join(root, "go.mod"),
+		"module example.com/receivercopyclosures\n\ngo 1.26.0\n",
+	)
+	input := `package sample
+
+import (
+	"errors"
+	"testing"
+)
+
+type pool struct{}
+
+func (*pool) Close() error { return nil }
+
+type Client struct {
+	pool *pool
+	timeout int
+}
+
+func NewClient(fail bool) (*Client, error) {
+	if fail { return nil, errors.New("unavailable") }
+	return &Client{pool: &pool{}}, nil
+}
+
+func (c *Client) Close() error { return c.pool.Close() }
+
+func (c *Client) Ping() error { return nil }
+
+func (c *Client) WithTimeout(timeout int) *Client {
+	peer := *c
+	peer.timeout = timeout
+	return &peer
+}
+
+type tester interface{ testing.TB }
+
+type fakeT struct{}
+
+func (fakeT) Cleanup(func()) {}
+
+func register(func()) {}
+
+func cleanupOriginal(t *testing.T) {
+	c, err := NewClient(false)
+	if err != nil { return }
+	t.Cleanup(func() { _ = c.Close() })
+	cleanupCopy := c.WithTimeout(5)
+	_ = cleanupCopy.Ping()
+}
+
+func cleanupAfterCopy(tb testing.TB) {
+	c, err := NewClient(false)
+	if err != nil { return }
+	afterCopy := c.WithTimeout(5)
+	_ = afterCopy.Ping()
+	tb.Cleanup(func() { _ = c.Close() })
+}
+
+func cleanupClosesCopy(b *testing.B) {
+	c, err := NewClient(false)
+	if err != nil { return }
+	closedByCleanup := c.WithTimeout(1)
+	siblingCopy := c.WithTimeout(2)
+	b.Cleanup(func() { _ = closedByCleanup.Close() })
+	_ = siblingCopy.Ping()
+}
+
+func cleanupFuzz(f *testing.F) {
+	c, err := NewClient(false)
+	if err != nil { return }
+	f.Cleanup(func() {
+		if c != nil { _ = c.Close() }
+	})
+	fuzzCopy := c.WithTimeout(5)
+	_ = fuzzCopy.Ping()
+}
+
+func cleanupBound(t *testing.T) {
+	c, err := NewClient(false)
+	if err != nil { return }
+	closer := func() { _ = c.Close() }
+	t.Cleanup(closer)
+	boundCleanupCopy := c.WithTimeout(5)
+	_ = boundCleanupCopy.Ping()
+}
+
+func deferredBound() {
+	c, err := NewClient(false)
+	if err != nil { return }
+	closer := func() { _ = c.Close() }
+	defer closer()
+	deferredBoundCopy := c.WithTimeout(5)
+	_ = deferredBoundCopy.Ping()
+}
+
+func deferredBoundAfterCopy() {
+	c, err := NewClient(false)
+	if err != nil { return }
+	closer := func() { _ = c.Close() }
+	laterDeferredCopy := c.WithTimeout(5)
+	_ = laterDeferredCopy.Ping()
+	defer closer()
+}
+
+func calledBound() {
+	c, err := NewClient(false)
+	if err != nil { return }
+	calledBoundCopy := c.WithTimeout(5)
+	var closer = func() { _ = c.Close() }
+	_ = calledBoundCopy.Ping()
+	closer()
+}
+
+func launchedBound() {
+	c, err := NewClient(false)
+	if err != nil { return }
+	launchedCopy := c.WithTimeout(5)
+	closer := func() { _ = c.Close() }
+	_ = launchedCopy.Ping()
+	go closer()
+}
+
+func nestedBound() {
+	c, err := NewClient(false)
+	if err != nil { return }
+	inner := func() { _ = c.Close() }
+	outer := func() { inner() }
+	defer outer()
+	nestedCopy := c.WithTimeout(5)
+	_ = nestedCopy.Ping()
+}
+
+func capturedBound() {
+	c, err := NewClient(false)
+	if err != nil { return }
+	closer := func() { _ = c.Close() }
+	capturedCopy := c.WithTimeout(5)
+	_ = capturedCopy.Ping()
+	func() { defer closer() }()
+}
+
+func storedBound() {
+	c, err := NewClient(false)
+	if err != nil { return }
+	closer := func() { _ = c.Close() }
+	storedBoundCopy := c.WithTimeout(5)
+	_ = storedBoundCopy.Ping()
+	_ = closer
+}
+
+func handedBound() {
+	c, err := NewClient(false)
+	if err != nil { return }
+	closer := func() { _ = c.Close() }
+	register(closer)
+	handedBoundCopy := c.WithTimeout(5)
+	_ = handedBoundCopy.Ping()
+}
+
+func conditionalBound(flag bool) {
+	c, err := NewClient(false)
+	if err != nil { return }
+	closer := func() { _ = c.Close() }
+	conditionalCopy := c.WithTimeout(5)
+	_ = conditionalCopy.Ping()
+	if flag { closer() }
+}
+
+func reboundBound() {
+	c, err := NewClient(false)
+	if err != nil { return }
+	closer := func() {}
+	closer = func() { _ = c.Close() }
+	reboundBoundCopy := c.WithTimeout(5)
+	_ = reboundBoundCopy.Ping()
+	defer closer()
+}
+
+func addressedBound() {
+	c, err := NewClient(false)
+	if err != nil { return }
+	closer := func() { _ = c.Close() }
+	pointer := &closer
+	*pointer = func() {}
+	addressedBoundCopy := c.WithTimeout(5)
+	_ = addressedBoundCopy.Ping()
+	defer closer()
+}
+
+func aliasedBound() {
+	c, err := NewClient(false)
+	if err != nil { return }
+	closer := func() { _ = c.Close() }
+	alias := closer
+	aliasedBoundCopy := c.WithTimeout(5)
+	_ = aliasedBoundCopy.Ping()
+	defer alias()
+}
+
+func unclosedBound() {
+	c, err := NewClient(false)
+	if err != nil { return }
+	pinger := func() { _ = c.Ping() }
+	defer pinger()
+	pingedCopy := c.WithTimeout(5)
+	_ = pingedCopy.Ping()
+}
+
+func conditionalCleanup(t *testing.T, flag bool) {
+	c, err := NewClient(false)
+	if err != nil { return }
+	if flag { t.Cleanup(func() { _ = c.Close() }) }
+	conditionalCleanupCopy := c.WithTimeout(5)
+	_ = conditionalCleanupCopy.Ping()
+}
+
+func embeddedCleanup(tb tester) {
+	c, err := NewClient(false)
+	if err != nil { return }
+	tb.Cleanup(func() { _ = c.Close() })
+	embeddedCopy := c.WithTimeout(5)
+	_ = embeddedCopy.Ping()
+}
+
+func fakeCleanup() {
+	c, err := NewClient(false)
+	if err != nil { return }
+	var fake fakeT
+	fake.Cleanup(func() { _ = c.Close() })
+	fakeCopy := c.WithTimeout(5)
+	_ = fakeCopy.Ping()
+}
+
+func loopedBound(xs []int) {
+	c, err := NewClient(false)
+	if err != nil { return }
+	closer := func() { _ = c.Close() }
+	loopedCopy := c.WithTimeout(5)
+	_ = loopedCopy.Ping()
+	for range xs { defer closer() }
+}
+
+func launchedCleanup(t *testing.T) {
+	c, err := NewClient(false)
+	if err != nil { return }
+	go func() { t.Cleanup(func() { _ = c.Close() }) }()
+	launchedCleanupCopy := c.WithTimeout(5)
+	_ = launchedCleanupCopy.Ping()
+}
+
+func launchedBoundCleanup(t *testing.T) {
+	c, err := NewClient(false)
+	if err != nil { return }
+	register := func() { t.Cleanup(func() { _ = c.Close() }) }
+	go register()
+	launchedBoundCleanupCopy := c.WithTimeout(5)
+	_ = launchedBoundCleanupCopy.Ping()
+}
+
+func launchedNestedCleanup(t *testing.T) {
+	c, err := NewClient(false)
+	if err != nil { return }
+	register := func() { t.Cleanup(func() { _ = c.Close() }) }
+	go func() { register() }()
+	launchedNestedCopy := c.WithTimeout(5)
+	_ = launchedNestedCopy.Ping()
+}
+
+func mixedCleanup(t *testing.T, flag bool) {
+	c, err := NewClient(false)
+	if err != nil { return }
+	register := func() { t.Cleanup(func() { _ = c.Close() }) }
+	mixedCopy := c.WithTimeout(5)
+	_ = mixedCopy.Ping()
+	if flag {
+		go register()
+		return
+	}
+	register()
+}
+
+func addedLiteral(f *testing.F) {
+	c, err := NewClient(false)
+	if err != nil { return }
+	f.Add(func() { _ = c.Close() })
+	addedCopy := c.WithTimeout(5)
+	_ = addedCopy.Ping()
+}
+
+func otherCleanupArgument(t *testing.T) {
+	c, err := NewClient(false)
+	if err != nil { return }
+	t.Cleanup(func() {})
+	register(func() { _ = c.Close() })
+	otherArgumentCopy := c.WithTimeout(5)
+	_ = otherArgumentCopy.Ping()
+}
+`
+	writeFixture(t, filepath.Join(root, "sample.go"), input)
+	registry, err := rulecatalog.NewRegistry()
+	if err != nil {
+		t.Fatal(err)
+	}
+	result, err := runFixturePackages(
+		context.Background(),
+		registry,
+		analysis.RunOptions{
+			Presets: []rules.Preset{},
+			Overrides: map[string]rules.Severity{
+				"resource-not-closed": rules.SeverityWarn,
+			},
+			SourceGoVersion: "go1.26",
+		},
+		analysis.PackageLoadOptions{
+			Dir: root,
+			Patterns: []string{"."},
+			ModuleMode: analysis.ModuleReadonly,
+		},
+	)
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := map[int]string{
+		// A literal that is stored, or handed to a callee that is not an
+		// exact testing Cleanup, has not run.
+		strings.Index(input, "storedBoundCopy := c"): "storedBoundCopy",
+		strings.Index(input, "handedBoundCopy := c"): "handedBoundCopy",
+		strings.Index(input, "otherArgumentCopy := c"): "otherArgumentCopy",
+		// A call or registration under a condition leaves the other path
+		// open.
+		strings.Index(input, "conditionalCopy := c"): "conditionalCopy",
+		strings.Index(input, "conditionalCleanupCopy := c"): "conditionalCleanupCopy",
+		// A local rebound, address-taken or aliased before the call may
+		// run another function.
+		strings.Index(input, "reboundBoundCopy := c"): "reboundBoundCopy",
+		strings.Index(input, "addressedBoundCopy := c"): "addressedBoundCopy",
+		strings.Index(input, "aliasedBoundCopy := c"): "aliasedBoundCopy",
+		// A called literal that does not close a member discharges
+		// nothing.
+		strings.Index(input, "pingedCopy := c"): "pingedCopy",
+		// Cleanup on anything but an exact testing type may never run.
+		strings.Index(input, "embeddedCopy := c"): "embeddedCopy",
+		strings.Index(input, "fakeCopy := c"): "fakeCopy",
+		// A loop may run its deferred call no times.
+		strings.Index(input, "loopedCopy := c"): "loopedCopy",
+		// A Cleanup registered by a goroutine may come too late to run.
+		strings.Index(input, "launchedCleanupCopy := c"): "launchedCleanupCopy",
+		strings.Index(input, "launchedBoundCleanupCopy := c"): "launchedBoundCleanupCopy",
+		strings.Index(input, "launchedNestedCopy := c"): "launchedNestedCopy",
+		strings.Index(input, "mixedCopy := c"): "mixedCopy",
+		// Another testing method may never call its argument.
+		strings.Index(input, "addedCopy := c"): "addedCopy",
+	}
+	if len(result.Files) != 1 || len(result.Files[0].Diagnostics) != len(want) {
+		t.Fatalf("receiver-copy closure diagnostics = %#v", result)
+	}
+	for _, diagnostic := range result.Files[0].Diagnostics {
+		name, found := want[diagnostic.Range.Start]
+		if diagnostic.RuleID != "resource-not-closed" ||
+			!found ||
+			diagnostic.Range.End != diagnostic.Range.Start + len(name) {
+			t.Fatalf("receiver-copy closure diagnostic = %#v", diagnostic)
+		}
+		delete(want, diagnostic.Range.Start)
+	}
+	if len(want) != 0 {
+		t.Fatalf("missing receiver-copy closure diagnostics = %#v", want)
+	}
+}
+
 func TestResourceNotClosedAcceptsNilGuardedCleanupAcrossPackages(t *testing.T) {
 	t.Parallel()
 
@@ -4834,5 +5210,271 @@ func peeked() (int, error) {
 	}
 	if len(want) != 0 {
 		t.Fatalf("missing named result copy diagnostics = %#v", want)
+	}
+}
+
+// resourceNotClosedNames runs resource-not-closed over one sample file
+// and returns the names it reports, in source order.
+func resourceNotClosedNames(t *testing.T, input string) []string {
+	t.Helper()
+	root := t.TempDir()
+	writeFixture(
+		t,
+		filepath.Join(root, "go.mod"),
+		"module example.com/standardmodels\n\ngo 1.26.0\n",
+	)
+	writeFixture(t, filepath.Join(root, "sample.go"), input)
+	registry, err := rulecatalog.NewRegistry()
+	if err != nil {
+		t.Fatal(err)
+	}
+	result, err := runFixturePackages(
+		context.Background(),
+		registry,
+		analysis.RunOptions{
+			Presets: []rules.Preset{},
+			Overrides: map[string]rules.Severity{
+				"resource-not-closed": rules.SeverityWarn,
+			},
+			SourceGoVersion: "go1.26",
+		},
+		analysis.PackageLoadOptions{
+			Dir: root,
+			Patterns: []string{"."},
+			ModuleMode: analysis.ModuleReadonly,
+		},
+	)
+	if err != nil {
+		t.Fatal(err)
+	}
+	names := make([]string, 0)
+	for _, file := range result.Files {
+		for _, diagnostic := range file.Diagnostics {
+			if diagnostic.RuleID != "resource-not-closed" {
+				t.Fatalf("unexpected diagnostic = %#v", diagnostic)
+			}
+			names = append(names, input[diagnostic.Range.Start:diagnostic.Range.End])
+		}
+	}
+	return names
+}
+
+func TestResourceNotClosedReadsStandardNilErrorModels(t *testing.T) {
+	t.Parallel()
+
+	// The standard models prove os.Open, os.Create and os.OpenFile nil
+	// beside every error. net.Dial, sql.Open and DB.QueryContext do not
+	// document their value beside an error, so a close only under
+	// err == nil keeps the obligation on the failing branch.
+	input := `package sample
+
+import (
+	"context"
+	"database/sql"
+	"net"
+	"os"
+)
+
+func standard(path string) {
+	file, err := os.Open(path)
+	if err == nil { defer file.Close() }
+	output, err := os.Create(path)
+	if err == nil { defer output.Close() }
+	appended, err := os.OpenFile(path, os.O_APPEND, 0)
+	if err == nil { defer appended.Close() }
+}
+
+func dial(address string) {
+	conn, err := net.Dial("tcp", address)
+	if err == nil { defer conn.Close() }
+}
+
+func connect(ctx context.Context) {
+	db, err := sql.Open("driver", "source")
+	if err == nil { defer db.Close() }
+	pool, err := sql.Open("driver", "source")
+	if err != nil { return }
+	defer pool.Close()
+	rows, err := pool.QueryContext(ctx, "select 1")
+	if err == nil { defer rows.Close() }
+}
+`
+	got := resourceNotClosedNames(t, input)
+	want := []string{"conn", "db", "rows"}
+	if !reflect.DeepEqual(got, want) {
+		t.Fatalf("standard model diagnostics = %#v, want %#v", got, want)
+	}
+}
+
+func TestResourceNotClosedCoversEarlierSuccessGuards(t *testing.T) {
+	t.Parallel()
+
+	// A returning guard before the err != nil guard whose body may run
+	// while the error is nil carries the obligation into that body, unless
+	// its condition uses the resource other than in resource != nil. Any
+	// other earlier returning guard is still skipped.
+	input := `package sample
+
+import (
+	"errors"
+	"io/fs"
+	"os"
+)
+
+type Conn struct{}
+
+func (*Conn) Close() error { return nil }
+
+func check(address string) error {
+	if address == "" { return errors.New("empty address") }
+	return nil
+}
+
+func dialUnproven(address string) (*Conn, error) { return &Conn{}, check(address) }
+
+func quick(path string, fast bool) error {
+	early, err := os.Open(path)
+	if err == nil && fast { return nil }
+	if err != nil { return err }
+	return early.Close()
+}
+
+func success(path string) error {
+	direct, err := os.Open(path)
+	if nil == err { return nil }
+	if err != nil { return err }
+	return direct.Close()
+}
+
+func nested(path string, fast bool, slow bool) error {
+	deep, err := os.Open(path)
+	if fast && (slow && err == nil) { return nil }
+	if err != nil { return err }
+	return deep.Close()
+}
+
+func closed(path string, fast bool) error {
+	shut, err := os.Open(path)
+	if err == nil && fast { return shut.Close() }
+	if err != nil { return err }
+	return shut.Close()
+}
+
+func after(path string, fast bool) error {
+	later, err := os.Open(path)
+	if err == nil && fast { return later.Close() }
+	if err != nil { return err }
+	return nil
+}
+
+func nilValue(path string) error {
+	guarded, err := os.Open(path)
+	if err == nil && guarded == nil { return errors.New("nil file") }
+	if err != nil { return err }
+	return guarded.Close()
+}
+
+func nilValueReversed(path string) error {
+	flipped, err := os.Open(path)
+	if nil == flipped && err == nil { return errors.New("nil file") }
+	if err != nil { return err }
+	return flipped.Close()
+}
+
+func presentValue(path string) error {
+	present, err := os.Open(path)
+	if err == nil && present != nil { return nil }
+	if err != nil { return err }
+	return present.Close()
+}
+
+func unproven(address string, fast bool) error {
+	guessed, err := dialUnproven(address)
+	if err == nil && fast { return guessed.Close() }
+	if err != nil { return err }
+	return guessed.Close()
+}
+
+func missing(path string) error {
+	absent, err := os.Open(path)
+	if errors.Is(err, fs.ErrNotExist) { return nil }
+	if err != nil { return err }
+	return absent.Close()
+}
+
+func failing(path string, fast bool) error {
+	failed, err := os.Open(path)
+	if err != nil && fast { return err }
+	if err != nil { return err }
+	return failed.Close()
+}
+
+func negated(path string) error {
+	inverted, err := os.Open(path)
+	if !(err != nil) { return nil }
+	if err != nil { return err }
+	return inverted.Close()
+}
+
+func notEither(path string, fast bool) error {
+	refused, err := os.Open(path)
+	if !(fast || err == nil) { return err }
+	if err != nil { return err }
+	return refused.Close()
+}
+
+func reversedEither(path string, fast bool) error {
+	swapped, err := os.Open(path)
+	if fast || nil == err { return swapped.Close() }
+	if err != nil { return err }
+	return swapped.Close()
+}
+
+func statted(path string) error {
+	checked, err := os.Open(path)
+	if err == nil && checked.Name() == "" { return nil }
+	if err != nil { return err }
+	return checked.Close()
+}
+
+func negatedPresence(path string) error {
+	absentOnly, err := os.Open(path)
+	if err == nil && !(absentOnly != nil) { return errors.New("nil file") }
+	if err != nil { return err }
+	return absentOnly.Close()
+}
+
+func comparedPresence(path string) error {
+	falseOnly, err := os.Open(path)
+	if err == nil && (falseOnly != nil) == false { return errors.New("nil file") }
+	if err != nil { return err }
+	return falseOnly.Close()
+}
+
+func mixedError(path string, fast bool) error {
+	contrary, err := os.Open(path)
+	if err != nil && (fast || err == nil) { return err }
+	if err != nil { return err }
+	return contrary.Close()
+}
+
+func notExistOrNil(path string, fast bool) error {
+	sentinel, err := os.Open(path)
+	if errors.Is(err, fs.ErrNotExist) && (fast || err == nil) { return nil }
+	if err != nil { return err }
+	return sentinel.Close()
+}
+
+func either(path string, fast bool) error {
+	loose, err := os.Open(path)
+	if err == nil || fast { return nil }
+	if err != nil { return err }
+	return loose.Close()
+}
+`
+	got := resourceNotClosedNames(t, input)
+	want := []string{"early", "direct", "deep", "later", "present", "inverted", "loose"}
+	if !reflect.DeepEqual(got, want) {
+		t.Fatalf("earlier guard diagnostics = %#v, want %#v", got, want)
 	}
 }

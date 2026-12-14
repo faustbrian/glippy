@@ -66,6 +66,9 @@ type Resolved struct {
 	globals map[string]Global
 	// noReturns holds the loaded functions an entry marks noreturn.
 	noReturns []*types.Func
+	// standardNilErrors holds the loaded functions a standard-library
+	// entry gives a nil-error relation.
+	standardNilErrors []*types.Func
 	statistics Statistics
 }
 
@@ -97,6 +100,13 @@ func (r Resolved) NoReturnFunctions() []*types.Func {
 	return r.noReturns
 }
 
+// StandardNilErrorFunctions returns the loaded functions and methods a
+// standard-library entry gives a nil-error relation, so return-state facts
+// can read the relation without nilability facts (DEVELOP-7501).
+func (r Resolved) StandardNilErrorFunctions() []*types.Func {
+	return r.standardNilErrors
+}
+
 // Merge returns the entries of r and other together, as resolved against
 // two loads of overlapping package graphs. Entries are keyed by symbol, so
 // one in both is the same model entry and r's is kept; r's statistics
@@ -118,11 +128,20 @@ func (r Resolved) Merge(other Resolved) Resolved {
 			merged.globals[symbol] = global
 		}
 	}
-	seen := make(map[string]bool, len(r.noReturns) + len(other.noReturns))
-	for _, function := range slices.Concat(r.noReturns, other.noReturns) {
+	merged.noReturns = mergeFunctions(r.noReturns, other.noReturns)
+	merged.standardNilErrors = mergeFunctions(r.standardNilErrors, other.standardNilErrors)
+	return merged
+}
+
+// mergeFunctions returns the functions of first and then second, keeping
+// the first function of each symbol.
+func mergeFunctions(first []*types.Func, second []*types.Func) []*types.Func {
+	var merged []*types.Func
+	seen := make(map[string]bool, len(first) + len(second))
+	for _, function := range slices.Concat(first, second) {
 		if symbol := FunctionSymbol(function); !seen[symbol] {
 			seen[symbol] = true
-			merged.noReturns = append(merged.noReturns, function)
+			merged = append(merged, function)
 		}
 	}
 	return merged
@@ -189,6 +208,12 @@ func (l *Library) Resolve(environment Environment) Resolved {
 				resolved.functions[model.Symbol] = model
 				if model.NoReturn {
 					resolved.noReturns = append(resolved.noReturns, function)
+				}
+				if file.Module == StandardLibrary && len(model.NilError) != 0 {
+					resolved.standardNilErrors = append(
+						resolved.standardNilErrors,
+						function,
+					)
 				}
 			case lookupMissing:
 				resolved.statistics.SkippedEntries++
