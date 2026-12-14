@@ -36,14 +36,17 @@ import (
 	"sync"
 )
 
-type Resource struct{ count int }
+type Resource struct {
+	count int
+	quit chan struct{}
+}
 
 func Open() (*Resource, error) { return &Resource{}, nil }
 func (*Resource) Close() error { return nil }
 func (value *Resource) Read() (int, error) { return value.count, nil }
 func (value *Resource) Shutdown() error { return value.Close() }
 func (value *Resource) Count() int { return value.count }
-func (value *Resource) Stop() { value.count = 0 }
+func (value *Resource) Stop() { close(value.quit) }
 func (value *Resource) StopOn(ctx context.Context) { context.AfterFunc(ctx, value.Stop) }
 func (value *Resource) Owns(active *Resource) bool {
 	switch active {

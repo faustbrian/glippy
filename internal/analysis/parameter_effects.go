@@ -31,6 +31,7 @@ type parameterEffectDefinition struct {
 	receiver rules.ParameterEffectSummary
 	receiverBuilt bool
 	receiverStarted bool
+	receiverDepth int
 }
 
 type parameterEffectAnalysis struct {
@@ -46,6 +47,10 @@ type parameterEffectAnalysis struct {
 	// copying is the statement whose copy of a value is being summarized;
 	// it gives the copy its value rather than rebinding it.
 	copying ast.Node
+	// depth counts receiver summaries in progress, and reached is the
+	// lowest depth of one of them that a summary in progress needed.
+	depth int
+	reached int
 }
 
 func newParameterEffectAnalysis(
@@ -278,9 +283,13 @@ func (a *parameterEffectAnalysis) buildReceiver(
 		return definition.receiver
 	}
 	if definition.receiverStarted {
+		a.reached = min(a.reached, definition.receiverDepth)
 		return rules.ParameterEffectSummary{}
 	}
 	definition.receiverStarted = true
+	definition.receiverDepth = a.depth
+	outer := a.reached
+	a.depth, a.reached = a.depth + 1, a.depth + 1
 	defer func() {
 		definition.receiverStarted = false
 	}()
@@ -300,6 +309,17 @@ func (a *parameterEffectAnalysis) buildReceiver(
 	followed, rebinds := a.receiverUses(definition, receiver, false)
 	if !followed && (rebinds || !definition.receiver.GuaranteesAny(receiverEndingEffects)) {
 		definition.receiver = handOffSummary()
+	}
+	// A summary that needed one in progress, its own included, is part of
+	// a cycle and would depend on where the cycle was entered, so it is a
+	// hand-off; members of the cycle further up learn of it through
+	// reached.
+	a.depth--
+	if a.reached <= definition.receiverDepth {
+		definition.receiver = handOffSummary()
+	}
+	if a.reached = min(outer, a.reached); a.reached >= definition.receiverDepth {
+		a.reached = outer
 	}
 	definition.receiverBuilt = true
 	return definition.receiver
@@ -387,14 +407,17 @@ func (a *parameterEffectAnalysis) receiverUseFollowed(
 		}
 		method := selection.Obj().(*types.Func)
 		if !isPointer(info.TypeOf(identifier)) && pointerReceiverMethod(method) {
-			return copied && valueMethodBorrows(a, method)
+			return copied && valueMethodBorrows(a, method, info.TypeOf(identifier))
 		}
 		_, enclosing, _ := unparenthesizedParent(parent, outer)
 		call, _ := enclosing.(*ast.CallExpr)
 		return call != nil && ast.Unparen(call.Fun) == parent ||
-			valueMethodBorrows(a, method)
+			valueMethodBorrows(a, method, info.TypeOf(identifier))
 	case *ast.StarExpr:
 		_, enclosing, _ := unparenthesizedParent(parent, outer)
+		if selfRewrite(info, innermostStatement(stack), info.Uses[identifier]) {
+			return true
+		}
 		locals, _ := valueCopy(info, enclosing, info.Uses[identifier])
 		followed := locals != nil
 		for _, local := range locals {
@@ -403,7 +426,13 @@ func (a *parameterEffectAnalysis) receiverUseFollowed(
 		}
 		return followed
 	case *ast.CallExpr:
-		return child == parent.Fun || typeutil.StaticCallee(info, parent) != nil
+		return child == parent.Fun ||
+			typeutil.StaticCallee(info, parent) != nil ||
+			lengthBuiltin(info, parent)
+	case *ast.IndexExpr:
+		return child == parent.X && pointerFree(info.TypeOf(parent))
+	case *ast.UnaryExpr:
+		return parent.Op == token.ARROW
 	case *ast.BinaryExpr:
 		return parent.Op == token.EQL || parent.Op == token.NEQ
 	case *ast.RangeStmt:
@@ -795,7 +824,8 @@ func (a *parameterEffectAnalysis) parameterNodeEffect(
 						receiverArgument == index {
 						continue
 					}
-					if rules.FormattingBorrow(info, current, index) {
+					if rules.FormattingBorrow(info, current, index) ||
+						lengthBuiltin(info, current) {
 						continue
 					}
 					if callee == nil {
@@ -890,7 +920,9 @@ func (a *parameterEffectAnalysis) parameterNodeEffect(
 					return false
 				}
 			case *ast.IndexExpr:
-				if directEffectObject(info, current.X) == parameter {
+				// A pointer-free element cannot be another resource.
+				if directEffectObject(info, current.X) == parameter &&
+					!pointerFree(info.TypeOf(current)) {
 					ambiguous = true
 					return false
 				}
@@ -1005,6 +1037,64 @@ func pointerFree(type_ types.Type) bool {
 	return false
 }
 
+// lengthBuiltin reports whether call is len or cap, which only read their
+// argument.
+func lengthBuiltin(info *types.Info, call *ast.CallExpr) bool {
+	builtin, _ := info.Uses[identifierOf(call.Fun)].(*types.Builtin)
+	return builtin != nil && (builtin.Name() == "len" || builtin.Name() == "cap")
+}
+
+// innermostStatement returns the closest statement enclosing a node.
+func innermostStatement(stack []ast.Node) ast.Node {
+	for index := len(stack) - 1; index >= 0; index-- {
+		if _, statement := stack[index].(ast.Stmt); statement {
+			return stack[index]
+		}
+	}
+	return nil
+}
+
+func identifierOf(expression ast.Expr) *ast.Ident {
+	identifier, _ := ast.Unparen(expression).(*ast.Ident)
+	return identifier
+}
+
+// selfRewrite reports whether node is *object = append(*object, ...) or
+// *object = T{...} with no other mention of object, so object only gets a
+// value built from itself or a fresh one.
+func selfRewrite(info *types.Info, node ast.Node, object types.Object) bool {
+	assignment, _ := node.(*ast.AssignStmt)
+	if assignment == nil || assignment.Tok != token.ASSIGN || len(assignment.Lhs) != 1 {
+		return false
+	}
+	if target, _ := ast.Unparen(assignment.Lhs[0]).(*ast.StarExpr);
+		target == nil || directEffectObject(info, target.X) != object {
+		return false
+	}
+	operands := assignment.Rhs
+	switch value := ast.Unparen(assignment.Rhs[0]).(type) {
+	case *ast.CallExpr:
+		builtin, _ := info.Uses[identifierOf(value.Fun)].(*types.Builtin)
+		first, _ := ast.Unparen(value.Args[0]).(*ast.StarExpr)
+		if builtin == nil ||
+			builtin.Name() != "append" ||
+			first == nil ||
+			directEffectObject(info, first.X) != object {
+			return false
+		}
+		operands = value.Args[1:]
+	case *ast.CompositeLit:
+	default:
+		return false
+	}
+	return !slices.ContainsFunc(
+		operands,
+		func(operand ast.Expr) bool {
+			return expressionUsesObjectForEffects(info, operand, object)
+		},
+	)
+}
+
 // borrows reports whether a summary proves that a value is only borrowed.
 func borrows(summary rules.ParameterEffectSummary) bool {
 	return summary.Known && summary.Kinds == 0
@@ -1090,9 +1180,19 @@ func methodCompletion(function *types.Func, arguments int) rules.ParameterEffect
 
 // valueMethodBorrows reports whether a method value of method only borrows
 // its receiver whenever it is called.
-func valueMethodBorrows(a *parameterEffectAnalysis, method *types.Func) bool {
-	return methodCompletion(method, method.Signature().Params().Len()) == 0 &&
-		borrows(a.receiverSummary(method))
+func valueMethodBorrows(a *parameterEffectAnalysis, method *types.Func, receiver types.Type) bool {
+	// A variadic method can be called without its variadic arguments.
+	arguments := method.Signature().Params().Len()
+	if method.Signature().Variadic() {
+		arguments--
+	}
+	completion := methodCompletion(method, arguments)
+	if completion == rules.ParameterEffectRelease && hasCloseMethod(receiver) {
+		// As with a direct call, a value with Close may still be closed
+		// after Release, so Release does not end it.
+		return true
+	}
+	return completion == 0 && borrows(a.receiverSummary(method))
 }
 
 // releasesPooledConnection reports whether a zero-argument Release or Hijack
