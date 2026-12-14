@@ -114,6 +114,99 @@ func TestTestingFailureFactsIntersectPackageVariants(t *testing.T) {
 	}
 }
 
+func TestNativeProcessExitFactsUseStableCrossLoadFunctionIdentity(t *testing.T) {
+	t.Parallel()
+
+	first := effectTestFunction("example.com/project/terminate", "Die")
+	second := effectTestFunction("example.com/project/terminate", "Die")
+	other := effectTestFunction("example.com/project/terminate", "Stop")
+	facts := newNativeEffectFacts()
+	facts.processExits[stableFunctionIdentity(first)] = struct{}{}
+	if !facts.processExit(second) {
+		t.Fatal("process-exit effect fact did not survive an independent type identity")
+	}
+	if facts.processExit(other) {
+		t.Fatal("process-exit effect fact matched another function")
+	}
+	if !cloneNativeEffectFacts(facts).processExit(second) {
+		t.Fatal("process-exit effect fact did not survive cloning")
+	}
+	if (*nativeEffectFacts)(nil).processExit(second) {
+		t.Fatal("missing effect facts reported a process exit")
+	}
+}
+
+func TestProcessExitFactsIntersectPackageVariants(t *testing.T) {
+	t.Parallel()
+
+	first := effectTestFunction("example.com/project/terminate", "Die")
+	second := effectTestFunction("example.com/project/terminate", "Die")
+	analysis := &noReturnAnalysis{
+		definitions: map[*types.Func]*noReturnDefinition{
+			first: {noReturn: true, processExit: true},
+			second: {noReturn: true},
+		},
+	}
+	facts := newNativeEffectFacts()
+	facts.processExits[stableFunctionIdentity(first)] = struct{}{}
+	facts.addNoReturns(analysis)
+	if facts.processExit(first) {
+		t.Fatal("process-exit fact survived a disagreeing package variant")
+	}
+
+	analysis.definitions[second].processExit = true
+	facts = newNativeEffectFacts()
+	facts.addNoReturns(analysis)
+	if !facts.processExit(first) {
+		t.Fatal("process-exit fact was lost across agreeing package variants")
+	}
+}
+
+// TestProcessExitsAreAuthoritativeOnlyForRealExits covers the calls
+// that end the process and close look-alikes that do not: a panic, which
+// a deferred call may recover, leaving the goroutine and a testing stop
+// leave code running.
+func TestProcessExitsAreAuthoritativeOnlyForRealExits(t *testing.T) {
+	t.Parallel()
+
+	for _, function := range
+		[]*types.Func{
+			effectTestFunction("os", "Exit"),
+			effectTestFunction("syscall", "Exit"),
+			effectTestFunction("log", "Fatal"),
+			effectTestFunction("log", "Fatalf"),
+			effectTestFunction("log", "Fatalln"),
+			effectTestMethod("log", "Logger", "Fatal"),
+			effectTestMethod("log", "Logger", "Fatalln"),
+		} {
+		if !isAuthoritativeProcessExit(function) {
+			t.Errorf("%s does not exit the process", function.FullName())
+		}
+	}
+	for _, function := range
+		[]*types.Func{
+			nil,
+			types.NewFunc(
+				token.NoPos,
+				nil,
+				"Exit",
+				types.NewSignatureType(nil, nil, nil, nil, nil, false),
+			),
+			effectTestMethod("os", "Process", "Exit"),
+			effectTestMethod("syscall", "Process", "Exit"),
+			effectTestFunction("os", "Getpid"),
+			effectTestFunction("runtime", "Goexit"),
+			effectTestFunction("log", "Panic"),
+			effectTestFunction("log", "Print"),
+			effectTestMethod("testing", "T", "Fatal"),
+			effectTestFunction("example.com/log", "Fatal"),
+		} {
+		if isAuthoritativeProcessExit(function) {
+			t.Errorf("%v exits the process", function)
+		}
+	}
+}
+
 func TestTestingFailureMethodsAreAuthoritativeNoReturnCalls(t *testing.T) {
 	t.Parallel()
 
@@ -205,6 +298,10 @@ func TestNativeEffectFactDigestIsOrderedAndContentSensitive(t *testing.T) {
 	second.testingSkips["z-skip"] = struct{}{}
 	second.testingFailures["a-failure"] = struct{}{}
 	second.testingFailures["z-failure"] = struct{}{}
+	first.processExits["z-exit"] = struct{}{}
+	first.processExits["a-exit"] = struct{}{}
+	second.processExits["a-exit"] = struct{}{}
+	second.processExits["z-exit"] = struct{}{}
 	first.parameters["function"] = map[int]rules.ParameterEffectSummary{
 		1: {
 			Known: true,
@@ -268,6 +365,17 @@ func TestNativeEffectFactDigestIsOrderedAndContentSensitive(t *testing.T) {
 	delete(changed.testingFailures, "a-failure")
 	if first.digest() == changed.digest() {
 		t.Fatal("effect fact digest ignored a testing-failure change")
+	}
+	changed = cloneNativeEffectFacts(first)
+	delete(changed.processExits, "a-exit")
+	if first.digest() == changed.digest() {
+		t.Fatal("effect fact digest ignored a process-exit change")
+	}
+	changed = cloneNativeEffectFacts(first)
+	delete(changed.processExits, "a-exit")
+	changed.recovererFactories["a-exit"] = struct{}{}
+	if first.digest() == changed.digest() {
+		t.Fatal("effect fact digest confused a process exit with a recover-handler factory")
 	}
 	changed = cloneNativeEffectFacts(first)
 	changed.parameters["function"][1] = rules.ParameterEffectSummary{
