@@ -1113,9 +1113,9 @@ const (
 // normally returning path reaches one of Kinds before returning.
 // GuaranteedKinds contains effects independently present on every path, while
 // Kinds also includes effects that occur only on alternative terminal paths.
-// Rebound marks a hand-off of a value the function replaces, or hands its
-// address on, before it uses it, so the value it ends may not be the
-// caller's.
+// Rebound marks a summary that ends the value on every path but may give
+// the variable another value first, on some path before it ends it, so
+// the value it ends may not be the caller's.
 type ParameterEffectSummary struct {
 	Known bool
 	Always bool

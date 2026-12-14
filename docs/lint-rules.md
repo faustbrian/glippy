@@ -28327,12 +28327,13 @@ None.
   and transfers ownership.
 - Pipes returned by os/exec.Cmd are owned by Cmd.Start and Cmd.Wait under the standard-library
   contract and are not treated as caller-owned closers.
-- A cleanup callback whose method or function replaces the value, or passes its address straight to
-  a call, before any other use of it does not manage the value. A replacement after another use, or
-  under a condition, still counts as a hand-off, and so does a call whose own method hands the value
-  to such a method. Passing the address to a callee that only closes or keeps the value through it,
-  as in release(&value), is a known false positive, because no summary says what a callee does
-  through a pointer.
+- A cleanup callback does not manage the value through a method or function that, on some path and
+  after only comparing the value or lending it to calls that borrow it, replaces it, ranges into it,
+  passes its address to a call, or hands it to such a method or function. A replacement on a path
+  where a comparison proves the value nil, as in if c == nil { c = def }, still counts as a
+  hand-off. Passing the address to a callee that only closes or keeps the value through it, as in
+  release(&value), is a known false positive, because no summary says what a callee does through a
+  pointer.
 - Cleanup and ownership transfer must cover every normally returning path after a conventional
   acquisition guard when one is present. When the acquisition's error is compared with nil right
   after the call, and return-state facts or the standard contract of os.Open, os.Create or

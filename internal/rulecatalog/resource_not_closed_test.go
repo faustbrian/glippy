@@ -2098,6 +2098,10 @@ type resource struct{ next *resource }
 
 func (*resource) Close() error { return nil }
 
+func (*resource) Name() string { return "" }
+
+func (*resource) Ping() {}
+
 var (
 	sink = make(chan *resource, 1)
 	stored *resource
@@ -2109,6 +2113,10 @@ func keep(value *resource) { stored = value }
 func replace(value **resource) { *value = &resource{} }
 
 func release(value **resource) { _ = (*value).Close() }
+
+func keepAddress(value **resource) { keep(*value) }
+
+func forward(value **resource) { replace(value) }
 
 func (value *resource) Send() { sink <- value }
 
@@ -2186,6 +2194,62 @@ func conditionallyReplaceThenClose(value *resource, now bool) {
 	_ = value.Close()
 }
 
+func (value *resource) ConditionallyReplace(now bool) {
+	if now {
+		value = &resource{}
+	}
+	_ = value.Close()
+}
+
+func (value *resource) ReadThenReplace() {
+	_ = value.Name()
+	value = &resource{}
+	_ = value.Close()
+}
+
+func (value *resource) PingThenReset() {
+	value.Ping()
+	replace(&value)
+	_ = value.Close()
+}
+
+func (value *resource) Forward() {
+	forward(&value)
+	_ = value.Close()
+}
+
+func (value *resource) KeepAddress() { keepAddress(&value) }
+
+func delegateForget(value *resource) { value.ForgetThenClose() }
+
+func delegateReassign(value *resource) { reassignThenClose(value) }
+
+func (value *resource) NestedDefault(now bool) {
+	if value == nil {
+		if now {
+			value = fallback
+		} else {
+			value = &resource{}
+		}
+	}
+	_ = value.Close()
+}
+
+func (value *resource) CloseOrDefault() {
+	if value != nil {
+		_ = value.Close()
+		return
+	}
+	value = fallback
+	_ = value.Close()
+}
+
+func (value *resource) DeferThenReplace() {
+	defer value.Close()
+	value = &resource{}
+	value.Ping()
+}
+
 func sendManaged(t *testing.T) *resource {
 	value := &resource{}
 	t.Cleanup(func() { value.Send() })
@@ -2228,10 +2292,7 @@ func chainParameterManaged(t *testing.T) *resource {
 	return value
 }
 
-// conditionalParameterManaged is a known false negative, DEVELOP-7494:
-// the call replaces the value before closing, but the replacement is
-// conditional, so the summary stays a hand-off.
-func conditionalParameterManaged(t *testing.T) *resource {
+func conditionalParameterUnmanaged(t *testing.T) *resource {
 	value := &resource{}
 	t.Cleanup(func() { conditionallyReplaceThenClose(value, true) })
 	return value
@@ -2251,7 +2312,7 @@ func defaultParameterManaged(t *testing.T) *resource {
 
 // releasedUnmanaged is a known false positive: release closes the value
 // through its address, but no summary says what a callee does through a
-// pointer, so an address passed first counts as losing the value.
+// pointer, so an address passed to it counts as losing the value.
 func releasedUnmanaged(t *testing.T) *resource {
 	value := &resource{}
 	t.Cleanup(func() { value.Release() })
@@ -2264,7 +2325,7 @@ func swapManaged(t *testing.T) *resource {
 	return value
 }
 
-func delegatedManaged(t *testing.T) *resource {
+func delegatedUnmanaged(t *testing.T) *resource {
 	value := &resource{}
 	t.Cleanup(func() { value.DelegateForget() })
 	return value
@@ -2288,6 +2349,67 @@ func escapedParameterUnmanaged(t *testing.T) *resource {
 	return value
 }
 
+func conditionalUnmanaged(t *testing.T) *resource {
+	value := &resource{}
+	t.Cleanup(func() { value.ConditionallyReplace(true) })
+	return value
+}
+
+func readThenReplaceUnmanaged(t *testing.T) *resource {
+	value := &resource{}
+	t.Cleanup(func() { value.ReadThenReplace() })
+	return value
+}
+
+func pingThenResetUnmanaged(t *testing.T) *resource {
+	value := &resource{}
+	t.Cleanup(func() { value.PingThenReset() })
+	return value
+}
+
+func delegatedParameterUnmanaged(t *testing.T) *resource {
+	value := &resource{}
+	t.Cleanup(func() { delegateForget(value) })
+	return value
+}
+
+func forwardUnmanaged(t *testing.T) *resource {
+	value := &resource{}
+	t.Cleanup(func() { value.Forward() })
+	return value
+}
+
+func delegatedArgumentUnmanaged(t *testing.T) *resource {
+	value := &resource{}
+	t.Cleanup(func() { delegateReassign(value) })
+	return value
+}
+
+// keptAddressUnmanaged is a known false positive of the same kind.
+func keptAddressUnmanaged(t *testing.T) *resource {
+	value := &resource{}
+	t.Cleanup(func() { value.KeepAddress() })
+	return value
+}
+
+func nestedDefaultManaged(t *testing.T) *resource {
+	value := &resource{}
+	t.Cleanup(func() { value.NestedDefault(true) })
+	return value
+}
+
+func closeOrDefaultManaged(t *testing.T) *resource {
+	value := &resource{}
+	t.Cleanup(func() { value.CloseOrDefault() })
+	return value
+}
+
+func deferManaged(t *testing.T) *resource {
+	value := &resource{}
+	t.Cleanup(func() { value.DeferThenReplace() })
+	return value
+}
+
 func use(t *testing.T) {
 	sent := sendManaged(t)
 	_ = sent
@@ -2303,7 +2425,7 @@ func use(t *testing.T) {
 	_ = chain
 	chainParameter := chainParameterManaged(t)
 	_ = chainParameter
-	conditionalParameter := conditionalParameterManaged(t)
+	conditionalParameter := conditionalParameterUnmanaged(t)
 	_ = conditionalParameter
 	defaulted := defaultManaged(t)
 	_ = defaulted
@@ -2313,7 +2435,7 @@ func use(t *testing.T) {
 	_ = released
 	swapped := swapManaged(t)
 	_ = swapped
-	delegated := delegatedManaged(t)
+	delegated := delegatedUnmanaged(t)
 	_ = delegated
 	forgotten := forgottenUnmanaged(t)
 	_ = forgotten
@@ -2321,6 +2443,26 @@ func use(t *testing.T) {
 	_ = reassignedParameter
 	escapedParameter := escapedParameterUnmanaged(t)
 	_ = escapedParameter
+	conditionalValue := conditionalUnmanaged(t)
+	_ = conditionalValue
+	readThenReplaceValue := readThenReplaceUnmanaged(t)
+	_ = readThenReplaceValue
+	pingThenResetValue := pingThenResetUnmanaged(t)
+	_ = pingThenResetValue
+	delegatedParameterValue := delegatedParameterUnmanaged(t)
+	_ = delegatedParameterValue
+	forwardValue := forwardUnmanaged(t)
+	_ = forwardValue
+	delegatedArgumentValue := delegatedArgumentUnmanaged(t)
+	_ = delegatedArgumentValue
+	keptAddressValue := keptAddressUnmanaged(t)
+	_ = keptAddressValue
+	nestedDefaultValue := nestedDefaultManaged(t)
+	_ = nestedDefaultValue
+	closeOrDefaultValue := closeOrDefaultManaged(t)
+	_ = closeOrDefaultValue
+	deferValue := deferManaged(t)
+	_ = deferValue
 }
 `
 	writeFixture(t, filepath.Join(root, "sample.go"), input)
@@ -2348,16 +2490,20 @@ func use(t *testing.T) {
 		t.Fatal(err)
 	}
 	// Sending, returning, storing or passing on the value hands it off, as
-	// does a goroutine that closes it before the method forgets it, a
-	// loop that closes it before moving on, or storing it while replacing
-	// it, so the cleanup manages it. A nil default at the top, a
-	// conditional replacement (a known false negative), and a method that
-	// delegates to one that forgets the value keep the hand-off as well. A
-	// method or function that replaces the value, or hands its address on,
-	// before it uses it may close another value, so the cleanup does not;
-	// released is a known false positive of that rule.
+	// does a goroutine or deferred call that closes it before the method
+	// forgets it, a loop that closes it before moving on, or storing it
+	// while replacing it, so the cleanup manages it. A nil default keeps the
+	// hand-off as well, since only a nil value is lost. A method or function
+	// that may replace the value, or hand its address to a call, on some
+	// path before it ends the value, or that delegates to one that does, may
+	// close another value, so the cleanup does not; released and
+	// keptAddressValue are known false positives of that rule.
 	want := map[int]string{
-		strings.Index(input, "released := releasedUnmanaged"): "released",
+		strings.Index(
+			input,
+			"conditionalParameter := conditionalParameterUnmanaged",
+		): "conditionalParameter",
+		strings.Index(input, "delegated := delegatedUnmanaged"): "delegated",
 		strings.Index(input, "forgotten := forgottenUnmanaged"): "forgotten",
 		strings.Index(
 			input,
@@ -2367,6 +2513,32 @@ func use(t *testing.T) {
 			input,
 			"escapedParameter := escapedParameterUnmanaged",
 		): "escapedParameter",
+		strings.Index(
+			input,
+			"conditionalValue := conditionalUnmanaged",
+		): "conditionalValue",
+		strings.Index(
+			input,
+			"readThenReplaceValue := readThenReplaceUnmanaged",
+		): "readThenReplaceValue",
+		strings.Index(
+			input,
+			"pingThenResetValue := pingThenResetUnmanaged",
+		): "pingThenResetValue",
+		strings.Index(
+			input,
+			"delegatedParameterValue := delegatedParameterUnmanaged",
+		): "delegatedParameterValue",
+		strings.Index(input, "forwardValue := forwardUnmanaged"): "forwardValue",
+		strings.Index(input, "released := releasedUnmanaged"): "released",
+		strings.Index(
+			input,
+			"keptAddressValue := keptAddressUnmanaged",
+		): "keptAddressValue",
+		strings.Index(
+			input,
+			"delegatedArgumentValue := delegatedArgumentUnmanaged",
+		): "delegatedArgumentValue",
 	}
 	if len(result.Files) != 1 || len(result.Files[0].Diagnostics) != len(want) {
 		t.Fatalf("cleanup hand-off diagnostics = %#v", result)
