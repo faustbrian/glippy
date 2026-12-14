@@ -432,6 +432,43 @@ continue, in the same or another package, so such a cleanup reports
 again, while `release(&value)`, a callee that keeps `*p`, and a peek
 followed by a close stay managed.
 
+## 2026-12-14 Conditional Closes In Literals
+
+Receiver-copy groups counted a Close inside a literal that runs when it
+closed a member on any path through the literal, while cleanup-managed
+results required the callback to close or hand off the value on every
+normally returning path (DEVELOP-7561). Both now use the any-path
+policy. A literal that is deferred, launched, called in place or
+registered with an exact `Cleanup` discharges a group, and a `Cleanup`
+callback manages its result, when some path it can reach closes or
+hands off the value.
+
+Every-path would match the rule's own CFG walk, but it reports shapes
+that are not missed closes. A callback with a nil guard, as in
+`t.Cleanup(func() { if file != nil { file.Close() } })`, was not
+managed, so every caller that relied on it reported its result. A
+deferred close on failure, as in
+`defer func() { if err != nil { c.Close() } }()`, where success hands
+`c` to the caller or a struct, would report a copy that shares `c`'s
+resources. A flag that skips a close already done
+elsewhere behaves the same way. The rule also already treats a literal
+that captures a tracked value as taking it over, without looking inside,
+so any-path is the stricter of the two readings it already applies to
+literals. The cost is a false negative: a literal that forgets the close
+on one branch discharges, as in
+`t.Cleanup(func() { if keep { return }; f.Close() })`.
+
+The registration and the call still need every path: a literal called
+or registered under a condition outside it discharges nothing. A
+helper's parameter or receiver summary still needs a close on every
+normally returning path, because it speaks for every caller rather than
+one literal written beside the value. Managed results only hide reports,
+so the change can only remove findings: the
+`conditionallyManaged(t, false)` fixture is silent now and a nil-guarded
+callback joins it. Copy groups are unchanged; new fixtures pin a
+conditional `Cleanup` and a deferred close on failure as silent. The
+effect fact set changes, so the schema becomes 74.
+
 ## Revisit Trigger
 
 Add interprocedural completion and transfer facts only when real missed-defect

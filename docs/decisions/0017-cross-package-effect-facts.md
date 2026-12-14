@@ -982,6 +982,16 @@ the flag, so their findings do not change. The digest binds the flag,
 so the active schema becomes 72 and the cache component
 `native-effects-v72`.
 
+On 2026-12-14 a cleanup-managed result needs a `Cleanup` callback that
+closes or hands off the value on any path it can reach, instead of on
+every normally returning path, the same policy receiver-copy groups
+apply to the literals they run. A condition inside the callback, as in
+`t.Cleanup(func() { if file != nil { file.Close() } })`, is taken as
+deliberate, so its result stays managed; registration must still cover
+every return. More results become managed, which only hides findings.
+The fact set changes, so the active schema becomes 74 and the cache
+component `native-effects-v74`.
+
 ## Alternatives
 
 - Load the complete dependency syntax closure with `packages.NeedDeps`:

@@ -191,6 +191,85 @@ func FromLookalike(t CleanupOnly) *Resource {
 	}
 }
 
+func TestManagedResultAnalysisAcceptsCallbacksClosingOnAnyPath(t *testing.T) {
+	t.Parallel()
+
+	package_ := returnStateTestPackage(
+		t,
+		`package fixture
+
+import "testing"
+
+type Resource struct{}
+
+func (*Resource) Close() error { return nil }
+
+func Conditional(t *testing.T, closeValue bool) *Resource {
+	value := &Resource{}
+	t.Cleanup(func() {
+		if closeValue { _ = value.Close() }
+	})
+	return value
+}
+
+func NilGuarded(t *testing.T) *Resource {
+	value := &Resource{}
+	t.Cleanup(func() {
+		if value != nil { _ = value.Close() }
+	})
+	return value
+}
+
+func Late(t *testing.T, skip bool) *Resource {
+	value := &Resource{}
+	t.Cleanup(func() {
+		if skip { return }
+		_ = value.Close()
+	})
+	return value
+}
+
+func Never(t *testing.T, skip bool) *Resource {
+	value := &Resource{}
+	t.Cleanup(func() {
+		if skip { return }
+	})
+	return value
+}
+
+func AfterPanic(t *testing.T) *Resource {
+	value := &Resource{}
+	t.Cleanup(func() {
+		panic("stop")
+		_ = value.Close()
+	})
+	return value
+}
+`,
+	)
+	ctx := context.Background()
+	noReturns := newNoReturnAnalysis(ctx, []*packages.Package{package_}, nil)
+	analysis := newManagedResultAnalysis(
+		ctx,
+		[]*packages.Package{package_},
+		nil,
+		noReturns,
+		newReturnStateAnalysis(ctx, nil, nil, noReturns),
+	)
+	analysis.buildAll()
+
+	for _, name := range []string{"Conditional", "NilGuarded", "Late"} {
+		if !managedResultForTest(analysis, package_, name, 0) {
+			t.Fatalf("%s result is not cleanup-managed", name)
+		}
+	}
+	for _, name := range []string{"Never", "AfterPanic"} {
+		if managedResultForTest(analysis, package_, name, 0) {
+			t.Fatalf("%s result is unexpectedly cleanup-managed", name)
+		}
+	}
+}
+
 func managedResultForTest(
 	analysis *managedResultAnalysis,
 	package_ *packages.Package,

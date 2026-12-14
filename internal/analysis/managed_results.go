@@ -700,7 +700,7 @@ func (a *managedResultAnalysis) cleanupCallbacksForObject(
 				return true
 			}
 			callback := testingCleanupCallback(info, call)
-			if callback != nil && a.callbackGuaranteesClose(info, callback, object) {
+			if callback != nil && a.callbackCloses(info, callback, object) {
 				result[callback] = true
 			}
 			return true
@@ -937,7 +937,7 @@ func (a *managedResultAnalysis) nodeRegistersCleanup(
 				return true
 			}
 			callback := testingCleanupCallback(info, call)
-			if callback != nil && a.callbackGuaranteesClose(info, callback, object) {
+			if callback != nil && a.callbackCloses(info, callback, object) {
 				registered = true
 				return false
 			}
@@ -1001,7 +1001,12 @@ func testingCleanupReceiverType(type_ types.Type) bool {
 	}
 }
 
-func (a *managedResultAnalysis) callbackGuaranteesClose(
+// callbackCloses reports whether a path the callback can reach closes
+// or hands off the value. A condition inside the callback is taken as
+// deliberate, as in if value != nil { value.Close() }, the same any-path
+// policy receiver-copy groups apply to the literals they run
+// (DEVELOP-7561).
+func (a *managedResultAnalysis) callbackCloses(
 	info *types.Info,
 	callback *ast.FuncLit,
 	object types.Object,
@@ -1015,7 +1020,6 @@ func (a *managedResultAnalysis) callbackGuaranteesClose(
 	}
 	work := []*cfg.Block{graph.Blocks[0]}
 	seen := make(map[*cfg.Block]bool)
-	closedPath := false
 	for len(work) != 0 {
 		if a.ctx.Err() != nil {
 			return false
@@ -1026,23 +1030,14 @@ func (a *managedResultAnalysis) callbackGuaranteesClose(
 			continue
 		}
 		seen[block] = true
-		closed := false
 		for _, node := range block.Nodes {
 			if a.nodeClosesObject(info, node, object) {
-				closed = true
-				closedPath = true
-				break
+				return true
 			}
-		}
-		if closed {
-			continue
-		}
-		if block.Return() != nil {
-			return false
 		}
 		work = append(work, block.Succs...)
 	}
-	return closedPath
+	return false
 }
 
 func (a *managedResultAnalysis) nodeClosesObject(

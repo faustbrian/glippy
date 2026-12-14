@@ -438,6 +438,14 @@ func conditionallyManaged(t *testing.T, closeFile bool) *os.File {
 	return file
 }
 
+func nilGuardedManaged(t *testing.T) *os.File {
+	file, _ := os.Open("input")
+	t.Cleanup(func() {
+		if file != nil { _ = file.Close() }
+	})
+	return file
+}
+
 func conditionallyRegistered(t *testing.T, register bool) *os.File {
 	file, _ := os.Open("input")
 	if register { t.Cleanup(func() { _ = file.Close() }) }
@@ -506,6 +514,8 @@ func use(t *testing.T) {
 	_ = observed.Name()
 	conditional := conditionallyManaged(t, false)
 	_ = conditional.Name()
+	nilGuarded := nilGuardedManaged(t)
+	_ = nilGuarded.Name()
 	registered := conditionallyRegistered(t, false)
 	_ = registered.Name()
 	asynchronous := asynchronouslyManaged(t)
@@ -548,12 +558,13 @@ func use(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(result.Files) != 1 || len(result.Files[0].Diagnostics) != 10 {
+	if len(result.Files) != 1 || len(result.Files[0].Diagnostics) != 9 {
 		t.Fatalf("cleanup-managed result diagnostics = %#v", result)
 	}
+	// A callback that closes the result on any path manages it, so
+	// conditional and nilGuarded stay silent (DEVELOP-7561).
 	want := map[int]string{
 		strings.Index(input, "observed := observationOnly"): "observed",
-		strings.Index(input, "conditional := conditionallyManaged"): "conditional",
 		strings.Index(input, "registered := conditionallyRegistered"): "registered",
 		strings.Index(input, "asynchronous := asynchronouslyManaged"): "asynchronous",
 		strings.Index(input, "nested := nestedOnly"): "nested",
@@ -1682,6 +1693,29 @@ func cleanupFuzz(f *testing.F) {
 	_ = fuzzCopy.Ping()
 }
 
+func cleanupUnlessKept(t *testing.T, keep bool) {
+	c, err := NewClient(false)
+	if err != nil { return }
+	t.Cleanup(func() {
+		if !keep { _ = c.Close() }
+	})
+	keptCopy := c.WithTimeout(5)
+	_ = keptCopy.Ping()
+}
+
+type Service struct{ client *Client }
+
+func deferredOnFailure() (service *Service, err error) {
+	c, err := NewClient(false)
+	if err != nil { return nil, err }
+	defer func() {
+		if err != nil { _ = c.Close() }
+	}()
+	failureCopy := c.WithTimeout(5)
+	if err = failureCopy.Ping(); err != nil { return nil, err }
+	return &Service{client: c}, nil
+}
+
 func cleanupBound(t *testing.T) {
 	c, err := NewClient(false)
 	if err != nil { return }
@@ -1934,7 +1968,9 @@ func otherCleanupArgument(t *testing.T) {
 		strings.Index(input, "handedBoundCopy := c"): "handedBoundCopy",
 		strings.Index(input, "otherArgumentCopy := c"): "otherArgumentCopy",
 		// A call or registration under a condition leaves the other path
-		// open.
+		// open, while a condition inside a literal that runs is taken as
+		// deliberate, so fuzzCopy, keptCopy and failureCopy stay silent
+		// (DEVELOP-7561).
 		strings.Index(input, "conditionalCopy := c"): "conditionalCopy",
 		strings.Index(input, "conditionalCleanupCopy := c"): "conditionalCleanupCopy",
 		// A local rebound, address-taken or aliased before the call may

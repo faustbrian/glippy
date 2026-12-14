@@ -28353,20 +28353,21 @@ None.
 - Cleanup-managed results require one stable direct local result, or bounded exact static delegation
   from one, plus an exact Cleanup call on *testing.T, testing.TB, *testing.B, or *testing.F with a
   function-literal callback and direct Close, or parameter-effect or receiver-effect proven Close or
-  hand-off, on every normally returning callback path. Registration must cover every return on which
-  the result may be non-nil: a return of literal nil, a direct result == nil or result != nil guard,
-  or an err == nil or err != nil guard on the error defined beside the result by one static call
-  whose return-state facts prove the result nil whenever that error is non-nil, discharges a path.
-  Return-state facts come from the nil-error relations of the standard library models and from error
-  returns that are literal nil, errors.New, fmt.Errorf, a delegated static call that itself has
-  facts, or a local interface-typed error variable that an err != nil or err == nil guard proves
-  non-nil on every path to the return while it is never reassigned there, referenced by a closure or
-  address-taken; any closure reference to a named result, or taking its address, drops them, and
-  drops the helper's own result the same way. A configured nil_error contract wins over the callee's
-  own summary for the pair it names, wherever the callee is analyzed. Recursive or dynamic
-  delegation, copied testing values, named interfaces embedding testing.TB, registration or closure
-  under any other condition, a reassigned, closure-referenced or address-taken error, asynchronous
-  or nested closure, reassignment, aliases, and non-testing cleanup APIs remain conservative.
+  hand-off, on any path through the callback, as in t.Cleanup(func() { if file != nil { file.Close()
+  } }). Registration must cover every return on which the result may be non-nil: a return of literal
+  nil, a direct result == nil or result != nil guard, or an err == nil or err != nil guard on the
+  error defined beside the result by one static call whose return-state facts prove the result nil
+  whenever that error is non-nil, discharges a path. Return-state facts come from the nil-error
+  relations of the standard library models and from error returns that are literal nil, errors.New,
+  fmt.Errorf, a delegated static call that itself has facts, or a local interface-typed error
+  variable that an err != nil or err == nil guard proves non-nil on every path to the return while
+  it is never reassigned there, referenced by a closure or address-taken; any closure reference to a
+  named result, or taking its address, drops them, and drops the helper's own result the same way. A
+  configured nil_error contract wins over the callee's own summary for the pair it names, wherever
+  the callee is analyzed. Recursive or dynamic delegation, copied testing values, named interfaces
+  embedding testing.TB, registration under any other condition, a reassigned, closure-referenced or
+  address-taken error, asynchronous or nested closure, reassignment, aliases, and non-testing
+  cleanup APIs remain conservative.
 - A method result that is nil or the address of one local copy of its receiver, made by peer :=
   receiver or peer := *receiver and changed only by assigning a never-reassigned parameter or a
   literal to a direct basic-typed field other than uintptr or unsafe.Pointer, shares the receiver's
@@ -28388,12 +28389,12 @@ None.
   keeps its obligation on the failing branch. An original and its copies, including copies of
   copies, form one alias group: closing any member, directly, inside a function literal that is
   deferred, launched, called in place or passed to an exact Cleanup call on *testing.T, testing.TB,
-  *testing.B or *testing.F, even under a condition inside the literal, as in defer func() { if fail
-  { c.Close() } }(), inside such a literal bound with := or var to a local that is never rebound or
-  address-taken and is then called, deferred, launched or passed to such a Cleanup, as in closer :=
-  func() { c.Close() }; defer closer(), or through a call whose summary guarantees closing it,
-  discharges every member, a Close deferred on every path before a copy is taken included, and an
-  unclosed group reports once, at its first reported member. Handing a member off, making another
+  *testing.B or *testing.F, even under a condition inside the literal, as in defer func() { if err
+  != nil { c.Close() } }(), inside such a literal bound with := or var to a local that is never
+  rebound or address-taken and is then called, deferred, launched or passed to such a Cleanup, as in
+  closer := func() { c.Close() }; defer closer(), or through a call whose summary guarantees closing
+  it, discharges every member, a Close deferred on every path before a copy is taken included, and
+  an unclosed group reports once, at its first reported member. Handing a member off, making another
   copy, closing a copy that its checked call may leave nil, storing a closing literal without
   calling it, calling it or registering it only on some paths, passing it to any other callee,
   calling it through another local or through a local that is rebound or address-taken, registering
@@ -28405,6 +28406,16 @@ None.
   receiver, any other use of the copy, a receiver used other than as the copy source or in a nil
   comparison, and any other field change keep the result an obligation. An integer field holding a
   handle remains a known limit.
+- A Close inside a function literal that runs, for a receiver-copy group, or inside a Cleanup
+  callback, for a cleanup-managed result, counts when the literal closes or hands off the value on
+  any path through it (DEVELOP-7561). The rule already treats a literal that captures a tracked
+  value as taking it over, and a condition inside a literal that runs is almost always deliberate: a
+  nil guard, an already-closed flag, or a close on failure while success hands the value on, as in
+  defer func() { if err != nil { c.Close() } }(). Requiring every path would report those shapes,
+  which are not missed closes, so the rule accepts missing a literal that forgets the close on one
+  branch. The literal itself must still run, or be registered, on every normally returning path, and
+  a helper's parameter or receiver summary still needs a close on every normally returning path,
+  because it speaks for every caller.
 - A helper that closes a field of its value, as in value.file.Close(), and returns without ending
   the value hands the value off, unless it assigns that field a non-nil value anywhere in the
   function. A field replaced through an alias of the value, through the field's address, through a
