@@ -3273,10 +3273,6 @@ func closedAfterInline() error {
 		} {
 		want[strings.Index(input, name + ", err := NewClient")] = name
 	}
-	// An err == nil guard does not start an acquisition's obligation after
-	// the guard, so the copy reports on the failing path too, as any
-	// acquisition does.
-	want[strings.Index(input, "successCopy, err :=")] = "successCopy"
 	diagnostics := 0
 	for _, file := range result.Files {
 		for _, diagnostic := range file.Diagnostics {
@@ -3293,6 +3289,187 @@ func closedAfterInline() error {
 	}
 	if len(want) != 0 {
 		t.Fatalf("missing unbound copy diagnostics = %#v (of %d)", want, diagnostics)
+	}
+}
+
+func TestResourceNotClosedStartsObligationOnNilErrorEdge(t *testing.T) {
+	t.Parallel()
+
+	root := t.TempDir()
+	writeFixture(
+		t,
+		filepath.Join(root, "go.mod"),
+		"module example.com/nilerroredge\n\ngo 1.26.0\n",
+	)
+	input := `package sample
+
+import (
+	"errors"
+	"os"
+)
+
+type Conn struct{}
+
+func (*Conn) Close() error { return nil }
+
+func (*Conn) Ping() error { return nil }
+
+func dial(address string) (*Conn, error) {
+	if address == "" { return nil, errors.New("empty address") }
+	return &Conn{}, nil
+}
+
+func check(address string) error {
+	if address == "" { return errors.New("empty address") }
+	return nil
+}
+
+func dialUnproven(address string) (*Conn, error) { return &Conn{}, check(address) }
+
+func log(error) {}
+
+func standard(path string) {
+	file, err := os.Open(path)
+	if err == nil { defer file.Close() }
+}
+
+func created(path string) {
+	output, err := os.Create(path)
+	if err == nil { defer output.Close() }
+}
+
+func opened(path string) {
+	appended, err := os.OpenFile(path, os.O_APPEND, 0)
+	if err == nil { defer appended.Close() }
+}
+
+func looped(paths []string) {
+	for _, path := range paths {
+		each, err := os.Open(path)
+		if err != nil { continue }
+		_ = each.Close()
+	}
+}
+
+func compound(path string, ok bool) {
+	joined, err := os.Open(path)
+	if err == nil && ok { defer joined.Close() }
+}
+
+func standardReversed(path string) error {
+	reversed, err := os.Open(path)
+	if nil != err {
+		log(err)
+	} else {
+		defer reversed.Close()
+	}
+	return err
+}
+
+func standardUnclosed(path string) {
+	leaked, err := os.Open(path)
+	if err == nil { _, _ = leaked.Stat() }
+}
+
+func local(address string) {
+	conn, err := dial(address)
+	if err == nil { defer conn.Close() }
+}
+
+func declared(address string) {
+	var spec, err = dial(address)
+	if err == nil { defer spec.Close() }
+}
+
+func otherError(address string, other error) error {
+	foreign, err := dial(address)
+	if other == nil { defer foreign.Close() }
+	return err
+}
+
+func afterUse(address string) {
+	used, err := dial(address)
+	_ = used.Ping()
+	if err == nil { defer used.Close() }
+}
+
+func unproven(address string) {
+	guessed, err := dialUnproven(address)
+	if err == nil { defer guessed.Close() }
+}
+
+func elseReturn(address string) error {
+	branched, err := dial(address)
+	if err == nil {
+		return branched.Close()
+	} else {
+		return err
+	}
+}
+
+func nested(address string, verbose bool) {
+	inner, err := dial(address)
+	if err == nil {
+		if verbose { _ = inner.Ping() }
+		defer inner.Close()
+	}
+}
+
+func nestedPartial(address string, verbose bool) {
+	partial, err := dial(address)
+	if err == nil {
+		if verbose { defer partial.Close() }
+	}
+}
+`
+	writeFixture(t, filepath.Join(root, "sample.go"), input)
+	registry, err := rulecatalog.NewRegistry()
+	if err != nil {
+		t.Fatal(err)
+	}
+	result, err := runFixturePackages(
+		context.Background(),
+		registry,
+		analysis.RunOptions{
+			Presets: []rules.Preset{},
+			Overrides: map[string]rules.Severity{
+				"resource-not-closed": rules.SeverityWarn,
+			},
+			SourceGoVersion: "go1.26",
+		},
+		analysis.PackageLoadOptions{
+			Dir: root,
+			Patterns: []string{"."},
+			ModuleMode: analysis.ModuleReadonly,
+		},
+	)
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := make(map[int]string)
+	for _, name := range []string{"leaked", "foreign", "used", "guessed", "partial", "joined"} {
+		want[strings.Index(input, name + ", err :=")] = name
+	}
+	for _, file := range result.Files {
+		for _, diagnostic := range file.Diagnostics {
+			name, found := want[diagnostic.Range.Start]
+			if diagnostic.RuleID != "resource-not-closed" ||
+				!found ||
+				diagnostic.Range.End != diagnostic.Range.Start + len(name) {
+				t.Errorf(
+					"nil error edge diagnostic = %#v at %q",
+					diagnostic,
+					input[diagnostic.
+						Range.
+						Start:min(diagnostic.Range.End, len(input))],
+				)
+				continue
+			}
+			delete(want, diagnostic.Range.Start)
+		}
+	}
+	if len(want) != 0 {
+		t.Fatalf("missing nil error edge diagnostics = %#v", want)
 	}
 }
 
