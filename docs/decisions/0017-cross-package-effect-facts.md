@@ -426,14 +426,21 @@ method selected on a value receiver. The active schema becomes 41 and
 the cache component `native-effects-v41`.
 
 On 2026-12-14 the receiver allowlist also follows `len` and `cap`, an
-index read whose element is pointer-free, a receive, and a self-rewrite
-such as `*r = append(*r, x)` or `*r = T{}`, and the walk no longer
-treats such an index read as ambiguous. A method value of a pooled
-Release on a type that also has Close is partial, as a direct call is. A
-receiver summary computed while it, or another receiver it reaches, was
-still being summarized belongs to a cycle and becomes a hand-off, so it
-no longer depends on declaration order. The active schema becomes 42
-and the cache component `native-effects-v42`.
+index read whose element is pointer-free, a receive, the same reads
+through a pointer receiver, and a self-rewrite such as
+`*r = append(*r, x)` or `*r = T{}`; `*r = f()` and other replacements
+still hand the receiver off. The walk no longer treats such an index
+read as ambiguous. A method value of a pooled Release, or of a method
+whose only end is such a Release, is partial on a type that also has
+Close, as a direct call is. Receiver and parameter summaries that reach
+each other through calls, method values or parameters form a cycle,
+which is solved as a whole: every member starts unknown and is
+recomputed from the others' values until none changes, or is handed off
+after eight rounds. The result no longer depends on declaration order,
+and a cycle that proves nothing, such as plain self-recursion, stays
+unknown. A summary that read a value assumed while an enclosing cycle
+was being solved is not cached. The active schema becomes 42 and the
+cache component `native-effects-v42`.
 
 ## Alternatives
 

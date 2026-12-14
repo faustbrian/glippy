@@ -88,27 +88,84 @@ func loadedReceiverEffects(t *testing.T, root string) map[string]rules.Parameter
 	return summaries
 }
 
-// TestReceiverSummariesIgnoreDeclarationOrderInCycles covers two methods
-// that reach each other through a method value: each summary must be the
-// same whichever method is declared, and so summarized, first.
+// TestReceiverSummariesIgnoreDeclarationOrderInCycles covers methods that
+// reach each other through a method value, a parameter or direct calls,
+// or call themselves. Each summary is solved over the whole cycle, so it
+// is the same whichever method is declared, and so summarized, first, and
+// a cycle that proves nothing stays unknown.
 func TestReceiverSummariesIgnoreDeclarationOrderInCycles(t *testing.T) {
 	t.Parallel()
 
 	header := "package project\n\nimport \"time\"\n\ntype conn struct{ count int }\n\n" +
-		"func (*conn) Close() error { return nil }\n"
-	reconnect := "func (c *conn) reconnect() {\n\tc.count++\n\tc.schedule()\n}\n"
-	schedule := "func (c *conn) schedule() { time.AfterFunc(time.Second, c.reconnect) }\n"
-	inspect := "func inspect(c *conn) {\n\tc.reconnect()\n\tc.schedule()\n}\n"
-	first := receiverEffects(t, header + reconnect + schedule + inspect)
-	second := receiverEffects(t, header + schedule + reconnect + inspect)
-	for _, name := range []string{"reconnect", "schedule"} {
-		if first[name] != second[name] {
-			t.Errorf(
-				"%s summary = %#v or %#v by declaration order",
-				name,
-				first[name],
-				second[name],
-			)
+		"func (*conn) Close() error { return nil }\nvar _ = time.Second\n"
+	handOff := rules.ParameterEffectSummary{
+		Known: true,
+		Always: true,
+		Kinds: rules.ParameterEffectTransfer,
+		GuaranteedKinds: rules.ParameterEffectTransfer,
+	}
+	for _, cycle := range
+		[]struct {
+			first, second string
+			want map[string]rules.ParameterEffectSummary
+		}{
+			{
+				"func (c *conn) reconnect() {\n\tc.count++\n\tc.schedule()\n}\n",
+				"func (c *conn) schedule() { time.AfterFunc(time.Second, c.reconnect) }\n",
+				map[string]rules.ParameterEffectSummary{
+					"reconnect": handOff,
+					"schedule": handOff,
+				},
+			},
+			{
+				"func (c *conn) reconnect() { retry(c) }\n",
+				"func retry(c *conn) {\n\tif c.count < 3 { c.reconnect() }\n}\n",
+				map[string]rules.ParameterEffectSummary{"reconnect": {Known: true}},
+			},
+			{
+				"func (c *conn) a() { time.AfterFunc(time.Second, c.b) }\n",
+				"func (c *conn) b() { helper(c) }\nfunc helper(c *conn) { c.a() }\n",
+				map[string]rules.ParameterEffectSummary{"a": handOff, "b": handOff},
+			},
+			{
+				"func (c *conn) skip(n int) {\n\tif n > 0 { c.skip(n - 1) }\n}\n",
+				"",
+				map[string]rules.ParameterEffectSummary{"skip": {}},
+			},
+			{
+				"func (c *conn) ping(n int) {\n\tif n > 0 { c.pong(n - 1) }\n}\n",
+				"func (c *conn) pong(n int) { c.ping(n) }\n",
+				map[string]rules.ParameterEffectSummary{"ping": {}, "pong": {}},
+			},
+		} {
+		inspect := "func inspect(c *conn) {\n"
+		for name := range cycle.want {
+			inspect += "\tc." +
+				name +
+				"(" +
+				map[bool]string{
+					true: "0",
+				}[strings.HasPrefix(name, "p") || name == "skip"] +
+				")\n"
+		}
+		inspect += "}\n"
+		for _, source := range
+			[]string{
+				header + cycle.first + cycle.second + inspect,
+				header + cycle.second + cycle.first + inspect,
+			} {
+			summaries := receiverEffects(t, source)
+			for name, want := range cycle.want {
+				if summaries[name] != want {
+					t.Errorf(
+						"%s summary = %#v, want %#v in\n%s",
+						name,
+						summaries[name],
+						want,
+						source,
+					)
+				}
+			}
 		}
 	}
 }
@@ -152,6 +209,11 @@ func (b *buffer) Write(data []byte) (int, error) {
 	return len(data), nil
 }
 func (b *buffer) Reset() { *b = buffer{} }
+func (b *buffer) Size() int { return len(*b) }
+func (b *buffer) Byte(index int) byte { return (*b)[index] }
+func (s *stream) Receive() int { return <-*s }
+func defaultBuffer() buffer { return nil }
+func (b *buffer) Restore() { *b = defaultBuffer() }
 func (b *buffer) Replace(other buffer) { *b = other }
 func (b *buffer) Swap(other *buffer) { *b, *other = *other, *b }
 
@@ -164,17 +226,22 @@ func inspect(p pool, s stream, b *buffer, raw bytes) {
 	s.Next()
 	b.Write(nil)
 	b.Reset()
+	b.Restore()
+	b.Size()
+	b.Byte(0)
+	(&s).Receive()
 	b.Replace(nil)
 	b.Swap(nil)
 }
 `,
 	)
-	for _, name := range []string{"Len", "Cap", "At", "Next", "Write", "Reset"} {
+	for _, name := range
+		[]string{"Len", "Cap", "At", "Next", "Write", "Reset", "Size", "Byte", "Receive"} {
 		if summary := summaries[name]; !summary.Known || summary.Kinds != 0 {
 			t.Errorf("%s summary = %#v, want a borrow", name, summary)
 		}
 	}
-	for _, name := range []string{"First", "Drop", "Replace", "Swap"} {
+	for _, name := range []string{"First", "Drop", "Replace", "Swap", "Restore"} {
 		if summary := summaries[name];
 			!summary.GuaranteesAny(rules.ParameterEffectTransfer) {
 			t.Errorf("%s summary = %#v, want a hand-off", name, summary)
@@ -221,23 +288,33 @@ type pooled struct{ *pgxpool.Conn }
 
 func (*pooled) Close() error { return nil }
 func (value *pooled) ReleaseLater(ctx context.Context) { context.AfterFunc(ctx, value.Release) }
+func (value *pooled) Done() { value.Release() }
+func (value *pooled) DoneLater(ctx context.Context) { context.AfterFunc(ctx, value.Done) }
 
 type bare struct{ *pgxpool.Conn }
 
 func (value *bare) ReleaseLater(ctx context.Context) { context.AfterFunc(ctx, value.Release) }
+func (value *bare) Done() { value.Release() }
+func (value *bare) DoneLater(ctx context.Context) { context.AfterFunc(ctx, value.Done) }
 
 func inspect(value *pooled, other *bare) {
 	value.ReleaseLater(nil)
+	value.DoneLater(nil)
 	other.ReleaseLater(nil)
+	other.DoneLater(nil)
 }
 `,
 	)
 	summaries := loadedReceiverEffects(t, root)
-	if summary := summaries["pooled.ReleaseLater"]; !summary.Known || summary.Kinds != 0 {
-		t.Errorf("pooled ReleaseLater summary = %#v, want a borrow", summary)
+	for _, name := range []string{"pooled.ReleaseLater", "pooled.DoneLater"} {
+		if summary := summaries[name]; !summary.Known || summary.Kinds != 0 {
+			t.Errorf("%s summary = %#v, want a borrow", name, summary)
+		}
 	}
-	if summary := summaries["bare.ReleaseLater"];
-		!summary.GuaranteesAny(rules.ParameterEffectTransfer) {
-		t.Errorf("bare ReleaseLater summary = %#v, want a hand-off", summary)
+	for _, name := range []string{"bare.ReleaseLater", "bare.DoneLater"} {
+		if summary := summaries[name];
+			!summary.GuaranteesAny(rules.ParameterEffectTransfer) {
+			t.Errorf("%s summary = %#v, want a hand-off", name, summary)
+		}
 	}
 }

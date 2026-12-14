@@ -143,6 +143,10 @@ func (invoke cancel) Run() { invoke() }
 type optioned struct{}
 
 func (*optioned) Close(options ...int) error { return nil }
+func (value *optioned) CopyClosedWithOption() error {
+	copied := *value
+	return copied.Close(1)
+}
 func (value *optioned) ViaVariadicMethodValue() error {
 	closeIt := value.Close
 	return closeIt()
@@ -199,6 +203,7 @@ func inspect(
 	optional *optioned,
 ) {
 	optional.ViaVariadicMethodValue()
+	optional.CopyClosedWithOption()
 	number.ShutdownAliased()
 	current.Stop()
 	current.StopRebound(nil)
@@ -343,7 +348,14 @@ func inspect(
 		}
 	}
 	for _, name := range
-		[]string{"Observe", "Switched", "Checked", "CopyRead", "CopyDeclared"} {
+		[]string{
+			"Observe",
+			"Switched",
+			"Checked",
+			"CopyClosedWithOption",
+			"CopyRead",
+			"CopyDeclared",
+		} {
 		if summary := summaries[name]; !summary.Known || summary.Kinds != 0 {
 			t.Errorf("%s summary = %#v, want a borrow", name, summary)
 		}
