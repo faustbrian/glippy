@@ -28400,6 +28400,12 @@ None.
 - An open/closed branch join, alias, escape, asynchronous close, unknown helper, reassignment,
   reinitializer, observer, or arbitrary method becomes unknown instead of producing a speculative
   finding.
+- A local copy returned by a receiver-copy method, one whose body proves the copy holds exactly its
+  receiver's resources, shares closed state with that receiver, so closing either one closes both,
+  including copies of copies. The link holds only while both variables keep those values on every
+  reaching path; reassignment, escape, or unknown state on either side ends it, a discarded copy
+  leaves its receiver unknown, and a copy that rebinds its own receiver starts open. A Close method
+  that consults a basic field the copy method sets is not distinguished.
 - A CFG node containing multiple tracked calls becomes unknown because AST preorder does not by
   itself prove Go evaluation order for every nested call shape.
 - A statically resolved helper parameter or direct method receiver with a proven close effect

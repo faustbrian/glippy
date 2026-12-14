@@ -832,3 +832,216 @@ func use() error {
 		t.Fatalf("initialized declaration diagnostic = %#v", diagnostic)
 	}
 }
+
+func TestResourceUsedAfterCloseAliasesReceiverCopies(t *testing.T) {
+	t.Parallel()
+
+	input := `package sample
+
+type pool struct{}
+
+func (*pool) Close() error { return nil }
+
+type Client struct {
+	pool *pool
+	timeout int
+}
+
+func open() (*Client, error) { return &Client{pool: &pool{}}, nil }
+func (c *Client) Close() error { return c.pool.Close() }
+func (c *Client) Read([]byte) (int, error) { return 0, nil }
+
+func (c *Client) WithTimeout(timeout int) (*Client, error) {
+	peer := *c
+	peer.timeout = timeout
+	return &peer, nil
+}
+
+func (c Client) WithFreshPool() *Client {
+	peer := c
+	peer.pool = &pool{}
+	return &peer
+}
+
+func (c *Client) Adopt(other *Client) *Client {
+	peer := *other
+	return &peer
+}
+
+func closeOriginal() {
+	original, err := open()
+	if err != nil { return }
+	copied, _ := original.WithTimeout(5)
+	_ = original.Close()
+	_, _ = copied.Read(nil)
+}
+
+func closeCopy() {
+	source, err := open()
+	if err != nil { return }
+	derived, _ := source.WithTimeout(5)
+	_ = derived.Close()
+	_, _ = source.Read(nil)
+}
+
+func copyOfCopy() {
+	first, err := open()
+	if err != nil { return }
+	second, _ := first.WithTimeout(1)
+	third, _ := second.WithTimeout(2)
+	_ = first.Close()
+	_, _ = third.Read(nil)
+}
+
+func viaExpression() {
+	base, err := open()
+	if err != nil { return }
+	expressed, _ := (*Client).WithTimeout(base, 5)
+	_ = base.Close()
+	_, _ = expressed.Read(nil)
+}
+
+func copyAfterClose() {
+	shut, err := open()
+	if err != nil { return }
+	_ = shut.Close()
+	late, _ := shut.WithTimeout(5)
+	_, _ = late.Read(nil)
+}
+
+func freshPool() {
+	owner, err := open()
+	if err != nil { return }
+	fresh := owner.WithFreshPool()
+	_ = owner.Close()
+	_, _ = fresh.Read(nil)
+	other, err := open()
+	if err != nil { return }
+	replaced := other.WithFreshPool()
+	_ = replaced.Close()
+	_, _ = other.Read(nil)
+}
+
+func adopted() {
+	holder, err := open()
+	if err != nil { return }
+	donor, err := open()
+	if err != nil { return }
+	adopted := holder.Adopt(donor)
+	_ = holder.Close()
+	_, _ = adopted.Read(nil)
+}
+
+func useBeforeClose() {
+	early, err := open()
+	if err != nil { return }
+	view, _ := early.WithTimeout(5)
+	_, _ = view.Read(nil)
+	_, _ = early.Read(nil)
+	_ = early.Close()
+}
+
+func reassignedReceiver() {
+	moved, err := open()
+	if err != nil { return }
+	kept, _ := moved.WithTimeout(5)
+	moved, err = open()
+	if err != nil { return }
+	_ = moved.Close()
+	_, _ = kept.Read(nil)
+}
+
+func reassignedCopy() {
+	stays, err := open()
+	if err != nil { return }
+	swapped, _ := stays.WithTimeout(5)
+	swapped, err = open()
+	if err != nil { return }
+	_ = stays.Close()
+	_, _ = swapped.Read(nil)
+}
+
+func copiedOnOnePath(left bool) {
+	root, err := open()
+	if err != nil { return }
+	var maybe *Client
+	if left {
+		maybe, _ = root.WithTimeout(5)
+	} else {
+		maybe, _ = open()
+	}
+	_ = root.Close()
+	_, _ = maybe.Read(nil)
+}
+
+func closedOnOnePath(left bool) {
+	branch, err := open()
+	if err != nil { return }
+	twin, _ := branch.WithTimeout(5)
+	if left { _ = branch.Close() }
+	_, _ = twin.Read(nil)
+}
+
+func (c *Client) Split() (*Client, *Client) {
+	peer := *c
+	return &Client{pool: &pool{}}, &peer
+}
+
+func splitReceiver() {
+	whole, err := open()
+	if err != nil { return }
+	var half *Client
+	whole, half = whole.Split()
+	_ = whole.Close()
+	_, _ = half.Read(nil)
+}
+
+func lend(*Client) {}
+
+func unknownReceiver(left bool) {
+	mixed, err := open()
+	if err != nil { return }
+	if left { lend(mixed) }
+	echo, _ := mixed.WithTimeout(5)
+	_ = mixed.Close()
+	_, _ = echo.Read(nil)
+}
+
+func multipleCalls() {
+	pair, err := open()
+	if err != nil { return }
+	mirror, _ := pair.WithTimeout(5)
+	_, _ = pair.Close(), pair.Close()
+	_, _ = mirror.Read(nil)
+}
+
+func escapedCopy(sink func(*Client)) {
+	parent, err := open()
+	if err != nil { return }
+	child, _ := parent.WithTimeout(5)
+	go sink(child)
+	_ = parent.Close()
+	_, _ = child.Read(nil)
+}
+`
+	result := runResourceUsedAfterClose(t, input, contracts.Set{})
+	want := []string{
+		"copied.Read(nil)",
+		"source.Read(nil)",
+		"third.Read(nil)",
+		"expressed.Read(nil)",
+		"late.Read(nil)",
+	}
+	if len(result.Files) != 1 || len(result.Files[0].Diagnostics) != len(want) {
+		t.Fatalf("receiver copy resource-used-after-close result = %#v", result)
+	}
+	for index, operation := range want {
+		diagnostic := result.Files[0].Diagnostics[index]
+		start := strings.Index(input, operation)
+		if diagnostic.RuleID != "resource-used-after-close" ||
+			diagnostic.Range.Start != start ||
+			diagnostic.Range.End != start + len(operation) {
+			t.Fatalf("diagnostic[%d] = %#v, want %q", index, diagnostic, operation)
+		}
+	}
+}
