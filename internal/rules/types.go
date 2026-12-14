@@ -1113,11 +1113,15 @@ const (
 // normally returning path reaches one of Kinds before returning.
 // GuaranteedKinds contains effects independently present on every path, while
 // Kinds also includes effects that occur only on alternative terminal paths.
+// Rebound marks a hand-off of a value the function replaces, or hands its
+// address on, before it uses it, so the value it ends may not be the
+// caller's.
 type ParameterEffectSummary struct {
 	Known bool
 	Always bool
 	Kinds ParameterEffectKind
 	GuaranteedKinds ParameterEffectKind
+	Rebound bool
 }
 
 // NilState is a proven nilness state for one returned value.
@@ -1190,6 +1194,7 @@ type EffectFacts interface {
 	Blocking(*types.Func) bool
 	ReturnAliasesArgument(*types.Func, int, int) bool
 	CleanupManagedResult(*types.Func, int) bool
+	ReceiverCopyResult(*types.Func, int) bool
 	OwnedHTTPResponseResult(*types.Func, int) bool
 	NewExecCommandResult(*types.Func) bool
 	HTTPBodyEffect(*types.Func, int) HTTPBodyEffect
@@ -1723,6 +1728,17 @@ func (c *ControlFlowContext) ReturnAliasesArgument(
 	}
 	parameter, valid := StaticCallParameter(c.typesContext.info, call, callee, argument)
 	return valid && c.effects.ReturnAliasesArgument(callee, result, parameter)
+}
+
+// ReceiverCopyResult reports whether an exact call result is nil or the
+// address of a copy of the method's receiver that shares every resource the
+// receiver holds, so the caller owns nothing new to close.
+func (c *ControlFlowContext) ReceiverCopyResult(call *ast.CallExpr, result int) bool {
+	if c == nil || c.effects == nil {
+		return false
+	}
+	callee := c.staticCallee(call)
+	return callee != nil && result >= 0 && c.effects.ReceiverCopyResult(callee, result)
 }
 
 // CleanupManagedResult reports whether an exact call result is returned from a

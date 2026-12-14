@@ -46,10 +46,12 @@ func (resourceNotClosedRule) Metadata() Metadata {
 			"A statically resolved helper in a selected local-source module that provably borrows the resource leaves the obligation open; guaranteed closure or transfer must cover every normally returning helper path.",
 			"An exact returned-alias contract preserves the obligation when the result is assigned back to the same resource variable; new alias bindings remain outside the tracked ownership identity.",
 			"Cleanup-managed results require one stable direct local result, or bounded exact static delegation from one, plus an exact Cleanup call on *testing.T, testing.TB, *testing.B, or *testing.F with a function-literal callback and direct Close, or parameter-effect or receiver-effect proven Close or hand-off, on every normally returning callback path. Registration must cover every return on which the result may be non-nil: a return of literal nil, a direct result == nil or result != nil guard, or an err == nil or err != nil guard on the error defined beside the result by one static call whose return-state facts prove the result nil whenever that error is non-nil, discharges a path. Return-state facts come from error returns that are literal nil, errors.New, fmt.Errorf, or a delegated static call that itself has facts, so a propagated error variable gives none; any closure reference to a named result, or taking its address, drops them, and drops the helper's own result the same way. A configured nil_error contract applies only to a callee analyzed outside the caller's pass, a dependency or an earlier layer; a callee analyzed in the same pass, a same-package callee or, in an editor package session, another root package, yields to its own summary. Recursive or dynamic delegation, copied testing values, named interfaces embedding testing.TB, registration or closure under any other condition, a reassigned, closure-referenced or address-taken error, asynchronous or nested closure, reassignment, aliases, and non-testing cleanup APIs remain conservative.",
+			"A method result that is nil or the address of one local copy of its receiver, made by peer := receiver or peer := *receiver and changed only by assigning a never-reassigned parameter or a literal to a direct basic-typed field other than uintptr or unsafe.Pointer, shares the receiver's resources. Such a copy is skipped only when its declaring scope proves the receiver unowned: a package variable, or a variable, possibly captured by a closure, that its declaring function binds with := to a cleanup-managed result or to a skipped copy and otherwise rebinds only to a cleanup-managed result or to a copy of itself. Only := bindings are recognized. Every other copy is an obligation, as for any closer result, including a copy of a parameter, a receiver, an alias, a type-assertion, range or parallel-assignment local, a reassigned or address-taken variable, a field read, or any receiver that is not a plain variable, even a cleanup-managed call result written inline, so an unclosed original is reported at its copy. A discarded or unbound copy, as in _, _ = c.WithTimeout(5) or c.WithName(\"x\"), still discharges the original, and nothing reports it. Closing the original does not discharge a copy taken from it, so a copy of a closed original is a known false positive. A copy made from anything but the receiver, any other use of the copy, a receiver used other than as the copy source or in a nil comparison, and any other field change keep the result an obligation. An integer field holding a handle remains a known limit.",
 			"Receiver effects require a direct method selection; a promoted method does not prove an effect for the outer receiver value.",
 			"Dynamic calls, interface dispatch, recursion, local aliases, and helpers outside selected modules retain the conservative ownership-transfer behavior when no summary is available.",
 			"Passing the value to a fmt function, or as an any-typed argument of a log or log/slog function or method such as log.Printf, slog.Info or slog.Any, only lends it for formatting and leaves the obligation open; a writer or handler passed to log.New, slog.New or a handler constructor is kept and transfers ownership.",
 			"Pipes returned by os/exec.Cmd are owned by Cmd.Start and Cmd.Wait under the standard-library contract and are not treated as caller-owned closers.",
+			"A cleanup callback whose method or function replaces the value, or passes its address straight to a call, before any other use of it does not manage the value. A replacement after another use, or under a condition, still counts as a hand-off, and so does a call whose own method hands the value to such a method. Passing the address to a callee that only closes or keeps the value through it, as in release(&value), is a known false positive, because no summary says what a callee does through a pointer.",
 			"Cleanup and ownership transfer must cover every normally returning path after a conventional acquisition guard when one is present.",
 			"Only call results whose static type has Close() error are considered resources; zero-result Close methods are too broad for the initial ownership contract.",
 		},
@@ -75,16 +77,7 @@ func (resourceNotClosedRule) RunControlFlow(ctx *ControlFlowContext) ([]Finding,
 		)
 	}
 	findings := make([]Finding, 0)
-	for _, candidate := range
-		localCloserCandidates(
-			ctx.Info(),
-			ctx.PackageSyntax(),
-			ctx.Body(),
-			ctx.ReturnAliasesArgument,
-			ctx.CleanupManagedResult,
-			ctx.NoOpCloser,
-			true,
-		) {
+	for _, candidate := range resourceNotClosedCandidates(ctx) {
 		start, found := localCloserObligationStart(ctx.Graph(), ctx.Info(), candidate)
 		if !found ||
 			!obligationReachesOpenReturnWithEdgeDischarge(
@@ -138,6 +131,115 @@ func (resourceNotClosedRule) RunControlFlow(ctx *ControlFlowContext) ([]Finding,
 	return findings, nil
 }
 
+// resourceNotClosedCandidates returns the acquisitions the function owns.
+func resourceNotClosedCandidates(ctx *ControlFlowContext) []localCloserCandidate {
+	return localCloserCandidates(
+		ctx.Info(),
+		ctx.PackageSyntax(),
+		ctx.Body(),
+		ctx.ReturnAliasesArgument,
+		unownedResults(ctx),
+		ctx.NoOpCloser,
+		true,
+	)
+}
+
+// unownedResults reports the call results the function does not own: a
+// cleanup-managed result, and a receiver copy whose receiver is proven
+// unowned by its declaring scope. That receiver is a package variable, or
+// a variable the enclosing declaration binds once with := to such a result
+// and otherwise only rebinds to one, which covers variables captured by a
+// closure. Every other copy, including one of a parameter or receiver,
+// shares resources some caller may own, so it stays an obligation, as on
+// main.
+func unownedResults(ctx *ControlFlowContext) func(*ast.CallExpr, int) bool {
+	info, body := ctx.Info(), declaringBody(ctx)
+	locals := make(map[types.Object]bool)
+	rebound := make(map[types.Object]bool)
+	receiverUnowned := func(object types.Object) bool {
+		_, variable := object.(*types.Var)
+		return variable &&
+			!rebound[object] &&
+			(locals[object] || object.Parent() == object.Pkg().Scope())
+	}
+	unowned := func(call *ast.CallExpr, result int) bool {
+		receiver, _ := staticReceiverArgument(info, call)
+		return ctx.CleanupManagedResult(call, result) ||
+			ctx.ReceiverCopyResult(call, result) && receiverUnowned(receiver)
+	}
+	ast.Inspect(
+		body,
+		func(node ast.Node) bool {
+			switch node := node.(type) {
+			case *ast.AssignStmt:
+				call, _ := ast.Unparen(node.Rhs[0]).(*ast.CallExpr)
+				receiver, _ := staticReceiverArgument(info, call)
+				for index, target := range node.Lhs {
+					object := info.Uses[plainIdentifier(target)]
+					keeps := len(node.Rhs) == 1 &&
+						call != nil &&
+						(ctx.CleanupManagedResult(call, index) ||
+							receiver == object &&
+								ctx.ReceiverCopyResult(call, index))
+					rebound[object] = rebound[object] || !keeps
+				}
+			case *ast.UnaryExpr:
+				object := directObject(info, node.X)
+				rebound[object] = rebound[object] || node.Op == token.AND
+			case *ast.RangeStmt:
+				rebound[directObject(info, node.Key)] = true
+				rebound[directObject(info, node.Value)] = true
+			}
+			return true
+		},
+	)
+	for grown := true; grown; {
+		grown = false
+		ast.Inspect(
+			body,
+			func(node ast.Node) bool {
+				assignment, _ := node.(*ast.AssignStmt)
+				if assignment == nil ||
+					assignment.Tok != token.DEFINE ||
+					len(assignment.Rhs) != 1 {
+					return true
+				}
+				call, _ := ast.Unparen(assignment.Rhs[0]).(*ast.CallExpr)
+				for index, target := range assignment.Lhs {
+					object := info.Defs[plainIdentifier(target)]
+					if object != nil &&
+						call != nil &&
+						!locals[object] &&
+						unowned(call, index) {
+						locals[object], grown = true, true
+					}
+				}
+				return true
+			},
+		)
+	}
+	return unowned
+}
+
+// declaringBody returns the body of the declaration that contains the
+// analysed function, so a closure sees how its captured variables were
+// bound.
+func declaringBody(ctx *ControlFlowContext) *ast.BlockStmt {
+	enclosing := ctx.Body()
+	for index := range ctx.PackageSyntax().Len() {
+		file := ctx.PackageSyntax().At(index)
+		if file.Pos() <= ctx.Body().Pos() && ctx.Body().End() <= file.End() {
+			enclosing = enclosingDeclarationBody(file, ctx.Body())
+		}
+	}
+	return enclosing
+}
+
+func plainIdentifier(expression ast.Expr) *ast.Ident {
+	identifier, _ := ast.Unparen(expression).(*ast.Ident)
+	return identifier
+}
+
 func edgeProvesResourceNil(
 	info *types.Info,
 	from *cfg.Block,
@@ -153,7 +255,7 @@ func localCloserCandidates(
 	files *PackageSyntax,
 	body *ast.BlockStmt,
 	returnsAlias func(*ast.CallExpr, int, int) bool,
-	cleanupManaged func(*ast.CallExpr, int) bool,
+	unowned func(*ast.CallExpr, int) bool,
 	noOpCloser func(types.Type) bool,
 	constructorCallbacksTransfer bool,
 ) []localCloserCandidate {
@@ -196,8 +298,7 @@ func localCloserCandidates(
 					resultType := signature.Results().At(index).Type()
 					if identifier == nil ||
 						identifier.Name == "_" ||
-						cleanupManaged != nil &&
-							cleanupManaged(call, index) ||
+						unowned != nil && unowned(call, index) ||
 						callResultAliasesArgument(
 							call,
 							index,

@@ -190,14 +190,64 @@ func markReboundVariables(info *types.Info, body *ast.BlockStmt, rebound map[typ
 	)
 }
 
-// handOffSummary is the summary of a value handed off on every path.
-func handOffSummary() rules.ParameterEffectSummary {
+// handOffSummary is the summary of a value handed off on every path; rebound
+// marks a value the function loses track of before it uses it.
+func handOffSummary(rebound bool) rules.ParameterEffectSummary {
 	return rules.ParameterEffectSummary{
 		Known: true,
 		Always: true,
 		Kinds: rules.ParameterEffectTransfer,
 		GuaranteedKinds: rules.ParameterEffectTransfer,
+		Rebound: rebound,
 	}
+}
+
+// reboundBeforeUse reports whether the first statement of body that names
+// variable names it once, as the target of a plain assignment or as an
+// address passed straight to the call of a call statement, so the function
+// replaces the value or hands its address on before it uses it.
+func reboundBeforeUse(info *types.Info, body *ast.BlockStmt, variable types.Object) bool {
+	var first ast.Stmt
+	var use *ast.Ident
+	uses := 0
+	for _, statement := range body.List {
+		ast.Inspect(
+			statement,
+			func(node ast.Node) bool {
+				if identifier, ok := node.(*ast.Ident);
+					ok && info.ObjectOf(identifier) == variable {
+					uses++
+					use = identifier
+				}
+				return true
+			},
+		)
+		if uses != 0 {
+			first = statement
+			break
+		}
+	}
+	if uses != 1 {
+		return false
+	}
+	switch first := first.(type) {
+	case *ast.AssignStmt:
+		return slices.Contains(first.Lhs, ast.Expr(use)) &&
+			(first.Tok == token.ASSIGN || first.Tok == token.DEFINE)
+	case *ast.ExprStmt:
+		call, _ := first.X.(*ast.CallExpr)
+		return call != nil &&
+			slices.ContainsFunc(
+				call.Args,
+				func(argument ast.Expr) bool {
+					address, _ := argument.(*ast.UnaryExpr)
+					return address != nil &&
+						address.Op == token.AND &&
+						address.X == use
+				},
+			)
+	}
+	return false
 }
 
 // sameVariable reports whether two expressions name one variable.
@@ -328,7 +378,13 @@ func (a *parameterEffectAnalysis) buildReceiver(
 			)
 			followed, rebinds := a.receiverUses(definition, receiver, false)
 			if !followed && (rebinds || !summary.GuaranteesAny(receiverEndingEffects)) {
-				return handOffSummary()
+				return handOffSummary(
+					reboundBeforeUse(
+						definition.info,
+						definition.body,
+						receiver,
+					),
+				)
 			}
 			return summary
 		},
@@ -621,7 +677,13 @@ func (a *parameterEffectAnalysis) build(
 			// some consumers.
 			parameter := definition.signature.Params().At(index)
 			if a.rebound[parameter] {
-				return handOffSummary()
+				return handOffSummary(
+					reboundBeforeUse(
+						definition.info,
+						definition.body,
+						parameter,
+					),
+				)
 			}
 			return a.summarizeParameter(
 				a.graphFor(definition),
@@ -650,6 +712,10 @@ type parameterEffectWork struct {
 	// the function never assigns again.
 	fieldEnded bool
 }
+
+// summaryWalkSteps, when set by a test, receives the block count of each
+// summarized graph and the steps its walk took.
+var summaryWalkSteps func(blocks, steps int)
 
 func (a *parameterEffectAnalysis) summarizeParameter(
 	graph *cfg.CFG,
@@ -687,12 +753,16 @@ func (a *parameterEffectAnalysis) summarizeParameter(
 		terminal = true
 		kinds |= effect
 	}
+	// steps counts the work of the walk for summaryWalkSteps; any loop
+	// added to the walk must count its steps too.
+	steps := 0
 	for len(work) > 0 {
 		if a.ctx.Err() != nil {
 			return rules.ParameterEffectSummary{}
 		}
 		current := work[len(work) - 1]
 		work = work[:len(work) - 1]
+		steps++
 		if current.block == nil || !current.block.Live || seen[current] {
 			continue
 		}
@@ -797,6 +867,7 @@ func (a *parameterEffectAnalysis) summarizeParameter(
 		state := reached[len(reached) - 1]
 		reached = reached[:len(reached) - 1]
 		for _, caller := range callers[state] {
+			steps++
 			if !ends[caller] {
 				ends[caller], reached = true, append(reached, caller)
 			}
@@ -804,6 +875,9 @@ func (a *parameterEffectAnalysis) summarizeParameter(
 	}
 	for _, state := range tainted {
 		known = known && ends[state]
+	}
+	if summaryWalkSteps != nil {
+		summaryWalkSteps(len(graph.Blocks), steps)
 	}
 	if !known {
 		return rules.ParameterEffectSummary{}

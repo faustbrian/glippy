@@ -22185,8 +22185,13 @@ None.
   it fails, so it rules nothing out.
 - Generated files and packages with type errors are excluded.
 - An impossible return-state comparison in a _test.go file is treated as an intentional contract
-  assertion when its only branch action is an exact testing failure-reporting method with
-  side-effect-free receiver and arguments.
+  assertion when it is the condition of an if statement without an else, or an operand reached from
+  that condition through parentheses, || and &&, and the branch only calls testing failure or skip
+  methods (Error, Errorf, Fail, FailNow, Fatal, Fatalf, Skip, Skipf, SkipNow on testing.T, B, F or
+  TB), optionally followed by a bare return. Receivers must be side-effect free; arguments must be
+  side-effect free, a binary or non-receive unary expression of such values such as value != nil or
+  !ok, or fmt.Sprint, Sprintf or Sprintln of such arguments. A comparison under !, inside a call, or
+  guarding any other statement still reports.
 
 ### Example: Dereference in a nil branch
 
@@ -28275,6 +28280,22 @@ None.
   testing.TB, registration or closure under any other condition, a reassigned, closure-referenced or
   address-taken error, asynchronous or nested closure, reassignment, aliases, and non-testing
   cleanup APIs remain conservative.
+- A method result that is nil or the address of one local copy of its receiver, made by peer :=
+  receiver or peer := *receiver and changed only by assigning a never-reassigned parameter or a
+  literal to a direct basic-typed field other than uintptr or unsafe.Pointer, shares the receiver's
+  resources. Such a copy is skipped only when its declaring scope proves the receiver unowned: a
+  package variable, or a variable, possibly captured by a closure, that its declaring function binds
+  with := to a cleanup-managed result or to a skipped copy and otherwise rebinds only to a
+  cleanup-managed result or to a copy of itself. Only := bindings are recognized. Every other copy
+  is an obligation, as for any closer result, including a copy of a parameter, a receiver, an alias,
+  a type-assertion, range or parallel-assignment local, a reassigned or address-taken variable, a
+  field read, or any receiver that is not a plain variable, even a cleanup-managed call result
+  written inline, so an unclosed original is reported at its copy. A discarded or unbound copy, as
+  in _, _ = c.WithTimeout(5) or c.WithName("x"), still discharges the original, and nothing reports
+  it. Closing the original does not discharge a copy taken from it, so a copy of a closed original
+  is a known false positive. A copy made from anything but the receiver, any other use of the copy,
+  a receiver used other than as the copy source or in a nil comparison, and any other field change
+  keep the result an obligation. An integer field holding a handle remains a known limit.
 - Receiver effects require a direct method selection; a promoted method does not prove an effect for
   the outer receiver value.
 - Dynamic calls, interface dispatch, recursion, local aliases, and helpers outside selected modules
@@ -28285,6 +28306,12 @@ None.
   and transfers ownership.
 - Pipes returned by os/exec.Cmd are owned by Cmd.Start and Cmd.Wait under the standard-library
   contract and are not treated as caller-owned closers.
+- A cleanup callback whose method or function replaces the value, or passes its address straight to
+  a call, before any other use of it does not manage the value. A replacement after another use, or
+  under a condition, still counts as a hand-off, and so does a call whose own method hands the value
+  to such a method. Passing the address to a callee that only closes or keeps the value through it,
+  as in release(&value), is a known false positive, because no summary says what a callee does
+  through a pointer.
 - Cleanup and ownership transfer must cover every normally returning path after a conventional
   acquisition guard when one is present.
 - Only call results whose static type has Close() error are considered resources; zero-result Close

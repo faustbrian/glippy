@@ -45,7 +45,7 @@ func (nilnessRule) Metadata() Metadata {
 			"Code after a testing.TB method call that never returns, such as Fatal, FailNow or SkipNow, is not reported, even when the value is a type that embeds testing.TB and overrides the method to return.",
 			"Code nil-flow proves unreachable is not reported: past a call whose model or contract cannot hold, such as require.Nil on a value made by new, past a dereference of a value found nil, and on a branch whose condition contradicts a known value. A discarded testify assert call continues when it fails, so it rules nothing out.",
 			"Generated files and packages with type errors are excluded.",
-			"An impossible return-state comparison in a _test.go file is treated as an intentional contract assertion when its only branch action is an exact testing failure-reporting method with side-effect-free receiver and arguments.",
+			"An impossible return-state comparison in a _test.go file is treated as an intentional contract assertion when it is the condition of an if statement without an else, or an operand reached from that condition through parentheses, || and &&, and the branch only calls testing failure or skip methods (Error, Errorf, Fail, FailNow, Fatal, Fatalf, Skip, Skipf, SkipNow on testing.T, B, F or TB), optionally followed by a bare return. Receivers must be side-effect free; arguments must be side-effect free, a binary or non-receive unary expression of such values such as value != nil or !ok, or fmt.Sprint, Sprintf or Sprintln of such arguments. A comparison under !, inside a call, or guarding any other statement still reports.",
 		},
 		Examples: []Example{
 			{
@@ -1047,17 +1047,34 @@ func testingAssertionPositions(ctx *SSAContext) map[token.Pos]struct{} {
 			if !ok {
 				return true
 			}
-			condition, _ := ast.Unparen(statement.Cond).(*ast.BinaryExpr)
-			if condition == nil ||
-				statement.Else != nil ||
-				!directTestingFailure(ctx.Info(), statement.Body) {
+			if statement.Else != nil ||
+				!testingFailureOnlyBranch(ctx.Info(), statement.Body) {
 				return true
 			}
-			positions[condition.OpPos] = struct{}{}
+			addTestingAssertionComparisons(positions, statement.Cond)
 			return true
 		},
 	)
 	return positions
+}
+
+// addTestingAssertionComparisons records the operator of every comparison
+// the condition reaches through parentheses, || and &&, so an impossible
+// operand of a compound assertion such as err == nil || value != nil is
+// treated like a lone one. A comparison under !, inside a call or under
+// any other operator is not recorded.
+func addTestingAssertionComparisons(positions map[token.Pos]struct{}, condition ast.Expr) {
+	binary, _ := ast.Unparen(condition).(*ast.BinaryExpr)
+	if binary == nil {
+		return
+	}
+	switch binary.Op {
+	case token.LAND, token.LOR:
+		addTestingAssertionComparisons(positions, binary.X)
+		addTestingAssertionComparisons(positions, binary.Y)
+	default:
+		positions[binary.OpPos] = struct{}{}
+	}
 }
 
 func returnStateComparisonIsTestingAssertion(
@@ -1074,11 +1091,80 @@ func returnStateComparisonIsTestingAssertion(
 	return assertion
 }
 
+// directTestingFailureMethods are the testing methods that report a
+// failure.
+var directTestingFailureMethods = map[string]bool{
+	"Error": true,
+	"Errorf": true,
+	"Fail": true,
+	"FailNow": true,
+	"Fatal": true,
+	"Fatalf": true,
+}
+
+// testingAssertionMethods are the testing methods a nilness contract
+// assertion may call: the failure methods and the skip methods.
+var testingAssertionMethods = map[string]bool{
+	"Error": true,
+	"Errorf": true,
+	"Fail": true,
+	"FailNow": true,
+	"Fatal": true,
+	"Fatalf": true,
+	"Skip": true,
+	"Skipf": true,
+	"SkipNow": true,
+}
+
 func directTestingFailure(info *types.Info, body *ast.BlockStmt) bool {
-	if info == nil || body == nil || len(body.List) != 1 {
+	return info != nil &&
+		body != nil &&
+		len(body.List) == 1 &&
+		testingCallStatement(
+			info,
+			body.List[0],
+			directTestingFailureMethods,
+			testingFailureOperandIsSideEffectFree,
+		)
+}
+
+// testingFailureOnlyBranch reports whether a branch only fails or skips
+// the test: one or more testing failure or skip calls whose receiver is
+// side-effect free and whose arguments are side-effect free values, binary
+// or non-receive unary expressions over such values, or fmt.Sprint
+// formatting of them, optionally followed by a bare return.
+func testingFailureOnlyBranch(info *types.Info, body *ast.BlockStmt) bool {
+	if len(body.List) == 0 {
 		return false
 	}
-	expression, _ := body.List[0].(*ast.ExprStmt)
+	statements := body.List
+	if final, _ := statements[len(statements) - 1].(*ast.ReturnStmt);
+		final != nil && len(final.Results) == 0 {
+		statements = statements[:len(statements) - 1]
+	}
+	if len(statements) == 0 {
+		return false
+	}
+	for _, statement := range statements {
+		if !testingCallStatement(
+			info,
+			statement,
+			testingAssertionMethods,
+			testingAssertionArgumentIsPure,
+		) {
+			return false
+		}
+	}
+	return true
+}
+
+func testingCallStatement(
+	info *types.Info,
+	statement ast.Stmt,
+	methods map[string]bool,
+	argumentIsPure func(*types.Info, ast.Expr) bool,
+) bool {
+	expression, _ := statement.(*ast.ExprStmt)
 	if expression == nil {
 		return false
 	}
@@ -1094,7 +1180,7 @@ func directTestingFailure(info *types.Info, body *ast.BlockStmt) bool {
 		return false
 	}
 	for _, argument := range call.Args {
-		if !testingFailureOperandIsSideEffectFree(info, argument) {
+		if !argumentIsPure(info, argument) {
 			return false
 		}
 	}
@@ -1103,14 +1189,59 @@ func directTestingFailure(info *types.Info, body *ast.BlockStmt) bool {
 		return false
 	}
 	method, _ := selection.Obj().(*types.Func)
-	if method == nil || method.Pkg() == nil || method.Pkg().Path() != "testing" {
+	return method != nil &&
+		method.Pkg() != nil &&
+		method.Pkg().Path() == "testing" &&
+		methods[method.Name()]
+}
+
+// testingAssertionArgumentIsPure accepts a side-effect-free operand, a
+// binary or non-receive unary expression over pure operands, or a
+// fmt.Sprint, fmt.Sprintf or fmt.Sprintln call whose arguments are
+// themselves pure.
+func testingAssertionArgumentIsPure(info *types.Info, expression ast.Expr) bool {
+	if testingAssertionOperandIsPure(info, expression) {
+		return true
+	}
+	call, _ := ast.Unparen(expression).(*ast.CallExpr)
+	if call == nil {
 		return false
 	}
-	switch method.Name() {
-	case "Error", "Errorf", "Fail", "FailNow", "Fatal", "Fatalf":
-		return true
+	selector, _ := ast.Unparen(call.Fun).(*ast.SelectorExpr)
+	if selector == nil {
+		return false
+	}
+	function, _ := info.Uses[selector.Sel].(*types.Func)
+	if function == nil || function.Pkg() == nil || function.Pkg().Path() != "fmt" {
+		return false
+	}
+	switch function.Name() {
+	case "Sprint", "Sprintf", "Sprintln":
 	default:
 		return false
+	}
+	for _, argument := range call.Args {
+		if !testingAssertionArgumentIsPure(info, argument) {
+			return false
+		}
+	}
+	return true
+}
+
+// testingAssertionOperandIsPure accepts a side-effect-free operand, or a
+// binary or unary expression other than a receive whose operands are
+// themselves pure, such as value != nil, !ok or total + extra. A call
+// anywhere inside the expression disqualifies it.
+func testingAssertionOperandIsPure(info *types.Info, expression ast.Expr) bool {
+	switch expression := ast.Unparen(expression).(type) {
+	case *ast.BinaryExpr:
+		return testingAssertionOperandIsPure(info, expression.X) &&
+			testingAssertionOperandIsPure(info, expression.Y)
+	case *ast.UnaryExpr:
+		return expression.Op != token.ARROW &&
+			testingAssertionOperandIsPure(info, expression.X)
+	default:
+		return testingFailureOperandIsSideEffectFree(info, expression)
 	}
 }
 

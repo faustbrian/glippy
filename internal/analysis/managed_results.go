@@ -29,6 +29,10 @@ type managedResultAnalysis struct {
 	noReturns *noReturnAnalysis
 	returnStates *returnStateAnalysis
 	summaries map[*types.Func]map[int]struct{}
+	// receiverCopies holds the method results that return a copy of the
+	// receiver sharing its resources. They are not cleanup-managed: a
+	// copy needs no cleanup of its own because it owns nothing new.
+	receiverCopies map[*types.Func]map[int]struct{}
 	summariesBuilt map[*types.Func]bool
 	summariesStarted map[*types.Func]bool
 	buildDepth int
@@ -49,6 +53,7 @@ func newManagedResultAnalysis(
 		noReturns: noReturns,
 		returnStates: returnStates,
 		summaries: make(map[*types.Func]map[int]struct{}),
+		receiverCopies: make(map[*types.Func]map[int]struct{}),
 		summariesBuilt: make(map[*types.Func]bool),
 		summariesStarted: make(map[*types.Func]bool),
 	}
@@ -106,7 +111,18 @@ func (a *managedResultAnalysis) buildAll() {
 		if a.ctx.Err() != nil {
 			return
 		}
-		a.buildDefinition(&a.definitions[index])
+		definition := &a.definitions[index]
+		a.buildDefinition(definition)
+		for result := range definition.signature.Results().Len() {
+			if receiverCopyResult(definition, result) {
+				if a.receiverCopies[definition.function] == nil {
+					a.receiverCopies[definition.function] = make(
+						map[int]struct{},
+					)
+				}
+				a.receiverCopies[definition.function][result] = struct{}{}
+			}
+		}
 	}
 }
 
@@ -294,6 +310,166 @@ func (a *managedResultAnalysis) delegatedExpressionIsManaged(
 		return managed
 	}
 	return a.effects != nil && a.effects.CleanupManagedResult(function, result)
+}
+
+// receiverCopyResult reports whether every return of result is nil or the
+// address of one local copy of the receiver, made by peer := receiver or
+// peer := *receiver, whose only other change assigns a parameter or a
+// literal to a direct basic-typed field. Such a copy holds exactly the
+// receiver's resources, so the caller owns nothing new to close. The
+// receiver may otherwise only be compared with nil.
+func receiverCopyResult(definition *managedResultDefinition, result int) bool {
+	declaration, info := definition.declaration, definition.info
+	if declaration.Recv == nil || len(declaration.Recv.List[0].Names) != 1 {
+		return false
+	}
+	receiver := info.Defs[declaration.Recv.List[0].Names[0]]
+	var peer types.Object
+	for _, returned := range explicitFunctionReturns(declaration.Body) {
+		if len(returned.Results) != definition.signature.Results().Len() {
+			return false
+		}
+		if isNilExpression(returned.Results[result], info) {
+			continue
+		}
+		address, _ := ast.Unparen(returned.Results[result]).(*ast.UnaryExpr)
+		if address == nil || address.Op != token.AND {
+			return false
+		}
+		identifier, _ := ast.Unparen(address.X).(*ast.Ident)
+		if identifier == nil || peer != nil && info.Uses[identifier] != peer {
+			return false
+		}
+		peer = info.Uses[identifier]
+	}
+	return receiver != nil &&
+		peer != nil &&
+		receiverCopyUsesAreSafe(declaration, info, definition.signature, receiver, peer)
+}
+
+func receiverCopyUsesAreSafe(
+	declaration *ast.FuncDecl,
+	info *types.Info,
+	signature *types.Signature,
+	receiver types.Object,
+	peer types.Object,
+) bool {
+	safe := true
+	sourced := false
+	ast.PreorderStack(
+		declaration.Body,
+		nil,
+		func(node ast.Node, stack []ast.Node) bool {
+			identifier, _ := node.(*ast.Ident)
+			if !safe || identifier == nil {
+				return safe
+			}
+			object := info.ObjectOf(identifier)
+			switch {
+			case object == receiver:
+				var source bool
+				safe, source = receiverUseIsSafe(info, identifier, stack, peer)
+				sourced = sourced || source
+			case object == peer && info.Defs[identifier] == peer:
+			// The receiver's use as the copy source checks the definition.
+			case object == peer:
+				safe = peerUseIsSafe(
+					declaration.Body,
+					info,
+					signature,
+					identifier,
+					stack,
+				)
+			}
+			return safe
+		},
+	)
+	return safe && sourced
+}
+
+// receiverUseIsSafe accepts a receiver compared with nil and the source of
+// the single peer := receiver or peer := *receiver copy, and reports whether
+// the use is that copy source.
+func receiverUseIsSafe(
+	info *types.Info,
+	identifier *ast.Ident,
+	stack []ast.Node,
+	peer types.Object,
+) (safe bool, copySource bool) {
+	parent := stack[len(stack) - 1]
+	if comparison, ok := parent.(*ast.BinaryExpr); ok {
+		other := comparison.X
+		if other == identifier {
+			other = comparison.Y
+		}
+		return (comparison.Op == token.EQL || comparison.Op == token.NEQ) &&
+			isNilExpression(other, info), false
+	}
+	source := ast.Node(identifier)
+	if star, ok := parent.(*ast.StarExpr); ok {
+		source, parent = star, stack[len(stack) - 2]
+	}
+	assignment, _ := parent.(*ast.AssignStmt)
+	if assignment == nil ||
+		assignment.Tok != token.DEFINE ||
+		len(assignment.Lhs) != 1 ||
+		len(assignment.Rhs) != 1 ||
+		assignment.Rhs[0] != source {
+		return false, false
+	}
+	target, _ := assignment.Lhs[0].(*ast.Ident)
+	return info.Defs[target] == peer, info.Defs[target] == peer
+}
+
+// peerUseIsSafe accepts &peer returned by the method itself and a
+// peer.field = value assignment of a never-reassigned parameter or a literal
+// to a direct basic-typed field other than uintptr or unsafe.Pointer, which
+// cannot replace or reach a resource the receiver shares. An integer field
+// may still hold a handle.
+func peerUseIsSafe(
+	body *ast.BlockStmt,
+	info *types.Info,
+	signature *types.Signature,
+	identifier *ast.Ident,
+	stack []ast.Node,
+) bool {
+	parent := stack[len(stack) - 1]
+	if address, ok := parent.(*ast.UnaryExpr); ok {
+		_, returned := stack[len(stack) - 2].(*ast.ReturnStmt)
+		// A return inside a closure hands the copy to its caller.
+		return address.Op == token.AND && returned && enclosingFunctionLiteral(stack) == nil
+	}
+	selector, _ := parent.(*ast.SelectorExpr)
+	if selector == nil {
+		return false
+	}
+	assignment, _ := stack[len(stack) - 2].(*ast.AssignStmt)
+	selection := info.Selections[selector]
+	if assignment == nil ||
+		assignment.Tok != token.ASSIGN ||
+		len(assignment.Lhs) != 1 ||
+		assignment.Lhs[0] != selector ||
+		selection == nil ||
+		selection.Kind() != types.FieldVal ||
+		len(selection.Index()) != 1 {
+		return false
+	}
+	basic, _ := selection.Type().Underlying().(*types.Basic)
+	if basic == nil || basic.Kind() == types.Uintptr || basic.Kind() == types.UnsafePointer {
+		return false
+	}
+	switch value := ast.Unparen(assignment.Rhs[0]).(type) {
+	case *ast.BasicLit:
+		return true
+	case *ast.Ident:
+		parameter, _ := info.Uses[value].(*types.Var)
+		for index := range signature.Params().Len() {
+			if signature.Params().At(index) == parameter {
+				return !localObjectIsReassigned(body, info, parameter)
+			}
+		}
+	}
+	return false
 }
 
 func stableReturnedLocalObject(
@@ -904,6 +1080,13 @@ func (a *managedResultAnalysis) nodeClosesObject(
 // counts too.
 const cleanupEndingEffects = rules.ParameterEffectClose | rules.ParameterEffectTransfer
 
+// cleanupEnds reports whether a cleanup callback's call manages the value
+// it passes: a hand-off of a value the callee rebinds before using it may
+// end another value.
+func cleanupEnds(summary rules.ParameterEffectSummary) bool {
+	return summary.GuaranteesAny(cleanupEndingEffects) && !summary.Rebound
+}
+
 func (a *managedResultAnalysis) callReceiverEndsValue(
 	info *types.Info,
 	call *ast.CallExpr,
@@ -915,7 +1098,7 @@ func (a *managedResultAnalysis) callReceiverEndsValue(
 	callee := typeutil.StaticCallee(info, call)
 	return callee != nil &&
 		staticCallReceiverObject(info, call) == object &&
-		a.effects.ReceiverEffect(callee).GuaranteesAny(cleanupEndingEffects)
+		cleanupEnds(a.effects.ReceiverEffect(callee))
 }
 
 func (a *managedResultAnalysis) callArgumentEndsValue(
@@ -939,7 +1122,7 @@ func (a *managedResultAnalysis) callArgumentEndsValue(
 	parameter, valid := rules.StaticCallParameter(info, call, callee, argument)
 	return valid &&
 		a.effects != nil &&
-		a.effects.ParameterEffect(callee, parameter).GuaranteesAny(cleanupEndingEffects)
+		cleanupEnds(a.effects.ParameterEffect(callee, parameter))
 }
 
 func (a *managedResultAnalysis) callMayReturn(info *types.Info) func(*ast.CallExpr) bool {
