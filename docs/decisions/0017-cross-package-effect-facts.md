@@ -511,8 +511,9 @@ On 2026-12-14 two more forms count as changing a result after a return.
 Any function literal at the top level of the body, deferred or not, that
 calls the built-in `recover` directly counts as a handler. A recovered
 panic returns zero unnamed results, or what a return already set, so the
-function keeps its nil result and return states and drops only the
-non-nil ones. A named result that an assignment or range clause of the
+function keeps its nil states and its value state for a non-nil error,
+and drops only a non-nil result state and a non-nil value state for a
+nil error. A named result that an assignment or range clause of the
 body writes may return that value instead, so it gives no facts and is
 never cleanup-managed. A recover inside a nested literal or in a called
 function counts for nothing, and a named function deferred as a

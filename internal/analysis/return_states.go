@@ -628,6 +628,8 @@ func namedResultMayChangeAfterReturn(
 // methodTakesOperandAddress reports whether selector is a method value or
 // call that passes the address of its non-pointer operand to a pointer
 // receiver, rather than a pointer reached through an embedded field.
+// Indirect also holds for a pointer operand (Go issue #8353), so a
+// pointer operand needs no separate check.
 func methodTakesOperandAddress(selector *ast.SelectorExpr, info *types.Info) bool {
 	selection := info.Selections[selector]
 	if selection.Kind() != types.MethodVal {

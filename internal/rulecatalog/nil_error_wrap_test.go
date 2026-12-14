@@ -239,6 +239,12 @@ func Recovered(found bool) (err error) {
 	if found { panic("found") }
 	return nil
 }
+
+func Unrecovered(found bool) (err error) {
+	err = errors.New("partial")
+	if found { panic("found") }
+	return nil
+}
 `,
 	)
 	writeFixture(
@@ -305,6 +311,11 @@ func recovered(found bool) error {
 	return fmt.Errorf("recovered: %w", helper.Recovered(found))
 }
 
+func unrecovered(found bool) error {
+	err := helper.Unrecovered(found)
+	return fmt.Errorf("unrecovered: %w", err)
+}
+
 func delegatedNonNilSibling(found bool) error {
 	value, err := delegate.Lookup(found)
 	if value != nil {
@@ -362,12 +373,13 @@ func delegatedConflicting(found bool) error {
 	}
 	if len(result.Files) != 1 ||
 		result.Files[0].Path != path ||
-		len(result.Files[0].Diagnostics) != 4 {
+		len(result.Files[0].Diagnostics) != 5 {
 		t.Fatalf("return-state nil-error-wrap result = %#v", result)
 	}
 	want := []string{
 		`fmt.Errorf("lookup succeeded: %w", err)`,
 		`fmt.Errorf("reverse succeeded: %w", err)`,
+		`fmt.Errorf("unrecovered: %w", err)`,
 		`fmt.Errorf("delegated lookup succeeded: %w", err)`,
 		`fmt.Errorf("delegated reverse succeeded: %w", err)`,
 	}
