@@ -1201,6 +1201,9 @@ type EffectFacts interface {
 	// build-variant or cgo file, and whether its nilability summary is
 	// withheld from its callers.
 	BuildVariant(*types.Func) (variant bool, withheld bool)
+	// BuildVariantFile reports whether a file is a build-variant or cgo
+	// file, whose package variables keep only a non-nil nilability state.
+	BuildVariantFile(*token.File) bool
 }
 
 // SSAContext binds one source function or package initializer to its shared SSA
@@ -1324,6 +1327,7 @@ func (n *NilabilityPackages) Package(pkg *ssa.Package) *nilability.Package {
 			}
 		}
 		config.BuildVariant = n.effects.BuildVariant
+		config.BuildVariantFile = n.effects.BuildVariantFile
 	}
 	solved := nilability.NewPackage(pkg, config)
 	n.packages[pkg] = solved

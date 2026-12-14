@@ -130,9 +130,7 @@ func (value *resource) KeepWrapped(keep bool) *holder {
 
 type closers []io.Closer
 
-func (list closers) CloseAll() {
-	for _, closer := range list { _ = closer.Close() }
-}
+func (list closers) CloseAll() { for _, closer := range list { _ = closer.Close() } }
 func (list closers) CloseRanged() {
 	for _, list = range []closers{} {}
 	_ = list
@@ -141,6 +139,14 @@ func (list closers) CloseRanged() {
 type cancel func()
 
 func (invoke cancel) Run() { invoke() }
+
+type optioned struct{}
+
+func (*optioned) Close(options ...int) error { return nil }
+func (value *optioned) ViaVariadicMethodValue() error {
+	closeIt := value.Close
+	return closeIt()
+}
 
 type counter int
 
@@ -190,7 +196,9 @@ func inspect(
 	list closers,
 	invoke cancel,
 	current *service,
+	optional *optioned,
 ) {
+	optional.ViaVariadicMethodValue()
 	number.ShutdownAliased()
 	current.Stop()
 	current.StopRebound(nil)
@@ -311,6 +319,7 @@ func inspect(
 			"CopyEscapes",
 			"TupleCopy",
 			"ViaMethodArgument",
+			"ViaVariadicMethodValue",
 			"ViaLiteral",
 			"ViaGoroutine",
 			"Replace",

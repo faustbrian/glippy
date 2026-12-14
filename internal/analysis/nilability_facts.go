@@ -7,6 +7,7 @@ import (
 	"go/token"
 	"go/types"
 	"hash"
+	"maps"
 	"slices"
 	"sort"
 
@@ -66,6 +67,7 @@ func addNilabilityFacts(
 					WrittenElsewhere: facts.WrittenElsewhere,
 					DeclaredField: declaredField,
 					BuildVariant: facts.BuildVariant,
+					BuildVariantFile: facts.BuildVariantFile,
 				},
 			)
 			if err := facts.addPackageNilability(solved); err != nil {
@@ -548,11 +550,15 @@ func recordedNoReturn(facts *nativeEffectFacts) func(*types.Func) bool {
 	}
 }
 
-// noteBuildVariants classifies the functions packages_ define in
-// build-variant or cgo files. A function withheld in any run stays so.
+// noteBuildVariants classifies the functions and package variables
+// packages_ define in build-variant or cgo files, or none for one target
+// of a configured matrix. A function withheld in any run stays so.
 func (f *nativeEffectFacts) noteBuildVariants(packages_ []*packages.Package) {
 	for function, use := range f.variantUses(packages_) {
 		f.buildVariants[function] = max(f.buildVariants[function], use)
+	}
+	if !f.perTarget {
+		maps.Copy(f.buildVariantFiles, buildVariantFiles(packages_))
 	}
 }
 
@@ -565,4 +571,11 @@ func (f *nativeEffectFacts) BuildVariant(function *types.Func) (variant bool, wi
 	}
 	use := f.buildVariants[function]
 	return use != buildInvariant, use == variantWithheld
+}
+
+// BuildVariantFile implements rules.EffectFacts: whether a file is a
+// build-variant or cgo file, whose package variables keep only a non-nil
+// state (DEVELOP-7462).
+func (f *nativeEffectFacts) BuildVariantFile(file *token.File) bool {
+	return f != nil && f.buildVariantFiles[file]
 }

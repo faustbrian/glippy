@@ -390,15 +390,12 @@ func (a *parameterEffectAnalysis) receiverUseFollowed(
 		}
 		method := selection.Obj().(*types.Func)
 		if !isPointer(info.TypeOf(identifier)) && pointerReceiverMethod(method) {
-			return copied &&
-				!slices.Contains(endingMethodNames, method.Name()) &&
-				borrows(a.receiverSummary(method))
+			return copied && valueMethodBorrows(a, method)
 		}
 		_, enclosing, _ := unparenthesizedParent(parent, outer)
 		call, _ := enclosing.(*ast.CallExpr)
 		return call != nil && ast.Unparen(call.Fun) == parent ||
-			!slices.Contains(endingMethodNames, method.Name()) &&
-				borrows(a.receiverSummary(method))
+			valueMethodBorrows(a, method)
 	case *ast.StarExpr:
 		_, enclosing, _ := unparenthesizedParent(parent, outer)
 		locals, _ := valueCopy(info, enclosing, info.Uses[identifier])
@@ -434,20 +431,6 @@ func (a *parameterEffectAnalysis) receiverUseFollowed(
 		return true
 	}
 	return false
-}
-
-// endingMethodNames are methods that rules treat as ending a value when
-// called, whatever their own summary says, so a method value of one is
-// never a borrow.
-var endingMethodNames = []string{
-	"Close",
-	"Commit",
-	"Rollback",
-	"Release",
-	"Hijack",
-	"End",
-	"Flush",
-	"Stop",
 }
 
 // unparenthesizedParent returns the outermost parenthesized form of node,
@@ -985,8 +968,8 @@ func fieldCompletion(info *types.Info, call *ast.CallExpr, parameter types.Objec
 
 // endingMethodValue reports whether selector is a method value of
 // parameter that may end it when called later, as in f := value.Close. A
-// method that only borrows its receiver, and that no rule treats as ending
-// it, is not one. A method receiver is followed by its own allowlist,
+// method that only borrows its receiver, and that no rule ends a value
+// with whatever its body does, is not one. A method receiver is followed by its own allowlist,
 // which keeps a close it still makes on every path.
 func (a *parameterEffectAnalysis) endingMethodValue(
 	info *types.Info,
@@ -1009,9 +992,7 @@ func (a *parameterEffectAnalysis) endingMethodValue(
 			return false
 		}
 	}
-	method := selection.Obj().(*types.Func)
-	return slices.Contains(endingMethodNames, method.Name()) ||
-		!borrows(a.receiverSummary(method))
+	return !valueMethodBorrows(a, selection.Obj().(*types.Func))
 }
 
 // valueCopy reports whether node copies the value parameter points to, as
@@ -1156,31 +1137,48 @@ func directParameterCompletion(
 	if function == nil {
 		return 0
 	}
+	// pgx closes rows itself once Next returns false, so a helper that
+	// iterates pgx.Rows takes over the obligation to finish them.
+	if function.Name() == "Next" &&
+		len(call.Args) == 0 &&
+		function.Pkg() != nil &&
+		function.Pkg().Path() == "github.com/jackc/pgx/v5" &&
+		types.TypeString(parameter.Type(), nil) == "github.com/jackc/pgx/v5.Rows" {
+		return rules.ParameterEffectTransfer
+	}
+	return methodCompletion(function, len(call.Args))
+}
+
+// methodCompletion returns the effect a call of method with that many
+// arguments has on its receiver whatever the method's body does.
+func methodCompletion(function *types.Func, arguments int) rules.ParameterEffectKind {
 	switch function.Name() {
 	case "Close":
-		if len(call.Args) == 0 {
+		if arguments == 0 {
 			return rules.ParameterEffectClose
 		}
-	case "Next":
-		// pgx closes rows itself once Next returns false, so a helper
-		// that iterates pgx.Rows takes over the obligation to finish them.
-		if len(call.Args) == 0 &&
-			function.Pkg() != nil &&
-			function.Pkg().Path() == "github.com/jackc/pgx/v5" &&
-			types.TypeString(parameter.Type(), nil) == "github.com/jackc/pgx/v5.Rows" {
-			return rules.ParameterEffectTransfer
-		}
 	case "Release", "Hijack":
-		if len(call.Args) == 0 && releasesPooledConnection(function) {
+		if arguments == 0 && releasesPooledConnection(function) {
 			return rules.ParameterEffectRelease
 		}
 	case "Commit", "Rollback":
 		if function.Pkg() != nil &&
-			rules.CompletesTransaction(function.Pkg().Path(), len(call.Args)) {
+			rules.CompletesTransaction(function.Pkg().Path(), arguments) {
 			return rules.ParameterEffectTransactionComplete
 		}
 	}
 	return 0
+}
+
+// valueMethodBorrows reports whether a method value of method only borrows
+// its receiver whenever it is called.
+func valueMethodBorrows(a *parameterEffectAnalysis, method *types.Func) bool {
+	// A variadic method can be called without its variadic arguments.
+	arguments := method.Signature().Params().Len()
+	if method.Signature().Variadic() {
+		arguments--
+	}
+	return methodCompletion(method, arguments) == 0 && borrows(a.receiverSummary(method))
 }
 
 // releasesPooledConnection reports whether a zero-argument Release or Hijack

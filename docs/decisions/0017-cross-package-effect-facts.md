@@ -333,8 +333,8 @@ a build-variant file that closes it. And the error convention can report
 a result that the withheld summary proved non-nil, as when a caller
 discards the error of a withheld `Open() (*T, error)` and dereferences
 the pointer. Declared contracts and library models still apply.
-Package variable states can still carry one variant's contract, which
-predates this guard and is tracked in DEVELOP-7462.
+Package variable states follow the same guard from DEVELOP-7462 on, as
+recorded below.
 A configured target's run reads nilability facts per target, as below.
 
 On 2026-12-13 a function parameter that the function reassigns,
@@ -409,6 +409,29 @@ borrow. A borrow can add `resource-not-closed` reports to callers that
 never close the value. The active schema becomes 39 and the cache
 component `native-effects-v39`.
 
+On 2026-12-13 the build-variant guard covers package variable states
+too. A package variable declared in a build-constrained,
+GOOS/GOARCH-suffixed or cgo file, or stored into by code written in
+one, keeps only a non-nil state, for readers in its package and in what
+it exports, because another target may declare or set it differently.
+Code is placed by its own position, so a variant file's functions, init
+functions and function literals count, including a literal in a
+variable initializer that the package initializer runs. A may-nil or
+nil-with-error state becomes Unknown: a shared `var Default *T` whose
+only nil store is a `Reset` in `reset_windows.go` no longer reports its
+shared readers on every target. A non-nil state stays, because it only
+ever suppresses reports and the nil-beside-a-failing-guard proof needs
+it: a sentinel declared in a variant file, or set by a variant `init`,
+still covers a value left nil beside it. The elements of a collection
+variable declared in a variant file are Unknown, and a variant file's
+writes into any collection variable's elements are left out. The
+classification is the one the function facts use, and a variable keeps
+its state otherwise. Unknown reads as no state, so the guard only
+removes reports. One target of a configured matrix marks no variant
+file, so its run keeps every variable state, as it keeps the other
+facts. The active schema becomes 40 and the cache component
+`native-effects-v40`.
+
 On 2026-12-13 a receiver summary follows only an allowlist of uses: a
 field read, a method call that cannot take the receiver's address, an
 argument of a statically resolved call, `==` and `!=`, a return, a send,
@@ -427,8 +450,8 @@ the cache component `native-effects-v41`.
 
 On 2026-12-13 four more helper shapes stop reading as a borrow. A
 method value of a parameter or a local copy, as in `f := c.Close`, hands
-the value off unless the method only borrows its receiver and is not a
-conventional ending one; a method receiver keeps its allowlist. A
+the value off unless the method only borrows its receiver and is not
+one the rules end a value with; a method receiver keeps its allowlist. A
 `var alias = c` declaration is ambiguous like `alias := c`. Ending a
 field of the value, as in `c.file.Close()`, hands the value off, since
 the value itself may hold more. Two paths that end the value in
@@ -436,8 +459,8 @@ different ways, such as a close and a hand-off, guarantee at least a
 hand-off instead of nothing. A receiver walk that cannot decide, as in
 recursion, hands the receiver off instead of leaving an unknown summary.
 None of these claims a close, so `resource-used-after-close` gains no
-report. The active schema becomes 42 and the cache component
-`native-effects-v42`.
+report. The active schema becomes 43 and the cache component
+`native-effects-v43`.
 
 ## Alternatives
 

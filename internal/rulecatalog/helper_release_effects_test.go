@@ -74,6 +74,12 @@ func Each(value *Resource) {
 // Stat calls a method of its file directly, which is not a method value.
 func Stat(file *os.File) { _, _ = file.Stat() }
 
+func (value *Resource) Stop() { _ = value.count }
+
+// Stopped hands on a Stop method value that only reads its receiver; no
+// rule ends a value with Stop, so the method value is a borrow.
+func Stopped(value *Resource, run func(func())) { run(value.Stop) }
+
 // Sorted hands on a method value that only reads its receiver.
 func Sorted(value *Resource, sort func(func(int, int) bool)) { sort(value.Less) }
 
@@ -191,6 +197,12 @@ func stat() {
 	file, err := os.Open("data") // want resource-not-closed
 	if err != nil { return }
 	helper.Stat(file)
+}
+
+func stopped(run func(func())) {
+	value, err := helper.Open() // want resource-not-closed
+	if err != nil { return }
+	helper.Stopped(value, run)
 }
 
 func sorted(sort func(func(int, int) bool)) {

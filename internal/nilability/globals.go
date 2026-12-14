@@ -288,7 +288,12 @@ func (p *Package) solveGlobals() {
 				// is often set by a test or another package.
 				continue
 			}
-			if state, known := p.globalState(uses.stores, initialized[global]); known {
+			// A build variant's nil may be another target's non-nil, but
+			// this target's non-nil only ever suppresses reports.
+			if state, known := p.globalState(uses.stores, initialized[global]);
+				known &&
+					(state.State == NonNil ||
+						!p.variantGlobal(global, uses.stores)) {
 				next[global] = state
 			}
 		}
@@ -340,7 +345,7 @@ func (p *Package) solveGlobalElements() map[*ssa.Global]Value {
 	elements := make(map[*ssa.Global]Value)
 	for _, function := range p.functions {
 		analysis, isAnalyzed := p.Function(function).(*analyzed)
-		if !isAnalyzed || analysis.flow.exceeded {
+		if !isAnalyzed || analysis.flow.exceeded || p.variantFunction(function) {
 			continue
 		}
 		flow := analysis.flow
@@ -350,7 +355,7 @@ func (p *Package) solveGlobalElements() map[*ssa.Global]Value {
 				continue
 			}
 			global, isGlobal := load.X.(*ssa.Global)
-			if !isGlobal || global.Pkg != p.pkg {
+			if !isGlobal || global.Pkg != p.pkg || p.variantDeclared(global) {
 				continue
 			}
 			for _, write := range writes {
@@ -371,6 +376,43 @@ func (p *Package) solveGlobalElements() map[*ssa.Global]Value {
 		}
 	}
 	return elements
+}
+
+// variantGlobal reports whether a package variable's state may differ on
+// another target, so it keeps only a non-nil state: it is declared in a
+// build-variant or cgo file, or code in one stores into it, such as a
+// Windows-only Reset or init (DEVELOP-7462).
+func (p *Package) variantGlobal(global *ssa.Global, stores []*ssa.Store) bool {
+	if p.variantDeclared(global) {
+		return true
+	}
+	for _, store := range stores {
+		if p.variantFunction(store.Parent()) {
+			return true
+		}
+	}
+	return false
+}
+
+// variantDeclared reports whether a package variable is declared in a
+// build-variant or cgo file.
+func (p *Package) variantDeclared(global *ssa.Global) bool {
+	return p.variantPosition(global.Pos())
+}
+
+// variantFunction reports whether a function is written in a
+// build-variant or cgo file, which places a function literal by its own
+// position, also one in a variable initializer that the package
+// initializer runs. The package initializer itself has no position.
+func (p *Package) variantFunction(function *ssa.Function) bool {
+	return p.variantPosition(function.Pos())
+}
+
+// variantPosition reports whether a position lies in a build-variant or
+// cgo file.
+func (p *Package) variantPosition(position token.Pos) bool {
+	return p.config.BuildVariantFile != nil &&
+		p.config.BuildVariantFile(p.pkg.Prog.Fset.File(position))
 }
 
 // importedElements returns a stored value as the elements of a package

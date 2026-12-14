@@ -1033,8 +1033,13 @@ func TestPackageSessionEntryAccountsRetainedFileSets(t *testing.T) {
 		t.Fatal("use.go is not among the loaded sources")
 	}
 	packageCount := 0
+	cloned := make(map[*packages.Package]*packages.Package)
 	for _, variant := range entry.variants {
-		_, _, _, _, _, _, count, ok := compactPackageSessionRoot(&variant.root, root)
+		_, _, _, _, _, _, count, ok := compactPackageSessionRoot(
+			&variant.root,
+			root,
+			cloned,
+		)
 		if !ok {
 			t.Fatal("retained root does not compact")
 		}

@@ -1,6 +1,7 @@
 package analysis
 
 import (
+	"github.com/faustbrian/glippy/internal/contracts"
 	"context"
 	"go/ast"
 	"go/importer"
@@ -18,6 +19,7 @@ import (
 	"golang.org/x/tools/go/packages"
 
 	"github.com/faustbrian/glippy/internal/cache"
+	"github.com/faustbrian/glippy/internal/nilability"
 	"github.com/faustbrian/glippy/internal/rules"
 )
 
@@ -138,6 +140,49 @@ func TestConfiguredTargetFactsKeepBuildVariants(t *testing.T) {
 	}
 	if !cloneNativeEffectFacts(target).perTarget {
 		t.Error("a clone lost the configured target")
+	}
+}
+
+// TestConfiguredTargetFactsKeepVariableStates covers package variables
+// on one target of a configured matrix: a nil store in a variant file
+// keeps the variable may-nil there, as the target's own run sees it,
+// while other runs leave it Unknown (DEVELOP-7462).
+func TestConfiguredTargetFactsKeepVariableStates(t *testing.T) {
+	t.Parallel()
+
+	package_ := variantTargetPackage(
+		t,
+		map[string]string{
+			"shared.go": "package fixture\nvar Default *int\nfunc Read() int { return *Default }\n",
+			"reset_linux.go": "package fixture\nfunc Reset() { Default = nil }\n",
+		},
+	)
+	variable := package_.Types.Scope().Lookup("Default").(*types.Var)
+	for _, perTarget := range []bool{false, true} {
+		facts := newNativeEffectFacts()
+		facts.perTarget = perTarget
+		err := addNilabilityFacts(
+			context.Background(),
+			[]*packages.Package{package_},
+			facts,
+			contracts.NewFieldOwners(),
+			nil,
+		)
+		if err != nil {
+			t.Fatal(err)
+		}
+		want := nilability.Unknown
+		if perTarget {
+			want = nilability.MayNil
+		}
+		if got, _ := facts.DependencyGlobalState(variable); got != want {
+			t.Errorf("per target %t: Default = %s, want %s", perTarget, got, want)
+		}
+		// The files are sorted, so reset_linux.go comes first.
+		reset := package_.Fset.File(package_.Syntax[0].FileStart)
+		if got := facts.BuildVariantFile(reset); got == perTarget {
+			t.Errorf("per target %t: %s variant = %t", perTarget, reset.Name(), got)
+		}
 	}
 }
 

@@ -18,6 +18,7 @@ import (
 	"golang.org/x/tools/go/packages"
 
 	"github.com/faustbrian/glippy/internal/contracts"
+	"github.com/faustbrian/glippy/internal/nilability"
 	"github.com/faustbrian/glippy/internal/rules"
 )
 
@@ -317,6 +318,89 @@ func checkNilabilityVariants(
 	)
 }
 
+// TestNilabilityFactsSkipBuildVariantGlobals covers package variables
+// whose state comes from a variant file, read in shared code: one stored
+// into by a variant function, and one declared in a variant file, record
+// only a non-nil state, as a variant init's or initializer's non-nil
+// store gives, while an unconstrained helper keeps every state.
+func TestNilabilityFactsSkipBuildVariantGlobals(t *testing.T) {
+	t.Parallel()
+
+	runBuildVariantHelpers(
+		t,
+		"package fixture\nvar Default *int\nvar Conn *int\n" +
+			"func Read() int { return *Default + *Conn + *Declared }\n",
+		"",
+		"func Reset() { Default = nil }\nfunc init() { Conn = new(int) }\nvar Declared *int\n" +
+			"var Fixed = new(int)\n",
+		checkNilabilityVariantGlobals,
+	)
+}
+
+func checkNilabilityVariantGlobals(
+	t *testing.T,
+	fixture buildVariantHelper,
+	_ func(string) *types.Func,
+	package_ *packages.Package,
+) {
+	variable := func(name string) *types.Var {
+		return package_.Types.Scope().Lookup(name).(*types.Var)
+	}
+	file := func(name string) *token.File {
+		return package_.Fset.File(variable(name).Pos())
+	}
+	noted := newNativeEffectFacts()
+	noted.noteBuildVariants([]*packages.Package{nil, {}, package_})
+	checkBuildVariantProbes(
+		t,
+		map[string][2]bool{
+			"Declared variant": {
+				noted.BuildVariantFile(file("Declared")),
+				fixture.variant,
+			},
+			"Default variant": {noted.BuildVariantFile(file("Default")), false},
+			"no file variant": {noted.BuildVariantFile(nil), false},
+			"nil facts variant": {
+				(*nativeEffectFacts)(nil).BuildVariantFile(nil),
+				false,
+			},
+		},
+	)
+	if fixture.cgo {
+		// SSA builds cgo's output, which no longer imports C.
+		return
+	}
+	facts := newNativeEffectFacts()
+	err := addNilabilityFacts(
+		context.Background(),
+		[]*packages.Package{package_},
+		facts,
+		contracts.NewFieldOwners(),
+		nil,
+	)
+	if err != nil {
+		t.Fatal(err)
+	}
+	clone := cloneNativeEffectFacts(facts)
+	for name, want := range
+		map[string]nilability.State{
+			"Default": nilability.MayNil,
+			"Conn": nilability.NonNil,
+			"Declared": nilability.MayNil,
+			"Fixed": nilability.NonNil,
+		} {
+		if fixture.variant && want == nilability.MayNil {
+			want = nilability.Unknown
+		}
+		if got, _ := clone.DependencyGlobalState(variable(name)); got != want {
+			t.Errorf("%s = %s, want %s", name, got, want)
+		}
+	}
+	if got := clone.BuildVariantFile(file("Declared")); got != fixture.variant {
+		t.Errorf("cloned Declared variant = %t, want %t", got, fixture.variant)
+	}
+}
+
 func TestBuildVariantUsesKeepSameVariantCallers(t *testing.T) {
 	t.Parallel()
 
@@ -519,5 +603,23 @@ func TestSourceVariantFollowsCgoLineDirectives(t *testing.T) {
 	}
 	if translated != 1 {
 		t.Fatalf("translated files = %d, want 1", translated)
+	}
+}
+
+// TestBuildVariantFilesSkipFilesWithoutAPosition leaves out a syntax file
+// its file set does not hold, instead of keying a nil file.
+func TestBuildVariantFilesSkipFilesWithoutAPosition(t *testing.T) {
+	t.Parallel()
+
+	files := buildVariantFiles(
+		[]*packages.Package{
+			{
+				Fset: token.NewFileSet(),
+				Syntax: []*ast.File{{Name: ast.NewIdent("fixture")}},
+			},
+		},
+	)
+	if len(files) != 0 {
+		t.Fatalf("files = %v, want none", files)
 	}
 }
