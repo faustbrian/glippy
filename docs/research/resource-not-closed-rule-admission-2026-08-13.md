@@ -175,13 +175,15 @@ closure or address-taken still report. Return-state facts come from
 error returns that are literal nil, `errors.New`, `fmt.Errorf`, or a
 delegated call that itself has facts, so a constructor that propagates
 `if err != nil { return nil, err }` gives none. A configured `nil_error`
-contract applies directly across packages; one in the same package
-yields to the local summary. Fixtures cover each guard, the full helper
-shape with a direct caller, the reporting boundaries and a constructor,
-helper and caller in three packages; `resource-used-after-close` gains
-no report on them. A caller that rebinds the result through a method
-returning the address of a receiver copy is still reported; DEVELOP-7480
-covers it.
+contract applies only to a callee analyzed outside the caller's pass, a
+dependency or an earlier layer; a callee analyzed in the same pass, a
+same-package callee or, in an editor package session, another root
+package, yields to its own summary. Fixtures cover each guard, the full
+helper shape with a direct caller, the reporting boundaries and a
+constructor, helper and caller in three packages;
+`resource-used-after-close` gains no report on them. A caller that
+rebinds the result through a method returning the address of a receiver
+copy is still reported; DEVELOP-7480 covers it.
 
 ## Revisit Trigger
 
