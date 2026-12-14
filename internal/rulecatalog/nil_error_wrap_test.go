@@ -196,20 +196,10 @@ func TestNilErrorWrapConsumesImportedReturnStateFacts(t *testing.T) {
 	)
 	writeFixture(
 		t,
-		filepath.Join(root, "report", "report.go"),
-		"package report\n\nfunc Recover() { _ = recover() }\n",
-	)
-	writeFixture(
-		t,
 		filepath.Join(root, "helper", "helper.go"),
 		`package helper
 
-import (
-	"errors"
-	"sync"
-
-	"example.com/nilwrapfacts/report"
-)
+import "errors"
 
 type Value struct{}
 
@@ -251,32 +241,6 @@ func Recovered(found bool) (err error) {
 }
 
 func Unrecovered(found bool) (err error) {
-	err = errors.New("partial")
-	if found { panic("found") }
-	return nil
-}
-
-func handler() { _ = recover() }
-
-func Handled(found bool) (err error) {
-	defer handler()
-	err = errors.New("partial")
-	if found { panic("found") }
-	return nil
-}
-
-func Reported(found bool) (err error) {
-	defer report.Recover()
-	err = errors.New("partial")
-	if found { panic("found") }
-	return nil
-}
-
-var mu sync.Mutex
-
-func Unlocked(found bool) (err error) {
-	mu.Lock()
-	defer mu.Unlock()
 	err = errors.New("partial")
 	if found { panic("found") }
 	return nil
@@ -352,18 +316,6 @@ func unrecovered(found bool) error {
 	return fmt.Errorf("unrecovered: %w", err)
 }
 
-func handled(found bool) []error {
-	return []error{
-		fmt.Errorf("handled: %w", helper.Handled(found)),
-		fmt.Errorf("reported: %w", helper.Reported(found)),
-	}
-}
-
-func unlocked(found bool) error {
-	err := helper.Unlocked(found)
-	return fmt.Errorf("unlocked: %w", err)
-}
-
 func delegatedNonNilSibling(found bool) error {
 	value, err := delegate.Lookup(found)
 	if value != nil {
@@ -421,14 +373,13 @@ func delegatedConflicting(found bool) error {
 	}
 	if len(result.Files) != 1 ||
 		result.Files[0].Path != path ||
-		len(result.Files[0].Diagnostics) != 6 {
+		len(result.Files[0].Diagnostics) != 5 {
 		t.Fatalf("return-state nil-error-wrap result = %#v", result)
 	}
 	want := []string{
 		`fmt.Errorf("lookup succeeded: %w", err)`,
 		`fmt.Errorf("reverse succeeded: %w", err)`,
 		`fmt.Errorf("unrecovered: %w", err)`,
-		`fmt.Errorf("unlocked: %w", err)`,
 		`fmt.Errorf("delegated lookup succeeded: %w", err)`,
 		`fmt.Errorf("delegated reverse succeeded: %w", err)`,
 	}

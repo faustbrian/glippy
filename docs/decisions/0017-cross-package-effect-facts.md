@@ -759,30 +759,6 @@ calls `ListenAndServe` through an embedded `*http.Server` still borrows
 its receiver. The active schema becomes 57 and the cache component
 `native-effects-v57`.
 
-On 2026-12-14 a deferred call of a named recover handler counts like a
-recover handler literal. A native fact records each function or method
-that calls the built-in `recover` in its own body, and another records
-each function that returns, on some path, such a function or a
-function literal that calls `recover` directly. `defer handler()`,
-`defer pkg.Recover()`, `defer s.Recover()` and `defer factory()()` then
-keep a function's nil states and drop its non-nil ones, and a named
-result an assignment writes gives no facts. The facts travel across
-packages like the other effect facts, and a function of the analyzed
-packages is read from its declaration. A deferred call of a function
-without the fact, as in `defer mu.Unlock()`, `defer cancel()` or
-`defer body.Close()`, keeps the facts, as do a deferred interface
-method, a deferred dynamic call and a call that a deferred literal
-makes, since `recover` stops a panic only when the deferred function
-calls it. The rule tiers record the facts of their own packages too,
-so a root handler defined in a build-variant file counts in a package
-session as it does in a cold run. Only direct forms count. A factory
-that delegates, as in `func indirect() func() { return factory() }`, a
-handler held in a variable, as in `h := func() { recover() }; return h`
-or `h := handler; defer h()`, and other value forms keep the facts, so
-callers of such code can still see facts a recovered panic breaks.
-Cleanup-managed results still look only for handler literals. The
-active schema becomes 61 and the cache component `native-effects-v61`.
-
 ## Alternatives
 
 - Load the complete dependency syntax closure with `packages.NeedDeps`:

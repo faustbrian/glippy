@@ -2272,41 +2272,10 @@ func inspect(found bool) {
 	if err == nil && peeked == nil { println("peeked") }
 	elsewhere, err := helper.RecoveredElsewhere(found)
 	if err == nil && elsewhere == nil { println("elsewhere") }
-	local, err := helper.Local(found)
-	if err == nil && local == nil { println("local") }
-	imported, err := helper.Imported(found)
-	if err == nil && imported == nil { println("imported") }
-	method, err := helper.Method(found)
-	if err == nil && method == nil { println("method") }
-	factory, err := helper.Factory(found)
-	if err == nil && factory == nil { println("factory") }
-	unlocked, err := helper.Unlocked(found)
-	if err == nil && unlocked == nil { println("unlocked") }
 }
 `
 	root, path := writeNilnessModule(t, input)
-	for _, name := range []string{"helper", "report"} {
-		if err := os.MkdirAll(filepath.Join(root, name), 0o700); err != nil {
-			t.Fatal(err)
-		}
-	}
-	if err := os.WriteFile(
-		filepath.Join(root, "report", "report.go"),
-		[]byte(
-			`package report
-
-type Reporter struct{}
-
-func (*Reporter) Recover() { _ = recover() }
-
-func Recover() { _ = recover() }
-
-func Guard() func() { return Recover }
-`,
-		),
-		0o600,
-	);
-		err != nil {
+	if err := os.MkdirAll(filepath.Join(root, "helper"), 0o700); err != nil {
 		t.Fatal(err)
 	}
 	if err := os.WriteFile(
@@ -2314,12 +2283,7 @@ func Guard() func() { return Recover }
 		[]byte(
 			`package helper
 
-import (
-	"errors"
-	"sync"
-
-	"example.com/nilness/report"
-)
+import "errors"
 
 type Value struct{}
 type Values []int
@@ -2355,42 +2319,6 @@ func RecoveredElsewhere(found bool) (*Value, error) {
 	go func() {
 		defer func() { _ = recover() }()
 	}()
-	if !found { return nil, errors.New("missing") }
-	return &Value{}, nil
-}
-
-var mu sync.Mutex
-
-func handler() { _ = recover() }
-
-func Local(found bool) (*Value, error) {
-	defer handler()
-	if !found { return nil, errors.New("missing") }
-	return &Value{}, nil
-}
-
-func Imported(found bool) (*Value, error) {
-	defer report.Recover()
-	if !found { return nil, errors.New("missing") }
-	return &Value{}, nil
-}
-
-func Method(found bool) (*Value, error) {
-	reporter := &report.Reporter{}
-	defer reporter.Recover()
-	if !found { return nil, errors.New("missing") }
-	return &Value{}, nil
-}
-
-func Factory(found bool) (*Value, error) {
-	defer report.Guard()()
-	if !found { return nil, errors.New("missing") }
-	return &Value{}, nil
-}
-
-func Unlocked(found bool) (*Value, error) {
-	mu.Lock()
-	defer mu.Unlock()
 	if !found { return nil, errors.New("missing") }
 	return &Value{}, nil
 }
@@ -2432,7 +2360,6 @@ func Unlocked(found bool) (*Value, error) {
 		strings.Index(input, "plain == nil") + len("plain "),
 		strings.Index(input, "peeked == nil") + len("peeked "),
 		strings.Index(input, "elsewhere == nil") + len("elsewhere "),
-		strings.Index(input, "unlocked == nil") + len("unlocked "),
 	}
 	if !reflect.DeepEqual(got, want) {
 		t.Fatalf("deferred return-state diagnostics = %#v, want %#v", got, want)
