@@ -28312,14 +28312,15 @@ None.
   unclosed group reports once, at its first reported member. Handing a member off, making another
   copy, closing a copy that its checked call may leave nil, storing a closing literal without
   calling it, calling it or registering it only on some paths, passing it to any other callee,
-  calling it through another local or through a local that is rebound or address-taken, and
-  registering it with Cleanup on any other type, such as an interface embedding testing.TB, do not
-  discharge the others, and a variable that is bound more than once to anything but a copy of
-  itself, counting a parameter, receiver or named result as bound on entry, rebound by a range
-  clause, or address-taken joins no group. A copy made from anything but the receiver, any other use
-  of the copy, a receiver used other than as the copy source or in a nil comparison, and any other
-  field change keep the result an obligation. An integer field holding a handle remains a known
-  limit.
+  calling it through another local or through a local that is rebound or address-taken, registering
+  it with Cleanup on any other type, such as an interface embedding testing.TB, and registering it
+  with Cleanup from a goroutine, directly or through a literal the goroutine runs, which may come
+  too late to run, do not discharge the others, and a variable that is bound more than once to
+  anything but a copy of itself, counting a parameter, receiver or named result as bound on entry,
+  rebound by a range clause, or address-taken joins no group. A copy made from anything but the
+  receiver, any other use of the copy, a receiver used other than as the copy source or in a nil
+  comparison, and any other field change keep the result an obligation. An integer field holding a
+  handle remains a known limit.
 - A helper that closes a field of its value, as in value.file.Close(), and returns without ending
   the value hands the value off, unless it assigns that field a non-nil value anywhere in the
   function. A field replaced through an alias of the value, through the field's address, through a

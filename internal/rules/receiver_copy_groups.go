@@ -24,6 +24,18 @@ type receiverCopyGroups struct {
 	// rebound or address-taken, to that literal, so calling the local runs
 	// it.
 	literals map[types.Object]*ast.FuncLit
+	// closing memoizes whether running a literal closes a member, so a
+	// literal called from many places is walked once.
+	closing map[closingKey]bool
+	// walked, when set by a test, is called each time a literal's body
+	// is walked.
+	walked func()
+}
+
+type closingKey struct {
+	literal *ast.FuncLit
+	member types.Object
+	async bool
 }
 
 func newReceiverCopyGroups(
@@ -37,6 +49,7 @@ func newReceiverCopyGroups(
 		failing: make(map[types.Object]bool),
 		reported: make(map[types.Object]bool),
 		literals: make(map[types.Object]*ast.FuncLit),
+		closing: make(map[closingKey]bool),
 	}
 	for node := range failures {
 		acquisition, _ := localCallAcquisitionAtNode(node)
@@ -163,11 +176,14 @@ func (g *receiverCopyGroups) bindLiterals(rebound map[types.Object]bool) {
 
 // runs returns the function literals that run when the call runs: a
 // literal or a local bound to one called directly, and one registered
-// with an exact testing Cleanup, which runs before the test ends.
-func (g *receiverCopyGroups) runs(call *ast.CallExpr) []*ast.FuncLit {
+// with an exact testing Cleanup, which runs before the test ends. A
+// Cleanup registered by a goroutine may come after the test ends and
+// never run, so an asynchronous call registers nothing.
+func (g *receiverCopyGroups) runs(call *ast.CallExpr, async bool) []*ast.FuncLit {
 	callees := []ast.Expr{call.Fun}
 	selector, _ := ast.Unparen(call.Fun).(*ast.SelectorExpr)
-	if testingCleanupCall(g.ctx.Info(), call) &&
+	if !async &&
+		testingCleanupCall(g.ctx.Info(), call) &&
 		testingContextType(g.ctx.Info().TypeOf(selector.X)) != "" {
 		callees = append(callees, call.Args[0])
 	}
@@ -186,18 +202,22 @@ func (g *receiverCopyGroups) runs(call *ast.CallExpr) []*ast.FuncLit {
 }
 
 // closes reports whether running the node calls Close on the member,
-// directly or inside a function literal that runs with it.
-func (g *receiverCopyGroups) closes(node ast.Node, member types.Object) bool {
+// directly or inside a function literal that runs with it. Everything a
+// go statement runs is asynchronous.
+func (g *receiverCopyGroups) closes(node ast.Node, member types.Object, async bool) bool {
 	closed := false
 	ast.Inspect(
 		node,
 		func(current ast.Node) bool {
 			switch current := current.(type) {
+			case *ast.GoStmt:
+				closed = closed || g.closes(current.Call, member, true)
+				return false
 			case *ast.CallExpr:
 				closed = closed ||
 					closeCallUsesObject(g.ctx.Info(), current, member)
-				for _, literal := range g.runs(current) {
-					closed = closed || g.closes(literal.Body, member)
+				for _, literal := range g.runs(current, async) {
+					closed = closed || g.literalCloses(literal, member, async)
 				}
 			case *ast.FuncLit:
 				return false
@@ -205,6 +225,25 @@ func (g *receiverCopyGroups) closes(node ast.Node, member types.Object) bool {
 			return !closed
 		},
 	)
+	return closed
+}
+
+// literalCloses reports whether running the literal closes the member,
+// walking each literal once per member and mode.
+func (g *receiverCopyGroups) literalCloses(
+	literal *ast.FuncLit,
+	member types.Object,
+	async bool,
+) bool {
+	key := closingKey{literal: literal, member: member, async: async}
+	closed, known := g.closing[key]
+	if !known {
+		if g.walked != nil {
+			g.walked()
+		}
+		closed = g.closes(literal.Body, member, async)
+		g.closing[key] = closed
+	}
 	return closed
 }
 
@@ -280,7 +319,7 @@ func (g *receiverCopyGroups) discharges(node ast.Node, members []types.Object) b
 		if g.failing[member] {
 			continue
 		}
-		if g.closes(node, member) ||
+		if g.closes(node, member, false) ||
 			objectObligationEffect(
 				g.ctx.Info(),
 				node,

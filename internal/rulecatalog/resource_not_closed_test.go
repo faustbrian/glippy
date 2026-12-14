@@ -1776,8 +1776,8 @@ func conditionalBound(flag bool) {
 func reboundBound() {
 	c, err := NewClient(false)
 	if err != nil { return }
-	closer := func() { _ = c.Close() }
-	closer = func() {}
+	closer := func() {}
+	closer = func() { _ = c.Close() }
 	reboundBoundCopy := c.WithTimeout(5)
 	_ = reboundBoundCopy.Ping()
 	defer closer()
@@ -1836,6 +1836,54 @@ func fakeCleanup() {
 	fake.Cleanup(func() { _ = c.Close() })
 	fakeCopy := c.WithTimeout(5)
 	_ = fakeCopy.Ping()
+}
+
+func loopedBound(xs []int) {
+	c, err := NewClient(false)
+	if err != nil { return }
+	closer := func() { _ = c.Close() }
+	loopedCopy := c.WithTimeout(5)
+	_ = loopedCopy.Ping()
+	for range xs { defer closer() }
+}
+
+func launchedCleanup(t *testing.T) {
+	c, err := NewClient(false)
+	if err != nil { return }
+	go func() { t.Cleanup(func() { _ = c.Close() }) }()
+	launchedCleanupCopy := c.WithTimeout(5)
+	_ = launchedCleanupCopy.Ping()
+}
+
+func launchedBoundCleanup(t *testing.T) {
+	c, err := NewClient(false)
+	if err != nil { return }
+	register := func() { t.Cleanup(func() { _ = c.Close() }) }
+	go register()
+	launchedBoundCleanupCopy := c.WithTimeout(5)
+	_ = launchedBoundCleanupCopy.Ping()
+}
+
+func launchedNestedCleanup(t *testing.T) {
+	c, err := NewClient(false)
+	if err != nil { return }
+	register := func() { t.Cleanup(func() { _ = c.Close() }) }
+	go func() { register() }()
+	launchedNestedCopy := c.WithTimeout(5)
+	_ = launchedNestedCopy.Ping()
+}
+
+func mixedCleanup(t *testing.T, flag bool) {
+	c, err := NewClient(false)
+	if err != nil { return }
+	register := func() { t.Cleanup(func() { _ = c.Close() }) }
+	mixedCopy := c.WithTimeout(5)
+	_ = mixedCopy.Ping()
+	if flag {
+		go register()
+		return
+	}
+	register()
 }
 
 func addedLiteral(f *testing.F) {
@@ -1900,6 +1948,13 @@ func otherCleanupArgument(t *testing.T) {
 		// Cleanup on anything but an exact testing type may never run.
 		strings.Index(input, "embeddedCopy := c"): "embeddedCopy",
 		strings.Index(input, "fakeCopy := c"): "fakeCopy",
+		// A loop may run its deferred call no times.
+		strings.Index(input, "loopedCopy := c"): "loopedCopy",
+		// A Cleanup registered by a goroutine may come too late to run.
+		strings.Index(input, "launchedCleanupCopy := c"): "launchedCleanupCopy",
+		strings.Index(input, "launchedBoundCleanupCopy := c"): "launchedBoundCleanupCopy",
+		strings.Index(input, "launchedNestedCopy := c"): "launchedNestedCopy",
+		strings.Index(input, "mixedCopy := c"): "mixedCopy",
 		// Another testing method may never call its argument.
 		strings.Index(input, "addedCopy := c"): "addedCopy",
 	}
