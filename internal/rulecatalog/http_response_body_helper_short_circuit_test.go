@@ -1,0 +1,280 @@
+package rulecatalog_test
+
+import (
+	"reflect"
+	"testing"
+)
+
+// TestHTTPResponseBodyNotClosedReadsHelperShortCircuitClosesAsConditional
+// covers a helper whose body Close, or closing call, sits on the right of
+// && or || in one control-flow node: it runs only when the left operand
+// does not decide the result, so the helper's summary must not end the
+// body and its caller keeps the obligation. A Close on the left, or one
+// behind a nil guard of the response or its body, runs whenever there is
+// a body to close, and a possible hand-off there still hands it off.
+func TestHTTPResponseBodyNotClosedReadsHelperShortCircuitClosesAsConditional(t *testing.T) {
+	t.Parallel()
+
+	input := `package sample
+
+import (
+	"io"
+	"net/http"
+)
+
+var kept *http.Response
+
+func use(bool) {}
+
+func closeAll(response *http.Response) bool { return response.Body.Close() == nil }
+
+func keep(response *http.Response) bool { kept = response; return true }
+
+func andHelper(response *http.Response, flag bool) { _ = flag && response.Body.Close() == nil }
+
+func orHelper(response *http.Response, flag bool) { _ = flag || response.Body.Close() == nil }
+
+func returnHelper(response *http.Response, flag bool) bool {
+	return flag && response.Body.Close() == nil
+}
+
+func argumentHelper(response *http.Response, flag bool) { use(flag && response.Body.Close() == nil) }
+
+func conditionHelper(response *http.Response, flag bool) {
+	if flag && response.Body.Close() != nil { return }
+}
+
+func loopHelper(response *http.Response, flag bool) {
+	for flag && response.Body.Close() != nil { flag = false }
+}
+
+func bodyHelper(body io.ReadCloser, flag bool) { _ = flag && body.Close() == nil }
+
+func viaHelper(response *http.Response, flag bool) { _ = flag && closeAll(response) }
+
+func otherGuardHelper(response, other *http.Response) {
+	_ = other == nil || response.Body.Close() == nil
+}
+
+func otherBodyGuardHelper(response, other *http.Response) {
+	_ = other.Body == nil || response.Body.Close() == nil
+}
+
+func fieldGuardHelper(response *http.Response) {
+	_ = response.Request != nil && response.Body.Close() == nil
+}
+
+func comparisonGuardHelper(response, other *http.Response) {
+	_ = response.Body != other.Body && response.Body.Close() == nil
+}
+
+func invertedGuardHelper(response *http.Response) {
+	_ = response.Body == nil && response.Body.Close() == nil
+}
+
+func nestedHelper(response *http.Response, flag bool) {
+	_ = flag && (response != nil && response.Body.Close() == nil)
+}
+
+func leftHelper(response *http.Response, flag bool) { _ = response.Body.Close() == nil && flag }
+
+func responseOrGuardHelper(response *http.Response) {
+	_ = response == nil || response.Body.Close() == nil
+}
+
+func responseAndGuardHelper(response *http.Response) {
+	_ = (response) != nil && response.Body.Close() == nil
+}
+
+func bodyOrGuardHelper(response *http.Response) {
+	_ = response.Body == nil || response.Body.Close() == nil
+}
+
+func bodyAndGuardHelper(response *http.Response) {
+	_ = response.Body != nil && response.Body.Close() == nil
+}
+
+func conditionGuardHelper(response *http.Response) {
+	if response.Body != nil && response.Body.Close() != nil { return }
+}
+
+func readCloserGuardHelper(body io.ReadCloser) { _ = body == nil || body.Close() == nil }
+
+func viaGuardHelper(response *http.Response) { _ = response != nil && closeAll(response) }
+
+func laterHelper(response *http.Response, flag bool) {
+	_ = flag && response.Body.Close() == nil
+	response.Body.Close()
+}
+
+func handOffHelper(response *http.Response, flag bool) { _ = flag && keep(response) }
+
+func callAnd(flag bool) {
+	response, err := http.Get("https://example.com/and")
+	if err != nil { return }
+	andHelper(response, flag)
+}
+
+func callOr(flag bool) {
+	response, err := http.Get("https://example.com/or")
+	if err != nil { return }
+	orHelper(response, flag)
+}
+
+func callReturn(flag bool) {
+	response, err := http.Get("https://example.com/return")
+	if err != nil { return }
+	_ = returnHelper(response, flag)
+}
+
+func callArgument(flag bool) {
+	response, err := http.Get("https://example.com/argument")
+	if err != nil { return }
+	argumentHelper(response, flag)
+}
+
+func callCondition(flag bool) {
+	response, err := http.Get("https://example.com/condition")
+	if err != nil { return }
+	conditionHelper(response, flag)
+}
+
+func callLoop(flag bool) {
+	response, err := http.Get("https://example.com/loop")
+	if err != nil { return }
+	loopHelper(response, flag)
+}
+
+func callBody(flag bool) {
+	response, err := http.Get("https://example.com/body")
+	if err != nil { return }
+	bodyHelper(response.Body, flag)
+}
+
+func callVia(flag bool) {
+	response, err := http.Get("https://example.com/via")
+	if err != nil { return }
+	viaHelper(response, flag)
+}
+
+func callOtherGuard(other *http.Response) {
+	response, err := http.Get("https://example.com/other-guard")
+	if err != nil { return }
+	otherGuardHelper(response, other)
+}
+
+func callOtherBodyGuard(other *http.Response) {
+	response, err := http.Get("https://example.com/other-body-guard")
+	if err != nil { return }
+	otherBodyGuardHelper(response, other)
+}
+
+func callFieldGuard() {
+	response, err := http.Get("https://example.com/field-guard")
+	if err != nil { return }
+	fieldGuardHelper(response)
+}
+
+func callComparisonGuard(other *http.Response) {
+	response, err := http.Get("https://example.com/comparison-guard")
+	if err != nil { return }
+	comparisonGuardHelper(response, other)
+}
+
+func callInvertedGuard() {
+	response, err := http.Get("https://example.com/inverted-guard")
+	if err != nil { return }
+	invertedGuardHelper(response)
+}
+
+func callNested(flag bool) {
+	response, err := http.Get("https://example.com/nested")
+	if err != nil { return }
+	nestedHelper(response, flag)
+}
+
+func callLeft(flag bool) {
+	response, err := http.Get("https://example.com/left")
+	if err != nil { return }
+	leftHelper(response, flag)
+}
+
+func callResponseOrGuard() {
+	response, err := http.Get("https://example.com/response-or")
+	if err != nil { return }
+	responseOrGuardHelper(response)
+}
+
+func callResponseAndGuard() {
+	response, err := http.Get("https://example.com/response-and")
+	if err != nil { return }
+	responseAndGuardHelper(response)
+}
+
+func callBodyOrGuard() {
+	response, err := http.Get("https://example.com/body-or")
+	if err != nil { return }
+	bodyOrGuardHelper(response)
+}
+
+func callBodyAndGuard() {
+	response, err := http.Get("https://example.com/body-and")
+	if err != nil { return }
+	bodyAndGuardHelper(response)
+}
+
+func callConditionGuard() {
+	response, err := http.Get("https://example.com/condition-guard")
+	if err != nil { return }
+	conditionGuardHelper(response)
+}
+
+func callReadCloserGuard() {
+	response, err := http.Get("https://example.com/read-closer-guard")
+	if err != nil { return }
+	readCloserGuardHelper(response.Body)
+}
+
+func callViaGuard() {
+	response, err := http.Get("https://example.com/via-guard")
+	if err != nil { return }
+	viaGuardHelper(response)
+}
+
+func callLater(flag bool) {
+	response, err := http.Get("https://example.com/later")
+	if err != nil { return }
+	laterHelper(response, flag)
+}
+
+func callHandOff(flag bool) {
+	response, err := http.Get("https://example.com/hand-off")
+	if err != nil { return }
+	handOffHelper(response, flag)
+}
+`
+	result := runHTTPResponseBodyNotClosed(t, input, "go1.25")
+	if len(result.Files) != 1 {
+		t.Fatalf("http-response-body-not-closed helper short-circuit result = %#v", result)
+	}
+	got := httpResponseDiagnosticFunctions(t, input, result.Files[0].Diagnostics)
+	want := []string{
+		"callAnd",
+		"callOr",
+		"callReturn",
+		"callArgument",
+		"callCondition",
+		"callLoop",
+		"callBody",
+		"callVia",
+		"callOtherGuard",
+		"callOtherBodyGuard",
+		"callFieldGuard",
+		"callComparisonGuard",
+		"callInvertedGuard",
+		"callNested",
+	}
+	if !reflect.DeepEqual(got, want) {
+		t.Fatalf("helper short-circuit diagnostics = %#v, want %#v", got, want)
+	}
+}

@@ -1038,6 +1038,19 @@ the result, while a callee there that may hand the value off still
 does. No fact field changes, but cleanup-managed results do, so the
 active schema becomes 76 and the cache component `native-effects-v76`.
 
+On 2026-12-14 the strict HTTP body parameter summary reads a body
+`Close`, or a call that ends the body, on the right of `&&` or `||` in
+one control-flow node as running on only some paths. go/cfg keeps a
+whole `if` or `for` condition, return, assignment or call argument in
+one node, so `return flag && r.Body.Close() == nil` ended the body on
+every path and callers missed the leak where `flag` is false. Such an
+end now counts as a borrow, so the caller keeps the obligation, unless
+the left operand is a nil guard of the parameter or of its body,
+`r == nil ||`, `r != nil &&`, `r.Body == nil ||` or `r.Body != nil &&`.
+A possible hand-off there still hands the body off. No fact field
+changes, but summaries do, so the active schema becomes 78 and the
+cache component `native-effects-v78`.
+
 ## Alternatives
 
 - Load the complete dependency syntax closure with `packages.NeedDeps`:

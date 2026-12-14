@@ -184,3 +184,29 @@ change move the fact schema to 34 and the cache component to
 other rules that read it report the same findings as before;
 go-bulkhead, go-config and the RabbitMQ libraries, where an earlier
 shared version of this change moved findings, match the base run again.
+
+## 2026-12-13 Short-Circuit Closes In Body Helpers
+
+The strict body summary read a helper's own body `Close` as ending the
+body on every path even on the right of `&&` or `||`, as in
+`return flag && r.Body.Close() == nil` or
+`if flag && r.Body.Close() != nil`. go/cfg keeps a whole condition,
+return, assignment or call argument in one node, so the summary said
+the helper ends the body and its callers missed the leak where `flag`
+is false. Such an end, including a closing helper call, now counts as
+a borrow, so the caller keeps the obligation. A left operand that is a
+nil guard of the parameter or of its body, `r == nil ||`,
+`r != nil &&`, `r.Body == nil ||` or `r.Body != nil &&`, still lets the
+end count, a `Close` on the left still ends the body, and a possible
+hand-off there still hands it off, so these changes can only add
+reports. The earlier note that a close inside an `if` condition counts
+on every path no longer holds.
+
+`TestHTTPResponseBodyNotClosedReadsHelperShortCircuitClosesAsConditional`
+pins reporting callers for each operator, a return, a call argument, an
+`if` and a `for` condition, an `io.ReadCloser` helper, a closing helper
+call, guards on another response and its body, a nil guard of another
+field, a body compared with something other than nil, an inverted guard
+and a guard nested inside a conditional operand, and silent callers for
+left-hand closes, each nil guard, a later unconditional close and a
+hand-off. Summaries change, so the schema becomes 78.
