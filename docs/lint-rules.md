@@ -3411,7 +3411,9 @@ None.
   continuation where that close returned.
 - Receiving from a closed channel is legal and is never reported.
 - Deferred close calls do not close a channel at registration time, and direct reinitialization with
-  make establishes a new open channel.
+  make establishes a new open channel. A call nested in a deferred call's arguments, or an
+  immediately invoked function literal there, runs at the defer statement and is judged there as an
+  immediate call is, so a helper given the channel or its address becomes unknown.
 - Generated files and packages with type errors are excluded.
 
 ### Example: Do not send after closing a channel
@@ -28578,7 +28580,9 @@ None.
   later statements in the same function. A deferred call likewise runs a method value passed
   straight to it only at return, so passing a reopening method value to it leaves the value closed
   until then, while a call nested in the deferred call's arguments runs at the defer statement and
-  may reopen it.
+  may reopen it. Such a nested call, or an immediately invoked function literal there, is judged at
+  the defer statement as an immediate call is, so one given the address of the resource, a literal
+  that refers to it, or a helper given the resource with no proven effect becomes unknown.
 - The rule remains in nursery because a conventional Close method does not standardize every
   concrete resource's post-close behavior, and intentional closed-state contract tests are
   indistinguishable from defective uses without stronger semantic evidence.
@@ -39052,7 +39056,9 @@ None.
   its receiver only through consuming-methods or a proven receiver close effect.
 - Deferred consuming calls run at return and do not consume the value at the defer statement. A
   Reset method value passed straight to a deferred call likewise runs only at return, so a use
-  before the return is still reported.
+  before the return is still reported. A call nested in a deferred call's arguments, or an
+  immediately invoked function literal there, runs at the defer statement and is judged there as an
+  immediate call is.
 - Close on a resource is often tolerant of later use, so the rule is opt-in. Name() string and Err()
   error methods, and a multipart writer's boundary, stay valid after Close and are not reported.
   Test files, which check closed-state errors on purpose, are skipped unless include-tests is set.
@@ -39393,6 +39399,9 @@ None.
 - Aliases, helper calls, closure capture, asynchronous operations, and uncertain evaluation order
   become conservative unknown state.
 - Deferred counter operations are not applied at registration and are not modeled at function exit.
+  A call nested in a deferred call's arguments, or an immediately invoked function literal there,
+  runs at the defer statement and is judged there as an immediate call is, so a helper given the
+  WaitGroup's address or a literal that refers to it becomes unknown.
 - Counts above the bounded exact-state limit become unknown rather than producing a speculative
   finding.
 - Reinitialization after an alias or other unknown use does not reestablish precise state because

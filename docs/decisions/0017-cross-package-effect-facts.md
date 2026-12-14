@@ -982,6 +982,28 @@ the flag, so their findings do not change. The digest binds the flag,
 so the active schema becomes 72 and the cache component
 `native-effects-v72`.
 
+On 2026-12-14 a copy of a range element made in the loop body, as in
+`for _, c := range cs { out = *c }`, is walked in the function around
+the loop rather than in the loop body alone. The body's own graph ends
+in an implicit naked return, so a copy into a named result read as a
+hand-off even when every return after the loop replaced it, and a copy
+into a local declared before the loop read as a borrow even when a
+return after the loop handed it back. A naked or explicit return of the
+named result, or an explicit return of such a local, after the loop now
+hands the element off, and so do an alias taken before the loop and a
+`Close` after it. The walk of any copy, from a range element or a
+receiver, still starts at entry, but on a path before the copy a return
+and an assignment that gives the variable a value by name without using
+it otherwise leave the copy alone, so `last := client{}` before the loop
+and an early `return last` while it holds no copy keep the element
+borrowed. Taking the variable's address, capturing it or calling a
+method on it before the copy still counts. A copy that every later
+return replaces, or that is only read, borrows the element; one that
+only some returns hand back still hands it off. A copy made on only
+some iterations, as in `if c.ok { out = *c }`, leaves the summary
+unknown. The active schema becomes 73 and the cache component
+`native-effects-v73`.
+
 On 2026-12-14 a cleanup-managed result's `Cleanup` callback still needs
 a close or hand-off on every normally returning path, but a path on
 which a direct `value == nil` or `value != nil` comparison proves the

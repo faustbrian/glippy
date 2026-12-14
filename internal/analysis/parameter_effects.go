@@ -52,6 +52,14 @@ type parameterEffectAnalysis struct {
 	// copying is the statement whose copy of a value is being summarized;
 	// it gives the copy its value rather than rebinding it.
 	copying ast.Node
+	// copyTarget is the variable that receives the copy copying makes.
+	copyTarget *types.Var
+	// loopBody is the graph of the range loop body whose elements are
+	// being summarized and aroundLoop the graph that holds the loop. The
+	// body graph ends in a return of its own and holds neither the code
+	// before the loop nor the returns after it, so a copy made in the body
+	// is walked in aroundLoop.
+	loopBody, aroundLoop *cfg.CFG
 	// The summaries form a graph through receiver calls, method values
 	// and parameter calls; solve finds its strongly connected components
 	// with Tarjan's algorithm as it summarizes. order numbers each summary
@@ -1254,27 +1262,41 @@ func (a *parameterEffectAnalysis) summarizeParameter(
 					current.copied &&
 					parameter.Kind() == types.ResultVar {
 				effect, guaranteed = rules.ParameterEffectTransfer, rules.ParameterEffectTransfer
+			} else if parameter == a.copyTarget &&
+				!current.copied &&
+				preCopyNeutral(info, node, parameter) {
+				// The variable does not hold the copy yet, so returning or
+				// replacing it does not touch the copied value.
 			} else if loop := rangeOperandLoop(current.block, node);
 				loop != nil && directEffectObject(info, loop.X) == parameter {
-				effect, guaranteed, ambiguous = a.rangeElementEffect(info, loop)
+				effect, guaranteed, ambiguous = a.rangeElementEffect(
+					graph,
+					info,
+					loop,
+				)
 			} else if locals, copied := valueCopy(info, node, parameter); copied {
 				// A copy shares what the value holds, so the value is
 				// borrowed only when every copy is a local borrow.
-				outer := a.copying
+				outer, outerTarget := a.copying, a.copyTarget
 				a.copying = node
+				copyGraph := graph
+				if graph == a.loopBody {
+					copyGraph = a.aroundLoop
+				}
 				borrowed := locals != nil
 				for _, local := range locals {
+					a.copyTarget = local
 					borrowed = borrowed &&
 						borrows(
 							a.summarizeParameter(
-								graph,
+								copyGraph,
 								info,
 								local,
 								true,
 							),
 						)
 				}
-				a.copying = outer
+				a.copying, a.copyTarget = outer, outerTarget
 				if !borrowed {
 					effect, guaranteed = rules.ParameterEffectTransfer, rules.ParameterEffectTransfer
 				}
@@ -1434,8 +1456,12 @@ func rangeOperandLoop(block *cfg.Block, node ast.Node) *ast.RangeStmt {
 // early and the element variable is never rebound; the element is
 // summarized in receiver mode, which makes rebinding, taking its address
 // and unknown method calls on it ambiguous. A body that never touches the
-// element borrows it, and anything else is ambiguous.
+// element borrows it, and anything else is ambiguous. A copy of the element
+// made in the body is walked in graph, the graph that holds the loop, so a
+// return after the loop that hands back a variable holding the copy, such
+// as a named result, hands the element off.
 func (a *parameterEffectAnalysis) rangeElementEffect(
+	graph *cfg.CFG,
 	info *types.Info,
 	loop *ast.RangeStmt,
 ) (rules.ParameterEffectKind, rules.ParameterEffectKind, bool) {
@@ -1467,12 +1493,11 @@ func (a *parameterEffectAnalysis) rangeElementEffect(
 		return 0, 0, true
 	}
 	element, _ := info.Defs[value].(*types.Var)
-	summary := a.summarizeParameter(
-		a.noReturns.graphFor(loop, loop.Body, info),
-		info,
-		element,
-		true,
-	)
+	body := a.noReturns.graphFor(loop, loop.Body, info)
+	outerBody, outerAround := a.loopBody, a.aroundLoop
+	a.loopBody, a.aroundLoop = body, graph
+	summary := a.summarizeParameter(body, info, element, true)
+	a.loopBody, a.aroundLoop = outerBody, outerAround
 	if !summary.Known {
 		return 0, 0, true
 	}
@@ -1483,6 +1508,34 @@ func (a *parameterEffectAnalysis) rangeElementEffect(
 		return 0, 0, true
 	}
 	return summary.Kinds, summary.GuaranteedKinds, false
+}
+
+// preCopyNeutral reports whether node leaves alone a copy that variable
+// receives only later on the path. A return ends the call before the copy
+// is made, and an assignment that gives the variable a value by name and
+// uses it nowhere else only replaces a value that is not the copy. An
+// assignment that takes the variable's address or captures it, as in
+// last, alias = client{}, &last, stays visible to the walk.
+func preCopyNeutral(info *types.Info, node ast.Node, variable types.Object) bool {
+	switch node := node.(type) {
+	case *ast.ReturnStmt:
+		return true
+	case *ast.AssignStmt:
+		for _, target := range node.Lhs {
+			identifier, named := ast.Unparen(target).(*ast.Ident)
+			if !(named && directEffectObject(info, identifier) == variable) &&
+				expressionUsesObjectForEffects(info, target, variable) {
+				return false
+			}
+		}
+		for _, value := range node.Rhs {
+			if expressionUsesObjectForEffects(info, value, variable) {
+				return false
+			}
+		}
+		return true
+	}
+	return false
 }
 
 // loopBodyExits reports whether a loop body may skip later iterations or
