@@ -133,21 +133,33 @@ The rule reported it as a use. It now walks the literal's own
 control-flow graph and treats it as a replacement when every path that
 returns assigns the variable in a plain assignment before any other
 reference to it. A path that ends in a call that does not return needs
-no assignment. A literal nested in the body counts as such an
-assignment when it replaces the variable itself. A literal that takes
-the variable as an argument reads it before the body runs, so it is a
-use.
+no assignment. Inside the body, a statement that calls a nested literal
+in place, other than a defer or go statement, counts as such an
+assignment when that nested literal replaces the variable on every path
+and no earlier call in the statement reads it. A literal that takes the
+variable as an argument reads it before the body runs, so it is a use.
 
-Go runs calls in lexical order. A reference inside a call before the
-literal, such as `w.Len()` in `run(w.Len(), fresh())`, reads the
-consumed value and is still judged. One inside a call after the literal
-reads the new value. Two references in the literal's statement are
-skipped although they may read the consumed value, so the rule can miss
-a real use there but never reports one that is not:
+A replacing literal nested inside an invoked literal that does not
+itself replace the variable on every path, for example because it
+returns early on one path, is still reported as a use. This is a known
+false positive.
 
-- A variable operand outside any call, such as the first argument of
-  `run(w, fresh())`. Go leaves unspecified whether it is read before or
-  after the literal runs.
+Go orders only calls, receives and logical operations. A reference
+inside a function call that ends before the literal, such as `w.Len()`
+in `run(w.Len(), fresh())`, reads the consumed value and is still
+judged. One inside a call after the literal reads the new value.
+Conversions and builtin calls order nothing. These references in the
+literal's statement are skipped although they may read the consumed
+value, so the rule can miss a real use there but never reports one that
+is not:
+
+- Any reference not inside a function call that ends before the
+  literal: an operand, as in `run(w, fresh())`; a receiver, as in
+  `w.M(fresh())`; a field, index or composite operand; and the operand
+  of a conversion or builtin call, as in `run(io.Writer(w), fresh())`.
+- A reference inside a literal that is not invoked in place, which may
+  run at any later time.
+- The left operand of `&&` or `||` before the literal.
 - Any reference after a literal on the right of `&&` or `||`, which may
   not run.
 
@@ -155,8 +167,9 @@ The same holds in a deferred or go call's arguments, which run at the
 statement, and for a deferred or go literal itself. A goroutine reads
 its own write unless another goroutine races with it, which is a data
 race rather than a use after consume. A literal that reads the variable
-first, assigns it on only some paths, assigns it through a stored
-literal or reads it on the right of its own assignment is still a use.
+first, assigns it on only some paths, assigns it through a stored,
+deferred or go literal, or reads it on the right of its own assignment
+is still a use.
 
 `typestate` shares this consumed-use walk through its consume policy,
 so a replacing literal is not reported after a transition either, and a

@@ -39063,13 +39063,17 @@ None.
   it in a plain assignment before any other reference to it, on every path that returns, reads only
   the new value. This holds in place, in a deferred or go call's arguments and for a deferred or go
   literal itself, whose goroutine reads its own write unless another goroutine races with it. Go
-  runs calls in lexical order, so a reference inside a call before the literal is still judged, and
-  one inside a call after it is not a use. Two references in the literal's statement are skipped
-  although they may read the consumed value: a variable operand outside any call, as in run(w,
-  fresh()), whose read Go leaves unordered against the literal, and any reference after a literal on
-  the right of && or ||, which may not run. A literal that reads the variable first, takes it as an
-  argument, assigns it on only some paths, or assigns it only through a stored literal or a call is
-  still a use.
+  orders only calls, receives and logical operations, so a reference inside a function call that
+  ends before the literal is still judged, and one inside a call after it is not a use. Other
+  references in the literal's statement are skipped although they may read the consumed value: any
+  reference not inside a function call that ends before the literal, such as an operand, a receiver
+  as in w.M(fresh()), a field, index or composite operand, or the operand of a conversion or builtin
+  call; a reference inside a literal that is not invoked in place; the left operand of && or ||
+  before the literal; and any reference after a literal on the right of && or ||, which may not run.
+  A literal that reads the variable first, takes it as an argument, assigns it on only some paths,
+  or assigns it only through a stored, deferred or go literal or a call is still a use. A replacing
+  literal nested inside an invoked literal that does not itself replace the variable on every path
+  is reported as a use.
 - Close on a resource is often tolerant of later use, so the rule is opt-in. Name() string and Err()
   error methods, and a multipart writer's boundary, stay valid after Close and are not reported.
   Test files, which check closed-state errors on purpose, are skipped unless include-tests is set.

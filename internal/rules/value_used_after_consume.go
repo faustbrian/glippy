@@ -77,7 +77,7 @@ func (valueUsedAfterConsumeRule) Metadata() Metadata {
 			"A branch join of consumed and live states, an alias, an escape, a goroutine capture, an unknown helper or a reassignment stops tracking instead of guessing.",
 			"Closed-state inference reads same-package method bodies only. A method in another package consumes its receiver only through consuming-methods or a proven receiver close effect.",
 			"Deferred consuming calls run at return and do not consume the value at the defer statement. A Reset method value passed straight to a deferred call likewise runs only at return, so a use before the return is still reported. A call nested in a deferred call's arguments, or an immediately invoked function literal there, runs at the defer statement and is judged there as an immediate call is.",
-			"An immediately invoked function literal that does not take the variable as an argument and assigns it in a plain assignment before any other reference to it, on every path that returns, reads only the new value. This holds in place, in a deferred or go call's arguments and for a deferred or go literal itself, whose goroutine reads its own write unless another goroutine races with it. Go runs calls in lexical order, so a reference inside a call before the literal is still judged, and one inside a call after it is not a use. Two references in the literal's statement are skipped although they may read the consumed value: a variable operand outside any call, as in run(w, fresh()), whose read Go leaves unordered against the literal, and any reference after a literal on the right of && or ||, which may not run. A literal that reads the variable first, takes it as an argument, assigns it on only some paths, or assigns it only through a stored literal or a call is still a use.",
+			"An immediately invoked function literal that does not take the variable as an argument and assigns it in a plain assignment before any other reference to it, on every path that returns, reads only the new value. This holds in place, in a deferred or go call's arguments and for a deferred or go literal itself, whose goroutine reads its own write unless another goroutine races with it. Go orders only calls, receives and logical operations, so a reference inside a function call that ends before the literal is still judged, and one inside a call after it is not a use. Other references in the literal's statement are skipped although they may read the consumed value: any reference not inside a function call that ends before the literal, such as an operand, a receiver as in w.M(fresh()), a field, index or composite operand, or the operand of a conversion or builtin call; a reference inside a literal that is not invoked in place; the left operand of && or || before the literal; and any reference after a literal on the right of && or ||, which may not run. A literal that reads the variable first, takes it as an argument, assigns it on only some paths, or assigns it only through a stored, deferred or go literal or a call is still a use. A replacing literal nested inside an invoked literal that does not itself replace the variable on every path is reported as a use.",
 			"Close on a resource is often tolerant of later use, so the rule is opt-in. Name() string and Err() error methods, and a multipart writer's boundary, stay valid after Close and are not reported. Test files, which check closed-state errors on purpose, are skipped unless include-tests is set. It overlaps resource-used-after-close, which reports only a curated set of I/O operations.",
 		},
 		Examples: []Example{
@@ -488,7 +488,7 @@ func (b *resourceUseBuilder) consumedUse(node ast.Node, object types.Object) ast
 				len(stack) == 0 {
 				return use == nil
 			}
-			if replacement != nil && !callBefore(stack, replacement) {
+			if replacement != nil && !callBefore(info, stack, replacement) {
 				return false
 			}
 			child := ast.Node(identifier)
@@ -616,23 +616,43 @@ func (b *resourceUseBuilder) replacedByInvokedLiteral(node ast.Node, object type
 			read = read ||
 				ok &&
 					info.Uses[identifier] == object &&
-					callBefore(stack, replacement)
+					callBefore(info, stack, replacement)
 			return !read
 		},
 	)
 	return !read
 }
 
-// callBefore reports whether stack holds a call that ends before
-// replacement starts, and so runs before it.
-func callBefore(stack []ast.Node, replacement *ast.CallExpr) bool {
-	return slices.ContainsFunc(
-		stack,
-		func(node ast.Node) bool {
-			call, ok := node.(*ast.CallExpr)
-			return ok && call.End() <= replacement.Pos()
-		},
-	)
+// callBefore reports whether stack holds a function call that ends before
+// replacement starts, and so runs before it, and no literal that is not
+// invoked in place, which may run at any later time. Go orders only
+// calls, receives and logical operations, so a conversion or a builtin
+// call orders nothing.
+func callBefore(info *types.Info, stack []ast.Node, replacement *ast.CallExpr) bool {
+	before := false
+	for index, node := range stack {
+		switch node := node.(type) {
+		case *ast.FuncLit:
+			parent := max(index - 1, 0)
+			for parent > 0 {
+				if _, paren := stack[parent].(*ast.ParenExpr); !paren {
+					break
+				}
+				parent--
+			}
+			call, invoked := stack[parent].(*ast.CallExpr)
+			if !invoked || ast.Unparen(call.Fun) != node {
+				return false
+			}
+		case *ast.CallExpr:
+			function := info.Types[node.Fun]
+			before = before ||
+				node.End() <= replacement.Pos() &&
+					!function.IsType() &&
+					!function.IsBuiltin()
+		}
+	}
+	return before
 }
 
 // literalReplacesBeforeRead reports whether every path through literal
@@ -657,7 +677,7 @@ func (b *resourceUseBuilder) literalReplacesBeforeRead(
 		replaced := false
 		for _, node := range block.Nodes {
 			if assignmentOnlyReplaces(info, node, object) ||
-				b.replacedByInvokedLiteral(node, object) {
+				!laterStatement(node) && b.replacedByInvokedLiteral(node, object) {
 				replaced = true
 				break
 			}
@@ -677,6 +697,16 @@ func (b *resourceUseBuilder) literalReplacesBeforeRead(
 		work = append(work, block.Succs...)
 	}
 	return true
+}
+
+// laterStatement reports whether node is a defer or go statement, whose
+// call runs later, so a literal it calls replaces nothing at the statement.
+func laterStatement(node ast.Node) bool {
+	switch node.(type) {
+	case *ast.DeferStmt, *ast.GoStmt:
+		return true
+	}
+	return false
 }
 
 // assignmentOnlyReplaces reports whether node is a plain assignment with

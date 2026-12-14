@@ -274,13 +274,14 @@ func writeAfterAsynchronousNestedAddress(
 // reads only the new value, whether it is called in place, in a deferred
 // or go call's arguments, or as the deferred or go call itself, where the
 // goroutine reads its own write unless another one races with it. Go
-// evaluates calls in lexical order, so a call before the literal reads
-// the consumed value and one after it the new value, but it leaves
-// unspecified when a variable operand outside any call is read, so such an
-// operand is not reported. A literal that reads the variable first, takes
-// it as an argument, assigns it only on some paths, reads it on the right
-// of its own assignment or assigns it only in a stored literal is still a
-// use, also when it is nested in another invoked literal.
+// orders only calls, receives and logical operations, so a function call
+// before the literal reads the consumed value and one after it the new
+// value. A reference outside such a call, including in a conversion, a
+// builtin call or a literal that is not invoked in place, is not
+// reported. A literal that reads the variable first, takes it as an
+// argument, assigns it only on some paths, reads it on the right of its
+// own assignment or assigns it only in a stored, deferred or go literal is
+// still a use, also when it is nested in another invoked literal.
 func TestValueUsedAfterConsumeTreatsReplacingLiteralsAsReplacement(t *testing.T) {
 	t.Parallel()
 
@@ -306,7 +307,11 @@ func (Handle) Close() error { return nil }
 	path := filepath.Join(root, "sample.go")
 	sample := `package sample
 
-import "example.com/consumed/helper"
+import (
+	"io"
+
+	"example.com/consumed/helper"
+)
 
 func replacedInAsynchronousArgument(run func(*helper.Writer)) {
 	writer := helper.NewWriter()
@@ -409,6 +414,33 @@ func readBetweenReplacingLiterals(run func(*helper.Writer, int, *helper.Writer))
 	)
 }
 
+func replacedBesideConversion(run func(io.Writer, *helper.Writer)) {
+	writer := helper.NewWriter()
+	_ = writer.Close()
+	run(io.Writer(writer), func() *helper.Writer { writer = helper.NewWriter(); return writer }())
+}
+
+func replacedBesideBuiltin(run func(int, *helper.Writer)) {
+	writer := helper.NewWriter()
+	_ = writer.Close()
+	run(len([]*helper.Writer{writer}), func() *helper.Writer { writer = helper.NewWriter(); return writer }())
+}
+
+func replacedBesideStoredLiteral(run func(func() int, *helper.Writer)) {
+	writer := helper.NewWriter()
+	_ = writer.Close()
+	run(func() int { return writer.Len() }, func() *helper.Writer { writer = helper.NewWriter(); return writer }())
+}
+
+func replacedBesideLiteralInEarlierCall(
+	run func(int, *helper.Writer),
+	wrap func(func() int) int,
+) {
+	writer := helper.NewWriter()
+	_ = writer.Close()
+	run(wrap(func() int { return writer.Len() }), func() *helper.Writer { writer = helper.NewWriter(); return writer }())
+}
+
 func shadowedInLiteral(run func(*helper.Writer)) {
 	writer := helper.NewWriter()
 	_ = writer.Close()
@@ -487,6 +519,21 @@ func readInEarlierCall(run func(int, *helper.Writer)) {
 	run(writer.Len(), func() *helper.Writer { writer = helper.NewWriter(); return writer }()) // want value-used-after-consume
 }
 
+func readInEarlierParenthesizedLiteral(run func(int, *helper.Writer)) {
+	writer := helper.NewWriter()
+	_ = writer.Close()
+	run((func() int { return writer.Len() })(), func() *helper.Writer { writer = helper.NewWriter(); return writer }()) // want value-used-after-consume
+}
+
+func readThroughConversionInEarlierCall(
+	run func(int, *helper.Writer),
+	describe func(io.Writer) int,
+) {
+	writer := helper.NewWriter()
+	_ = writer.Close()
+	run(describe(io.Writer(writer)), func() *helper.Writer { writer = helper.NewWriter(); return writer }()) // want value-used-after-consume
+}
+
 func readAsLiteralArgument() {
 	writer := helper.NewWriter()
 	_ = writer.Close()
@@ -507,6 +554,24 @@ func readInNestedEarlierCall(run func(int, *helper.Writer)) {
 	run(0, func() *helper.Writer {
 		run(writer.Len(), func() *helper.Writer { writer = helper.NewWriter(); return writer }()) // want value-used-after-consume
 		return writer
+	}())
+}
+
+func readAfterNestedDeferredReplacement(run func(*helper.Writer)) {
+	writer := helper.NewWriter()
+	_ = writer.Close()
+	run(func() *helper.Writer {
+		defer func() { writer = helper.NewWriter() }()
+		return writer // want value-used-after-consume
+	}())
+}
+
+func readAfterNestedAsynchronousReplacement(run func(*helper.Writer)) {
+	writer := helper.NewWriter()
+	_ = writer.Close()
+	run(func() *helper.Writer {
+		go func() { writer = helper.NewWriter() }()
+		return writer // want value-used-after-consume
 	}())
 }
 
