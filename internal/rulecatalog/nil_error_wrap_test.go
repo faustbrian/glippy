@@ -222,6 +222,29 @@ func Conflicting(found bool) (*Value, error) {
 	if found { return nil, errors.New("missing") }
 	return &Value{}, errors.New("also missing")
 }
+
+type Values []int
+
+func (values *Values) fill() { *values = Values{1} }
+
+func Filled(found bool) (values Values, err error) {
+	defer values.fill()
+	if !found { return nil, errors.New("missing") }
+	return Values{1}, nil
+}
+
+func Recovered(found bool) (err error) {
+	defer func() { _ = recover() }()
+	err = errors.New("partial")
+	if found { panic("found") }
+	return nil
+}
+
+func Unrecovered(found bool) (err error) {
+	err = errors.New("partial")
+	if found { panic("found") }
+	return nil
+}
 `,
 	)
 	writeFixture(
@@ -276,6 +299,21 @@ func conflicting(found bool) error {
 		return fmt.Errorf("conflicting result: %w", err)
 	}
 	return err
+}
+
+func filled(found bool) error {
+	values, err := helper.Filled(found)
+	if values != nil { return fmt.Errorf("filled: %w", err) }
+	return err
+}
+
+func recovered(found bool) error {
+	return fmt.Errorf("recovered: %w", helper.Recovered(found))
+}
+
+func unrecovered(found bool) error {
+	err := helper.Unrecovered(found)
+	return fmt.Errorf("unrecovered: %w", err)
 }
 
 func delegatedNonNilSibling(found bool) error {
@@ -335,12 +373,13 @@ func delegatedConflicting(found bool) error {
 	}
 	if len(result.Files) != 1 ||
 		result.Files[0].Path != path ||
-		len(result.Files[0].Diagnostics) != 4 {
+		len(result.Files[0].Diagnostics) != 5 {
 		t.Fatalf("return-state nil-error-wrap result = %#v", result)
 	}
 	want := []string{
 		`fmt.Errorf("lookup succeeded: %w", err)`,
 		`fmt.Errorf("reverse succeeded: %w", err)`,
+		`fmt.Errorf("unrecovered: %w", err)`,
 		`fmt.Errorf("delegated lookup succeeded: %w", err)`,
 		`fmt.Errorf("delegated reverse succeeded: %w", err)`,
 	}
@@ -352,6 +391,99 @@ func delegatedConflicting(found bool) error {
 			diagnostic.Range.End != start + len("err") {
 			t.Fatalf("return-state diagnostic[%d] = %#v", index, diagnostic)
 		}
+	}
+}
+
+func TestNilErrorWrapUsesReturnStatesOfGuardedErrorPropagation(t *testing.T) {
+	t.Parallel()
+
+	root := t.TempDir()
+	writeFixture(
+		t,
+		filepath.Join(root, "go.mod"),
+		"module example.com/nilwrapguards\n\ngo 1.26.0\n",
+	)
+	writeFixture(
+		t,
+		filepath.Join(root, "helper", "helper.go"),
+		`package helper
+
+import "os"
+
+type Value struct{ file *os.File }
+
+func Open(name string) (*Value, error) {
+	file, err := os.Open(name)
+	if err == nil { return &Value{file: file}, nil }
+	return nil, err
+}
+
+func Captured(name string) (*Value, error) {
+	file, err := os.Open(name)
+	forget := func() { err = nil }
+	if err != nil {
+		forget()
+		return nil, err
+	}
+	return &Value{file: file}, nil
+}
+`,
+	)
+	input := `package sample
+
+import (
+	"fmt"
+
+	"example.com/nilwrapguards/helper"
+)
+
+func open(name string) error {
+	value, err := helper.Open(name)
+	if value != nil {
+		return fmt.Errorf("opened: %w", err)
+	}
+	return err
+}
+
+func captured(name string) error {
+	value, err := helper.Captured(name)
+	if value != nil {
+		return fmt.Errorf("captured: %w", err)
+	}
+	return err
+}
+`
+	path := filepath.Join(root, "sample.go")
+	writeFixture(t, path, input)
+	registry, err := rulecatalog.NewRegistry()
+	if err != nil {
+		t.Fatal(err)
+	}
+	result, err := runFixturePackages(
+		context.Background(),
+		registry,
+		analysis.RunOptions{
+			Presets: []rules.Preset{},
+			Overrides: map[string]rules.Severity{"nil-error-wrap": rules.SeverityWarn},
+			SourceGoVersion: "go1.26",
+		},
+		analysis.PackageLoadOptions{
+			Dir: root,
+			Patterns: []string{"."},
+			ModuleMode: analysis.ModuleReadonly,
+		},
+	)
+	if err != nil {
+		t.Fatal(err)
+	}
+	snippet := `fmt.Errorf("opened: %w", err)`
+	start := strings.Index(input, snippet) + strings.LastIndex(snippet, "err")
+	if len(result.Files) != 1 ||
+		result.Files[0].Path != path ||
+		len(result.Files[0].Diagnostics) != 1 ||
+		result.Files[0].Diagnostics[0].RuleID != "nil-error-wrap" ||
+		result.Files[0].Diagnostics[0].Range.Start != start {
+		t.Fatalf("guarded propagation nil-error-wrap result = %#v", result)
 	}
 }
 

@@ -22160,10 +22160,11 @@ None.
   behavior or return-state relationships because an unloaded platform, tag or !cgo variant may have
   a different contract.
 - Return relationships require explicit results with exact nil, definitely non-nil allocation forms,
-  errors.New, or fmt.Errorf. Exact static same-arity delegation may reuse a selected local-source
-  relationship through a bounded recursion-rejecting summary. Bare returns, dynamic or recursive
-  results, &*x expressions, unknown error construction, aliases, and conflicting returns remain
-  unknown.
+  errors.New, fmt.Errorf, or an interface-typed local error variable returned where an err != nil or
+  err == nil guard on that variable proves it non-nil, with no reassignment, closure capture or
+  address taken. Exact static same-arity delegation may reuse a selected local-source relationship
+  through a bounded recursion-rejecting summary. Bare returns, dynamic or recursive results, &*x
+  expressions, unknown error construction, aliases, and conflicting returns remain unknown.
 - Functions marked with //go:cgo_unsafe_args are excluded because their runtime behavior is not
   represented faithfully in SSA.
 - A load, store, field or index address, or array slice of a pointer that an earlier such
@@ -28270,16 +28271,17 @@ None.
   the result may be non-nil: a return of literal nil, a direct result == nil or result != nil guard,
   or an err == nil or err != nil guard on the error defined beside the result by one static call
   whose return-state facts prove the result nil whenever that error is non-nil, discharges a path.
-  Return-state facts come from error returns that are literal nil, errors.New, fmt.Errorf, or a
-  delegated static call that itself has facts, so a propagated error variable gives none; any
-  closure reference to a named result, or taking its address, drops them, and drops the helper's own
-  result the same way. A configured nil_error contract applies only to a callee analyzed outside the
-  caller's pass, a dependency or an earlier layer; a callee analyzed in the same pass, a
-  same-package callee or, in an editor package session, another root package, yields to its own
-  summary. Recursive or dynamic delegation, copied testing values, named interfaces embedding
-  testing.TB, registration or closure under any other condition, a reassigned, closure-referenced or
-  address-taken error, asynchronous or nested closure, reassignment, aliases, and non-testing
-  cleanup APIs remain conservative.
+  Return-state facts come from error returns that are literal nil, errors.New, fmt.Errorf, a
+  delegated static call that itself has facts, or a local interface-typed error variable that an err
+  != nil or err == nil guard proves non-nil on every path to the return while it is never reassigned
+  there, referenced by a closure or address-taken; any closure reference to a named result, or
+  taking its address, drops them, and drops the helper's own result the same way. A configured
+  nil_error contract applies only to a callee analyzed outside the caller's pass, a dependency or an
+  earlier layer; a callee analyzed in the same pass, a same-package callee or, in an editor package
+  session, another root package, yields to its own summary. Recursive or dynamic delegation, copied
+  testing values, named interfaces embedding testing.TB, registration or closure under any other
+  condition, a reassigned, closure-referenced or address-taken error, asynchronous or nested
+  closure, reassignment, aliases, and non-testing cleanup APIs remain conservative.
 - A method result that is nil or the address of one local copy of its receiver, made by peer :=
   receiver or peer := *receiver and changed only by assigning a never-reassigned parameter or a
   literal to a direct basic-typed field other than uintptr or unsafe.Pointer, shares the receiver's
@@ -28290,11 +28292,16 @@ None.
   is an obligation, as for any closer result, including a copy of a parameter, a receiver, an alias,
   a type-assertion, range or parallel-assignment local, a reassigned or address-taken variable, a
   field read, or any receiver that is not a plain variable, even a cleanup-managed call result
-  written inline, so an unclosed original is reported at its copy. A discarded or unbound copy, as
-  in _, _ = c.WithTimeout(5) or c.WithName("x"), still discharges the original, and nothing reports
-  it. Closing the original does not discharge a copy taken from it, so a copy of a closed original
-  is a known false positive. A copy made from anything but the receiver, any other use of the copy,
-  a receiver used other than as the copy source or in a nil comparison, and any other field change
+  written inline, so an unclosed original is reported at its copy. A copy call hands the original's
+  obligation to the copy only when something takes the copy over: a binding other than the blank
+  identifier, a Close call on it, or a callee parameter or method receiver that closes or keeps it
+  or has no summary. A copy used inline, discarded, or lent to a formatting call or a borrowing
+  callee or method, as in c.WithName("x").Ping() or _, _ = c.WithTimeout(5), leaves the original's
+  obligation open. When the copy method returns a nil copy with every non-nil error and the error is
+  compared to nil right after the call, the original keeps its obligation on the failing branch.
+  Closing the original does not discharge a copy taken from it, so a copy of a closed original is a
+  known false positive. A copy made from anything but the receiver, any other use of the copy, a
+  receiver used other than as the copy source or in a nil comparison, and any other field change
   keep the result an obligation. An integer field holding a handle remains a known limit.
 - Receiver effects require a direct method selection; a promoted method does not prove an effect for
   the outer receiver value.

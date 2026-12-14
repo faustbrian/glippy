@@ -620,10 +620,14 @@ func (a *parameterEffectAnalysis) receiverUseFollowed(
 
 // unparenthesizedParent returns the outermost parenthesized form of node,
 // its first enclosing node that is not a parenthesis, and the stack above
-// that enclosing node.
+// that enclosing node. A node with only parentheses above it, as a bare
+// parenthesized operand go/cfg adds to a block, has a nil parent.
 func unparenthesizedParent(node ast.Expr, stack []ast.Node) (ast.Expr, ast.Node, []ast.Node) {
 	index := len(stack) - 1
 	for {
+		if index < 0 {
+			return node, nil, nil
+		}
 		parenthesized, ok := stack[index].(*ast.ParenExpr)
 		if !ok {
 			return node, stack[index], stack[:index]
@@ -797,7 +801,10 @@ func (a *parameterEffectAnalysis) summarizeParameter(
 				if !terminal {
 					guaranteedKinds = guaranteed
 				} else {
-					guaranteedKinds &= guaranteed
+					guaranteedKinds = mergeGuaranteedKinds(
+						guaranteedKinds,
+						guaranteed,
+					)
 				}
 				terminal = true
 				kinds |= effect
@@ -866,6 +873,20 @@ func (a *parameterEffectAnalysis) summarizeParameter(
 			return guaranteedKinds
 		}(),
 	}
+}
+
+// mergeGuaranteedKinds joins what two paths each guarantee. A path that
+// guarantees any effect ends or hands off the value, so two paths that end
+// it in different ways still guarantee at least a hand-off.
+func mergeGuaranteedKinds(
+	first rules.ParameterEffectKind,
+	second rules.ParameterEffectKind,
+) rules.ParameterEffectKind {
+	merged := first & second
+	if merged == 0 && first != 0 && second != 0 {
+		return rules.ParameterEffectTransfer
+	}
+	return merged
 }
 
 // rangeOperandLoop returns the range statement whose operand is node.
@@ -975,7 +996,7 @@ func (a *parameterEffectAnalysis) parameterNodeEffect(
 	ast.PreorderStack(
 		node,
 		nil,
-		func(current ast.Node, _ []ast.Node) bool {
+		func(current ast.Node, stack []ast.Node) bool {
 			if effect != 0 || ambiguous {
 				return false
 			}
@@ -1137,6 +1158,24 @@ func (a *parameterEffectAnalysis) parameterNodeEffect(
 					ambiguous = true
 					return false
 				}
+			case *ast.SelectorExpr:
+				if a.endingMethodValue(info, current, stack, parameter) {
+					effect = rules.ParameterEffectTransfer
+					guaranteed = effect
+					return false
+				}
+			case *ast.ValueSpec:
+				for index, value := range current.Values {
+					// A single value may fill several names only as a call,
+					// so the name at its index always exists.
+					if ownedEffectObject(info, value) == parameter &&
+						current.Names[index].Name != "_" {
+						// The declared local may end the value under its
+						// own name.
+						ambiguous = true
+						return false
+					}
+				}
 			case *ast.CompositeLit:
 				if compositeHoldsObject(info, current, parameter) {
 					effect = rules.ParameterEffectTransfer
@@ -1167,6 +1206,39 @@ func (a *parameterEffectAnalysis) parameterNodeEffect(
 		},
 	)
 	return effect, guaranteed, partial, ambiguous
+}
+
+// endingMethodValue reports whether selector is a method value of
+// parameter that may end it when called later, as in f := value.Close. A
+// method that only borrows its receiver, and that no rule ends a value
+// with whatever its body does, is not one. A method receiver is followed by its own allowlist,
+// which keeps a close it still makes on every path.
+func (a *parameterEffectAnalysis) endingMethodValue(
+	info *types.Info,
+	selector *ast.SelectorExpr,
+	stack []ast.Node,
+	parameter types.Object,
+) bool {
+	if variable, _ := parameter.(*types.Var); variable.Kind() == types.RecvVar {
+		return false
+	}
+	selection := info.Selections[selector]
+	if selection == nil ||
+		selection.Kind() != types.MethodVal ||
+		ownedEffectObject(info, selector.X) != parameter {
+		return false
+	}
+	child, parent, _ := unparenthesizedParent(selector, stack)
+	if call, _ := parent.(*ast.CallExpr); call != nil && call.Fun == child {
+		return false
+	}
+	method := selection.Obj().(*types.Func)
+	// A method value can be called with the fewest arguments it takes.
+	arguments := method.Signature().Params().Len()
+	if method.Signature().Variadic() {
+		arguments--
+	}
+	return !methodBorrows(a, method, arguments, info.TypeOf(selector.X))
 }
 
 // valueCopy reports whether node copies the value parameter points to, as
