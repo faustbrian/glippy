@@ -154,6 +154,37 @@ Five one-iteration samples on the same Go 1.26.7 Darwin arm64 host measured
 `72,960,291-75,878,708 ns/op`, `2,131,400-2,707,320 B/op`, and
 `17,043-17,487 allocs/op`.
 
+## 2026-12-13 Nil-Guarded Cleanup
+
+Test helpers that register `t.Cleanup` only when the constructed value
+is non-nil, as in `if native != nil { t.Cleanup(...) }`, were not
+cleanup-managed, because the registration did not dominate every
+return. Callers of such helpers in private application modules were
+reported 19 times, and every one was a false positive: a nil value
+needs no cleanup.
+
+A cleanup-managed result now needs its registration only on the paths on
+which it may be non-nil. A return of literal nil, a direct nil
+comparison of the result, or a comparison of the error defined beside
+it, when the constructor's return-state facts prove the result nil
+whenever that error is non-nil, discharges a path. Registration under an
+unrelated condition, a constructor that returns a value beside an error,
+a constructor or helper whose named results a closure refers to or whose
+address is taken, and an error that is reassigned, referenced by a
+closure or address-taken still report. Return-state facts come from
+error returns that are literal nil, `errors.New`, `fmt.Errorf`, or a
+delegated call that itself has facts, so a constructor that propagates
+`if err != nil { return nil, err }` gives none. A configured `nil_error`
+contract applies only to a callee analyzed outside the caller's pass, a
+dependency or an earlier layer; a callee analyzed in the same pass, a
+same-package callee or, in an editor package session, another root
+package, yields to its own summary. Fixtures cover each guard, the full
+helper shape with a direct caller, the reporting boundaries and a
+constructor, helper and caller in three packages;
+`resource-used-after-close` gains no report on them. A caller that
+rebinds the result through a method returning the address of a receiver
+copy is still reported; DEVELOP-7480 covers it.
+
 ## Revisit Trigger
 
 Add interprocedural completion and transfer facts only when real missed-defect

@@ -83,7 +83,13 @@ func stop() { panic("stop") }
 	)
 	ctx := context.Background()
 	noReturns := newNoReturnAnalysis(ctx, []*packages.Package{package_}, nil)
-	analysis := newManagedResultAnalysis(ctx, []*packages.Package{package_}, nil, noReturns)
+	analysis := newManagedResultAnalysis(
+		ctx,
+		[]*packages.Package{package_},
+		nil,
+		noReturns,
+		nil,
+	)
 	analysis.buildAll()
 
 	for _, name := range
@@ -167,6 +173,7 @@ func FromLookalike(t CleanupOnly) *Resource {
 		[]*packages.Package{package_},
 		nil,
 		newNoReturnAnalysis(ctx, []*packages.Package{package_}, nil),
+		nil,
 	)
 	analysis.buildAll()
 
@@ -191,4 +198,244 @@ func managedResultForTest(
 	function, _ := package_.Types.Scope().Lookup(name).(*types.Func)
 	_, managed := analysis.summaries[function][index]
 	return managed
+}
+
+func TestManagedResultAnalysisAcceptsCleanupOnEveryNonNilPath(t *testing.T) {
+	t.Parallel()
+
+	package_ := returnStateTestPackage(
+		t,
+		`package fixture
+
+import (
+	"errors"
+	"testing"
+)
+
+type Resource struct{}
+
+func (*Resource) Close() error { return nil }
+
+func Open(fail bool) (*Resource, error) {
+	if fail { return nil, errors.New("unavailable") }
+	return &Resource{}, nil
+}
+
+func OpenPartial(fail bool) (*Resource, error) {
+	if fail { return &Resource{}, errors.New("partial") }
+	return &Resource{}, nil
+}
+
+func (*Resource) handshake() error { return nil }
+
+func OpenDeferred(fail bool) (value *Resource, err error) {
+	defer func() {
+		if err == nil && value.handshake() != nil { err = errors.New("handshake") }
+	}()
+	if fail { return nil, errors.New("unavailable") }
+	return &Resource{}, nil
+}
+
+func OpenRecovered(fail bool) (value *Resource, err error) {
+	defer func() {
+		if recover() != nil { err = errors.New("panic") }
+	}()
+	if fail { return nil, errors.New("unavailable") }
+	value = &Resource{}
+	_ = value.handshake()
+	return value, nil
+}
+
+func OpenCount() (*Resource, int) { return &Resource{}, 1 }
+
+func NonNilGuard(t *testing.T) (*Resource, error) {
+	value, err := Open(false)
+	if value != nil { t.Cleanup(func() { _ = value.Close() }) }
+	return value, err
+}
+
+func NilEarlyReturn(t *testing.T) (*Resource, error) {
+	value, err := Open(false)
+	if value == nil { return value, err }
+	t.Cleanup(func() { _ = value.Close() })
+	return value, nil
+}
+
+func NilLiteralReturn(t *testing.T) (*Resource, error) {
+	value, err := Open(false)
+	if err != nil { return nil, err }
+	t.Cleanup(func() { _ = value.Close() })
+	return value, nil
+}
+
+func ErrorGuard(t *testing.T) (*Resource, error) {
+	spare, _ := Open(true)
+	value, err := Open(false)
+	if err == nil { t.Cleanup(func() { _ = value.Close() }) }
+	_ = spare
+	return value, err
+}
+
+func ErrorEarlyReturn(t *testing.T) (*Resource, error) {
+	value, err := Open(false)
+	if err != nil { return value, err }
+	t.Cleanup(func() { _ = value.Close() })
+	return value, nil
+}
+
+func PartialErrorGuard(t *testing.T) (*Resource, error) {
+	value, err := OpenPartial(true)
+	if err == nil { t.Cleanup(func() { _ = value.Close() }) }
+	return value, err
+}
+
+func OpenReplaced(fail bool) (value *Resource, err error) {
+	defer func() {
+		if value == nil { value = &Resource{} }
+	}()
+	if fail { return nil, errors.New("unavailable") }
+	return &Resource{}, nil
+}
+
+func ReplacedErrorGuard(t *testing.T) (*Resource, error) {
+	value, err := OpenReplaced(false)
+	if err == nil { t.Cleanup(func() { _ = value.Close() }) }
+	return value, err
+}
+
+func DeferredErrorGuard(t *testing.T) (*Resource, error) {
+	value, err := OpenDeferred(false)
+	if err == nil { t.Cleanup(func() { _ = value.Close() }) }
+	return value, err
+}
+
+func RecoveredErrorGuard(t *testing.T) (*Resource, error) {
+	value, err := OpenRecovered(false)
+	if err == nil { t.Cleanup(func() { _ = value.Close() }) }
+	return value, err
+}
+
+func DeferredReplacement(t *testing.T) (value *Resource, err error) {
+	defer func() {
+		if err != nil { value = &Resource{} }
+	}()
+	native, err := Open(false)
+	if err != nil { return nil, err }
+	t.Cleanup(func() { _ = native.Close() })
+	return native, nil
+}
+
+func UnrelatedGuard(t *testing.T, register bool) (*Resource, error) {
+	value, err := Open(false)
+	if register { t.Cleanup(func() { _ = value.Close() }) }
+	return value, err
+}
+
+func OtherNilGuard(t *testing.T, other *Resource) (*Resource, error) {
+	value, err := Open(false)
+	if other != nil { t.Cleanup(func() { _ = value.Close() }) }
+	return value, err
+}
+
+func ReassignedError(t *testing.T) (*Resource, error) {
+	value, err := Open(false)
+	err = errors.New("replaced")
+	if err == nil { t.Cleanup(func() { _ = value.Close() }) }
+	return value, err
+}
+
+func setError(err *error) { *err = errors.New("replaced") }
+
+func AddressedError(t *testing.T) (*Resource, error) {
+	value, err := Open(false)
+	setError(&err)
+	if err == nil { t.Cleanup(func() { _ = value.Close() }) }
+	return value, err
+}
+
+func DynamicOpen(t *testing.T, open func(bool) (*Resource, error)) (*Resource, error) {
+	value, err := open(false)
+	if err == nil { t.Cleanup(func() { _ = value.Close() }) }
+	return value, err
+}
+
+func ParallelDefinition(t *testing.T) (*Resource, error) {
+	value, err := &Resource{}, error(nil)
+	if err == nil { t.Cleanup(func() { _ = value.Close() }) }
+	return value, err
+}
+
+func IndexDefinition(t *testing.T, values map[string]*Resource) *Resource {
+	value, ok := values["key"]
+	if ok { t.Cleanup(func() { _ = value.Close() }) }
+	return value
+}
+
+func CountedDefinition(t *testing.T) *Resource {
+	value, count := OpenCount()
+	if count == 0 { t.Cleanup(func() { _ = value.Close() }) }
+	return value
+}
+`,
+	)
+	ctx := context.Background()
+	packages_ := []*packages.Package{package_}
+	noReturns := newNoReturnAnalysis(ctx, packages_, nil)
+	analysis := newManagedResultAnalysis(
+		ctx,
+		packages_,
+		nil,
+		noReturns,
+		newReturnStateAnalysis(ctx, packages_, nil, noReturns),
+	)
+	analysis.buildAll()
+	withoutFacts := newManagedResultAnalysis(ctx, packages_, nil, noReturns, nil)
+	withoutFacts.buildAll()
+	withoutLocalFacts := newManagedResultAnalysis(
+		ctx,
+		packages_,
+		nil,
+		noReturns,
+		newReturnStateAnalysis(ctx, nil, nil, noReturns),
+	)
+	withoutLocalFacts.buildAll()
+
+	for _, name := range
+		[]string{
+			"NonNilGuard",
+			"NilEarlyReturn",
+			"NilLiteralReturn",
+			"ErrorGuard",
+			"ErrorEarlyReturn",
+		} {
+		if !managedResultForTest(analysis, package_, name, 0) {
+			t.Fatalf("%s result is not cleanup-managed", name)
+		}
+	}
+	for _, name := range
+		[]string{
+			"PartialErrorGuard",
+			"DeferredErrorGuard",
+			"RecoveredErrorGuard",
+			"ReplacedErrorGuard",
+			"DeferredReplacement",
+			"UnrelatedGuard",
+			"OtherNilGuard",
+			"ReassignedError",
+			"AddressedError",
+			"DynamicOpen",
+			"ParallelDefinition",
+			"IndexDefinition",
+			"CountedDefinition",
+		} {
+		if managedResultForTest(analysis, package_, name, 0) {
+			t.Fatalf("%s result is unexpectedly cleanup-managed", name)
+		}
+	}
+	for _, name := range []string{"ErrorGuard", "ErrorEarlyReturn"} {
+		if managedResultForTest(withoutFacts, package_, name, 0) ||
+			managedResultForTest(withoutLocalFacts, package_, name, 0) {
+			t.Fatalf("%s result is cleanup-managed without error facts", name)
+		}
+	}
 }
