@@ -128,9 +128,7 @@ func (a *httpBodyAnalysis) summarize(
 			effect := a.useEffect(info, identifier, stack)
 			if effect == rules.HTTPBodyEnded &&
 				httpBodyShortCircuit(info, identifier, stack, parameter) {
-				// An end that runs only on some paths leaves the body
-				// with the caller, as a borrow does.
-				effect = rules.HTTPBodyBorrowed
+				effect = conditionalBodyEnd(stack)
 			}
 			if slices.ContainsFunc(stack, asynchronousNode) {
 				effect = rules.HTTPBodyUnknown
@@ -209,6 +207,44 @@ func httpBodyShortCircuit(
 		}
 	}
 	return false
+}
+
+// conditionalBodyEnd classifies an end that runs only on some paths. When
+// its statement discards the operator's value, as an expression statement
+// or an assignment to blank identifiers does, the caller cannot learn
+// whether the body closed, so it keeps the body as after a borrow.
+// Otherwise the value may reach the result, as in
+// return bad && r.Body.Close() == nil with a caller that returns when it
+// is true, so the effect is unknown and the caller treats it as a
+// hand-off.
+func conditionalBodyEnd(stack []ast.Node) rules.HTTPBodyEffect {
+	// The function body encloses every use, so a statement is found.
+	index := len(stack) - 1
+	for !statementNode(stack[index]) {
+		index--
+	}
+	switch statement := stack[index].(type) {
+	case *ast.ExprStmt:
+		return rules.HTTPBodyBorrowed
+	case *ast.AssignStmt:
+		if !slices.ContainsFunc(statement.Lhs, notBlank) {
+			return rules.HTTPBodyBorrowed
+		}
+	}
+	return rules.HTTPBodyUnknown
+}
+
+// statementNode reports whether a node is a statement.
+func statementNode(node ast.Node) bool {
+	_, statement := node.(ast.Stmt)
+	return statement
+}
+
+// notBlank reports whether an assignment target is not the blank
+// identifier.
+func notBlank(target ast.Expr) bool {
+	identifier, _ := target.(*ast.Ident)
+	return identifier == nil || identifier.Name != "_"
 }
 
 // httpBodyNilGuard reports whether the operator's left operand is exactly

@@ -1775,6 +1775,11 @@ func (c *ControlFlowContext) OwnedHTTPResponseResult(call *ast.CallExpr, result 
 // HTTPBodyEffect is what a function does on every normally returning path
 // to the body of a *http.Response or io.ReadCloser parameter, under the
 // strict allowlist that only http-response-body-not-closed reads.
+// HTTPBodyEnded ends the body on every such path. HTTPBodyBorrowed leaves
+// it with the caller: the function never hands it on, and it ends it, if
+// at all, only on the right of && or || in a statement that discards the
+// operator's value, so it may close the body on some paths without the
+// caller learning which. Every other function is HTTPBodyUnknown.
 type HTTPBodyEffect uint8
 
 const (

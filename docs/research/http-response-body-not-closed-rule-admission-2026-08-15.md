@@ -189,24 +189,34 @@ shared version of this change moved findings, match the base run again.
 
 The strict body summary read a helper's own body `Close` as ending the
 body on every path even on the right of `&&` or `||`, as in
-`return flag && r.Body.Close() == nil` or
-`if flag && r.Body.Close() != nil`. go/cfg keeps a whole condition,
+`_ = flag && r.Body.Close() == nil`. go/cfg keeps a whole condition,
 return, assignment or call argument in one node, so the summary said
 the helper ends the body and its callers missed the leak where `flag`
-is false. Such an end, including a closing helper call, now counts as
-a borrow, so the caller keeps the obligation. A left operand that is a
-nil guard of the parameter or of its body, `r == nil ||`,
-`r != nil &&`, `r.Body == nil ||` or `r.Body != nil &&`, still lets the
-end count, a `Close` on the left still ends the body, and a possible
-hand-off there still hands it off, so these changes can only add
-reports. The earlier note that a close inside an `if` condition counts
-on every path no longer holds.
+is false. When the statement discards the operator's value, as an
+expression statement or an assignment to blank identifiers does, such
+an end, including a closing helper call, now counts as a borrow, so
+the caller keeps the obligation. A factory that passes its response to
+such a helper still owns the response, so its callers must close it.
+
+When the value may reach the helper's result, as in
+`return r.StatusCode != 200 && r.Body.Close() == nil` with a caller
+that returns when the helper reports true, a borrow would report a
+caller that closes only on the other path, so such an end, in a
+return, an `if` or `for` condition or any other statement, makes the
+summary unknown and the caller treats the call as a hand-off. A left
+operand that is a nil guard of the parameter or of its body,
+`r == nil ||`, `r != nil &&`, `r.Body == nil ||` or `r.Body != nil &&`,
+still lets the end count, a `Close` on the left still ends the body,
+and a possible hand-off there still hands it off. The earlier note that
+a close inside an `if` condition counts on every path no longer holds.
 
 `TestHTTPResponseBodyNotClosedReadsHelperShortCircuitClosesAsConditional`
-pins reporting callers for each operator, a return, a call argument, an
-`if` and a `for` condition, an `io.ReadCloser` helper, a closing helper
-call, guards on another response and its body, a nil guard of another
-field, a body compared with something other than nil, an inverted guard
-and a guard nested inside a conditional operand, and silent callers for
-left-hand closes, each nil guard, a later unconditional close and a
-hand-off. Summaries change, so the schema becomes 78.
+pins reporting callers for each operator, a call argument, an
+`io.ReadCloser` helper, a closing helper call, guards on another
+response and its body, a nil guard of another field, a body compared
+with something other than nil, an inverted guard, a guard nested inside
+a conditional operand and an owned-response factory, and silent callers
+for returns, `if` and `for` conditions, assignments to a variable and
+a field, a discard-style helper, left-hand closes, each nil guard, a later
+unconditional close and a hand-off. Summaries change, so the schema
+becomes 78.

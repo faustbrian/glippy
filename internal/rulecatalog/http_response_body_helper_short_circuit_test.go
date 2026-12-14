@@ -6,12 +6,17 @@ import (
 )
 
 // TestHTTPResponseBodyNotClosedReadsHelperShortCircuitClosesAsConditional
-// covers a helper whose body Close, or closing call, sits on the right of
-// && or || in one control-flow node: it runs only when the left operand
-// does not decide the result, so the helper's summary must not end the
-// body and its caller keeps the obligation. A Close on the left, or one
-// behind a nil guard of the response or its body, runs whenever there is
-// a body to close, and a possible hand-off there still hands it off.
+// covers a helper whose body Close, or closing call, sits on the right
+// of && or || in one control-flow node: it runs only when the left
+// operand does not decide the result. When the helper discards the
+// operator's value, its summary borrows the body, so its caller keeps
+// the obligation and a factory that calls it still owns the response.
+// When the value may reach the helper's result, through a return, a
+// condition or an assignment to a variable or field, the caller may
+// learn whether the body closed, so the summary is unknown and the
+// caller stays silent. A Close on the left, or one behind a nil guard
+// of the response or its body, runs whenever there is a body to close,
+// and a possible hand-off there still hands it off.
 func TestHTTPResponseBodyNotClosedReadsHelperShortCircuitClosesAsConditional(t *testing.T) {
 	t.Parallel()
 
@@ -105,6 +110,30 @@ func viaGuardHelper(response *http.Response) { _ = response != nil && closeAll(r
 func laterHelper(response *http.Response, flag bool) {
 	_ = flag && response.Body.Close() == nil
 	response.Body.Close()
+}
+
+func discardHelper(response *http.Response) bool {
+	return response.StatusCode != http.StatusOK && response.Body.Close() == nil
+}
+
+func assignHelper(response *http.Response, flag bool) bool {
+	closed := flag && response.Body.Close() == nil
+	return closed
+}
+
+type outcome struct{ closed bool }
+
+func fieldHelper(response *http.Response, flag bool, result *outcome) {
+	result.closed = flag && response.Body.Close() == nil
+}
+
+func maybeClose(response *http.Response, flag bool) { _ = flag && response.Body.Close() == nil }
+
+func fetch(flag bool) (*http.Response, error) {
+	response, err := http.Get("https://example.com/fetch")
+	if err != nil { return nil, err }
+	maybeClose(response, flag)
+	return response, nil
 }
 
 func handOffHelper(response *http.Response, flag bool) { _ = flag && keep(response) }
@@ -247,6 +276,37 @@ func callLater(flag bool) {
 	laterHelper(response, flag)
 }
 
+func callDiscard() {
+	response, err := http.Get("https://example.com/discard")
+	if err != nil { return }
+	if discardHelper(response) { return }
+	response.Body.Close()
+}
+
+func callAssign(flag bool) {
+	response, err := http.Get("https://example.com/assign")
+	if err != nil { return }
+	_ = assignHelper(response, flag)
+}
+
+func callField(flag bool, result *outcome) {
+	response, err := http.Get("https://example.com/field")
+	if err != nil { return }
+	fieldHelper(response, flag, result)
+}
+
+func callFetch(flag bool) {
+	response, err := fetch(flag)
+	if err != nil { return }
+	_ = response.StatusCode
+}
+
+func callFetchClosed(flag bool) {
+	response, err := fetch(flag)
+	if err != nil { return }
+	response.Body.Close()
+}
+
 func callHandOff(flag bool) {
 	response, err := http.Get("https://example.com/hand-off")
 	if err != nil { return }
@@ -261,10 +321,7 @@ func callHandOff(flag bool) {
 	want := []string{
 		"callAnd",
 		"callOr",
-		"callReturn",
 		"callArgument",
-		"callCondition",
-		"callLoop",
 		"callBody",
 		"callVia",
 		"callOtherGuard",
@@ -273,6 +330,7 @@ func callHandOff(flag bool) {
 		"callComparisonGuard",
 		"callInvertedGuard",
 		"callNested",
+		"callFetch",
 	}
 	if !reflect.DeepEqual(got, want) {
 		t.Fatalf("helper short-circuit diagnostics = %#v, want %#v", got, want)

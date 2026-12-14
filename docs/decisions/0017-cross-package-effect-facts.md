@@ -1043,11 +1043,16 @@ On 2026-12-14 the strict HTTP body parameter summary reads a body
 one control-flow node as running on only some paths. go/cfg keeps a
 whole `if` or `for` condition, return, assignment or call argument in
 one node, so `return flag && r.Body.Close() == nil` ended the body on
-every path and callers missed the leak where `flag` is false. Such an
-end now counts as a borrow, so the caller keeps the obligation, unless
+every path and callers missed the leak where `flag` is false. Unless
 the left operand is a nil guard of the parameter or of its body,
-`r == nil ||`, `r != nil &&`, `r.Body == nil ||` or `r.Body != nil &&`.
-A possible hand-off there still hands the body off. No fact field
+`r == nil ||`, `r != nil &&`, `r.Body == nil ||` or `r.Body != nil &&`,
+such an end in an expression statement or an assignment to blank
+identifiers now counts as a borrow, so the caller keeps the obligation.
+Anywhere else, such as a return or a condition, the operator's value
+may tell the caller whether the body closed, as in
+`if discard(resp) { return }`, so the summary is unknown and the caller
+treats the call as a hand-off. A possible hand-off there still hands
+the body off. No fact field
 changes, but summaries do, so the active schema becomes 78 and the
 cache component `native-effects-v78`.
 

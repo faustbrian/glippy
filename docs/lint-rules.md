@@ -12768,12 +12768,14 @@ None.
   when the strict body summary of its *http.Response parameter ends the body on every normally
   returning path, and leaves it open when the helper only reads Body, through Read or the exact io
   reads, fields, Cookies, Location or ProtoAtLeast on every path. A close or ending call on the
-  right of && or || in one control-flow step, including an if or for condition, runs only on some
-  paths, so the helper counts as borrowing the body there and its caller keeps the obligation,
-  unless the left operand is a nil guard of the parameter or its body: value == nil ||, value != nil
-  &&, value.Body == nil || or value.Body != nil &&. Any other destination, including a helper that
-  closes on some paths only, a parameter of another type, a function value or a dynamic call, takes
-  over the response.
+  right of && or || in one control-flow step runs only on some paths, unless the left operand is a
+  nil guard of the parameter or its body: value == nil ||, value != nil &&, value.Body == nil || or
+  value.Body != nil &&. In an expression statement or an assignment to blank identifiers the helper
+  counts as borrowing the body there, so its caller keeps the obligation; in a return, an if or for
+  condition or any other statement the operator's value may tell the caller whether the body closed,
+  so the helper takes over the response. Any other destination, including a helper that closes on
+  some paths only, a parameter of another type, a function value or a dynamic call, takes over the
+  response.
 - A statically resolved helper in a selected local-source module that provably borrows Body leaves
   the obligation open; guaranteed closure or transfer must cover every normally returning helper
   path. For a *http.Response or io.ReadCloser parameter the rule uses its own strict body summary,

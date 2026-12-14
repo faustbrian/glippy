@@ -342,8 +342,10 @@ func (a *httpResponseResultAnalysis) localOwned(
 }
 
 // borrowsHTTPResponse reports whether argument index of a call is a
-// *http.Response parameter whose summary proves that the callee neither
-// closes nor hands on the body on any path.
+// *http.Response parameter whose summary proves that the callee never
+// hands on the body and closes it, if at all, only on the right of && or
+// || in a statement that discards the operator's value, so the response
+// stays the caller's to close.
 func (a *httpResponseResultAnalysis) borrowsHTTPResponse(
 	info *types.Info,
 	call *ast.CallExpr,
