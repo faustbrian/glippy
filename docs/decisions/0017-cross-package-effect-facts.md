@@ -982,15 +982,17 @@ the flag, so their findings do not change. The digest binds the flag,
 so the active schema becomes 72 and the cache component
 `native-effects-v72`.
 
-On 2026-12-14 a cleanup-managed result needs a `Cleanup` callback that
-closes or hands off the value on any path it can reach, instead of on
-every normally returning path, the same policy receiver-copy groups
-apply to the literals they run. A condition inside the callback, as in
-`t.Cleanup(func() { if file != nil { file.Close() } })`, is taken as
-deliberate, so its result stays managed; registration must still cover
-every return. More results become managed, which only hides findings.
-The fact set changes, so the active schema becomes 74 and the cache
-component `native-effects-v74`.
+On 2026-12-14 a cleanup-managed result's `Cleanup` callback still needs
+a close or hand-off on every normally returning path, but a path on
+which a direct `value == nil` or `value != nil` comparison proves the
+value nil is pruned, as the rebound walk of DEVELOP-7494 prunes it. A
+nil guard, as in `t.Cleanup(func() { if file != nil { file.Close() } })`
+or an early `if file == nil { return }`, therefore manages its result,
+while a close under any other condition still does not. Receiver-copy
+groups keep counting a close on any path through a literal that runs.
+More results become managed, which only hides findings. The fact set
+changes, so the active schema becomes 74 and the cache component
+`native-effects-v74`.
 
 ## Alternatives
 

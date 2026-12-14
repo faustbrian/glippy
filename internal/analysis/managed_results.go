@@ -700,7 +700,7 @@ func (a *managedResultAnalysis) cleanupCallbacksForObject(
 				return true
 			}
 			callback := testingCleanupCallback(info, call)
-			if callback != nil && a.callbackCloses(info, callback, object) {
+			if callback != nil && a.callbackGuaranteesClose(info, callback, object) {
 				result[callback] = true
 			}
 			return true
@@ -937,7 +937,7 @@ func (a *managedResultAnalysis) nodeRegistersCleanup(
 				return true
 			}
 			callback := testingCleanupCallback(info, call)
-			if callback != nil && a.callbackCloses(info, callback, object) {
+			if callback != nil && a.callbackGuaranteesClose(info, callback, object) {
 				registered = true
 				return false
 			}
@@ -1001,12 +1001,12 @@ func testingCleanupReceiverType(type_ types.Type) bool {
 	}
 }
 
-// callbackCloses reports whether a path the callback can reach closes
-// or hands off the value. A condition inside the callback is taken as
-// deliberate, as in if value != nil { value.Close() }, the same any-path
-// policy receiver-copy groups apply to the literals they run
+// callbackGuaranteesClose reports whether the callback closes or hands
+// off the value on every normally returning path on which the value may
+// be non-nil. Edges a nil comparison of the value proves nil are pruned,
+// while a close under any other condition leaves its other path open
 // (DEVELOP-7561).
-func (a *managedResultAnalysis) callbackCloses(
+func (a *managedResultAnalysis) callbackGuaranteesClose(
 	info *types.Info,
 	callback *ast.FuncLit,
 	object types.Object,
@@ -1020,6 +1020,7 @@ func (a *managedResultAnalysis) callbackCloses(
 	}
 	work := []*cfg.Block{graph.Blocks[0]}
 	seen := make(map[*cfg.Block]bool)
+	closedPath := false
 	for len(work) != 0 {
 		if a.ctx.Err() != nil {
 			return false
@@ -1030,14 +1031,29 @@ func (a *managedResultAnalysis) callbackCloses(
 			continue
 		}
 		seen[block] = true
+		closed := false
 		for _, node := range block.Nodes {
 			if a.nodeClosesObject(info, node, object) {
-				return true
+				closed = true
+				closedPath = true
+				break
 			}
 		}
-		work = append(work, block.Succs...)
+		if closed {
+			continue
+		}
+		if block.Return() != nil {
+			return false
+		}
+		for _, successor := range block.Succs {
+			// A path that exists only while the value is nil holds nothing
+			// to close, as in if value != nil { value.Close() }.
+			if !edgeProvesNil(info, block, successor, object, nil) {
+				work = append(work, successor)
+			}
+		}
 	}
-	return false
+	return closedPath
 }
 
 func (a *managedResultAnalysis) nodeClosesObject(

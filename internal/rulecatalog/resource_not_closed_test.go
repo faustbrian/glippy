@@ -446,6 +446,15 @@ func nilGuardedManaged(t *testing.T) *os.File {
 	return file
 }
 
+func nilReturnManaged(t *testing.T) *os.File {
+	file, _ := os.Open("input")
+	t.Cleanup(func() {
+		if file == nil { return }
+		_ = file.Close()
+	})
+	return file
+}
+
 func conditionallyRegistered(t *testing.T, register bool) *os.File {
 	file, _ := os.Open("input")
 	if register { t.Cleanup(func() { _ = file.Close() }) }
@@ -516,6 +525,8 @@ func use(t *testing.T) {
 	_ = conditional.Name()
 	nilGuarded := nilGuardedManaged(t)
 	_ = nilGuarded.Name()
+	nilReturn := nilReturnManaged(t)
+	_ = nilReturn.Name()
 	registered := conditionallyRegistered(t, false)
 	_ = registered.Name()
 	asynchronous := asynchronouslyManaged(t)
@@ -558,13 +569,15 @@ func use(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(result.Files) != 1 || len(result.Files[0].Diagnostics) != 9 {
+	if len(result.Files) != 1 || len(result.Files[0].Diagnostics) != 10 {
 		t.Fatalf("cleanup-managed result diagnostics = %#v", result)
 	}
-	// A callback that closes the result on any path manages it, so
-	// conditional and nilGuarded stay silent (DEVELOP-7561).
+	// A path on which the callback's value is proven nil needs no close,
+	// so nilGuarded and nilReturn stay silent, while a close under any
+	// other condition still reports conditional (DEVELOP-7561).
 	want := map[int]string{
 		strings.Index(input, "observed := observationOnly"): "observed",
+		strings.Index(input, "conditional := conditionallyManaged"): "conditional",
 		strings.Index(input, "registered := conditionallyRegistered"): "registered",
 		strings.Index(input, "asynchronous := asynchronouslyManaged"): "asynchronous",
 		strings.Index(input, "nested := nestedOnly"): "nested",

@@ -437,37 +437,41 @@ followed by a close stay managed.
 Receiver-copy groups counted a Close inside a literal that runs when it
 closed a member on any path through the literal, while cleanup-managed
 results required the callback to close or hand off the value on every
-normally returning path (DEVELOP-7561). Both now use the any-path
-policy. A literal that is deferred, launched, called in place or
-registered with an exact `Cleanup` discharges a group, and a `Cleanup`
-callback manages its result, when some path it can reach closes or
-hands off the value.
+normally returning path (DEVELOP-7561). The two now share one rule for
+nil: a path that exists only while the value is nil needs no close. They
+keep different rules for every other condition, and the trade-off is
+deliberate.
 
-Every-path would match the rule's own CFG walk, but it reports shapes
-that are not missed closes. A callback with a nil guard, as in
-`t.Cleanup(func() { if file != nil { file.Close() } })`, was not
-managed, so every caller that relied on it reported its result. A
-deferred close on failure, as in
-`defer func() { if err != nil { c.Close() } }()`, where success hands
-`c` to the caller or a struct, would report a copy that shares `c`'s
-resources. A flag that skips a close already done
-elsewhere behaves the same way. The rule also already treats a literal
-that captures a tracked value as taking it over, without looking inside,
-so any-path is the stricter of the two readings it already applies to
-literals. The cost is a false negative: a literal that forgets the close
-on one branch discharges, as in
-`t.Cleanup(func() { if keep { return }; f.Close() })`.
+A cleanup-managed result needs a close or hand-off on every path on
+which the value may be non-nil. The callback walk prunes an edge on
+which a direct `value == nil` or `value != nil` comparison proves the
+value nil, as the rebound walk of DEVELOP-7494 does. So
+`t.Cleanup(func() { if file != nil { file.Close() } })` and an early
+`if file == nil { return }` manage the result; before, every caller that
+relied on such a helper reported its result, a false positive. A close
+under any other condition, as in `if keep { file.Close() }`, still
+leaves the result unmanaged, so its caller must close it. This catches a
+callback that forgets the close on a non-nil branch. The cost is a
+report when the condition is deliberate, such as an already-closed
+flag.
 
-The registration and the call still need every path: a literal called
-or registered under a condition outside it discharges nothing. A
-helper's parameter or receiver summary still needs a close on every
-normally returning path, because it speaks for every caller rather than
-one literal written beside the value. Managed results only hide reports,
-so the change can only remove findings: the
-`conditionallyManaged(t, false)` fixture is silent now and a nil-guarded
-callback joins it. Copy groups are unchanged; new fixtures pin a
-conditional `Cleanup` and a deferred close on failure as silent. The
-effect fact set changes, so the schema becomes 74.
+A receiver-copy group still counts a Close inside a literal that is
+deferred, launched, called in place or registered with an exact
+`Cleanup` on any path through the literal. The common shape is a close
+on failure while success hands the value on, as in
+`defer func() { if err != nil { c.Close() } }()`, and requiring every
+path there would report a copy that shares the handed-off value's
+resources. The cost is a false negative: a literal that forgets the
+close on one branch discharges the group. The literal itself must still
+run, or be registered, on every normally returning path.
+
+Managed results only hide reports, so the change can only remove
+findings: nil-guarded callbacks. `conditionallyManaged(t, false)` still
+reports. New fixtures pin the nil wrap and the nil early return as
+managed, a close on a flag and a close only on the nil branch as
+unmanaged, and, for copy groups, a conditional `Cleanup` and a deferred
+close on failure as silent. The effect fact set changes, so the schema
+becomes 74.
 
 ## Revisit Trigger
 
