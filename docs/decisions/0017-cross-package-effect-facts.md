@@ -522,7 +522,7 @@ check for every consumer. Marking every rebound variable was rejected
 too: a method that closes its receiver in a goroutine, stores it,
 closes a chain of values or stores it while replacing it, and only then
 rebinds it, would stop managing a value it does end. The active schema
-becomes 47 and the cache component `native-effects-v47`.
+becomes 45 and the cache component `native-effects-v45`.
 
 ## Alternatives
 
