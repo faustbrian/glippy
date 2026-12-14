@@ -1571,6 +1571,15 @@ func (entry packageSessionEntry) reload(
 		freshByID[root.ID] = root
 		packages_ = append(packages_, root)
 	}
+	// A retained package that an edit newly makes import a root, as a
+	// helper of a root's external test, was type-checked against the root
+	// from before the reload, so the graph holds two copies of the root.
+	// Every run walks its graph for conflicting packages and stops on one;
+	// a reload that builds such a graph loads in full instead, as a cold
+	// run does (DEVELOP-7473).
+	if _, _, err := packageGraphPaths(packages_); err != nil {
+		return PackageLoadResult{}, false, nil
+	}
 	// Declarations are checked against the loaded packages, which an edit
 	// to a root changes: a field gains an owning type, such as an alias,
 	// or a contracted function goes away. The reused facts never saw it,
