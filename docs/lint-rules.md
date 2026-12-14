@@ -28299,11 +28299,18 @@ None.
   obligation open. A helper's parameter or receiver summary reads a copy of that value the same way,
   so a helper that only uses the copy that way borrows the value. When the copy method returns a nil
   copy with every non-nil error and the error is compared to nil right after the call, the original
-  keeps its obligation on the failing branch. Closing the original does not discharge a copy taken
-  from it, so a copy of a closed original is a known false positive. A copy made from anything but
-  the receiver, any other use of the copy, a receiver used other than as the copy source or in a nil
-  comparison, and any other field change keep the result an obligation. An integer field holding a
-  handle remains a known limit.
+  keeps its obligation on the failing branch. An original and its copies, including copies of
+  copies, form one alias group: closing any member, directly, inside a function literal that is
+  deferred, launched or called in place, even under a condition inside the literal, as in defer
+  func() { if fail { c.Close() } }(), or through a call whose summary guarantees closing it,
+  discharges every member, a Close deferred on every path before a copy is taken included, and an
+  unclosed group reports once, at its first reported member. Handing a member off, making another
+  copy, or closing a copy that its checked call may leave nil does not discharge the others, and a
+  variable that is bound more than once to anything but a copy of itself, counting a parameter,
+  receiver or named result as bound on entry, rebound by a range clause, or address-taken joins no
+  group. A copy made from anything but the receiver, any other use of the copy, a receiver used
+  other than as the copy source or in a nil comparison, and any other field change keep the result
+  an obligation. An integer field holding a handle remains a known limit.
 - A helper that closes a field of its value, as in value.file.Close(), and returns without ending
   the value hands the value off, unless it assigns that field a non-nil value anywhere in the
   function. A field replaced through an alias of the value, through the field's address, through a

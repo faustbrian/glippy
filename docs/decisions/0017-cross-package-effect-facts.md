@@ -548,10 +548,26 @@ as a call result, a field or an index, even a cleanup-managed call
 result written inline, as in `newTestClient(t).WithTimeout(d)`. When the
 function owns the receiver, the receiver summary hands its obligation to
 the copy, so an unclosed original is reported at its copy, and closing
-the copy discharges it. Closing the original does not discharge the
-copy, so `defer c.Close(); d := c.WithTimeout(t)` still reports `d`, a
-known false positive (DEVELOP-7492). The hand-off holds only when
-something takes the copy over: a binding other than the blank
+the copy discharges it. An original and its copies, including copies of
+copies, form one alias group, so closing any member discharges every
+member, and `defer c.Close(); d := c.WithTimeout(t)` does not report
+`d` (DEVELOP-7492). A close counts when it is a direct Close call, one
+inside a function literal that is deferred, launched or called in place,
+on any path through the literal, as in
+`defer func() { if fail { c.Close() } }()`, or a call whose parameter or
+receiver summary guarantees closing the member, and a Close deferred
+before the copy is taken counts when it is registered on every path to
+the copy. Handing a member off, making
+another copy, or closing a copy that its checked call may leave nil
+closes nothing, so the other members stay open, as a copy of a value
+someone else owns does. An unclosed group reports once, at its first
+reported member, and a variable outside every group reports each leaked
+binding. A variable bound more than once to anything but a copy of
+itself, counting a parameter, receiver or named result as bound on
+entry, rebound by a range clause, or address-taken joins no group, so
+closing one of its
+values never discharges another value's copy. The hand-off holds only
+when something takes the copy over: a binding other than the blank
 identifier, a `Close` call on it, or a callee parameter or method
 receiver that closes or keeps it or has no summary. A copy used inline,
 discarded, or lent to a formatting call or a borrowing callee or method,
