@@ -185,16 +185,22 @@ constructor, helper and caller in three packages;
 
 A caller that rebinds such a result through a method returning the
 address of a copy of its receiver was still reported: the copy shares
-the receiver's connection pool, so it holds no resource of its own.
-The corpus run over private application modules showed 7 more false
+the receiver's connection pool, so it holds no resource of its own. The
+corpus run over private application modules showed 7 more false
 positives of this shape on top of the nil-guard change. A method result
-that is nil or the address of one receiver copy, changed only by
-assigning a parameter or a literal to a direct basic-typed field, is
-now its own receiver-copy fact and starts no obligation. A copy that
-replaces a pointer field, any other use of the copy, and a receiver
-used other than as the copy source or in a nil comparison still report.
-The fixture covers rebinding through a value-receiver copy and through
-a pointer-receiver `*c` copy, and a copy that swaps in a new pool.
+that is nil or the address of one copy made from the receiver, changed
+only by assigning a never-reassigned parameter or a literal to a direct
+basic-typed field other than `uintptr` or `unsafe.Pointer`, is now its
+own receiver-copy fact. A copy of a receiver the function does not own
+starts no obligation; a copy of one it owns takes over the receiver's
+obligation, so an original that is never closed still reports, at its
+copy. A copy built from a literal or another call, a copy that replaces
+a pointer field, any other use of the copy, and a receiver used other
+than as the copy source or in a nil comparison still report. An integer
+field holding a handle stays a known limit. The fixtures cover rebinding
+through a value-receiver copy and through a pointer-receiver `*c` copy,
+unclosed originals behind both, a generic receiver, and copies that swap
+in a new pool or come from a literal, another call or a blank receiver.
 
 ## Revisit Trigger
 

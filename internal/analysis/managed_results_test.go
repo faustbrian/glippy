@@ -453,6 +453,7 @@ type Resource struct {
 	name string
 	count int
 	next *Resource
+	handle uintptr
 }
 
 func (*Resource) Close() error { return nil }
@@ -542,6 +543,36 @@ func (r Resource) PeerRead() *Resource {
 }
 
 func (r Resource) ParameterPeer(peer Resource) *Resource { return &peer }
+
+func (r *Resource) Fresh() *Resource {
+	fresh := Resource{next: &Resource{}}
+	return &fresh
+}
+
+func dial() (Resource, error) { return Resource{}, nil }
+
+func (r *Resource) Dialed() *Resource {
+	peer, _ := dial()
+	return &peer
+}
+
+func (_ Resource) Blank() *Resource {
+	peer := Resource{}
+	return &peer
+}
+
+func (r Resource) ReassignedParameter(count int) *Resource {
+	count++
+	peer := r
+	peer.count = count
+	return &peer
+}
+
+func (r Resource) Handle(handle uintptr) *Resource {
+	peer := r
+	peer.handle = handle
+	return &peer
+}
 `,
 	)
 	ctx := context.Background()
@@ -591,6 +622,11 @@ func (r Resource) ParameterPeer(peer Resource) *Resource { return &peer }
 			"PeerPassed",
 			"PeerRead",
 			"ParameterPeer",
+			"Fresh",
+			"Dialed",
+			"Blank",
+			"ReassignedParameter",
+			"Handle",
 		} {
 		if managed(name) {
 			t.Fatalf("%s result is unexpectedly a resource-sharing receiver copy", name)

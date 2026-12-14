@@ -355,7 +355,7 @@ func receiverCopyUsesAreSafe(
 	peer types.Object,
 ) bool {
 	safe := true
-	copied := false
+	sourced := false
 	ast.PreorderStack(
 		declaration.Body,
 		nil,
@@ -367,26 +367,35 @@ func receiverCopyUsesAreSafe(
 			object := info.ObjectOf(identifier)
 			switch {
 			case object == receiver:
-				safe = receiverUseIsSafe(info, identifier, stack, peer)
+				var source bool
+				safe, source = receiverUseIsSafe(info, identifier, stack, peer)
+				sourced = sourced || source
 			case object == peer && info.Defs[identifier] == peer:
-				copied = true
+			// The receiver's use as the copy source checks the definition.
 			case object == peer:
-				safe = peerUseIsSafe(info, signature, identifier, stack)
+				safe = peerUseIsSafe(
+					declaration.Body,
+					info,
+					signature,
+					identifier,
+					stack,
+				)
 			}
 			return safe
 		},
 	)
-	return safe && copied
+	return safe && sourced
 }
 
 // receiverUseIsSafe accepts a receiver compared with nil and the source of
-// the single peer := receiver or peer := *receiver copy.
+// the single peer := receiver or peer := *receiver copy, and reports whether
+// the use is that copy source.
 func receiverUseIsSafe(
 	info *types.Info,
 	identifier *ast.Ident,
 	stack []ast.Node,
 	peer types.Object,
-) bool {
+) (safe bool, copySource bool) {
 	parent := stack[len(stack) - 1]
 	if comparison, ok := parent.(*ast.BinaryExpr); ok {
 		other := comparison.X
@@ -394,7 +403,7 @@ func receiverUseIsSafe(
 			other = comparison.Y
 		}
 		return (comparison.Op == token.EQL || comparison.Op == token.NEQ) &&
-			isNilExpression(other, info)
+			isNilExpression(other, info), false
 	}
 	source := ast.Node(identifier)
 	if star, ok := parent.(*ast.StarExpr); ok {
@@ -406,16 +415,18 @@ func receiverUseIsSafe(
 		len(assignment.Lhs) != 1 ||
 		len(assignment.Rhs) != 1 ||
 		assignment.Rhs[0] != source {
-		return false
+		return false, false
 	}
 	target, _ := assignment.Lhs[0].(*ast.Ident)
-	return info.Defs[target] == peer
+	return info.Defs[target] == peer, info.Defs[target] == peer
 }
 
 // peerUseIsSafe accepts a returned &peer and a peer.field = value assignment
-// of a parameter or a literal to a direct basic-typed field, which cannot
-// replace or reach a resource the receiver shares.
+// of a never-reassigned parameter or a literal to a direct basic-typed
+// field other than uintptr or unsafe.Pointer, which cannot replace or reach
+// a resource the receiver shares. An integer field may still hold a handle.
 func peerUseIsSafe(
+	body *ast.BlockStmt,
 	info *types.Info,
 	signature *types.Signature,
 	identifier *ast.Ident,
@@ -441,7 +452,8 @@ func peerUseIsSafe(
 		len(selection.Index()) != 1 {
 		return false
 	}
-	if _, basic := selection.Type().Underlying().(*types.Basic); !basic {
+	basic, _ := selection.Type().Underlying().(*types.Basic)
+	if basic == nil || basic.Kind() == types.Uintptr || basic.Kind() == types.UnsafePointer {
 		return false
 	}
 	switch value := ast.Unparen(assignment.Rhs[0]).(type) {
@@ -451,7 +463,7 @@ func peerUseIsSafe(
 		parameter, _ := info.Uses[value].(*types.Var)
 		for index := range signature.Params().Len() {
 			if signature.Params().At(index) == parameter {
-				return true
+				return !localObjectIsReassigned(body, info, parameter)
 			}
 		}
 	}

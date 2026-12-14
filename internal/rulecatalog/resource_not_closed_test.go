@@ -841,7 +841,6 @@ func (c Client) WithOrigin(origin string) (*Client, error) {
 }
 
 func (c *Client) WithTimeout(timeout int) (*Client, error) {
-	if c == nil { return nil, errors.New("missing client") }
 	peer := *c
 	peer.timeout = timeout
 	return &peer, nil
@@ -851,6 +850,69 @@ func (c Client) WithFreshPool() *Client {
 	peer := c
 	peer.pool = &pool{}
 	return &peer
+}
+
+func (c *Client) Fresh() *Client {
+	fresh := Client{pool: &pool{}}
+	return &fresh
+}
+
+func dial() (Client, error) { return Client{pool: &pool{}}, nil }
+
+func (c *Client) DialedValue() *Client {
+	peer, _ := dial()
+	return &peer
+}
+
+func (_ Client) Blank() *Client {
+	peer := Client{pool: &pool{}}
+	return &peer
+}
+
+type Box[T any] struct {
+	pool *pool
+	label string
+}
+
+func (b *Box[T]) Close() error { return b.pool.Close() }
+
+func (b *Box[T]) Labeled(label string) *Box[T] {
+	peer := *b
+	peer.label = label
+	return &peer
+}
+
+func copies(c *Client) {
+	original, err := NewClient(false)
+	if err != nil { return }
+	copied, _ := original.WithTimeout(5)
+	_ = copied.Ping()
+	value, err := NewClient(false)
+	if err != nil { return }
+	viaValue, _ := value.WithOrigin("https://origin.example")
+	_ = viaValue.Ping()
+	kept, err := NewClient(false)
+	if err != nil { return }
+	kept, _ = kept.WithTimeout(5)
+	_ = kept.Ping()
+	closed, err := NewClient(false)
+	if err != nil { return }
+	closed, _ = closed.WithTimeout(5)
+	defer closed.Close()
+	source, err := NewClient(false)
+	if err != nil { return }
+	handed, _ := source.WithTimeout(5)
+	defer handed.Close()
+	box := &Box[int]{pool: &pool{}}
+	defer box.Close()
+	labeled := box.Labeled("copy")
+	_ = labeled
+	fresh := c.Fresh()
+	_ = fresh.Ping()
+	dialed := c.DialedValue()
+	_ = dialed.Ping()
+	blank := c.Blank()
+	_ = blank.Ping()
 }
 
 func newTestClient(t *testing.T, fail bool) (*Client, error) {
@@ -954,14 +1016,21 @@ func use(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(result.Files) != 1 || len(result.Files[0].Diagnostics) != 4 {
-		t.Fatalf("nil-guarded cleanup-managed result diagnostics = %#v", result)
-	}
 	want := map[int]string{
+		// An unclosed original's obligation moves to its copy.
+		strings.Index(input, "copied, _ := original"): "copied",
+		strings.Index(input, "viaValue, _ := value"): "viaValue",
+		strings.Index(input, "kept, _ = kept"): "kept",
+		strings.Index(input, "fresh := c.Fresh"): "fresh",
+		strings.Index(input, "dialed := c.DialedValue"): "dialed",
+		strings.Index(input, "blank := c.Blank"): "blank",
 		strings.Index(input, "repooled := shared.WithFreshPool"): "repooled",
 		strings.Index(input, "partial, _ := partialErrorGuarded"): "partial",
 		strings.Index(input, "deferred, _ := deferredErrorGuarded"): "deferred",
 		strings.Index(input, "unrelated, _ := unrelatedGuard"): "unrelated",
+	}
+	if len(result.Files) != 1 || len(result.Files[0].Diagnostics) != len(want) {
+		t.Fatalf("nil-guarded cleanup-managed result diagnostics = %#v", result)
 	}
 	for _, diagnostic := range result.Files[0].Diagnostics {
 		name, found := want[diagnostic.Range.Start]
