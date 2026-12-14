@@ -89,7 +89,7 @@ func stop() { panic("stop") }
 		[]*packages.Package{package_},
 		nil,
 		noReturns,
-		nil,
+		newReturnStateAnalysis(ctx, nil, nil, noReturns),
 	)
 	analysis.buildAll()
 
@@ -169,12 +169,13 @@ func FromLookalike(t CleanupOnly) *Resource {
 `,
 	)
 	ctx := context.Background()
+	noReturns := newNoReturnAnalysis(ctx, []*packages.Package{package_}, nil)
 	analysis := newManagedResultAnalysis(
 		ctx,
 		[]*packages.Package{package_},
 		nil,
-		newNoReturnAnalysis(ctx, []*packages.Package{package_}, nil),
-		nil,
+		noReturns,
+		newReturnStateAnalysis(ctx, nil, nil, noReturns),
 	)
 	analysis.buildAll()
 
@@ -392,7 +393,13 @@ func CountedDefinition(t *testing.T) *Resource {
 			t.Fatalf("%s summary = %#v, want unknown", name, got)
 		}
 	}
-	withoutFacts := newManagedResultAnalysis(ctx, packages_, nil, noReturns, nil)
+	withoutFacts := newManagedResultAnalysis(
+		ctx,
+		packages_,
+		nil,
+		noReturns,
+		newReturnStateAnalysis(ctx, nil, nil, noReturns),
+	)
 	withoutFacts.buildAll()
 	withoutLocalFacts := newManagedResultAnalysis(
 		ctx,
@@ -593,6 +600,18 @@ func FieldSelection(t *testing.T) (record Record) {
 			t.Fatalf("%s result is unexpectedly cleanup-managed", name)
 		}
 	}
+}
+
+func TestManagedResultAnalysisRequiresReturnStates(t *testing.T) {
+	t.Parallel()
+
+	defer func() {
+		if got := recover();
+			got != "managed result analysis requires a return-state analysis" {
+			t.Fatalf("missing return states panic = %#v", got)
+		}
+	}()
+	newManagedResultAnalysis(context.Background(), nil, nil, nil, nil)
 }
 
 func TestManagedResultAnalysisSkipsNamedResultsNamedRecoverHandlersChange(t *testing.T) {
@@ -1106,12 +1125,13 @@ func (r Resource) Handle(handle uintptr) *Resource {
 	)
 	ctx := context.Background()
 	packages_ := []*packages.Package{package_}
+	noReturns := newNoReturnAnalysis(ctx, packages_, nil)
 	analysis := newManagedResultAnalysis(
 		ctx,
 		packages_,
 		nil,
-		newNoReturnAnalysis(ctx, packages_, nil),
-		nil,
+		noReturns,
+		newReturnStateAnalysis(ctx, nil, nil, noReturns),
 	)
 	analysis.buildAll()
 

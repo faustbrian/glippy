@@ -45,6 +45,10 @@ func newManagedResultAnalysis(
 	noReturns *noReturnAnalysis,
 	returnStates *returnStateAnalysis,
 ) *managedResultAnalysis {
+	if returnStates == nil {
+		// Named results read its recover handlers (DEVELOP-7523).
+		panic("managed result analysis requires a return-state analysis")
+	}
 	analysis := &managedResultAnalysis{
 		ctx: ctx,
 		definitions: make([]managedResultDefinition, 0),
