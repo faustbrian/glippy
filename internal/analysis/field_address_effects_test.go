@@ -218,6 +218,42 @@ func (current *client) SnapEarly(skip bool) (out client, count int) {
 	count = len(out.base)
 	return client{}, count
 }
+func (current *client) DeferredAlias() int {
+	var peer client
+	defer func() { peer.Close() }()
+	peer = *current
+	return len(peer.base)
+}
+func (current *client) PointerAlias() error {
+	var peer client
+	alias := &peer
+	peer = *current
+	return alias.Close()
+}
+func (current *client) ResultAlias() (out client, err error) {
+	alias := &out
+	out = *current
+	err = alias.Close()
+	return client{}, err
+}
+func deferredAlias(value *client) int {
+	var peer client
+	defer func() { peer.Close() }()
+	peer = *value
+	return len(peer.base)
+}
+func pointerAlias(value *client) error {
+	var peer client
+	alias := &peer
+	peer = *value
+	return alias.Close()
+}
+func resultAlias(value *client) (out client, err error) {
+	alias := &out
+	out = *value
+	err = alias.Close()
+	return client{}, err
+}
 func (current *client) SnapBorrowed() (count int) {
 	peer := *current
 	count = len(peer.base)
@@ -277,6 +313,12 @@ func inspect(value *client) {
 	value.SnapSometimes(false)
 	value.SnapReplaced()
 	value.SnapEarly(false)
+	value.DeferredAlias()
+	value.PointerAlias()
+	value.ResultAlias()
+	deferredAlias(value)
+	pointerAlias(value)
+	resultAlias(value)
 	value.SnapBorrowed()
 	value.SnapIntoParameter(client{})
 	copyRead(value)
@@ -378,6 +420,12 @@ func inspect(value *client) {
 			"SnapNaked",
 			"SnapExplicit",
 			"SnapSometimes",
+			"DeferredAlias",
+			"PointerAlias",
+			"ResultAlias",
+			"deferredAlias",
+			"pointerAlias",
+			"resultAlias",
 			"copyClose",
 		} {
 		summary := summaries[name]

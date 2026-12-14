@@ -800,6 +800,10 @@ type parameterEffectWork struct {
 	// fieldEnded marks a path past the end of a field of the value that
 	// the function never assigns again.
 	fieldEnded bool
+	// copied marks a path of a copy's walk past the statement that makes
+	// the copy. A named result exists from entry, so a naked return hands
+	// the copy back only on such a path.
+	copied bool
 }
 
 // summaryWalkSteps, when set by a test, receives the block count of each
@@ -812,36 +816,14 @@ func (a *parameterEffectAnalysis) summarizeParameter(
 	parameter *types.Var,
 	receiver bool,
 ) rules.ParameterEffectSummary {
-	if graph == nil || len(graph.Blocks) == 0 {
-		return rules.ParameterEffectSummary{}
-	}
-	return a.summarizeFrom(
-		graph,
-		parameterEffectWork{block: graph.Blocks[0]},
-		info,
-		parameter,
-		receiver,
-	)
-}
-
-// summarizeFrom walks graph from start. A copy's walk starts just past
-// the statement that makes it, since a named result that receives the
-// copy exists, and may be returned, before it holds the copy.
-func (a *parameterEffectAnalysis) summarizeFrom(
-	graph *cfg.CFG,
-	start parameterEffectWork,
-	info *types.Info,
-	parameter *types.Var,
-	receiver bool,
-) rules.ParameterEffectSummary {
-	if info == nil || parameter == nil {
+	if graph == nil || len(graph.Blocks) == 0 || info == nil || parameter == nil {
 		return rules.ParameterEffectSummary{}
 	}
 	// Nested walks keep their own record of unknown calls.
 	defer func(passed bool, fields []string) {
 		a.passedUnknown, a.endedFields = passed, fields
 	}(a.passedUnknown, a.endedFields)
-	work := []parameterEffectWork{start}
+	work := []parameterEffectWork{{block: graph.Blocks[0]}}
 	seen := make(map[parameterEffectWork]bool)
 	known := true
 	openReturn := false
@@ -883,10 +865,17 @@ func (a *parameterEffectAnalysis) summarizeFrom(
 		seen[current] = true
 		state := current
 		pathTerminated := false
-		for index, node := range current.block.Nodes[current.offset:] {
+		for _, node := range current.block.Nodes[current.offset:] {
 			var effect, guaranteed, partial rules.ParameterEffectKind
 			var ambiguous bool
-			if loop := rangeOperandLoop(current.block, node);
+			current.copied = current.copied || node == a.copying
+			if returned, ok := node.(*ast.ReturnStmt);
+				ok &&
+					returned.Results == nil &&
+					current.copied &&
+					parameter.Kind() == types.ResultVar {
+				effect, guaranteed = rules.ParameterEffectTransfer, rules.ParameterEffectTransfer
+			} else if loop := rangeOperandLoop(current.block, node);
 				loop != nil && directEffectObject(info, loop.X) == parameter {
 				effect, guaranteed, ambiguous = a.rangeElementEffect(info, loop)
 			} else if locals, copied := valueCopy(info, node, parameter); copied {
@@ -898,14 +887,8 @@ func (a *parameterEffectAnalysis) summarizeFrom(
 				for _, local := range locals {
 					borrowed = borrowed &&
 						borrows(
-							a.summarizeFrom(
+							a.summarizeParameter(
 								graph,
-								parameterEffectWork{
-									block: current.block,
-									offset: current.offset +
-										index +
-										1,
-								},
 								info,
 								local,
 								true,
@@ -986,6 +969,7 @@ func (a *parameterEffectAnalysis) summarizeFrom(
 				block: successor,
 				uncertain: current.uncertain,
 				fieldEnded: current.fieldEnded,
+				copied: current.copied,
 			}
 			work = append(work, item)
 			if current.uncertain {
@@ -1287,16 +1271,6 @@ func (a *parameterEffectAnalysis) parameterNodeEffect(
 					}
 				}
 			case *ast.ReturnStmt:
-				// A naked return hands back every named result, such as a
-				// copy of the value that the copy walk follows.
-				if variable, ok := parameter.(*types.Var);
-					ok &&
-						current.Results == nil &&
-						variable.Kind() == types.ResultVar {
-					effect = rules.ParameterEffectTransfer
-					guaranteed = effect
-					return false
-				}
 				for _, expression := range current.Results {
 					if ownedEffectObject(info, expression) == parameter {
 						effect = rules.ParameterEffectTransfer

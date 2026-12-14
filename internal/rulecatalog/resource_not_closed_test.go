@@ -3646,6 +3646,27 @@ func (c *Client) Verify() int {
 	return size
 }
 
+func drain(c *Client) int {
+	var peer Client
+	defer func() { peer.Close() }()
+	peer = *c
+	return len(peer.name)
+}
+
+func release(c *Client) error {
+	var peer Client
+	alias := &peer
+	peer = *c
+	return alias.Close()
+}
+
+func retire(c *Client) (out Client, err error) {
+	alias := &out
+	out = *c
+	err = alias.Close()
+	return Client{}, err
+}
+
 func (c *Client) Peek() (size int) {
 	peer := *c
 	size = len(peer.name)
@@ -3684,6 +3705,25 @@ func verified() (int, error) {
 	verifiedEarly, err := NewClient()
 	if err != nil { return 0, err }
 	return verifiedEarly.Verify(), nil
+}
+
+func drained() (int, error) {
+	deferred, err := NewClient()
+	if err != nil { return 0, err }
+	return drain(deferred), nil
+}
+
+func released() error {
+	pointed, err := NewClient()
+	if err != nil { return err }
+	return release(pointed)
+}
+
+func retired() error {
+	resulted, err := NewClient()
+	if err != nil { return err }
+	_, err = retire(resulted)
+	return err
 }
 
 func peeked() (int, error) {
