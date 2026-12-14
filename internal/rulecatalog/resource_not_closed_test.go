@@ -784,6 +784,179 @@ func use(t *testing.T) {
 	}
 }
 
+func TestResourceNotClosedAcceptsNilGuardedCleanupManagedResults(t *testing.T) {
+	t.Parallel()
+
+	root := t.TempDir()
+	writeFixture(
+		t,
+		filepath.Join(root, "go.mod"),
+		"module example.com/nilguardedcleanup\n\ngo 1.26.0\n",
+	)
+	input := `package sample
+
+import (
+	"errors"
+	"testing"
+)
+
+type pool struct{}
+
+func (*pool) Close() error { return nil }
+
+type Client struct {
+	pool *pool
+	origin string
+	timeout int
+}
+
+func NewClient(fail bool) (*Client, error) {
+	if fail { return nil, errors.New("unavailable") }
+	return &Client{pool: &pool{}}, nil
+}
+
+func NewPartialClient(fail bool) (*Client, error) {
+	client := &Client{pool: &pool{}}
+	if fail { return client, errors.New("partial") }
+	return client, nil
+}
+
+func (c *Client) Close() error { return c.pool.Close() }
+
+func (c *Client) Ping() error { return nil }
+
+func (c Client) WithPortalOrigin(origin string) (*Client, error) {
+	peer := c
+	peer.origin = origin
+	return &peer, nil
+}
+
+func (c *Client) WithTimeout(timeout int) (*Client, error) {
+	if c == nil { return nil, errors.New("missing client") }
+	peer := *c
+	peer.timeout = timeout
+	return &peer, nil
+}
+
+func (c Client) WithFreshPool() *Client {
+	peer := c
+	peer.pool = &pool{}
+	return &peer
+}
+
+func newTestClient(t *testing.T, fail bool) (*Client, error) {
+	native, err := NewClient(fail)
+	if native != nil {
+		t.Cleanup(func() { _ = native.Close() })
+	}
+	return native, err
+}
+
+func nilEarlyReturn(t *testing.T, fail bool) (*Client, error) {
+	native, err := NewClient(fail)
+	if native == nil { return nil, err }
+	t.Cleanup(func() { _ = native.Close() })
+	return native, nil
+}
+
+func errorGuarded(t *testing.T, fail bool) (*Client, error) {
+	native, err := NewClient(fail)
+	if err == nil {
+		t.Cleanup(func() { _ = native.Close() })
+	}
+	return native, err
+}
+
+func partialErrorGuarded(t *testing.T, fail bool) (*Client, error) {
+	native, err := NewPartialClient(fail)
+	if err == nil {
+		t.Cleanup(func() { _ = native.Close() })
+	}
+	return native, err
+}
+
+func unrelatedGuard(t *testing.T, register bool) (*Client, error) {
+	native, err := NewClient(false)
+	if register {
+		t.Cleanup(func() { _ = native.Close() })
+	}
+	return native, err
+}
+
+func use(t *testing.T) {
+	direct, err := newTestClient(t, false)
+	if err != nil { t.Fatal(err) }
+	_ = direct.Ping()
+	rebound, err := newTestClient(t, false)
+	if err != nil { t.Fatal(err) }
+	rebound, err = rebound.WithPortalOrigin("https://portal.example")
+	if err != nil { t.Fatal(err) }
+	_ = rebound.Ping()
+	derived, err := newTestClient(t, false)
+	if err != nil { t.Fatal(err) }
+	derived, err = derived.WithTimeout(5)
+	if err != nil { t.Fatal(err) }
+	_ = derived.Ping()
+	shared, _ := newTestClient(t, false)
+	repooled := shared.WithFreshPool()
+	_ = repooled.Ping()
+	early, _ := nilEarlyReturn(t, false)
+	_ = early.Ping()
+	guarded, _ := errorGuarded(t, false)
+	_ = guarded.Ping()
+	partial, _ := partialErrorGuarded(t, false)
+	_ = partial.Ping()
+	unrelated, _ := unrelatedGuard(t, false)
+	_ = unrelated.Ping()
+}
+`
+	writeFixture(t, filepath.Join(root, "sample.go"), input)
+	registry, err := rulecatalog.NewRegistry()
+	if err != nil {
+		t.Fatal(err)
+	}
+	result, err := runFixturePackages(
+		context.Background(),
+		registry,
+		analysis.RunOptions{
+			Presets: []rules.Preset{},
+			Overrides: map[string]rules.Severity{
+				"resource-not-closed": rules.SeverityWarn,
+				"resource-used-after-close": rules.SeverityWarn,
+			},
+			SourceGoVersion: "go1.26",
+		},
+		analysis.PackageLoadOptions{
+			Dir: root,
+			Patterns: []string{"."},
+			ModuleMode: analysis.ModuleReadonly,
+		},
+	)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(result.Files) != 1 || len(result.Files[0].Diagnostics) != 3 {
+		t.Fatalf("nil-guarded cleanup-managed result diagnostics = %#v", result)
+	}
+	want := map[int]string{
+		strings.Index(input, "repooled := shared.WithFreshPool"): "repooled",
+		strings.Index(input, "partial, _ := partialErrorGuarded"): "partial",
+		strings.Index(input, "unrelated, _ := unrelatedGuard"): "unrelated",
+	}
+	for _, diagnostic := range result.Files[0].Diagnostics {
+		name, found := want[diagnostic.Range.Start]
+		if diagnostic.RuleID != "resource-not-closed" ||
+			!found ||
+			diagnostic.Range.End != diagnostic.Range.Start + len(name) {
+			t.Fatalf("nil-guarded cleanup-managed result diagnostic = %#v", diagnostic)
+		}
+		delete(want, diagnostic.Range.Start)
+	}
+	if len(want) != 0 {
+		t.Fatalf("missing nil-guarded cleanup-managed diagnostics = %#v", want)
+	}
+}
+
 func TestResourceNotClosedRequiresGuaranteedReceiverCleanupEffects(t *testing.T) {
 	t.Parallel()
 

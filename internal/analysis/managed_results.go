@@ -27,6 +27,7 @@ type managedResultAnalysis struct {
 	definitionsByFunction map[*types.Func]*managedResultDefinition
 	effects *nativeEffectFacts
 	noReturns *noReturnAnalysis
+	returnStates *returnStateAnalysis
 	summaries map[*types.Func]map[int]struct{}
 	summariesBuilt map[*types.Func]bool
 	summariesStarted map[*types.Func]bool
@@ -38,6 +39,7 @@ func newManagedResultAnalysis(
 	packages_ []*packages.Package,
 	effects *nativeEffectFacts,
 	noReturns *noReturnAnalysis,
+	returnStates *returnStateAnalysis,
 ) *managedResultAnalysis {
 	analysis := &managedResultAnalysis{
 		ctx: ctx,
@@ -45,6 +47,7 @@ func newManagedResultAnalysis(
 		definitionsByFunction: make(map[*types.Func]*managedResultDefinition),
 		effects: effects,
 		noReturns: noReturns,
+		returnStates: returnStates,
 		summaries: make(map[*types.Func]map[int]struct{}),
 		summariesBuilt: make(map[*types.Func]bool),
 		summariesStarted: make(map[*types.Func]bool),
@@ -168,6 +171,10 @@ func (a *managedResultAnalysis) summarizeDefinition(
 	graph := a.graphFor(definition.declaration, definition.declaration.Body, definition.info)
 	summaries := make(map[int]struct{})
 	for result := range definition.signature.Results().Len() {
+		if receiverCopyResult(definition, result) {
+			summaries[result] = struct{}{}
+			continue
+		}
 		object, found := stableReturnedLocalObject(
 			graph,
 			definition.declaration.Body,
@@ -186,7 +193,13 @@ func (a *managedResultAnalysis) summarizeDefinition(
 				definition.info,
 				object,
 			) &&
-			a.cleanupRegisteredBeforeEveryReturn(graph, definition.info, object) {
+			a.cleanupRegisteredBeforeEveryReturn(
+				graph,
+				definition.declaration.Body,
+				definition.info,
+				object,
+				result,
+			) {
 			summaries[result] = struct{}{}
 			continue
 		}
@@ -279,6 +292,152 @@ func (a *managedResultAnalysis) delegatedExpressionIsManaged(
 	return a.effects != nil && a.effects.CleanupManagedResult(function, result)
 }
 
+// receiverCopyResult reports whether every return of result is nil or the
+// address of one local copy of the receiver, made by peer := receiver or
+// peer := *receiver, whose only other change assigns a parameter or a
+// literal to a direct basic-typed field. Such a copy holds exactly the
+// receiver's resources, so the caller owns nothing new to close. The
+// receiver may otherwise only be compared with nil.
+func receiverCopyResult(definition *managedResultDefinition, result int) bool {
+	declaration, info := definition.declaration, definition.info
+	if declaration.Recv == nil || len(declaration.Recv.List[0].Names) != 1 {
+		return false
+	}
+	receiver := info.Defs[declaration.Recv.List[0].Names[0]]
+	var peer types.Object
+	for _, returned := range explicitFunctionReturns(declaration.Body) {
+		if len(returned.Results) != definition.signature.Results().Len() {
+			return false
+		}
+		if isNilExpression(returned.Results[result], info) {
+			continue
+		}
+		address, _ := ast.Unparen(returned.Results[result]).(*ast.UnaryExpr)
+		if address == nil || address.Op != token.AND {
+			return false
+		}
+		identifier, _ := ast.Unparen(address.X).(*ast.Ident)
+		if identifier == nil || peer != nil && info.Uses[identifier] != peer {
+			return false
+		}
+		peer = info.Uses[identifier]
+	}
+	return receiver != nil &&
+		peer != nil &&
+		receiverCopyUsesAreSafe(declaration, info, definition.signature, receiver, peer)
+}
+
+func receiverCopyUsesAreSafe(
+	declaration *ast.FuncDecl,
+	info *types.Info,
+	signature *types.Signature,
+	receiver types.Object,
+	peer types.Object,
+) bool {
+	safe := true
+	copied := false
+	ast.PreorderStack(
+		declaration.Body,
+		nil,
+		func(node ast.Node, stack []ast.Node) bool {
+			identifier, _ := node.(*ast.Ident)
+			if !safe || identifier == nil {
+				return safe
+			}
+			object := info.ObjectOf(identifier)
+			switch {
+			case object == receiver:
+				safe = receiverUseIsSafe(info, identifier, stack, peer)
+			case object == peer && info.Defs[identifier] == peer:
+				copied = true
+			case object == peer:
+				safe = peerUseIsSafe(info, signature, identifier, stack)
+			}
+			return safe
+		},
+	)
+	return safe && copied
+}
+
+// receiverUseIsSafe accepts a receiver compared with nil and the source of
+// the single peer := receiver or peer := *receiver copy.
+func receiverUseIsSafe(
+	info *types.Info,
+	identifier *ast.Ident,
+	stack []ast.Node,
+	peer types.Object,
+) bool {
+	parent := stack[len(stack) - 1]
+	if comparison, ok := parent.(*ast.BinaryExpr); ok {
+		other := comparison.X
+		if other == identifier {
+			other = comparison.Y
+		}
+		return (comparison.Op == token.EQL || comparison.Op == token.NEQ) &&
+			isNilExpression(other, info)
+	}
+	source := ast.Node(identifier)
+	if star, ok := parent.(*ast.StarExpr); ok {
+		source, parent = star, stack[len(stack) - 2]
+	}
+	assignment, _ := parent.(*ast.AssignStmt)
+	if assignment == nil ||
+		assignment.Tok != token.DEFINE ||
+		len(assignment.Lhs) != 1 ||
+		len(assignment.Rhs) != 1 ||
+		assignment.Rhs[0] != source {
+		return false
+	}
+	target, _ := assignment.Lhs[0].(*ast.Ident)
+	return info.Defs[target] == peer
+}
+
+// peerUseIsSafe accepts a returned &peer and a peer.field = value assignment
+// of a parameter or a literal to a direct basic-typed field, which cannot
+// replace or reach a resource the receiver shares.
+func peerUseIsSafe(
+	info *types.Info,
+	signature *types.Signature,
+	identifier *ast.Ident,
+	stack []ast.Node,
+) bool {
+	parent := stack[len(stack) - 1]
+	if address, ok := parent.(*ast.UnaryExpr); ok {
+		_, returned := stack[len(stack) - 2].(*ast.ReturnStmt)
+		return address.Op == token.AND && returned
+	}
+	selector, _ := parent.(*ast.SelectorExpr)
+	if selector == nil {
+		return false
+	}
+	assignment, _ := stack[len(stack) - 2].(*ast.AssignStmt)
+	selection := info.Selections[selector]
+	if assignment == nil ||
+		assignment.Tok != token.ASSIGN ||
+		len(assignment.Lhs) != 1 ||
+		assignment.Lhs[0] != selector ||
+		selection == nil ||
+		selection.Kind() != types.FieldVal ||
+		len(selection.Index()) != 1 {
+		return false
+	}
+	if _, basic := selection.Type().Underlying().(*types.Basic); !basic {
+		return false
+	}
+	switch value := ast.Unparen(assignment.Rhs[0]).(type) {
+	case *ast.BasicLit:
+		return true
+	case *ast.Ident:
+		parameter, _ := info.Uses[value].(*types.Var)
+		for index := range signature.Params().Len() {
+			if signature.Params().At(index) == parameter {
+				return true
+			}
+		}
+	}
+	return false
+}
+
 func stableReturnedLocalObject(
 	graph *cfg.CFG,
 	body *ast.BlockStmt,
@@ -301,6 +460,9 @@ func stableReturnedLocalObject(
 		}
 		if len(returned.Results) != resultCount {
 			return nil, false
+		}
+		if isNilExpression(returned.Results[result], info) {
+			continue
 		}
 		object := directEffectObject(info, returned.Results[result])
 		if object == nil || returnedObject != nil && returnedObject != object {
@@ -549,14 +711,21 @@ type cleanupManagedWork struct {
 	managed bool
 }
 
+// cleanupRegisteredBeforeEveryReturn reports whether every normal return
+// either returns nil for result or follows a cleanup registration for
+// object. A path on which a guard proves object nil needs no cleanup, since
+// object is never reassigned and a nil value holds nothing to close.
 func (a *managedResultAnalysis) cleanupRegisteredBeforeEveryReturn(
 	graph *cfg.CFG,
+	body *ast.BlockStmt,
 	info *types.Info,
 	object types.Object,
+	result int,
 ) bool {
 	if graph == nil || len(graph.Blocks) == 0 || info == nil || object == nil {
 		return false
 	}
+	errorObject := a.nilOnErrorObject(body, info, object)
 	work := []cleanupManagedWork{{block: graph.Blocks[0]}}
 	seen := make(map[cleanupManagedWork]bool)
 	foundReturn := false
@@ -576,18 +745,142 @@ func (a *managedResultAnalysis) cleanupRegisteredBeforeEveryReturn(
 				managed = true
 			}
 		}
-		if current.block.Return() != nil {
+		if returned := current.block.Return(); returned != nil {
 			foundReturn = true
-			if !managed {
+			if !managed && !isNilExpression(returned.Results[result], info) {
 				return false
 			}
 			continue
 		}
 		for _, successor := range current.block.Succs {
-			work = append(work, cleanupManagedWork{block: successor, managed: managed})
+			work = append(
+				work,
+				cleanupManagedWork{
+					block: successor,
+					managed: managed ||
+						edgeProvesNil(
+							info,
+							current.block,
+							successor,
+							object,
+							errorObject,
+						),
+				},
+			)
 		}
 	}
 	return foundReturn
+}
+
+// edgeProvesNil reports whether the edge from one block to the next proves
+// object nil, either by comparing object with nil or by comparing with nil
+// an error that is non-nil only when object is nil.
+func edgeProvesNil(
+	info *types.Info,
+	from *cfg.Block,
+	to *cfg.Block,
+	object types.Object,
+	errorObject types.Object,
+) bool {
+	if state, proven := rules.ExactObjectNilStateOnEdge(info, from, to, object); proven {
+		return state == rules.NilStateNil
+	}
+	state, proven := rules.ExactObjectNilStateOnEdge(info, from, to, errorObject)
+	return proven && state == rules.NilStateNonNil
+}
+
+// nilOnErrorObject returns the error defined beside object by one
+// value, err := call(...) statement when call's facts prove the value nil
+// whenever the error is non-nil, and the error is never reassigned or
+// address-taken, so a non-nil error proves object nil.
+func (a *managedResultAnalysis) nilOnErrorObject(
+	body *ast.BlockStmt,
+	info *types.Info,
+	object types.Object,
+) types.Object {
+	var found types.Object
+	ast.Inspect(
+		body,
+		func(node ast.Node) bool {
+			if assignment, ok := node.(*ast.AssignStmt); ok && found == nil {
+				found = a.definedNilOnError(info, assignment, object)
+			}
+			return found == nil
+		},
+	)
+	if found == nil ||
+		localObjectIsReassigned(body, info, found) ||
+		objectAddressTaken(body, info, found) {
+		return nil
+	}
+	return found
+}
+
+func (a *managedResultAnalysis) definedNilOnError(
+	info *types.Info,
+	assignment *ast.AssignStmt,
+	object types.Object,
+) types.Object {
+	if assignment.Tok != token.DEFINE || len(assignment.Rhs) != 1 {
+		return nil
+	}
+	call, _ := ast.Unparen(assignment.Rhs[0]).(*ast.CallExpr)
+	if call == nil {
+		return nil
+	}
+	function := typeutil.StaticCallee(info, call)
+	if function == nil {
+		return nil
+	}
+	value := -1
+	for index, target := range assignment.Lhs {
+		identifier, _ := target.(*ast.Ident)
+		if info.Defs[identifier] == object {
+			value = index
+		}
+	}
+	if value < 0 {
+		return nil
+	}
+	for index, target := range assignment.Lhs {
+		identifier, _ := target.(*ast.Ident)
+		errorObject := info.Defs[identifier]
+		if index == value || errorObject == nil || !isBuiltinError(errorObject.Type()) {
+			continue
+		}
+		if a.returnState(function, value, index).WhenErrorNonNil == rules.NilStateNil {
+			return errorObject
+		}
+	}
+	return nil
+}
+
+func (a *managedResultAnalysis) returnState(
+	function *types.Func,
+	value int,
+	error_ int,
+) rules.ReturnStateSummary {
+	if a.returnStates != nil {
+		return a.returnStates.returnState(function, value, error_)
+	}
+	return a.effects.ReturnState(function, value, error_)
+}
+
+func objectAddressTaken(body *ast.BlockStmt, info *types.Info, object types.Object) bool {
+	taken := false
+	ast.Inspect(
+		body,
+		func(node ast.Node) bool {
+			unary, _ := node.(*ast.UnaryExpr)
+			if unary != nil &&
+				unary.Op == token.AND &&
+				directEffectObject(info, unary.X) == object {
+				taken = true
+			}
+			return !taken
+		},
+	)
+	return taken
 }
 
 func (a *managedResultAnalysis) nodeRegistersCleanup(

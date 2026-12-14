@@ -448,6 +448,27 @@ the receiver first: a range or increment target or a pointer-receiver
 method selected on a value receiver. The active schema becomes 41 and
 the cache component `native-effects-v41`.
 
+On 2026-12-13 a cleanup-managed result needs its cleanup registered
+only on the paths on which the result may be non-nil, since a nil value
+holds nothing to close and the result is never reassigned. A return of
+literal nil, a direct `result != nil` or `result == nil` guard, or an
+`err == nil` or `err != nil` guard discharges a path. The error guard
+counts only for the error defined beside the result by one
+`result, err := call(...)` with a static callee whose return-state
+facts prove the result nil whenever the error is non-nil, and only when
+that error is never reassigned or address-taken. Return states of the
+same layer are built on demand before the managed results, so a helper
+and its constructor in one package agree. A registration under any
+other condition still counts for no path. A method result that is nil
+or `&peer`, for one `peer := receiver` or `peer := *receiver` changed
+only by assigning a parameter or a literal to a direct basic-typed
+field, shares every resource the receiver holds, so it is recorded as
+a cleanup-managed result too: the caller owns nothing new to close. A
+receiver used other than as the copy source or in a nil comparison, or
+any other use of the copy, keeps the result an obligation. Both forms
+only remove reports. The active schema becomes 44 and the cache
+component `native-effects-v44`.
+
 ## Alternatives
 
 - Load the complete dependency syntax closure with `packages.NeedDeps`:

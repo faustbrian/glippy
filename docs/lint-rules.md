@@ -28261,10 +28261,19 @@ None.
 - Cleanup-managed results require one stable direct local result, or bounded exact static delegation
   from one, plus an exact Cleanup call on *testing.T, testing.TB, *testing.B, or *testing.F with a
   function-literal callback and direct Close, or parameter-effect or receiver-effect proven Close or
-  hand-off, on every normally returning callback path. Recursive or dynamic delegation, copied
-  testing values, named interfaces embedding testing.TB, conditional registration or closure,
+  hand-off, on every normally returning callback path. Registration must cover every return on which
+  the result may be non-nil: a return of literal nil, a direct result == nil or result != nil guard,
+  or an err == nil or err != nil guard on the error defined beside the result by one static call
+  whose return-state facts prove the result nil whenever that error is non-nil, discharges a path.
+  Recursive or dynamic delegation, copied testing values, named interfaces embedding testing.TB,
+  registration or closure under any other condition, a reassigned or address-taken error,
   asynchronous or nested closure, reassignment, aliases, and non-testing cleanup APIs remain
   conservative.
+- A method result that is nil or the address of one local copy of its receiver, made by peer :=
+  receiver or peer := *receiver and changed only by assigning a parameter or a literal to a direct
+  basic-typed field, shares the receiver's resources and is not a new obligation. Any other use of
+  the copy, a receiver used other than as the copy source or in a nil comparison, and any other
+  field change keep the result an obligation.
 - Receiver effects require a direct method selection; a promoted method does not prove an effect for
   the outer receiver value.
 - Dynamic calls, interface dispatch, recursion, local aliases, and helpers outside selected modules

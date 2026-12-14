@@ -1244,7 +1244,7 @@ func writerNamedErrorStateOnEdge(
 	if state.escaped {
 		return state
 	}
-	nilness, proven := exactObjectNilStateOnEdge(info, from, to, result)
+	nilness, proven := ExactObjectNilStateOnEdge(info, from, to, result)
 	if proven {
 		state.nilness = nilness
 	}

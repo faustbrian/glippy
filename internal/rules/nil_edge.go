@@ -8,7 +8,10 @@ import (
 	"golang.org/x/tools/go/cfg"
 )
 
-func exactObjectNilStateOnEdge(
+// ExactObjectNilStateOnEdge returns the nilness that a direct object == nil
+// or object != nil if condition proves for object on the edge from one
+// block to the next, and whether the edge proves one.
+func ExactObjectNilStateOnEdge(
 	info *types.Info,
 	from *cfg.Block,
 	to *cfg.Block,

@@ -154,6 +154,31 @@ Five one-iteration samples on the same Go 1.26.7 Darwin arm64 host measured
 `72,960,291-75,878,708 ns/op`, `2,131,400-2,707,320 B/op`, and
 `17,043-17,487 allocs/op`.
 
+## 2026-12-13 Nil-Guarded Cleanup And Receiver Copies
+
+Test helpers that register `t.Cleanup` only when the constructed value
+is non-nil, as in `if native != nil { t.Cleanup(...) }`, were not
+cleanup-managed, because the registration did not dominate every
+return. Callers of such helpers in private application modules were
+reported 19 times, and every one was a false positive: a nil value
+needs no cleanup. Some callers also rebound the result through a method
+that returns the address of a copy of its receiver, and the copy shares
+the receiver's connection pool, so it was reported as a new resource.
+
+A cleanup-managed result now needs its registration only on the paths
+on which it may be non-nil. A return of literal nil, a direct nil
+comparison of the result, or a comparison of the error defined beside
+it, when the constructor's return-state facts prove the result nil
+whenever that error is non-nil, discharges a path. A method result that
+is nil or the address of one receiver copy, changed only by assigning a
+parameter or a literal to a direct basic-typed field, is not a new
+obligation. Registration under an unrelated condition, a constructor
+that returns a value beside an error, a reassigned or address-taken
+error, a copy that replaces a pointer field and any other use of the
+copy still report. Fixtures cover each guard, the full helper shape
+with a direct caller and two rebinding callers, and the reporting
+boundaries; `resource-used-after-close` gains no report on them.
+
 ## Revisit Trigger
 
 Add interprocedural completion and transfer facts only when real missed-defect

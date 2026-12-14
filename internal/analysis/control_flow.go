@@ -76,7 +76,14 @@ func RunControlFlow(
 			return nil, err
 		}
 		effects.addWriterBorrows(writerBorrows)
-		managedResults := newManagedResultAnalysis(ctx, packages_, effects, noReturns)
+		returnStates := newReturnStateAnalysis(ctx, packages_, effects, noReturns)
+		managedResults := newManagedResultAnalysis(
+			ctx,
+			packages_,
+			effects,
+			noReturns,
+			returnStates,
+		)
 		managedResults.buildAll()
 		if err := ctx.Err(); err != nil {
 			return nil, err
@@ -89,7 +96,6 @@ func RunControlFlow(
 		httpResponses.buildAll()
 		effects.addHTTPResponseResults(httpResponses)
 		effects.addExecCommandResults(packages_)
-		returnStates := newReturnStateAnalysis(ctx, packages_, effects, noReturns)
 		returnStates.buildResultStates()
 		if err := ctx.Err(); err != nil {
 			return nil, err

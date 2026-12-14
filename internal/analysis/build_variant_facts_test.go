@@ -202,7 +202,13 @@ func checkCleanupManagedVariants(
 	packages_ := []*packages.Package{package_}
 	noReturns := newNoReturnAnalysis(context.Background(), packages_, nil)
 	effects := newNativeEffectFacts()
-	analysis := newManagedResultAnalysis(context.Background(), packages_, effects, noReturns)
+	analysis := newManagedResultAnalysis(
+		context.Background(),
+		packages_,
+		effects,
+		noReturns,
+		nil,
+	)
 	analysis.buildAll()
 	facts := newNativeEffectFacts()
 	facts.addCleanupManagedResults(analysis)
