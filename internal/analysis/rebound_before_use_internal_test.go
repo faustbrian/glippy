@@ -51,6 +51,7 @@ func peek(value **resource) { _ = *value == nil }
 func lendThrough(value **resource) { lend(*value) }
 func pingThrough(value **resource) { (*value).Ping() }
 func keepThrough(value **resource) { keep(*value) }
+func keepWith(value *resource, _ func()) { kept = value }
 `
 
 func TestReboundBeforeUseFollowsEveryPathToAnEnd(t *testing.T) {
@@ -357,6 +358,10 @@ func TestParameterSummariesMarkPointeesOnlyBorrowedThrough(t *testing.T) {
 		},
 		"captured then compared": {
 			declaration: "func target(value **resource) { func() { lend(*value) }(); _ = *value == nil }",
+			want: false,
+		},
+		"kept beside a literal": {
+			declaration: "func target(value **resource) { keepWith(*value, func() {}) }",
 			want: false,
 		},
 		"kept then literal": {

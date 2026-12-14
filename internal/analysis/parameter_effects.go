@@ -517,7 +517,7 @@ func (a *parameterEffectAnalysis) markBorrowsThrough() {
 // lends it to a call that borrows it, or calls a method on it that
 // borrows it, so the function ends that value on no path. A dereference
 // in a function literal may run at any later time and does not borrow.
-// The walk stops at the first use that does not borrow.
+// The walk stops descending at the first use that does not borrow.
 func (a *parameterEffectAnalysis) onlyBorrowsThrough(
 	definition *parameterEffectDefinition,
 	parameter *types.Var,
@@ -528,12 +528,12 @@ func (a *parameterEffectAnalysis) onlyBorrowsThrough(
 		definition.body,
 		nil,
 		func(node ast.Node, stack []ast.Node) bool {
+			// The walk still visits the later siblings of a node that
+			// clears the mark, so a use only ever clears it.
 			if literal, nested := node.(*ast.FuncLit); nested {
-				borrowed = !expressionUsesObjectForEffects(
-					info,
-					literal.Body,
-					parameter,
-				)
+				if expressionUsesObjectForEffects(info, literal.Body, parameter) {
+					borrowed = false
+				}
 				return false
 			}
 			if identifier, ok := node.(*ast.Ident);
@@ -541,12 +541,14 @@ func (a *parameterEffectAnalysis) onlyBorrowsThrough(
 				// Only reading through the parameter makes every use the
 				// operand of a dereference.
 				_, dereference, outer := unparenthesizedParent(identifier, stack)
-				borrowed = a.identifierReboundUse(
+				if a.identifierReboundUse(
 					info,
 					dereference.(*ast.StarExpr),
 					outer,
-				) ==
-					reboundRead
+				) !=
+					reboundRead {
+					borrowed = false
+				}
 			}
 			return borrowed
 		},
