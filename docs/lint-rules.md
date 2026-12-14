@@ -12733,7 +12733,9 @@ None.
   assignment's right-hand side, a return or a call argument, as in return ok && resp.Body.Close() ==
   nil, directly or through a helper or method whose own Close sits there, runs only on some paths,
   so it does not close the body unless the left operand is the value's own nil guard, value == nil
-  || or value != nil &&, or its body's nil guard, value.Body == nil || or value.Body != nil &&. A
+  || or value != nil &&, or any left operand that proves the response or its Body nil whenever it
+  skips the Close, comparing either with nil in either order and combining such comparisons with &&,
+  || and !, as in resp != nil && resp.Body != nil &&, nil != resp && or !(resp.Body == nil) &&. A
   hand-off there, or a callee that may hand the value off, still ends the obligation.
 - Taking the value's address, as in cleanup(&value) or p := &value, hands it off, without checking
   what the holder of the pointer does, except as a formatting argument.

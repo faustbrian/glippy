@@ -185,6 +185,25 @@ other rules that read it report the same findings as before;
 go-bulkhead, go-config and the RabbitMQ libraries, where an earlier
 shared version of this change moved findings, match the base run again.
 
+## 2026-12-13 Short-Circuit Body Closes
+
+DEVELOP-7560 made the shared obligation walk read a close on the right
+of `&&` or `||` as conditional, but this rule checks a direct
+`Body.Close` call before that walk, so
+`_ = flag && resp.Body.Close() == nil` still closed the body on every
+path (DEVELOP-7584). go/cfg keeps these operators in one node even in
+an if or for condition. A direct body Close there now leaves the
+obligation open unless the left operand proves the response or its
+body nil whenever it skips the Close: false for `&&`, true for `||`.
+The exported `rules.HTTPResponseShortCircuitGuard` decides this with
+the existing failure-condition prover, so chained guards such as
+`resp != nil && resp.Body != nil &&`, reversed ones such as
+`nil != resp &&` and negated ones such as `!(resp.Body == nil) &&`
+all count, while `flag && resp != nil &&` does not. A first version
+that accepted only one plain comparison reported those three shapes
+in review. The change only adds reports, each on a path where the
+body stays open.
+
 ## 2026-12-13 Body Nil Guard Before A Closing Helper
 
 The shared obligation walk accepted a short-circuit nil guard only on
@@ -192,11 +211,14 @@ the tracked value itself, so `resp.Body != nil && closeBody(resp)` and
 `resp.Body == nil || closeBody(resp)` read the helper's close as
 conditional and reported a body that is closed whenever it exists
 (DEVELOP-7586). The walk now takes the guards it accepts from the rule
-that runs it. This rule passes a nil guard of the response or of its
-own body, `resp.Body == nil ||` or `resp.Body != nil &&`, where `Body`
-is the net/http field of that same response. Every other obligation
-keeps the value's own nil guard alone, so a `Body` field on any other
-type changes nothing. A guard on another response's body, one that
-lets only a nil body through, or a comparison with something other
-than nil still leaves the close conditional. The change only removes
-reports.
+that runs it. This rule passes `rules.HTTPResponseShortCircuitGuard`,
+so a closing helper counts behind the same chained, reversed and
+negated guards of the response or its net/http `Body` field as a direct
+Close, such as `resp != nil && resp.Body != nil &&`,
+`nil != resp.Body &&` and `!(resp.Body == nil) &&`. Every other
+obligation keeps the value's own nil guard alone, so a `Body` field on
+any other type changes nothing. A guard behind another operand, as in
+`flag && resp.Body != nil &&`, one negated the wrong way, a guard on
+another response's body, one that lets only a nil body through, or a
+comparison with something other than nil still leaves the close
+conditional. The change only removes reports.
