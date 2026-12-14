@@ -759,6 +759,24 @@ calls `ListenAndServe` through an embedded `*http.Server` still borrows
 its receiver. The active schema becomes 57 and the cache component
 `native-effects-v57`.
 
+On 2026-12-14 a method's own receiver, passed as an argument to a
+statically resolved helper analyzed from source whose parameter summary
+is unknown, is handed off at that call, as calling the helper directly
+with the value is. So `func (l *Local) Park() { Keep(l) }`, where `Keep`
+passes its value to a function variable, is a hand-off instead of
+unknown, and callers of `Park` no longer report the value. A callee
+without source, such as `json.NewEncoder` or `runtime.KeepAlive`, a
+plain parameter, a copy of the receiver and a range element keep the
+call ambiguous, so their summaries stay as before. A helper that is
+unknown because it calls the method back, as in
+`func again(c *conn) { c.Retry() }` with
+`func (c *conn) Retry() { again(c) }`, is in the receiver's cycle, so
+the receiver stays unknown and callers still report it. For
+`resource-used-after-close`, a call of an operation-named method such as
+`Write` on a closed value is still an operation when its receiver
+summary is such a hand-off. The active schema becomes 58 and the cache
+component `native-effects-v58`.
+
 On 2026-12-14 the rebound mark follows every path to the value's end.
 A summary that ends the value on every path is rebound when some path
 from the entry may assign the variable, range into it, pass its address

@@ -28323,11 +28323,13 @@ None.
   the standard library, which has no summary, proves nothing, so a value ended only by calling a
   promoted standard library method such as http.Server.Shutdown is still reported, while the
   method-expression form (*Server).Shutdown(server, ctx) passes the value to a callee without a
-  summary, which hands it off. A promoted local callee with an unknown summary is skipped the same
-  way, so a method that only calls it, as in func (h *Holder) Stash() error { h.Park(); return nil }
-  where Park hands the value to unknown code, still borrows its receiver and passing h.Stash as a
-  method value is no hand-off, while a method whose own receiver call is unknown, such as Rest
-  calling Park directly, hands it off.
+  summary, which hands it off. A promoted local callee whose summary stays unknown, as in a cycle,
+  is skipped the same way, so a method that only calls it still borrows its receiver and passing it
+  as a method value is no hand-off. A method that passes its own receiver to a helper analyzed from
+  source whose parameter summary is unknown, as in func (l *Local) Park() { Keep(l) }, hands it off,
+  as calling the helper directly does. A helper that calls the method back, as in a recursion,
+  leaves the method unknown, so its callers are still reported, and so does a callee without source,
+  such as json.NewEncoder.
 - Dynamic calls, interface dispatch, recursion, local aliases, and helpers outside selected modules
   retain the conservative ownership-transfer behavior when no summary is available.
 - Passing the value to a fmt function, or as an any-typed argument of a log or log/slog function or
