@@ -15,8 +15,8 @@ import (
 // discarded, formatted or lent to a borrowing callee leaves the value
 // borrowed; a copy that is closed, returned, handed to an owning callee or
 // used in a way the summary does not recognize hands the value off. The
-// copy methods come from a dependency layer's facts and from the package's
-// own source.
+// run summarizes every loaded package together, so the copy methods of
+// both the imported package and this one are judged from their source.
 func TestRunControlFlowSummarizesReceiverCopiesByTheirUse(t *testing.T) {
 	t.Parallel()
 
@@ -48,6 +48,13 @@ func (c *Client) Ping() error { return nil }
 func (c *Client) Lend(other *Client) error { return other.Ping() }
 
 func (c *Client) WithName(name string) *Client {
+	peer := *c
+	peer.name = name
+	return &peer
+}
+
+func (c *Client) WithClosed(name string, other *Client) *Client {
+	_ = other.Close()
 	peer := *c
 	peer.name = name
 	return &peer
@@ -119,6 +126,8 @@ func dynamicNamed(c *client.Client) { dynamic(c.WithName("x")) }
 
 func hookNamed(c *client.Client) error { return c.WithName("x").Hook() }
 
+func closeThroughCopy(c *client.Client) error { return c.WithClosed("x", c).Ping() }
+
 func expressionNamed(c *client.Client) error {
 	return (*client.Client).Lend(c.WithName("x"), nil)
 }
@@ -145,6 +154,7 @@ func inspect(c *client.Client, l *Local) {
 	bindNamed(c)
 	dynamicNamed(c)
 	hookNamed(c)
+	closeThroughCopy(c)
 	switchNamed(c)
 	expressionNamed(c)
 	l.PingNamed()
@@ -197,6 +207,11 @@ func inspect(c *client.Client, l *Local) {
 	if _, err := analysis.RunControlFlow(context.Background(), loaded, registry, selection);
 		err != nil {
 		t.Fatal(err)
+	}
+	// An untaken copy still applies the summaries of the call's arguments.
+	if summary := summaries["closeThroughCopy"];
+		!summary.GuaranteesAny(rules.ParameterEffectClose) {
+		t.Errorf("closeThroughCopy summary = %#v, want a close", summary)
 	}
 	for _, name := range
 		[]string{

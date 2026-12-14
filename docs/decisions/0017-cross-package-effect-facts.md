@@ -629,8 +629,9 @@ longer ends a caller's `c`. A copy that is bound, closed, returned,
 handed to a callee or method that closes or keeps it, or used in any
 other way still hands the value off. A copy method of the same layer is
 judged from its source, since its fact is recorded only after the
-summaries; a build-variant method whose facts no caller reads records
-no copy, so its unknown receiver summary decides as before. The active
+summaries; a build-variant method whose facts no caller reads is not
+read as a copy within its own layer, so its unknown receiver summary
+decides as before. The active
 schema becomes 51 and the cache component `native-effects-v51`.
 
 ## Alternatives

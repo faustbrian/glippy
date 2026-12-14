@@ -1111,13 +1111,13 @@ func (a *parameterEffectAnalysis) parameterNodeEffect(
 						}
 						return true
 					}
-					if a.copyResult(info, current) >= 0 &&
-						!a.receiverCopyTaken(info, current, stack) {
-						// A copy that nothing takes over only borrows the
-						// value it shares.
-						return true
+					// A copy that nothing takes over only borrows the value
+					// it shares, so only the call's arguments may end it.
+					summary := rules.ParameterEffectSummary{Known: true}
+					if a.copyResult(info, current) < 0 ||
+						a.receiverCopyTaken(info, current, stack) {
+						summary = a.receiverSummary(callee)
 					}
-					summary := a.receiverSummary(callee)
 					if !summary.Known {
 						// The callee cannot rebind the value, so the walk
 						// goes on to a later end, but a path that returns
