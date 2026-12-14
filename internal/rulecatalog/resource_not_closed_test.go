@@ -2163,6 +2163,18 @@ func NewClient(fail bool) (*Client, error) {
 	return &Client{}, nil
 }
 
+func NewRecoveringClient(fail bool) (*Client, error) {
+	defer func() { _ = recover() }()
+	if fail { return nil, errors.New("unavailable") }
+	return &Client{}, nil
+}
+
+func recoveringGuarded(t *testing.T) (*Client, error) {
+	native, err := NewRecoveringClient(false)
+	if err == nil { t.Cleanup(func() { _ = native.Close() }) }
+	return native, err
+}
+
 type Clients []*Client
 
 func NewClients() Clients { return Clients{&Client{}} }
@@ -2218,6 +2230,8 @@ func use(t *testing.T) {
 	_ = unwritten.Ping()
 	guarded, _ := recoveredGuard(t)
 	_ = guarded.Ping()
+	recovering, _ := recoveringGuarded(t)
+	_ = recovering.Ping()
 	swappedClients := swapped(t)
 	_ = swappedClients.peek()
 	peekedClients := peeked(t)

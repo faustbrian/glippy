@@ -467,6 +467,33 @@ func (pool Pool) peek() int { return len(pool) }
 
 type Record struct{ resource *Resource }
 
+type Inner struct{}
+
+func (*Inner) reset() {}
+
+type Holder struct{ *Inner }
+
+func (Holder) Close() error { return nil }
+
+func OpenRecovering(fail bool) (*Resource, error) {
+	defer func() { _ = recover() }()
+	if fail { return nil, errors.New("unavailable") }
+	return &Resource{}, nil
+}
+
+func RecoveringErrorGuard(t *testing.T) (*Resource, error) {
+	value, err := OpenRecovering(false)
+	if err == nil { t.Cleanup(func() { _ = value.Close() }) }
+	return value, err
+}
+
+func PromotedMethod(t *testing.T) (holder Holder) {
+	defer holder.reset()
+	native := Holder{&Inner{}}
+	t.Cleanup(func() { _ = native.Close() })
+	return native
+}
+
 func (Record) Close() error { return nil }
 
 func Open(fail bool) (*Resource, error) {
@@ -552,7 +579,9 @@ func FieldSelection(t *testing.T) (record Record) {
 			"RecoveredUnnamed",
 			"RecoveredUnwritten",
 			"RecoveredErrorGuard",
+			"RecoveringErrorGuard",
 			"ValueMethod",
+			"PromotedMethod",
 			"FieldSelection",
 		} {
 		if !managedResultForTest(analysis, package_, name, 0) {

@@ -471,6 +471,7 @@ func (a *returnStateAnalysis) summarizeResultStates(
 		return nil
 	}
 	states := make(map[int]rules.NilState)
+	recovers := functionHasRecoverHandler(function.Body, info)
 	for index := range results.Len() {
 		result := results.At(index)
 		resultType := result.Type()
@@ -481,7 +482,8 @@ func (a *returnStateAnalysis) summarizeResultStates(
 			continue
 		}
 		state := a.aggregateResultState(returns, results.Len(), index, resultType, info)
-		if state != rules.NilStateUnknown {
+		// A recovered panic returns a nil zero value or what a return set.
+		if state != rules.NilStateUnknown && (!recovers || state == rules.NilStateNil) {
 			states[index] = state
 		}
 	}
@@ -491,11 +493,6 @@ func (a *returnStateAnalysis) summarizeResultStates(
 func (a *returnStateAnalysis) hasDeferredNoReturn(body *ast.BlockStmt, info *types.Info) bool {
 	if a == nil || info == nil {
 		return false
-	}
-	// A recovered panic returns without a return statement, with zero
-	// unnamed results, so no return proves what the function gives back.
-	if functionHasRecoverHandler(body, info) {
-		return true
 	}
 	return functionHasDeferredNoReturn(
 		body,
@@ -629,8 +626,8 @@ func namedResultMayChangeAfterReturn(
 }
 
 // methodTakesOperandAddress reports whether selector is a method value or
-// call that passes the address of its non-pointer operand to a
-// pointer receiver.
+// call that passes the address of its non-pointer operand to a pointer
+// receiver, rather than a pointer reached through an embedded field.
 func methodTakesOperandAddress(selector *ast.SelectorExpr, info *types.Info) bool {
 	selection := info.Selections[selector]
 	if selection.Kind() != types.MethodVal {
@@ -638,8 +635,7 @@ func methodTakesOperandAddress(selector *ast.SelectorExpr, info *types.Info) boo
 	}
 	receiver := selection.Obj().Type().(*types.Signature).Recv().Type()
 	_, pointerReceiver := types.Unalias(receiver).(*types.Pointer)
-	_, pointerOperand := selection.Recv().Underlying().(*types.Pointer)
-	return pointerReceiver && !pointerOperand
+	return pointerReceiver && !selection.Indirect()
 }
 
 // objectAssignedInBody reports whether an assignment or range clause in
@@ -868,6 +864,7 @@ func (a *returnStateAnalysis) summarizeReturnStates(
 		return nil
 	}
 	summaries := make(map[returnStateKey]rules.ReturnStateSummary)
+	recovers := functionHasRecoverHandler(function.Body, info)
 	for _, valueIndex := range valueIndexes {
 		for _, errorIndex := range errorIndexes {
 			// A deferred write to either named result may replace what a
@@ -905,6 +902,11 @@ func (a *returnStateAnalysis) summarizeReturnStates(
 				false,
 				info,
 			)
+			// A recovered panic returns nil for both results or what a
+			// return set, so it can falsify only a non-nil value.
+			if recovers && whenNil == rules.NilStateNonNil {
+				whenNil = rules.NilStateUnknown
+			}
 			if whenNil == rules.NilStateUnknown && whenNonNil == rules.NilStateUnknown {
 				continue
 			}

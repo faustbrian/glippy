@@ -478,6 +478,24 @@ func RecoveredHandler(fail bool) (*Value, error) {
 	return &Value{}, nil
 }
 
+func RecoveredReverse(found bool) (*Value, error) {
+	defer func() { _ = recover() }()
+	if found { return nil, nil }
+	return &Value{}, errors.New("unexpected")
+}
+
+func RecoveredAssigned(fail bool) (value *Value, err error) {
+	defer func() { _ = recover() }()
+	err = errors.New("pending")
+	if fail { return nil, err }
+	return &Value{}, nil
+}
+
+func RecoveredNilError() error {
+	defer func() { _ = recover() }()
+	return nil
+}
+
 func PointerMethod(fail bool) (values Values, err error) {
 	defer values.reset()
 	if fail { return nil, errors.New("failed") }
@@ -569,9 +587,7 @@ func PointerMethodResult() (values Values) {
 
 	for _, name := range
 		[]string{
-			"Recovered",
-			"RecoveredNamed",
-			"RecoveredHandler",
+			"RecoveredAssigned",
 			"PointerMethod",
 			"PointerMethodValue",
 			"AliasedPointerMethod",
@@ -580,6 +596,25 @@ func PointerMethodResult() (values Values) {
 			got != (rules.ReturnStateSummary{}) {
 			t.Fatalf("%s summary = %#v, want unknown", name, got)
 		}
+	}
+	// A recovered panic returns zero unnamed results or what a return
+	// set, so it falsifies only non-nil states.
+	wantRecovered := rules.ReturnStateSummary{WhenErrorNonNil: rules.NilStateNil}
+	for _, name := range []string{"Recovered", "RecoveredNamed", "RecoveredHandler"} {
+		if got := returnStateForTest(analysis, package_, name); got != wantRecovered {
+			t.Fatalf("%s summary = %#v, want %#v", name, got, wantRecovered)
+		}
+	}
+	wantReverse := rules.ReturnStateSummary{
+		WhenErrorNil: rules.NilStateNil,
+		WhenErrorNonNil: rules.NilStateNonNil,
+	}
+	if got := returnStateForTest(analysis, package_, "RecoveredReverse"); got != wantReverse {
+		t.Fatalf("RecoveredReverse summary = %#v, want %#v", got, wantReverse)
+	}
+	if got := resultStateForTest(analysis, package_, "RecoveredNilError", 0);
+		got != rules.NilStateNil {
+		t.Fatalf("RecoveredNilError result state = %v, want nil", got)
 	}
 	wantKnown := rules.ReturnStateSummary{
 		WhenErrorNil: rules.NilStateNonNil,

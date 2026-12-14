@@ -222,6 +222,23 @@ func Conflicting(found bool) (*Value, error) {
 	if found { return nil, errors.New("missing") }
 	return &Value{}, errors.New("also missing")
 }
+
+type Values []int
+
+func (values *Values) fill() { *values = Values{1} }
+
+func Filled(found bool) (values Values, err error) {
+	defer values.fill()
+	if !found { return nil, errors.New("missing") }
+	return Values{1}, nil
+}
+
+func Recovered(found bool) (err error) {
+	defer func() { _ = recover() }()
+	err = errors.New("partial")
+	if found { panic("found") }
+	return nil
+}
 `,
 	)
 	writeFixture(
@@ -276,6 +293,16 @@ func conflicting(found bool) error {
 		return fmt.Errorf("conflicting result: %w", err)
 	}
 	return err
+}
+
+func filled(found bool) error {
+	values, err := helper.Filled(found)
+	if values != nil { return fmt.Errorf("filled: %w", err) }
+	return err
+}
+
+func recovered(found bool) error {
+	return fmt.Errorf("recovered: %w", helper.Recovered(found))
 }
 
 func delegatedNonNilSibling(found bool) error {
@@ -786,112 +813,4 @@ func BenchmarkDelegatedReturnRelationshipPackageAnalysis(b *testing.B) {
 		},
 		100,
 	)
-}
-
-func TestNilErrorWrapIgnoresResultStatesDeferredCodeCanBreak(t *testing.T) {
-	t.Parallel()
-
-	root := t.TempDir()
-	writeFixture(
-		t,
-		filepath.Join(root, "go.mod"),
-		"module example.com/nilwrapdeferred\n\ngo 1.26.0\n",
-	)
-	writeFixture(
-		t,
-		filepath.Join(root, "helper", "helper.go"),
-		`package helper
-
-import "errors"
-
-type Values []int
-
-func (values *Values) fill() { *values = Values{1} }
-
-func step(explode bool) {
-	if explode { panic("step") }
-}
-
-func Recovered(explode bool) (err error) {
-	defer func() { _ = recover() }()
-	err = errors.New("partial")
-	step(explode)
-	return nil
-}
-
-func Unrecovered(explode bool) (err error) {
-	err = errors.New("partial")
-	step(explode)
-	return nil
-}
-
-func Filled(found bool) (values Values, err error) {
-	defer values.fill()
-	if !found { return nil, errors.New("missing") }
-	return Values{1}, nil
-}
-`,
-	)
-	input := `package sample
-
-import (
-	"fmt"
-
-	"example.com/nilwrapdeferred/helper"
-)
-
-func recovered(explode bool) error {
-	err := helper.Recovered(explode)
-	return fmt.Errorf("recovered: %w", err)
-}
-
-func unrecovered(explode bool) error {
-	err := helper.Unrecovered(explode)
-	return fmt.Errorf("unrecovered: %w", err)
-}
-
-func filled(found bool) error {
-	values, err := helper.Filled(found)
-	if values != nil {
-		return fmt.Errorf("filled: %w", err)
-	}
-	return err
-}
-`
-	path := filepath.Join(root, "sample.go")
-	writeFixture(t, path, input)
-	registry, err := rulecatalog.NewRegistry()
-	if err != nil {
-		t.Fatal(err)
-	}
-	result, err := runFixturePackages(
-		context.Background(),
-		registry,
-		analysis.RunOptions{
-			Presets: []rules.Preset{},
-			Overrides: map[string]rules.Severity{"nil-error-wrap": rules.SeverityWarn},
-			SourceGoVersion: "go1.26",
-		},
-		analysis.PackageLoadOptions{
-			Dir: root,
-			Patterns: []string{"."},
-			ModuleMode: analysis.ModuleReadonly,
-		},
-	)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if len(result.Files) != 1 ||
-		result.Files[0].Path != path ||
-		len(result.Files[0].Diagnostics) != 1 {
-		t.Fatalf("deferred nil-error-wrap result = %#v", result)
-	}
-	snippet := `fmt.Errorf("unrecovered: %w", err)`
-	start := strings.Index(input, snippet) + strings.LastIndex(snippet, "err")
-	diagnostic := result.Files[0].Diagnostics[0]
-	if diagnostic.RuleID != "nil-error-wrap" ||
-		diagnostic.Range.Start != start ||
-		diagnostic.Range.End != start + len("err") {
-		t.Fatalf("deferred diagnostic = %#v", diagnostic)
-	}
 }
