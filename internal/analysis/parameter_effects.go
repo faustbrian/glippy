@@ -289,7 +289,8 @@ func (a *parameterEffectAnalysis) buildReceiver(
 	// the receiver is handed off: callers read an unknown receiver summary
 	// as no effect at all. A summary that ends the receiver itself on every
 	// path stays true whatever other names it has, unless one of those
-	// uses may rebind it first.
+	// uses may rebind it first. A walk that cannot decide, as in recursion,
+	// hands the receiver off for the same reason.
 	receiver := definition.signature.Recv()
 	definition.receiver = a.summarizeParameter(
 		a.graphFor(definition),
@@ -298,7 +299,9 @@ func (a *parameterEffectAnalysis) buildReceiver(
 		true,
 	)
 	followed, rebinds := a.receiverUses(definition, receiver, false)
-	if !followed && (rebinds || !definition.receiver.GuaranteesAny(receiverEndingEffects)) {
+	if !definition.receiver.Known ||
+		!followed &&
+			(rebinds || !definition.receiver.GuaranteesAny(receiverEndingEffects)) {
 		definition.receiver = handOffSummary()
 	}
 	definition.receiverBuilt = true
@@ -597,7 +600,10 @@ func (a *parameterEffectAnalysis) summarizeParameter(
 				if !terminal {
 					guaranteedKinds = guaranteed
 				} else {
-					guaranteedKinds &= guaranteed
+					guaranteedKinds = mergeGuaranteedKinds(
+						guaranteedKinds,
+						guaranteed,
+					)
 				}
 				terminal = true
 				kinds |= effect
@@ -630,6 +636,20 @@ func (a *parameterEffectAnalysis) summarizeParameter(
 			return guaranteedKinds
 		}(),
 	}
+}
+
+// mergeGuaranteedKinds joins what two paths each guarantee. A path that
+// guarantees any effect ends or hands off the value, so two paths that end
+// it in different ways still guarantee at least a hand-off.
+func mergeGuaranteedKinds(
+	first rules.ParameterEffectKind,
+	second rules.ParameterEffectKind,
+) rules.ParameterEffectKind {
+	merged := first & second
+	if merged == 0 && first != 0 && second != 0 {
+		return rules.ParameterEffectTransfer
+	}
+	return merged
 }
 
 // rangeOperandLoop returns the range statement whose operand is node.
@@ -739,7 +759,7 @@ func (a *parameterEffectAnalysis) parameterNodeEffect(
 	ast.PreorderStack(
 		node,
 		nil,
-		func(current ast.Node, _ []ast.Node) bool {
+		func(current ast.Node, stack []ast.Node) bool {
 			if effect != 0 || ambiguous {
 				return false
 			}
@@ -771,6 +791,11 @@ func (a *parameterEffectAnalysis) parameterNodeEffect(
 						return false
 					}
 					effect = completion
+					guaranteed = effect
+					return false
+				}
+				if fieldCompletion(info, current, parameter) {
+					effect = rules.ParameterEffectTransfer
 					guaranteed = effect
 					return false
 				}
@@ -900,6 +925,24 @@ func (a *parameterEffectAnalysis) parameterNodeEffect(
 					ambiguous = true
 					return false
 				}
+			case *ast.SelectorExpr:
+				if a.endingMethodValue(info, current, stack, parameter) {
+					effect = rules.ParameterEffectTransfer
+					guaranteed = effect
+					return false
+				}
+			case *ast.ValueSpec:
+				for index, value := range current.Values {
+					// A single value may fill several names only as a call,
+					// so the name at its index always exists.
+					if ownedEffectObject(info, value) == parameter &&
+						current.Names[index].Name != "_" {
+						// The declared local may end the value under its
+						// own name.
+						ambiguous = true
+						return false
+					}
+				}
 			case *ast.CompositeLit:
 				if compositeHoldsObject(info, current, parameter) {
 					effect = rules.ParameterEffectTransfer
@@ -928,6 +971,47 @@ func (a *parameterEffectAnalysis) parameterNodeEffect(
 		},
 	)
 	return effect, guaranteed, partial, ambiguous
+}
+
+// fieldCompletion reports whether call ends a value held in a field of
+// parameter, such as value.file.Close(). Ending a part of the value is not
+// ending the value itself, so the caller's value is only handed off.
+func fieldCompletion(info *types.Info, call *ast.CallExpr, parameter types.Object) bool {
+	selector, _ := ast.Unparen(call.Fun).(*ast.SelectorExpr)
+	return selector != nil &&
+		receiverFieldExpression(info, selector.X, parameter) &&
+		directParameterCompletion(info, call, directEffectObject(info, selector.X)) != 0
+}
+
+// endingMethodValue reports whether selector is a method value of
+// parameter that may end it when called later, as in f := value.Close. A
+// method that only borrows its receiver, and that no rule treats as ending
+// it, is not one. A method receiver is followed by its own allowlist,
+// which keeps a close it still makes on every path.
+func (a *parameterEffectAnalysis) endingMethodValue(
+	info *types.Info,
+	selector *ast.SelectorExpr,
+	stack []ast.Node,
+	parameter types.Object,
+) bool {
+	if variable, _ := parameter.(*types.Var); variable.Kind() == types.RecvVar {
+		return false
+	}
+	selection := info.Selections[selector]
+	if selection == nil ||
+		selection.Kind() != types.MethodVal ||
+		ownedEffectObject(info, selector.X) != parameter {
+		return false
+	}
+	if len(stack) != 0 {
+		child, parent, _ := unparenthesizedParent(selector, stack)
+		if call, _ := parent.(*ast.CallExpr); call != nil && call.Fun == child {
+			return false
+		}
+	}
+	method := selection.Obj().(*types.Func)
+	return slices.Contains(endingMethodNames, method.Name()) ||
+		!borrows(a.receiverSummary(method))
 }
 
 // valueCopy reports whether node copies the value parameter points to, as

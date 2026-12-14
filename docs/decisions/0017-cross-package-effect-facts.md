@@ -425,6 +425,20 @@ the receiver first: a range or increment target or a pointer-receiver
 method selected on a value receiver. The active schema becomes 41 and
 the cache component `native-effects-v41`.
 
+On 2026-12-13 four more helper shapes stop reading as a borrow. A
+method value of a parameter or a local copy, as in `f := c.Close`, hands
+the value off unless the method only borrows its receiver and is not a
+conventional ending one; a method receiver keeps its allowlist. A
+`var alias = c` declaration is ambiguous like `alias := c`. Ending a
+field of the value, as in `c.file.Close()`, hands the value off, since
+the value itself may hold more. Two paths that end the value in
+different ways, such as a close and a hand-off, guarantee at least a
+hand-off instead of nothing. A receiver walk that cannot decide, as in
+recursion, hands the receiver off instead of leaving an unknown summary.
+None of these claims a close, so `resource-used-after-close` gains no
+report. The active schema becomes 42 and the cache component
+`native-effects-v42`.
+
 ## Alternatives
 
 - Load the complete dependency syntax closure with `packages.NeedDeps`:
