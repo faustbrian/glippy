@@ -552,9 +552,17 @@ function owns the receiver, the receiver summary hands its obligation to
 the copy, so an unclosed original is reported at its copy, and closing
 the copy discharges it. Closing the original does not discharge the
 copy, so `defer c.Close(); d := c.WithTimeout(t)` still reports `d`, a
-known false positive (DEVELOP-7492). A discarded or unbound copy, as in
-`_, _ = c.WithTimeout(5)` or `c.WithName("x")`, still discharges the
-original, and nothing reports it (DEVELOP-7493). An integer field can
+known false positive (DEVELOP-7492). The hand-off holds only when
+something takes the copy over: a binding other than the blank
+identifier, a `Close` call on it, or a callee parameter or method
+receiver that closes or keeps it or has no summary. A copy used inline,
+discarded, or lent to a formatting call or a borrowing callee or method,
+as in `c.WithName("x").Ping()` or `_, _ = c.WithTimeout(5)`, leaves the
+original's obligation open. When the return-state facts prove the copy
+nil whenever the method's error is non-nil, and the error is compared to
+nil right after the call, the original keeps its obligation on the
+failing branch and hands it to the copy only on the other. An integer
+field can
 still hold a handle, which stays a known limit. The fact is kept apart
 from cleanup-managed results, which claim that a cleanup closes the
 value; a copy is closed by nothing of its own. It is not derived from

@@ -5,6 +5,7 @@ import (
 	"go/ast"
 	"go/token"
 	"go/types"
+	"slices"
 
 	"golang.org/x/tools/go/cfg"
 )
@@ -46,7 +47,7 @@ func (resourceNotClosedRule) Metadata() Metadata {
 			"A statically resolved helper in a selected local-source module that provably borrows the resource leaves the obligation open; guaranteed closure or transfer must cover every normally returning helper path.",
 			"An exact returned-alias contract preserves the obligation when the result is assigned back to the same resource variable; new alias bindings remain outside the tracked ownership identity.",
 			"Cleanup-managed results require one stable direct local result, or bounded exact static delegation from one, plus an exact Cleanup call on *testing.T, testing.TB, *testing.B, or *testing.F with a function-literal callback and direct Close, or parameter-effect or receiver-effect proven Close or hand-off, on every normally returning callback path. Registration must cover every return on which the result may be non-nil: a return of literal nil, a direct result == nil or result != nil guard, or an err == nil or err != nil guard on the error defined beside the result by one static call whose return-state facts prove the result nil whenever that error is non-nil, discharges a path. Return-state facts come from error returns that are literal nil, errors.New, fmt.Errorf, or a delegated static call that itself has facts, so a propagated error variable gives none; any closure reference to a named result, or taking its address, drops them, and drops the helper's own result the same way. A configured nil_error contract applies only to a callee analyzed outside the caller's pass, a dependency or an earlier layer; a callee analyzed in the same pass, a same-package callee or, in an editor package session, another root package, yields to its own summary. Recursive or dynamic delegation, copied testing values, named interfaces embedding testing.TB, registration or closure under any other condition, a reassigned, closure-referenced or address-taken error, asynchronous or nested closure, reassignment, aliases, and non-testing cleanup APIs remain conservative.",
-			"A method result that is nil or the address of one local copy of its receiver, made by peer := receiver or peer := *receiver and changed only by assigning a never-reassigned parameter or a literal to a direct basic-typed field other than uintptr or unsafe.Pointer, shares the receiver's resources. Such a copy is skipped only when its declaring scope proves the receiver unowned: a package variable, or a variable, possibly captured by a closure, that its declaring function binds with := to a cleanup-managed result or to a skipped copy and otherwise rebinds only to a cleanup-managed result or to a copy of itself. Only := bindings are recognized. Every other copy is an obligation, as for any closer result, including a copy of a parameter, a receiver, an alias, a type-assertion, range or parallel-assignment local, a reassigned or address-taken variable, a field read, or any receiver that is not a plain variable, even a cleanup-managed call result written inline, so an unclosed original is reported at its copy. A discarded or unbound copy, as in _, _ = c.WithTimeout(5) or c.WithName(\"x\"), still discharges the original, and nothing reports it. Closing the original does not discharge a copy taken from it, so a copy of a closed original is a known false positive. A copy made from anything but the receiver, any other use of the copy, a receiver used other than as the copy source or in a nil comparison, and any other field change keep the result an obligation. An integer field holding a handle remains a known limit.",
+			"A method result that is nil or the address of one local copy of its receiver, made by peer := receiver or peer := *receiver and changed only by assigning a never-reassigned parameter or a literal to a direct basic-typed field other than uintptr or unsafe.Pointer, shares the receiver's resources. Such a copy is skipped only when its declaring scope proves the receiver unowned: a package variable, or a variable, possibly captured by a closure, that its declaring function binds with := to a cleanup-managed result or to a skipped copy and otherwise rebinds only to a cleanup-managed result or to a copy of itself. Only := bindings are recognized. Every other copy is an obligation, as for any closer result, including a copy of a parameter, a receiver, an alias, a type-assertion, range or parallel-assignment local, a reassigned or address-taken variable, a field read, or any receiver that is not a plain variable, even a cleanup-managed call result written inline, so an unclosed original is reported at its copy. A copy call hands the original's obligation to the copy only when something takes the copy over: a binding other than the blank identifier, a Close call on it, or a callee parameter or method receiver that closes or keeps it or has no summary. A copy used inline, discarded, or lent to a formatting call or a borrowing callee or method, as in c.WithName(\"x\").Ping() or _, _ = c.WithTimeout(5), leaves the original's obligation open. When the copy method returns a nil copy with every non-nil error and the error is compared to nil right after the call, the original keeps its obligation on the failing branch. Closing the original does not discharge a copy taken from it, so a copy of a closed original is a known false positive. A copy made from anything but the receiver, any other use of the copy, a receiver used other than as the copy source or in a nil comparison, and any other field change keep the result an obligation. An integer field holding a handle remains a known limit.",
 			"Receiver effects require a direct method selection; a promoted method does not prove an effect for the outer receiver value.",
 			"Dynamic calls, interface dispatch, recursion, local aliases, and helpers outside selected modules retain the conservative ownership-transfer behavior when no summary is available.",
 			"Passing the value to a fmt function, or as an any-typed argument of a log or log/slog function or method such as log.Printf, slog.Info or slog.Any, only lends it for formatting and leaves the obligation open; a writer or handler passed to log.New, slog.New or a handler constructor is kept and transfers ownership.",
@@ -77,12 +78,17 @@ func (resourceNotClosedRule) RunControlFlow(ctx *ControlFlowContext) ([]Finding,
 		)
 	}
 	findings := make([]Finding, 0)
+	copies := newReceiverCopies(ctx)
 	for _, candidate := range resourceNotClosedCandidates(ctx) {
 		start, found := localCloserObligationStart(ctx.Graph(), ctx.Info(), candidate)
 		if !found ||
 			!obligationReachesOpenReturnWithEdgeDischarge(
 				start,
 				func(node ast.Node) obligationEffect {
+					failure := copies.failures[node]
+					if failure != nil && failure.receiver == candidate.object {
+						return obligationOpen
+					}
 					return objectObligationEffect(
 						ctx.Info(),
 						node,
@@ -94,7 +100,7 @@ func (resourceNotClosedRule) RunControlFlow(ctx *ControlFlowContext) ([]Finding,
 								candidate.object,
 							)
 						},
-						ctx.ReceiverEffect,
+						copies.receiverEffect,
 						ctx.ParameterEffect,
 						ParameterEffectClose | ParameterEffectTransfer,
 						ctx.ReturnAliasesArgument,
@@ -106,7 +112,8 @@ func (resourceNotClosedRule) RunControlFlow(ctx *ControlFlowContext) ([]Finding,
 						from,
 						to,
 						candidate.object,
-					)
+					) ||
+						copies.succeeds(from, to, candidate.object)
 				},
 			) {
 			continue
@@ -129,6 +136,198 @@ func (resourceNotClosedRule) RunControlFlow(ctx *ControlFlowContext) ([]Finding,
 		)
 	}
 	return findings, nil
+}
+
+// receiverCopies decides when a receiver-copy call hands its receiver's
+// obligation to the copy. The receiver summary of a copy method is a
+// hand-off, which holds only when something takes over the copy.
+type receiverCopies struct {
+	ctx *ControlFlowContext
+	parents map[ast.Node]ast.Node
+	failures map[ast.Node]*copyFailure
+}
+
+// copyFailure is a bound receiver copy whose error is checked right after
+// the call, where the copy is proven nil whenever that error is non-nil, so
+// the receiver keeps its obligation on the failing branch.
+type copyFailure struct {
+	receiver types.Object
+	error types.Object
+}
+
+func newReceiverCopies(ctx *ControlFlowContext) receiverCopies {
+	copies := receiverCopies{
+		ctx: ctx,
+		parents: make(map[ast.Node]ast.Node),
+		failures: make(map[ast.Node]*copyFailure),
+	}
+	ast.PreorderStack(
+		ctx.Body(),
+		nil,
+		func(node ast.Node, stack []ast.Node) bool {
+			if len(stack) != 0 {
+				copies.parents[node] = stack[len(stack) - 1]
+			}
+			return true
+		},
+	)
+	for _, block := range ctx.Graph().Blocks {
+		if len(block.Nodes) < 2 {
+			continue
+		}
+		node := block.Nodes[len(block.Nodes) - 2]
+		if failure := copies.failure(block, node); failure != nil {
+			copies.failures[node] = failure
+		}
+	}
+	return copies
+}
+
+// failure returns the copy failure a node makes when it is the last
+// statement before its block's closing branch.
+func (r receiverCopies) failure(block *cfg.Block, node ast.Node) *copyFailure {
+	statement, _ := node.(ast.Stmt)
+	acquisition, found := localCallAcquisitionAtStatement(statement)
+	if !found {
+		return nil
+	}
+	info := r.ctx.Info()
+	receiver, _ := staticReceiverArgument(info, acquisition.call)
+	copyResult := r.copyResult(acquisition.call)
+	if receiver == nil ||
+		copyResult < 0 ||
+		!r.taken(acquisition.call) ||
+		slices.ContainsFunc(
+			acquisition.call.Args,
+			func(argument ast.Expr) bool {
+				return expressionUsesObject(info, argument, receiver)
+			},
+		) {
+		return nil
+	}
+	for index, identifier := range acquisition.identifiers {
+		// The blank identifier and a non-identifier target have no
+		// object, so no edge proves them non-nil.
+		object := info.ObjectOf(identifier)
+		state := r.ctx.ReturnState(acquisition.call, copyResult, index)
+		if state.WhenErrorNonNil != NilStateNil {
+			continue
+		}
+		for _, successor := range block.Succs {
+			if _, proven := ExactObjectNilStateOnEdge(info, block, successor, object);
+				proven {
+				return &copyFailure{receiver: receiver, error: object}
+			}
+		}
+	}
+	return nil
+}
+
+// succeeds reports whether an edge leaves a copy failure of the receiver
+// on the branch where the copy succeeded, which hands the obligation to
+// the copy.
+func (r receiverCopies) succeeds(from, to *cfg.Block, receiver types.Object) bool {
+	if len(from.Nodes) < 2 {
+		return false
+	}
+	failure := r.failures[from.Nodes[len(from.Nodes) - 2]]
+	if failure == nil || failure.receiver != receiver {
+		return false
+	}
+	nilness, proven := ExactObjectNilStateOnEdge(r.ctx.Info(), from, to, failure.error)
+	return proven && nilness == NilStateNil
+}
+
+// receiverEffect is the receiver summary of a call, which a receiver-copy
+// call keeps only when something takes over its copy.
+func (r receiverCopies) receiverEffect(call *ast.CallExpr) ParameterEffectSummary {
+	if r.copyResult(call) >= 0 && !r.taken(call) {
+		return ParameterEffectSummary{}
+	}
+	return r.ctx.ReceiverEffect(call)
+}
+
+// copyResult returns the result of a receiver-copy call that is the copy,
+// or -1.
+func (r receiverCopies) copyResult(call *ast.CallExpr) int {
+	for result := range callResultCount(r.ctx.Info(), call) {
+		if r.ctx.ReceiverCopyResult(call, result) {
+			return result
+		}
+	}
+	return -1
+}
+
+// taken reports whether something takes over the copy a receiver-copy
+// call returns: a binding other than the blank identifier, a Close call
+// on it, a callee parameter or method receiver that closes or keeps it,
+// or any use this does not recognize. A copy used as a statement,
+// discarded, lent for formatting, or lent to a callee or method that only
+// borrows it is not taken over, and neither is a copy of such a copy.
+func (r receiverCopies) taken(call *ast.CallExpr) bool {
+	info := r.ctx.Info()
+	var node ast.Node = call
+	parent := r.parents[node]
+	for _, nested := parent.(*ast.ParenExpr); nested; _, nested = parent.(*ast.ParenExpr) {
+		node, parent = parent, r.parents[parent]
+	}
+	switch parent := parent.(type) {
+	case *ast.ExprStmt:
+		return false
+	case *ast.AssignStmt:
+		return !blankCopyTarget(parent.Lhs, parent.Rhs, node, r.copyResult(call))
+	case *ast.ValueSpec:
+		return !blankCopyTarget(
+			identifierExpressions(parent.Names),
+			parent.Values,
+			node,
+			r.copyResult(call),
+		)
+	case *ast.CallExpr:
+		for index, argument := range parent.Args {
+			if argument == node {
+				summary := r.ctx.ParameterEffect(parent, index)
+				return !FormattingBorrow(info, parent, index) &&
+					(!summary.Known ||
+						summary.GuaranteesAny(
+							ParameterEffectClose |
+								ParameterEffectTransfer,
+						))
+			}
+		}
+	case *ast.SelectorExpr:
+		outer, _ := r.parents[parent].(*ast.CallExpr)
+		if outer == nil || outer.Fun != parent {
+			return true
+		}
+		if r.copyResult(outer) >= 0 {
+			return r.taken(outer)
+		}
+		summary := r.ctx.ReceiverEffect(outer)
+		return parent.Sel.Name == "Close" ||
+			!summary.Known ||
+			summary.GuaranteesAny(ParameterEffectClose | ParameterEffectTransfer)
+	}
+	return true
+}
+
+// blankCopyTarget reports whether an assignment binds the copy that value
+// produces at result copyResult to the blank identifier.
+func blankCopyTarget(targets, values []ast.Expr, value ast.Node, copyResult int) bool {
+	target := copyResult
+	if len(values) != 1 {
+		target = slices.Index(values, value.(ast.Expr))
+	}
+	identifier, _ := targets[target].(*ast.Ident)
+	return identifier != nil && identifier.Name == "_"
+}
+
+func identifierExpressions(identifiers []*ast.Ident) []ast.Expr {
+	expressions := make([]ast.Expr, len(identifiers))
+	for index, identifier := range identifiers {
+		expressions[index] = identifier
+	}
+	return expressions
 }
 
 // resourceNotClosedCandidates returns the acquisitions the function owns.
