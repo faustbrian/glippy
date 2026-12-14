@@ -476,6 +476,43 @@ unmanaged, and, for copy groups, a conditional `Cleanup` and a deferred
 close on failure as silent. The effect fact set changes, so the schema
 becomes 74.
 
+## 2026-12-13 Short-Circuit Closes
+
+A call on the right of `&&` or `||` runs only when the left operand
+does not decide the result, but go/cfg splits these operators only in
+a condition. A return, an assignment's right-hand side and a call
+argument keep them in one node, so the obligation walk and the
+parameter and receiver summary walk read a close there as running on
+every path: `_ = flag && f.Close() == nil` ended `f`, and a helper
+`return flag && f.Close() == nil` claimed to close its value on every
+path (DEVELOP-7560).
+
+Both walks now read such a call as conditional, unless the left
+operand is the value's own nil guard, `value == nil ||` or
+`value != nil &&`, which runs the right operand whenever there is a
+value to close. A Close or a closing call through a summary ends
+nothing there, and in a summary it counts only for some paths. A
+hand-off there, or a callee that may hand the value off, still takes
+the value over, so the change adds no report for a value another owner
+may hold. Conditions keep their existing per-branch handling. The
+other rules that share the obligation walk skip a conditional end too:
+the leak rules `sql-transaction-not-completed`,
+`sql-transaction-not-committed`, `statement-outside-transaction`,
+`pgx-resource-not-released` and `http-response-body-not-closed` gain
+reports where a completion or helper summary is conditional, and the
+use-after rules lose reports of a later use. Whether the operand ran
+is not correlated with a later check of the result, so a second close
+guarded on that result still reports.
+
+The fixtures cover `&&`, `||`, a nested left operand, a call argument
+and a return, a closing helper and method, helpers whose own close is
+conditional, and a guard on another value, one that lets only nil
+through or a comparison with something other than nil, which report,
+and the same closes on the left or behind the value's own nil guard,
+conditional hand-offs and helpers that pass the value to an unknown
+callee, which stay silent. A unit test pins the receiver summaries of
+each form.
+
 ## Revisit Trigger
 
 Add interprocedural completion and transfer facts only when real missed-defect
