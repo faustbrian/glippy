@@ -875,6 +875,20 @@ possible return. Wrappers outside the selected source, such as
 fact. The active schema becomes 64 and the cache component
 `native-effects-v64`.
 
+On 2026-12-14 a copy of a range element made in the loop body, as in
+`for _, c := range cs { out = *c }`, is walked in the function around
+the loop rather than in the loop body alone. The body's own graph ends
+in an implicit naked return, so a copy into a named result read as a
+hand-off even when every return after the loop replaced it, and a copy
+into a local declared before the loop read as a borrow even when a
+return after the loop handed it back. A naked or explicit return of the
+named result, or an explicit return of such a local, after the loop now
+hands the element off, and so do an alias taken before the loop and a
+`Close` after it. A copy that every later return replaces, or that is
+only read, borrows the element; one that only some returns hand back
+still hands it off. The active schema becomes 66 and the cache component
+`native-effects-v66`.
+
 ## Alternatives
 
 - Load the complete dependency syntax closure with `packages.NeedDeps`:

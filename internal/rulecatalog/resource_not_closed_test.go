@@ -4836,3 +4836,165 @@ func peeked() (int, error) {
 		t.Fatalf("missing named result copy diagnostics = %#v", want)
 	}
 }
+
+// TestResourceNotClosedReadsRangeElementCopiesAsHandOffs covers helpers
+// that copy a range element into a variable declared outside the loop. A
+// copy that a naked or explicit return hands back after the loop hands the
+// element off, so a caller that closes the returned copy is silent, while
+// a copy that every return replaces or that is only read leaves the
+// caller's obligation open.
+func TestResourceNotClosedReadsRangeElementCopiesAsHandOffs(t *testing.T) {
+	t.Parallel()
+
+	root := t.TempDir()
+	writeFixture(
+		t,
+		filepath.Join(root, "go.mod"),
+		"module example.com/rangedcopies\n\ngo 1.26.0\n",
+	)
+	input := `package sample
+
+type pool struct{}
+
+func (*pool) Close() error { return nil }
+
+type Client struct {
+	pool *pool
+	name string
+}
+
+func NewClient() (*Client, error) { return &Client{pool: &pool{}}, nil }
+
+func (c *Client) Close() error { return c.pool.Close() }
+
+func pick(clients ...*Client) (out Client) {
+	for _, current := range clients { out = *current }
+	return
+}
+
+func pickExplicit(clients ...*Client) (out Client) {
+	for _, current := range clients { out = *current }
+	return out
+}
+
+func pickIf(keep bool, clients ...*Client) (out Client) {
+	for _, current := range clients { out = *current }
+	if keep { return }
+	return Client{}
+}
+
+func last(clients ...*Client) Client {
+	var kept Client
+	for _, current := range clients { kept = *current }
+	return kept
+}
+
+func pickReplaced(clients ...*Client) (out Client) {
+	for _, current := range clients { out = *current }
+	return Client{}
+}
+
+func measure(clients ...*Client) (out Client, size int) {
+	for _, current := range clients { out = *current }
+	size = len(out.name)
+	return Client{}, size
+}
+
+func lastSize(clients ...*Client) int {
+	var kept Client
+	for _, current := range clients { kept = *current }
+	return len(kept.name)
+}
+
+func naked() error {
+	picked, err := NewClient()
+	if err != nil { return err }
+	copied := pick(picked)
+	return copied.Close()
+}
+
+func explicit() error {
+	returned, err := NewClient()
+	if err != nil { return err }
+	copied := pickExplicit(returned)
+	return copied.Close()
+}
+
+func sometimes() error {
+	kept, err := NewClient()
+	if err != nil { return err }
+	copied := pickIf(true, kept)
+	return copied.Close()
+}
+
+func local() error {
+	held, err := NewClient()
+	if err != nil { return err }
+	copied := last(held)
+	return copied.Close()
+}
+
+func replaced() error {
+	dropped, err := NewClient()
+	if err != nil { return err }
+	other := pickReplaced(dropped)
+	return other.Close()
+}
+
+func measured() (int, error) {
+	measuredOnly, err := NewClient()
+	if err != nil { return 0, err }
+	_, size := measure(measuredOnly)
+	return size, nil
+}
+
+func sized() (int, error) {
+	borrowed, err := NewClient()
+	if err != nil { return 0, err }
+	return lastSize(borrowed), nil
+}
+`
+	writeFixture(t, filepath.Join(root, "sample.go"), input)
+	registry, err := rulecatalog.NewRegistry()
+	if err != nil {
+		t.Fatal(err)
+	}
+	result, err := runFixturePackages(
+		context.Background(),
+		registry,
+		analysis.RunOptions{
+			Presets: []rules.Preset{},
+			Overrides: map[string]rules.Severity{
+				"resource-not-closed": rules.SeverityWarn,
+			},
+			SourceGoVersion: "go1.26",
+		},
+		analysis.PackageLoadOptions{
+			Dir: root,
+			Patterns: []string{"."},
+			ModuleMode: analysis.ModuleReadonly,
+		},
+	)
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := make(map[int]string)
+	for _, name := range []string{"dropped", "measuredOnly", "borrowed"} {
+		want[strings.Index(input, name + ", err := NewClient")] = name
+	}
+	for _, file := range result.Files {
+		for _, diagnostic := range file.Diagnostics {
+			name, found := want[diagnostic.Range.Start]
+			if diagnostic.RuleID != "resource-not-closed" ||
+				!found ||
+				diagnostic.Range.End != diagnostic.Range.Start + len(name) {
+				t.Errorf("range element copy diagnostic = %#v", diagnostic)
+				continue
+			}
+			delete(want, diagnostic.Range.Start)
+		}
+	}
+	if len(want) != 0 {
+		t.Fatalf("missing range element copy diagnostics = %#v", want)
+	}
+}

@@ -329,3 +329,205 @@ func inspect() {
 		}
 	}
 }
+
+// TestRunControlFlowFollowsRangeElementCopiesOutOfTheLoop covers a copy of
+// a range element stored into a variable declared outside the loop, such
+// as a named result. The copy is walked in the function around the loop,
+// so a naked or explicit return after the loop hands the element off,
+// while a copy that every return replaces or that is only read stays a
+// borrow.
+func TestRunControlFlowFollowsRangeElementCopiesOutOfTheLoop(t *testing.T) {
+	t.Parallel()
+
+	root := t.TempDir()
+	writeTypesFixture(
+		t,
+		filepath.Join(root, "go.mod"),
+		"module example.com/project\n\ngo 1.26.0\n",
+	)
+	writeTypesFixture(
+		t,
+		filepath.Join(root, "project.go"),
+		`package project
+
+type pool struct{}
+
+func (*pool) Close() error { return nil }
+
+type client struct {
+	pool *pool
+	name string
+}
+
+func (current *client) Close() error { return current.pool.Close() }
+
+func pickNaked(clients []*client) (out client) {
+	for _, current := range clients { out = *current }
+	return
+}
+func pickExplicit(clients []*client) (out client, err error) {
+	for _, current := range clients { out = *current }
+	return out, nil
+}
+func pickVariadic(clients ...*client) (out client) {
+	for _, current := range clients { out = *current }
+	return
+}
+func pickSometimes(keep bool, clients []*client) (out client) {
+	for _, current := range clients { out = *current }
+	if keep { return }
+	return client{}
+}
+func closeAliased(clients []*client) error {
+	var last client
+	alias := &last
+	for _, current := range clients { last = *current }
+	return alias.Close()
+}
+func keepLast(clients []*client) client {
+	var last client
+	for _, current := range clients { last = *current }
+	return last
+}
+func closeLast(clients []*client) error {
+	var last client
+	for _, current := range clients { last = *current }
+	return last.Close()
+}
+func pickReplaced(clients []*client) (out client) {
+	for _, current := range clients { out = *current }
+	return client{}
+}
+func pickRead(clients []*client) (out client, size int) {
+	for _, current := range clients { out = *current }
+	size = len(out.name)
+	return client{}, size
+}
+func pickEarly(skip bool, clients []*client) (out client) {
+	if skip { return }
+	for _, current := range clients { out = *current }
+	return client{}
+}
+func replaceAfterRead(clients []*client) (out client) {
+	for _, current := range clients {
+		readNames(current)
+		out = *current
+	}
+	return client{}
+}
+func readLast(clients []*client) int {
+	var last client
+	for _, current := range clients { last = *current }
+	return len(last.name)
+}
+func readParameter(peer client, clients []*client) (size int) {
+	for _, current := range clients { peer = *current }
+	size = len(peer.name)
+	return
+}
+func readEach(clients []*client) (size int) {
+	for _, current := range clients {
+		peer := *current
+		size += len(peer.name)
+	}
+	return
+}
+
+// readNames is declared after replaceAfterRead, so its summary, which walks
+// its own range loop, is built in the middle of replaceAfterRead's loop body.
+func readNames(clients ...*client) (size int) {
+	for _, current := range clients { size += len(current.name) }
+	return
+}
+
+func inspect() {
+	pickNaked(nil)
+	pickExplicit(nil)
+	pickVariadic(nil)
+	pickSometimes(false, nil)
+	closeAliased(nil)
+	keepLast(nil)
+	closeLast(nil)
+	pickReplaced(nil)
+	pickRead(nil)
+	pickEarly(false, nil)
+	replaceAfterRead(nil)
+	readLast(nil)
+	readParameter(client{}, nil)
+	readEach(nil)
+}
+`,
+	)
+	loaded, err := analysis.LoadPackages(
+		context.Background(),
+		analysis.PackageLoadOptions{
+			Dir: root,
+			Patterns: []string{"."},
+			Requirement: rules.RequireControlFlow,
+			LoadEffectFacts: true,
+		},
+	)
+	if err != nil {
+		t.Fatal(err)
+	}
+	summaries := make(map[string]rules.ParameterEffectSummary)
+	metadata := controlFlowMetadata("range-element-copies")
+	metadata.RequiresEffectFacts = true
+	rule := controlFlowRule{
+		metadata: metadata,
+		run: func(ctx *rules.ControlFlowContext) ([]rules.Finding, error) {
+			declaration, ok := ctx.Function().(*ast.FuncDecl)
+			if !ok || declaration.Name.Name != "inspect" {
+				return nil, nil
+			}
+			for _, statement := range declaration.Body.List {
+				call := statement.(*ast.ExprStmt).X.(*ast.CallExpr)
+				name := call.Fun.(*ast.Ident).Name
+				summaries[name] = ctx.ParameterEffect(call, len(call.Args) - 1)
+			}
+			return nil, nil
+		},
+	}
+	registry, err := rules.NewRegistry(rule)
+	if err != nil {
+		t.Fatal(err)
+	}
+	selection, err := registry.Resolve(rules.PresetCorrectness, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := analysis.RunControlFlow(context.Background(), loaded, registry, selection);
+		err != nil {
+		t.Fatal(err)
+	}
+	for _, name := range
+		[]string{
+			"pickNaked",
+			"pickExplicit",
+			"pickVariadic",
+			"pickSometimes",
+			"closeAliased",
+			"keepLast",
+			"closeLast",
+		} {
+		summary := summaries[name]
+		if !summary.GuaranteesAny(rules.ParameterEffectTransfer) ||
+			summary.Kinds != rules.ParameterEffectTransfer {
+			t.Errorf("%s summary = %#v, want a hand-off", name, summary)
+		}
+	}
+	for _, name := range
+		[]string{
+			"pickReplaced",
+			"pickRead",
+			"pickEarly",
+			"replaceAfterRead",
+			"readLast",
+			"readParameter",
+			"readEach",
+		} {
+		if summary := summaries[name]; !summary.Known || summary.Kinds != 0 {
+			t.Errorf("%s summary = %#v, want a borrow", name, summary)
+		}
+	}
+}

@@ -52,6 +52,12 @@ type parameterEffectAnalysis struct {
 	// copying is the statement whose copy of a value is being summarized;
 	// it gives the copy its value rather than rebinding it.
 	copying ast.Node
+	// loopBody is the graph of the range loop body whose elements are
+	// being summarized and aroundLoop the graph that holds the loop. The
+	// body graph ends in a return of its own and holds neither the code
+	// before the loop nor the returns after it, so a copy made in the body
+	// is walked in aroundLoop.
+	loopBody, aroundLoop *cfg.CFG
 	// The summaries form a graph through receiver calls, method values
 	// and parameter calls; solve finds its strongly connected components
 	// with Tarjan's algorithm as it summarizes. order numbers each summary
@@ -1142,18 +1148,26 @@ func (a *parameterEffectAnalysis) summarizeParameter(
 				effect, guaranteed = rules.ParameterEffectTransfer, rules.ParameterEffectTransfer
 			} else if loop := rangeOperandLoop(current.block, node);
 				loop != nil && directEffectObject(info, loop.X) == parameter {
-				effect, guaranteed, ambiguous = a.rangeElementEffect(info, loop)
+				effect, guaranteed, ambiguous = a.rangeElementEffect(
+					graph,
+					info,
+					loop,
+				)
 			} else if locals, copied := valueCopy(info, node, parameter); copied {
 				// A copy shares what the value holds, so the value is
 				// borrowed only when every copy is a local borrow.
 				outer := a.copying
 				a.copying = node
+				copyGraph := graph
+				if graph == a.loopBody {
+					copyGraph = a.aroundLoop
+				}
 				borrowed := locals != nil
 				for _, local := range locals {
 					borrowed = borrowed &&
 						borrows(
 							a.summarizeParameter(
-								graph,
+								copyGraph,
 								info,
 								local,
 								true,
@@ -1320,8 +1334,12 @@ func rangeOperandLoop(block *cfg.Block, node ast.Node) *ast.RangeStmt {
 // early and the element variable is never rebound; the element is
 // summarized in receiver mode, which makes rebinding, taking its address
 // and unknown method calls on it ambiguous. A body that never touches the
-// element borrows it, and anything else is ambiguous.
+// element borrows it, and anything else is ambiguous. A copy of the element
+// made in the body is walked in graph, the graph that holds the loop, so a
+// return after the loop that hands back a variable holding the copy, such
+// as a named result, hands the element off.
 func (a *parameterEffectAnalysis) rangeElementEffect(
+	graph *cfg.CFG,
 	info *types.Info,
 	loop *ast.RangeStmt,
 ) (rules.ParameterEffectKind, rules.ParameterEffectKind, bool) {
@@ -1353,12 +1371,11 @@ func (a *parameterEffectAnalysis) rangeElementEffect(
 		return 0, 0, true
 	}
 	element, _ := info.Defs[value].(*types.Var)
-	summary := a.summarizeParameter(
-		a.noReturns.graphFor(loop, loop.Body, info),
-		info,
-		element,
-		true,
-	)
+	body := a.noReturns.graphFor(loop, loop.Body, info)
+	outerBody, outerAround := a.loopBody, a.aroundLoop
+	a.loopBody, a.aroundLoop = body, graph
+	summary := a.summarizeParameter(body, info, element, true)
+	a.loopBody, a.aroundLoop = outerBody, outerAround
 	if !summary.Known {
 		return 0, 0, true
 	}
