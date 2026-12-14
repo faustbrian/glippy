@@ -133,9 +133,14 @@ The rule reported it as a use. It now walks the literal's own
 control-flow graph and treats it as a replacement when every path that
 returns assigns the variable in a plain assignment before any other
 reference to it. A path that ends in a call that does not return needs
-no assignment. A literal that takes the variable as an argument reads
-it before the body runs, so it is a use. A literal in the right operand
-of `&&` or `||` may not run, so it replaces nothing.
+no assignment. A literal that takes the variable as an argument reads it
+before the body runs, so it is a use. A literal is also rejected when
+its body, outside nested literals, assigns the variable in a select
+case, because go/cfg places every case's communication in the block
+before the select as if each one ran, or defers any call, because a
+deferred recover lets a panic return without the assignment. A literal
+in the right operand of `&&` or `||` may not run, so it replaces
+nothing.
 
 Inside the body only a plain assignment counts. A nested literal never
 replaces the variable, even one invoked in place, so a replacing

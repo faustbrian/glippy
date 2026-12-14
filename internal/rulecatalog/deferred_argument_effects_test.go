@@ -280,10 +280,12 @@ func writeAfterAsynchronousNestedAddress(
 // builtin call or a literal that is not invoked in place, is not
 // reported. A literal that reads the variable first, takes it as an
 // argument, assigns it only on some paths, reads it on the right of its
-// own assignment or assigns it only in a stored, deferred or go literal is
-// still a use. A literal on the right of && or || may not run and
-// replaces nothing, and a replacing literal nested in another invoked
-// literal is still reported, a known false positive.
+// own assignment or assigns it only in a nested literal is still a use,
+// and so is one that assigns it in a select case or defers any call,
+// since a recovered panic returns without the assignment. A literal on
+// the right of && or || may not run and replaces nothing, and a
+// replacing literal nested in another invoked literal is still reported,
+// a known false positive.
 func TestValueUsedAfterConsumeTreatsReplacingLiteralsAsReplacement(t *testing.T) {
 	t.Parallel()
 
@@ -449,6 +451,31 @@ func replacedInLeftOperand(run func(bool, int), fresh bool) {
 	run(func() bool { writer = helper.NewWriter(); return true }() && fresh, writer.Len())
 }
 
+func replacedBesideNestedDefer(run func(*helper.Writer)) {
+	writer := helper.NewWriter()
+	_ = writer.Close()
+	run(func() *helper.Writer {
+		finish := func() { defer func() {}() }
+		writer = helper.NewWriter()
+		finish()
+		return writer
+	}())
+}
+
+func replacedAfterOtherSelect(run func(*helper.Writer), ready chan *helper.Writer) {
+	writer := helper.NewWriter()
+	_ = writer.Close()
+	run(func() *helper.Writer {
+		select {
+		case other := <-ready:
+			_ = other
+		default:
+		}
+		writer = helper.NewWriter()
+		return writer
+	}())
+}
+
 func shadowedInLiteral(run func(*helper.Writer)) {
 	writer := helper.NewWriter()
 	_ = writer.Close()
@@ -546,6 +573,31 @@ func readBesidePartialReplacement(run func(*helper.Writer, *helper.Writer), fres
 	writer := helper.NewWriter()
 	_ = writer.Close()
 	run(writer, func() *helper.Writer { if fresh { writer = helper.NewWriter(); return writer }; return nil }()) // want value-used-after-consume
+}
+
+func readAfterSelectReplacement(run func(*helper.Writer), ready chan *helper.Writer) {
+	writer := helper.NewWriter()
+	_ = writer.Close()
+	run(func() *helper.Writer {
+		select {
+		case writer = <-ready:
+		default:
+		}
+		return writer // want value-used-after-consume
+	}())
+}
+
+func readAfterRecoveredReplacement(run func(*helper.Writer, int), broken bool) {
+	writer := helper.NewWriter()
+	_ = writer.Close()
+	run(func() *helper.Writer {
+		defer func() { recover() }()
+		if broken {
+			panic("broken")
+		}
+		writer = helper.NewWriter()
+		return writer // want value-used-after-consume
+	}(), writer.Len())
 }
 
 func readAsLiteralArgument() {

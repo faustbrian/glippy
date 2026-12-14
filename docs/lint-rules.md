@@ -39072,7 +39072,9 @@ None.
   or builtin call; a reference inside a literal that is not invoked in place; and a reference
   outside a function call in the left operand of && or ||. A literal that reads the variable first,
   takes it as an argument, assigns it on only some paths, or assigns it only through a nested
-  literal or a call is still a use.
+  literal or a call is still a use. So is a literal that assigns the variable in a select case,
+  which the control-flow graph places before the select as if every case ran, or that defers any
+  call outside a nested literal, since a recovered panic returns without the assignment.
 - Inside a literal's body only a plain assignment replaces the variable; a nested literal never
   does, even one invoked in place. A replacing literal nested inside an invoked literal that does
   not itself replace the variable is therefore reported as a use, and so is a read after a nested

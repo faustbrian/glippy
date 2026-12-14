@@ -77,7 +77,7 @@ func (valueUsedAfterConsumeRule) Metadata() Metadata {
 			"A branch join of consumed and live states, an alias, an escape, a goroutine capture, an unknown helper or a reassignment stops tracking instead of guessing.",
 			"Closed-state inference reads same-package method bodies only. A method in another package consumes its receiver only through consuming-methods or a proven receiver close effect.",
 			"Deferred consuming calls run at return and do not consume the value at the defer statement. A Reset method value passed straight to a deferred call likewise runs only at return, so a use before the return is still reported. A call nested in a deferred call's arguments, or an immediately invoked function literal there, runs at the defer statement and is judged there as an immediate call is.",
-			"An immediately invoked function literal that does not take the variable as an argument, is not on the right of && or ||, and assigns the variable in a plain assignment before any other reference to it, on every path that returns, reads only the new value. This holds in place, in a deferred or go call's arguments and for a deferred or go literal itself, whose goroutine reads its own write unless another goroutine races with it. Go orders only calls, receives and logical operations, and the rule does not treat conversions or builtin calls as ordered, so a reference inside a function call that ends before the literal is still judged, and one inside a call after it is not a use. Other references in the literal's statement are skipped although they may read the consumed value: any reference not inside a function call that ends before the literal, such as an operand, a receiver as in w.M(fresh()), a field, index or composite operand, or the operand of a conversion or builtin call; a reference inside a literal that is not invoked in place; and a reference outside a function call in the left operand of && or ||. A literal that reads the variable first, takes it as an argument, assigns it on only some paths, or assigns it only through a nested literal or a call is still a use.",
+			"An immediately invoked function literal that does not take the variable as an argument, is not on the right of && or ||, and assigns the variable in a plain assignment before any other reference to it, on every path that returns, reads only the new value. This holds in place, in a deferred or go call's arguments and for a deferred or go literal itself, whose goroutine reads its own write unless another goroutine races with it. Go orders only calls, receives and logical operations, and the rule does not treat conversions or builtin calls as ordered, so a reference inside a function call that ends before the literal is still judged, and one inside a call after it is not a use. Other references in the literal's statement are skipped although they may read the consumed value: any reference not inside a function call that ends before the literal, such as an operand, a receiver as in w.M(fresh()), a field, index or composite operand, or the operand of a conversion or builtin call; a reference inside a literal that is not invoked in place; and a reference outside a function call in the left operand of && or ||. A literal that reads the variable first, takes it as an argument, assigns it on only some paths, or assigns it only through a nested literal or a call is still a use. So is a literal that assigns the variable in a select case, which the control-flow graph places before the select as if every case ran, or that defers any call outside a nested literal, since a recovered panic returns without the assignment.",
 			"Inside a literal's body only a plain assignment replaces the variable; a nested literal never does, even one invoked in place. A replacing literal nested inside an invoked literal that does not itself replace the variable is therefore reported as a use, and so is a read after a nested deferred call whose argument literal replaces the variable at the defer statement.",
 			"Close on a resource is often tolerant of later use, so the rule is opt-in. Name() string and Err() error methods, and a multipart writer's boundary, stay valid after Close and are not reported. Test files, which check closed-state errors on purpose, are skipped unless include-tests is set. It overlaps resource-used-after-close, which reports only a curated set of I/O operations.",
 		},
@@ -657,12 +657,15 @@ func callBefore(info *types.Info, stack []ast.Node, replacement *ast.CallExpr) b
 // that returns assigns object in a plain assignment that reads it nowhere
 // else before any other reference to it, including one in a nested
 // literal. A nested literal never replaces object, even one invoked in
-// place.
+// place, and a body that mayReturnUnassigned rejects never does.
 func (b *resourceUseBuilder) literalReplacesBeforeRead(
 	literal *ast.FuncLit,
 	object types.Object,
 ) bool {
 	info := b.ctx.Info()
+	if mayReturnUnassigned(info, literal.Body, object) {
+		return false
+	}
 	graph := cfg.New(literal.Body, b.ctx.CallMayReturn)
 	work := []*cfg.Block{graph.Blocks[0]}
 	seen := make(map[*cfg.Block]bool)
@@ -695,6 +698,39 @@ func (b *resourceUseBuilder) literalReplacesBeforeRead(
 		work = append(work, block.Succs...)
 	}
 	return true
+}
+
+// mayReturnUnassigned reports whether body, outside nested literals,
+// defers a call, which may recover a panic so that the literal returns on
+// a path the graph ends without an assignment, or assigns object in a
+// select case, which go/cfg places in the block before the select as if
+// every case ran.
+func mayReturnUnassigned(info *types.Info, body *ast.BlockStmt, object types.Object) bool {
+	found := false
+	ast.Inspect(
+		body,
+		func(node ast.Node) bool {
+			switch node := node.(type) {
+			case *ast.FuncLit:
+				return false
+			case *ast.DeferStmt:
+				found = true
+			case *ast.CommClause:
+				assignment, _ := node.Comm.(*ast.AssignStmt)
+				found = found ||
+					assignment != nil &&
+						slices.ContainsFunc(
+							assignment.Lhs,
+							func(target ast.Expr) bool {
+								return directObject(info, target) ==
+									object
+							},
+						)
+			}
+			return !found
+		},
+	)
+	return found
 }
 
 // assignmentOnlyReplaces reports whether node is a plain assignment with
