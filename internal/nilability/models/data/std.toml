@@ -205,25 +205,29 @@ symbol = "net/http.Client.Do"
 nil-error = [{ value = 0, error = 1, when-error-nil = "non-nil" }]
 
 # Documented: "If successful, methods on the returned file can be used for
-# reading ... If there is an error, it will be of type *PathError."
+# reading". Checked against go1.27: Open returns OpenFile's results, and
+# OpenFile returns nil with every error.
 [[functions]]
 symbol = "os.Open"
 nil-error = [{ value = 0, error = 1, when-error-nil = "non-nil", when-error-non-nil = "nil" }]
 
 # Documented: "If successful, methods on the returned File can be used for
-# I/O ... If there is an error, it will be of type *PathError."
+# I/O". Checked against go1.27: Create returns OpenFile's results, and
+# OpenFile returns nil with every error.
 [[functions]]
 symbol = "os.Create"
 nil-error = [{ value = 0, error = 1, when-error-nil = "non-nil", when-error-non-nil = "nil" }]
 
 # Documented: "If successful, methods on the returned File can be used for
-# I/O. If there is an error, it will be of type *PathError."
+# I/O." Checked against go1.27: OpenFile returns nil with every error.
 [[functions]]
 symbol = "os.OpenFile"
 nil-error = [{ value = 0, error = 1, when-error-nil = "non-nil", when-error-non-nil = "nil" }]
 
-# Undocumented; checked against go1.27: an unknown driver or a failing
-# connector returns a nil *DB with the error.
+# Undocumented; checked against go1.27: a nil error comes with the *DB
+# OpenDB returns. An unknown driver or a failing connector returns a nil
+# *DB with the error, but the documentation does not promise that, so the
+# value beside an error stays unknown.
 [[functions]]
 symbol = "database/sql.Open"
 nil-error = [{ value = 0, error = 1, when-error-nil = "non-nil" }]
@@ -235,13 +239,17 @@ symbol = "database/sql.DB.BeginTx"
 nil-error = [{ value = 0, error = 1, when-error-nil = "non-nil" }]
 
 # Documented: "QueryContext executes a query that returns rows". Checked
-# against go1.27: every error return has a nil *Rows.
+# against go1.27: a nil error comes with the rows. Every error return has a
+# nil *Rows, but the documentation does not promise that, so the value
+# beside an error stays unknown.
 [[functions]]
 symbol = "database/sql.DB.QueryContext"
 nil-error = [{ value = 0, error = 1, when-error-nil = "non-nil" }]
 
 # Documented: "Dial connects to the address on the named network." Checked
-# against go1.27: every error return has a nil Conn.
+# against go1.27: a nil error comes with the connection. Every error return
+# has a nil Conn, but the documentation does not promise that, so the value
+# beside an error stays unknown.
 [[functions]]
 symbol = "net.Dial"
 nil-error = [{ value = 0, error = 1, when-error-nil = "non-nil" }]
