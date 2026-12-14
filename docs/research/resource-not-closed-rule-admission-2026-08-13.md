@@ -339,8 +339,10 @@ failing branch reports the original, the copy adds no second report.
 Review narrowed four things. Report-once applies only to grouped
 variables, so each leaked binding of `f, _ = os.Open(name)` reports. A
 copy a checked call may leave nil closes nothing for its group. A
-parameter or receiver counts as bound on entry. A Close in a function
-literal counts only when it is deferred, launched or called in place.
+parameter, receiver or named result counts as bound on entry. A Close
+in a function literal counts only when it is deferred, launched or
+called in place, and then on any path through the literal, as in
+`defer func() { if fail { c.Close() } }()`.
 
 ## Revisit Trigger
 

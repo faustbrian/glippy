@@ -1482,6 +1482,15 @@ func (c *Client) ReceiverRebound() {
 	_ = receiverCopy.Ping()
 }
 
+func namedResultRebound() (c *Client, err error) {
+	defer c.Close()
+	c, err = NewClient(false)
+	if err != nil { return nil, err }
+	resultCopy := c.WithTimeout(5)
+	_ = resultCopy.Ping()
+	return nil, nil
+}
+
 func storedCloser() {
 	c, err := NewClient(false)
 	if err != nil { return }
@@ -1559,6 +1568,7 @@ func unrelatedClosed() {
 		// A parameter counts as one binding.
 		strings.Index(input, "paramCopy := p"): "paramCopy",
 		strings.Index(input, "receiverCopy := c"): "receiverCopy",
+		strings.Index(input, "resultCopy := c"): "resultCopy",
 		// A stored literal that closes the original has not run.
 		strings.Index(input, "storedCopy := c"): "storedCopy",
 		strings.Index(input, "held, heldErr = NewClient"): "held",

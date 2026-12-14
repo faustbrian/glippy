@@ -110,10 +110,12 @@ func (g *receiverCopyGroups) reboundVariables() map[types.Object]bool {
 	)
 	rebound := make(map[types.Object]bool)
 	for object, count := range bindings {
-		// A parameter or receiver is bound once on entry.
+		// A parameter, receiver or named result is bound once on entry.
 		variable, _ := object.(*types.Var)
 		if variable != nil &&
-			(variable.Kind() == types.ParamVar || variable.Kind() == types.RecvVar) {
+			(variable.Kind() == types.ParamVar ||
+				variable.Kind() == types.RecvVar ||
+				variable.Kind() == types.ResultVar) {
 			count++
 		}
 		rebound[object] = count > 1

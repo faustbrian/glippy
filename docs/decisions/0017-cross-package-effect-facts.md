@@ -555,16 +555,19 @@ copies, form one alias group, so closing any member discharges every
 member, and `defer c.Close(); d := c.WithTimeout(t)` does not report
 `d` (DEVELOP-7492). A close counts when it is a direct Close call, one
 inside a function literal that is deferred, launched or called in place,
-or a call whose parameter or receiver summary guarantees closing the
-member, and a Close deferred before the copy is taken counts when it is
-registered on every path to the copy. Handing a member off, making
+on any path through the literal, as in
+`defer func() { if fail { c.Close() } }()`, or a call whose parameter or
+receiver summary guarantees closing the member, and a Close deferred
+before the copy is taken counts when it is registered on every path to
+the copy. Handing a member off, making
 another copy, or closing a copy that its checked call may leave nil
 closes nothing, so the other members stay open, as a copy of a value
 someone else owns does. An unclosed group reports once, at its first
 reported member, and a variable outside every group reports each leaked
 binding. A variable bound more than once to anything but a copy of
-itself, counting a parameter or receiver as bound on entry, rebound by a
-range clause, or address-taken joins no group, so closing one of its
+itself, counting a parameter, receiver or named result as bound on
+entry, rebound by a range clause, or address-taken joins no group, so
+closing one of its
 values never discharges another value's copy. The hand-off holds only
 when something takes the copy over: a binding other than the blank
 identifier, a `Close` call on it, or a callee parameter or method
