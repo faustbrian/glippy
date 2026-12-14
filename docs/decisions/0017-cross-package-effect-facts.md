@@ -670,6 +670,26 @@ root. A pair the contract does not name keeps the callee's own summary.
 The active schema becomes 53 and the cache component
 `native-effects-v53`.
 
+On 2026-12-14 a receiver summary whose walk passes a call with an
+unknown summary also ends a path at a call that stops the process:
+`os.Exit`, `syscall.Exit`, and the `log.Fatal`, `log.Fatalf` and
+`log.Fatalln` functions and `*log.Logger` methods. The unknown call may
+have handed the value to code that outlives a caller that does not
+stop, such as a timer that runs a method value, so such an end adds a
+possible, never guaranteed, hand-off to the summary. A direct caller
+stops with the call, so the summary's guaranteed kinds do not change
+for it, but the summary is no borrow: a method value of it, as in
+`time.AfterFunc(d, c.stopExit)`, still hands the receiver off. So
+`func (c *conn) FinishByExit() { c.drain(); os.Exit(1) }` is known
+instead of unknown. A block that only has no successors still ends
+nothing: `runtime.Goexit`, the testing `FailNow`, `Skip` and `Fatal`
+methods, any `panic` or `log.Panic`, which a deferred call in the
+method or in a caller may recover, and a branch without a target in a
+range-body graph leave the value to code that still runs, so they keep
+the summary unknown and `Start() { time.AfterFunc(d, c.stop) }` keeps
+its hand-off. The active schema becomes 54 and the cache component
+`native-effects-v54`.
+
 ## Alternatives
 
 - Load the complete dependency syntax closure with `packages.NeedDeps`:

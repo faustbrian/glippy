@@ -931,8 +931,16 @@ func (a *parameterEffectAnalysis) summarizeParameter(
 					map[parameterEffectWork]bool,
 				), make(map[parameterEffectWork][]parameterEffectWork)
 			}
-			if pathTerminated {
+			stops := !pathTerminated && endsProcess(info, current.block)
+			if pathTerminated || stops {
 				ends[state], reached = true, append(reached, state)
+			}
+			if stops {
+				// The unknown call may have handed the value to code
+				// that outlives a caller who does not stop, such as a
+				// timer that runs a method value, so a stop only ends
+				// the path as a possible hand-off.
+				kinds |= rules.ParameterEffectTransfer
 			}
 		}
 		if pathTerminated {
@@ -989,6 +997,28 @@ func (a *parameterEffectAnalysis) summarizeParameter(
 			return guaranteedKinds
 		}(),
 	}
+}
+
+// endsProcess reports whether block ends in a call that stops the
+// process: os.Exit, syscall.Exit, or a log.Fatal function or *log.Logger
+// method. runtime.Goexit, the testing stops and any panic, which a
+// deferred call here or in a caller may recover, leave the value to code
+// that still runs.
+func endsProcess(info *types.Info, block *cfg.Block) bool {
+	callee := staticCallee(info, terminalCall(block))
+	if callee == nil || callee.Pkg() == nil {
+		return false
+	}
+	switch callee.Pkg().Path() {
+	case "os", "syscall":
+		return callee.Name() == "Exit"
+	case "log":
+		switch callee.Name() {
+		case "Fatal", "Fatalf", "Fatalln":
+			return true
+		}
+	}
+	return false
 }
 
 // mergeGuaranteedKinds joins what two paths each guarantee. A path that
