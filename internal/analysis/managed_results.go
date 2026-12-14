@@ -171,6 +171,14 @@ func (a *managedResultAnalysis) summarizeDefinition(
 	graph := a.graphFor(definition.declaration, definition.declaration.Body, definition.info)
 	summaries := make(map[int]struct{})
 	for result := range definition.signature.Results().Len() {
+		// A closure or an address may write a named result after a return.
+		if namedResultMayChangeAfterReturn(
+			definition.declaration.Body,
+			definition.signature.Results().At(result),
+			definition.info,
+		) {
+			continue
+		}
 		object, found := stableReturnedLocalObject(
 			graph,
 			definition.declaration.Body,
@@ -641,8 +649,8 @@ func edgeProvesNil(
 
 // nilOnErrorObject returns the error defined beside object by one
 // value, err := call(...) statement when call's facts prove the value nil
-// whenever the error is non-nil, and the error is never reassigned or
-// address-taken, so a non-nil error proves object nil.
+// whenever the error is non-nil, and no assignment, closure or address
+// can change the error, so a non-nil error proves object nil.
 func (a *managedResultAnalysis) nilOnErrorObject(
 	body *ast.BlockStmt,
 	info *types.Info,
@@ -658,9 +666,10 @@ func (a *managedResultAnalysis) nilOnErrorObject(
 			return found == nil
 		},
 	)
-	if found == nil ||
+	errorVariable, _ := found.(*types.Var)
+	if errorVariable == nil ||
 		localObjectIsReassigned(body, info, found) ||
-		objectAddressTaken(body, info, found) {
+		namedResultMayChangeAfterReturn(body, errorVariable, info) {
 		return nil
 	}
 	return found
@@ -698,39 +707,12 @@ func (a *managedResultAnalysis) definedNilOnError(
 		if index == value || errorObject == nil || !isBuiltinError(errorObject.Type()) {
 			continue
 		}
-		if a.returnState(function, value, index).WhenErrorNonNil == rules.NilStateNil {
+		if a.returnStates.returnState(function, value, index).WhenErrorNonNil ==
+			rules.NilStateNil {
 			return errorObject
 		}
 	}
 	return nil
-}
-
-func (a *managedResultAnalysis) returnState(
-	function *types.Func,
-	value int,
-	error_ int,
-) rules.ReturnStateSummary {
-	if a.returnStates != nil {
-		return a.returnStates.returnState(function, value, error_)
-	}
-	return a.effects.ReturnState(function, value, error_)
-}
-
-func objectAddressTaken(body *ast.BlockStmt, info *types.Info, object types.Object) bool {
-	taken := false
-	ast.Inspect(
-		body,
-		func(node ast.Node) bool {
-			unary, _ := node.(*ast.UnaryExpr)
-			if unary != nil &&
-				unary.Op == token.AND &&
-				directEffectObject(info, unary.X) == object {
-				taken = true
-			}
-			return !taken
-		},
-	)
-	return taken
 }
 
 func (a *managedResultAnalysis) nodeRegistersCleanup(

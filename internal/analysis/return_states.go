@@ -936,6 +936,9 @@ func (a *returnStateAnalysis) returnState(
 	valueIndex int,
 	errorIndex int,
 ) rules.ReturnStateSummary {
+	if a == nil {
+		return rules.ReturnStateSummary{}
+	}
 	if definition := a.definitionsByFunction[function]; definition != nil {
 		return a.buildDefinitionReturnStates(
 			definition,

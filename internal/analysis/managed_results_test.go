@@ -315,6 +315,16 @@ func RecoveredErrorGuard(t *testing.T) (*Resource, error) {
 	return value, err
 }
 
+func DeferredReplacement(t *testing.T) (value *Resource, err error) {
+	defer func() {
+		if err != nil { value = &Resource{} }
+	}()
+	native, err := Open(false)
+	if err != nil { return nil, err }
+	t.Cleanup(func() { _ = native.Close() })
+	return native, nil
+}
+
 func UnrelatedGuard(t *testing.T, register bool) (*Resource, error) {
 	value, err := Open(false)
 	if register { t.Cleanup(func() { _ = value.Close() }) }
@@ -408,6 +418,7 @@ func CountedDefinition(t *testing.T) *Resource {
 			"DeferredErrorGuard",
 			"RecoveredErrorGuard",
 			"ReplacedErrorGuard",
+			"DeferredReplacement",
 			"UnrelatedGuard",
 			"OtherNilGuard",
 			"ReassignedError",
