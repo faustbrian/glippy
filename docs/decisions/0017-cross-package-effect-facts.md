@@ -936,6 +936,16 @@ the path. The mark travels with the parameter-effect facts and the
 digest binds it. The active schema becomes 69 and the cache component
 `native-effects-v69`.
 
+On 2026-12-14 the recoverer factory fact follows delegation. It is the
+least fixed point over the selected definitions and the imported facts,
+so a factory that returns another factory's result, as in
+`func indirect() func() { return factory() }`, has the fact in any
+declaration order and across packages, while a cycle of factories
+without a recoverer has none. The return states compute the same fixed
+point over their own declarations on first use. A dynamic factory call
+still names no fact. The fact set changes, so the active schema becomes
+70 and the cache component `native-effects-v70`.
+
 On 2026-12-14 each return-state summary records whether a known state
 rests on a standard library nil-error model. A relation read from a
 model is modeled, a configured `nil_error` contract or a relation that

@@ -32,6 +32,9 @@ type returnStateAnalysis struct {
 	resultStatesStarted map[*types.Func]bool
 	summaryBuildDepth int
 	resultStateBuildDepth int
+	// recovererFactories holds the definitions that return a recoverer,
+	// computed on the first lookup.
+	recovererFactories map[*types.Func]bool
 }
 
 type returnStateDefinition struct {
@@ -745,12 +748,33 @@ func (a *returnStateAnalysis) recoverer(function *types.Func) bool {
 }
 
 // recovererFactory reports whether function returns a function that
-// recovers directly, as recoverer finds it.
+// recovers directly, as recoverer finds it, or another factory's result.
+// The declarations of this analysis grow to their least fixed point on
+// the first lookup, as the facts do, reading the facts for the rest.
 func (a *returnStateAnalysis) recovererFactory(function *types.Func) bool {
-	if definition := a.definitionsByFunction[function]; definition != nil {
-		return returnsRecoverer(definition.declaration, definition.info, a.recoverer)
+	if a.definitionsByFunction[function] == nil {
+		return a.effects.recovererFactory(function)
 	}
-	return a.effects.recovererFactory(function)
+	if a.recovererFactories == nil {
+		a.recovererFactories = make(map[*types.Func]bool)
+		for changed := true; changed; {
+			changed = false
+			for index := range a.definitions {
+				definition := &a.definitions[index]
+				if !a.recovererFactories[definition.function] &&
+					returnsRecoverer(
+						definition.declaration,
+						definition.info,
+						a.recoverer,
+						a.recovererFactory,
+					) {
+					a.recovererFactories[definition.function] = true
+					changed = true
+				}
+			}
+		}
+	}
+	return a.recovererFactories[function]
 }
 
 func callsRecoverDirectly(body *ast.BlockStmt, info *types.Info) bool {
