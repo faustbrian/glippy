@@ -716,7 +716,7 @@ helper. A write through a pointer, slice, map or embedded pointer, as in
 `res.next = nil` on a pointer result, leaves the result's own value
 alone and panics on its nil zero value, so it keeps the facts, as do
 reads of the result and writes to other variables. The active schema
-becomes 57 and the cache component `native-effects-v57`.
+becomes 55 and the cache component `native-effects-v55`.
 
 ## Alternatives
 
