@@ -242,13 +242,13 @@ func TestPackageSessionReloadsTestVariantsInOneFileSet(t *testing.T) {
 	}
 }
 
-// TestPackageSessionReloadsRootImportedThroughTestHelper edits a package
-// whose external test imports a helper that imports the package, so the
-// test build recompiles the helper against the package's test variant.
-// A reload of the package alone must leave no copy of the old test
-// variant in the helper's imports, and so reports the same nil
-// dereferences as a cold run of the edited tree.
-func TestPackageSessionReloadsRootImportedThroughTestHelper(t *testing.T) {
+// TestPackageSessionLoadsInFullThroughTestHelper edits a package whose
+// external test imports a helper that imports the package, so the test
+// build recompiles the helper against the package's test variant. The
+// session keeps no entry for such a tree, since a reload of the package
+// alone would leave the helper on the old variant, so the edit loads in
+// full and reports the same nil dereferences as a cold run.
+func TestPackageSessionLoadsInFullThroughTestHelper(t *testing.T) {
 	t.Parallel()
 	// A retained helper [p.test] would still import the old p [p.test],
 	// which a reload of p alone does not replace, so the session keeps no
