@@ -311,13 +311,10 @@ func objectObligationEffect(
 }
 
 // methodValueBorrows reports whether a method value of a tracked value,
-// passed to a call that may call it later, only borrows the value. As in
-// receiver summaries, the method must not be one the rules end a value
-// with when called with the fewest arguments the method value takes, and
-// a call of it must have a known receiver summary with no effect. Release
-// and Hijack do not end a value that also has Close, as with a direct
-// call, so neither does a release in their summary. Without receiver
-// summaries every method value hands the value off.
+// passed to a call that may call it later, only borrows the value: a call
+// of it with the fewest arguments the method value takes must borrow the
+// value as MethodBorrows decides, as receiver summaries do. Without
+// receiver summaries every method value hands the value off.
 func methodValueBorrows(
 	info *types.Info,
 	methodValue ast.Expr,
@@ -332,28 +329,16 @@ func methodValueBorrows(
 	if method.Signature().Variadic() {
 		arguments--
 	}
-	closable := typeHasCloseMethod(info.TypeOf(selector.X))
-	switch method.Name() {
-	case "Close":
-		if arguments == 0 {
-			return false
-		}
-	case "Release", "Hijack":
-		if arguments == 0 && !closable {
-			return false
-		}
-	case "Commit", "Rollback":
-		if CompletesTransaction(method.Pkg().Path(), arguments) {
-			return false
-		}
-	}
-	// A call of the method value with no arguments has the method's
-	// receiver summary.
-	summary := receiverEffect(&ast.CallExpr{Fun: selector})
-	if closable {
-		summary.Kinds &^= ParameterEffectRelease
-	}
-	return summary.Known && summary.Kinds == 0
+	return MethodBorrows(
+		method,
+		arguments,
+		info.TypeOf(selector.X),
+		func() ParameterEffectSummary {
+			// A call of the method value with no arguments has the
+			// method's receiver summary.
+			return receiverEffect(&ast.CallExpr{Fun: selector})
+		},
+	)
 }
 
 // staticReceiverArgument returns the object a call of a method declared on

@@ -426,10 +426,8 @@ func (a *parameterEffectAnalysis) identifierReboundUse(
 			break
 		}
 		method := selection.Obj().(*types.Func)
-		return calleeReboundUse(
-			a.receiverSummary(method),
-			methodCompletion(method, callArguments(call)) == 0,
-		)
+		kind, _ := rules.NameEnding(method, callArguments(call), info.TypeOf(parent.X))
+		return calleeReboundUse(a.receiverSummary(method), kind == 0)
 	case *ast.CallExpr:
 		if argument := slices.Index(parent.Args, child); argument >= 0 {
 			return calleeReboundUse(a.argumentSummary(info, parent, argument), true)
@@ -1436,16 +1434,16 @@ func (a *parameterEffectAnalysis) parameterNodeEffect(
 					guaranteed = effect
 					return false
 				}
-				if completion := directParameterCompletion(
+				if completion, ends := directParameterCompletion(
 					info,
 					current,
 					parameter,
 				);
 					completion != 0 {
-					if completion == rules.ParameterEffectRelease &&
-						hasCloseMethod(parameter.Type()) {
-						// A value that also has Close may still be closed
-						// after Release, so Release does not end the path.
+					if !ends {
+						// A value that is also rules.Closable may still be
+						// closed after Release, so Release does not end
+						// the path.
 						partial |= completion
 						return false
 					}
@@ -1670,7 +1668,12 @@ func fieldCompletion(info *types.Info, call *ast.CallExpr, parameter types.Objec
 	if selector == nil {
 		return ""
 	}
-	if directParameterCompletion(info, call, directEffectObject(info, selector.X)) == 0 {
+	if completion, _ := directParameterCompletion(
+		info,
+		call,
+		directEffectObject(info, selector.X),
+	);
+		completion == 0 {
 		return ""
 	}
 	return fieldPath(info, selector.X, parameter)
@@ -1952,22 +1955,25 @@ func staticCallReceiverArgument(info *types.Info, call *ast.CallExpr) (types.Obj
 	return nil, -1
 }
 
+// directParameterCompletion returns the effect a direct method call on
+// parameter has whatever the method's body does, and whether it ends the
+// value, as rules.NameEnding decides for the operand's type.
 func directParameterCompletion(
 	info *types.Info,
 	call *ast.CallExpr,
 	parameter types.Object,
-) rules.ParameterEffectKind {
+) (rules.ParameterEffectKind, bool) {
 	if info == nil || call == nil || len(call.Args) > 1 {
-		return 0
+		return 0, false
 	}
 	selector, _ := ast.Unparen(call.Fun).(*ast.SelectorExpr)
 	if selector == nil || ownedEffectObject(info, selector.X) != parameter {
-		return 0
+		return 0, false
 	}
 	selection := info.Selections[selector]
 	function, _ := selectionObjectForEffects(selection).(*types.Func)
 	if function == nil {
-		return 0
+		return 0, false
 	}
 	// pgx closes rows itself once Next returns false, so a helper that
 	// iterates pgx.Rows takes over the obligation to finish them.
@@ -1976,9 +1982,9 @@ func directParameterCompletion(
 		function.Pkg() != nil &&
 		function.Pkg().Path() == "github.com/jackc/pgx/v5" &&
 		types.TypeString(parameter.Type(), nil) == "github.com/jackc/pgx/v5.Rows" {
-		return rules.ParameterEffectTransfer
+		return rules.ParameterEffectTransfer, true
 	}
-	return methodCompletion(function, callArguments(call))
+	return rules.NameEnding(function, callArguments(call), info.TypeOf(selector.X))
 }
 
 // callArguments counts a call's arguments, where a spread variadic slice,
@@ -1990,81 +1996,36 @@ func callArguments(call *ast.CallExpr) int {
 	return len(call.Args)
 }
 
-// methodCompletion returns the effect a call of method with that many
-// arguments has on its receiver whatever the method's body does.
-func methodCompletion(function *types.Func, arguments int) rules.ParameterEffectKind {
-	switch function.Name() {
-	case "Close":
-		if arguments == 0 {
-			return rules.ParameterEffectClose
-		}
-	case "Release", "Hijack":
-		if arguments == 0 && releasesPooledConnection(function) {
-			return rules.ParameterEffectRelease
-		}
-	case "Commit", "Rollback":
-		if function.Pkg() != nil &&
-			rules.CompletesTransaction(function.Pkg().Path(), arguments) {
-			return rules.ParameterEffectTransactionComplete
-		}
-	}
-	return 0
-}
-
 // methodBorrows reports whether calling method with that many arguments
-// only borrows its receiver.
+// only borrows its receiver, as rules.MethodBorrows decides.
 func methodBorrows(
 	a *parameterEffectAnalysis,
 	method *types.Func,
 	arguments int,
 	receiver types.Type,
 ) bool {
-	completion := methodCompletion(method, arguments)
-	if completion == rules.ParameterEffectRelease && hasCloseMethod(receiver) {
-		// As with a direct call, a value with Close may still be closed
-		// after Release, so Release does not end it.
-		return true
-	}
-	// The read is a method value only for the lookup it starts, which may
-	// return a built or imported summary without reaching solve.
-	a.methodValueRead = true
-	summary := a.receiverSummary(method)
-	a.methodValueRead = false
-	if hasCloseMethod(receiver) {
-		// A Release inside the method does not end such a value either.
-		summary.Kinds &^= rules.ParameterEffectRelease
-	}
-	return completion == 0 && borrows(summary)
+	return rules.MethodBorrows(
+		method,
+		arguments,
+		receiver,
+		func() rules.ParameterEffectSummary {
+			// The read is a method value only for the lookup it starts,
+			// which may return a built or imported summary without
+			// reaching solve.
+			a.methodValueRead = true
+			summary := a.receiverSummary(method)
+			a.methodValueRead = false
+			return summary
+		},
+	)
 }
 
-// releasesPooledConnection reports whether a zero-argument Release or Hijack
-// method returns a pgxpool connection to its pool or takes it over. Release
-// must have the signature func() and Hijack func() *pgx.Conn; a method
-// declared on an interface counts too, because applications often hold an
-// acquired *pgxpool.Conn behind a narrower local interface. The effect is
-// its own kind, which only the pgx connection rule accepts.
-func releasesPooledConnection(function *types.Func) bool {
-	signature := function.Signature()
-	shape := signature.Params().Len() == 0 &&
-		(function.Name() == "Release" && signature.Results().Len() == 0 ||
-			function.Name() == "Hijack" &&
-				signature.Results().Len() == 1 &&
-				pgxConnPointer(signature.Results().At(0).Type()))
-	return shape &&
-		(function.Pkg() != nil &&
-			function.Pkg().Path() == "github.com/jackc/pgx/v5/pgxpool" ||
-			types.IsInterface(signature.Recv().Type()))
-}
-
-// hasCloseMethod reports whether type_ has a Close method in its method set.
+// hasCloseMethod reports whether type_ has a Close method in its method
+// set, whatever its parameters, so a value of it may be a resource.
 func hasCloseMethod(type_ types.Type) bool {
 	object, _, _ := types.LookupFieldOrMethod(type_, true, nil, "Close")
 	_, method := object.(*types.Func)
 	return method
-}
-
-func pgxConnPointer(type_ types.Type) bool {
-	return types.TypeString(type_, nil) == "*github.com/jackc/pgx/v5.Conn"
 }
 
 // ownedEffectObject returns the value an expression refers to for
