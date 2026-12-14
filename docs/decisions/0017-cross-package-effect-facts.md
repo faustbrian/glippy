@@ -946,6 +946,27 @@ point over their own declarations on first use. A dynamic factory call
 still names no fact. The fact set changes, so the active schema becomes
 70 and the cache component `native-effects-v70`.
 
+On 2026-12-14 the recover handler facts also follow locals and gain a
+certain direction. Only a declaration with one result of function type
+can be a factory. A factory that returns a local bound once to a
+recovering literal, a recoverer's name or a factory's result counts, and
+so does `h := handler; defer h()`. A variable that is rebound, including
+by a range clause, declared without a value, declared outside the body
+or address-taken is ambiguous. Return states drop facts, so they count
+it as recovering when it is address-taken or one of its bindings gives a
+recoverer, as in `h := cleanup; if c { h = handler }`. Cleanup-managed
+results report the caller, so they count it as not recovering. A second
+fact, under its own digest tag, records the factories whose every return
+certainly gives a recoverer, also as a least fixed point, and
+cleanup-managed results read that one, so a factory that returns such an
+ambiguous local, or a handler on only one path, keeps their results
+managed. A literal that calls a handler, as in
+`h := func() { handler() }`, recovers nothing, since recover then has no
+deferred direct caller. Values from parameters, multi-value calls,
+ranges and dynamic calls stay unknown and keep the facts. The fact set
+changes, so the active schema becomes 71 and the cache component
+`native-effects-v71`.
+
 On 2026-12-14 each return-state summary records whether a known state
 rests on a standard library nil-error model. A relation read from a
 model is modeled, a configured `nil_error` contract or a relation that

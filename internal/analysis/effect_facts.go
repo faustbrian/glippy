@@ -63,9 +63,11 @@ type nativeEffectFacts struct {
 	// a new command. Neither the digest nor execCommands carries them.
 	staleExecCommands map[string]struct{}
 	// recoverers holds the functions that call the built-in recover
-	// directly, and recovererFactories those that return such a function.
+	// directly, recovererFactories those that may return such a function,
+	// and certainRecovererFactories those whose every return gives one.
 	recoverers map[string]struct{}
 	recovererFactories map[string]struct{}
+	certainRecovererFactories map[string]struct{}
 	pure map[string]struct{}
 	typedness map[string]rules.TypednessSummary
 	// nilability holds nilability facts by package path and objectpath,
@@ -142,6 +144,7 @@ func newNativeEffectFacts() *nativeEffectFacts {
 		staleExecCommands: make(map[string]struct{}),
 		recoverers: make(map[string]struct{}),
 		recovererFactories: make(map[string]struct{}),
+		certainRecovererFactories: make(map[string]struct{}),
 		pure: make(map[string]struct{}),
 		typedness: make(map[string]rules.TypednessSummary),
 		nilability: make(map[string]nilability.FunctionNilability),
@@ -243,6 +246,7 @@ func cloneNativeEffectFacts(facts *nativeEffectFacts) *nativeEffectFacts {
 	maps.Copy(result.staleExecCommands, facts.staleExecCommands)
 	maps.Copy(result.recoverers, facts.recoverers)
 	maps.Copy(result.recovererFactories, facts.recovererFactories)
+	maps.Copy(result.certainRecovererFactories, facts.certainRecovererFactories)
 	for identity := range facts.pure {
 		result.pure[identity] = struct{}{}
 	}
@@ -1183,6 +1187,7 @@ const (
 	effectDigestTagRecovererFactory effectDigestTag = 28
 	effectDigestTagProcessExit effectDigestTag = 29
 	effectDigestTagNilability effectDigestTag = 30
+	effectDigestTagCertainRecovererFactory effectDigestTag = 31
 )
 
 // writeEffectDigestTag opens one record of the fact set tag names.
@@ -1530,6 +1535,10 @@ func (f *nativeEffectFacts) digest() cache.Digest {
 	}
 	for _, identity := range slices.Sorted(maps.Keys(f.recovererFactories)) {
 		writeEffectDigestTag(digest, effectDigestTagRecovererFactory)
+		writeEffectIdentity(digest, version[:], identity)
+	}
+	for _, identity := range slices.Sorted(maps.Keys(f.certainRecovererFactories)) {
+		writeEffectDigestTag(digest, effectDigestTagCertainRecovererFactory)
 		writeEffectIdentity(digest, version[:], identity)
 	}
 	for _, identity := range slices.Sorted(maps.Keys(f.processExits)) {

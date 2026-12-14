@@ -241,7 +241,9 @@ func (a *managedResultAnalysis) summarizeDefinition(
 
 // namedResultMayChange reports whether code may write the named result
 // after a return set it, counting a deferred named recover handler as
-// the return states do (DEVELOP-7523).
+// the return states do (DEVELOP-7523), except a local or factory result
+// that only may hold one: an unmanaged result is reported, so the safe
+// direction here keeps it managed (DEVELOP-7526).
 func (a *managedResultAnalysis) namedResultMayChange(
 	body *ast.BlockStmt,
 	result *types.Var,
@@ -251,7 +253,7 @@ func (a *managedResultAnalysis) namedResultMayChange(
 		body,
 		result,
 		info,
-		a.returnStates.hasRecoverHandler,
+		a.returnStates.hasCertainRecoverHandler,
 	)
 }
 
