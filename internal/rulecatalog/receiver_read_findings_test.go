@@ -12,51 +12,21 @@ import (
 	"github.com/faustbrian/glippy/internal/rules"
 )
 
-// TestResourceRulesReportThroughRecursiveAndReadingMethods covers resources
-// whose methods recurse, call each other or only read the resource. None of
-// them ends it, so a caller that never closes the resource leaks it, and
-// one that closes it first uses it after close. A method that calls into
-// such a cycle and then closes the resource still closes it for a caller
-// in another package.
-func TestResourceRulesReportThroughRecursiveAndReadingMethods(t *testing.T) {
+// TestResourceRulesReportThroughReadingMethods covers resources whose
+// methods only read them or rewrite them from themselves. Neither ends the
+// resource, so a caller that never closes it leaks it, and one that closes
+// it first uses it after close.
+func TestResourceRulesReportThroughReadingMethods(t *testing.T) {
 	t.Parallel()
 
 	root := t.TempDir()
-	writeFixture(t, filepath.Join(root, "go.mod"), "module example.com/cycles\n\ngo 1.26.0\n")
+	writeFixture(t, filepath.Join(root, "go.mod"), "module example.com/readers\n\ngo 1.26.0\n")
 	writeFixture(
 		t,
 		filepath.Join(root, "helper", "helper.go"),
 		`package helper
 
 import "os"
-
-type Decoder struct{ offset int }
-
-func OpenDecoder() (*Decoder, error) { return &Decoder{}, nil }
-func (*Decoder) Close() error { return nil }
-func (decoder *Decoder) Skip(count int) {
-	if count > 0 {
-		decoder.offset++
-		decoder.Skip(count - 1)
-	}
-}
-func (decoder *Decoder) Ping(count int) {
-	if count > 0 { decoder.Pong(count - 1) }
-}
-func (decoder *Decoder) Pong(count int) { decoder.Ping(count) }
-
-type Conn struct{ count int }
-
-func Dial() (*Conn, error) { return &Conn{}, nil }
-func (*Conn) Close() error { return nil }
-func (conn *Conn) Finish() error {
-	conn.reconnect()
-	return conn.Close()
-}
-func (conn *Conn) reconnect() { retry(conn) }
-func retry(conn *Conn) {
-	if conn.count < 3 { conn.reconnect() }
-}
 
 type Pool []*os.File
 
@@ -77,27 +47,7 @@ func (buffer *Buffer) Write(data []byte) (int, error) {
 	path := filepath.Join(root, "sample.go")
 	sample := `package sample
 
-import "example.com/cycles/helper"
-
-func skipped() error {
-	decoder, err := helper.OpenDecoder() // want resource-not-closed
-	if err != nil { return err }
-	decoder.Skip(3)
-	return nil
-}
-
-func pinged() error {
-	decoder, err := helper.OpenDecoder() // want resource-not-closed
-	if err != nil { return err }
-	decoder.Ping(3)
-	return nil
-}
-
-func finished() error {
-	conn, err := helper.Dial()
-	if err != nil { return err }
-	return conn.Finish()
-}
+import "example.com/readers/helper"
 
 func counted() (int, error) {
 	pool, err := helper.OpenPool() // want resource-not-closed

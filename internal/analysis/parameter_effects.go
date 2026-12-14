@@ -27,15 +27,10 @@ type parameterEffectDefinition struct {
 	// variant, whose summaries no caller reads.
 	withheld bool
 	summaries map[int]rules.ParameterEffectSummary
+	started map[int]bool
 	receiver rules.ParameterEffectSummary
 	receiverBuilt bool
-}
-
-// summaryFrame names one summary: a parameter by index, or the receiver
-// as index -1.
-type summaryFrame struct {
-	definition *parameterEffectDefinition
-	index int
+	receiverStarted bool
 }
 
 type parameterEffectAnalysis struct {
@@ -51,21 +46,6 @@ type parameterEffectAnalysis struct {
 	// copying is the statement whose copy of a value is being summarized;
 	// it gives the copy its value rather than rebinding it.
 	copying ast.Node
-	// The summaries form a graph through receiver calls, method values
-	// and parameter calls; solve finds its strongly connected components
-	// with Tarjan's algorithm as it summarizes. order numbers each summary
-	// in progress or on the component stack, lows holds its lowlink,
-	// pending holds its value until its component closes, and current is
-	// the summary being computed.
-	order map[summaryFrame]int
-	// ownReceivers holds each selected method's receiver.
-	ownReceivers map[types.Object]bool
-	lows map[summaryFrame]int
-	pending map[summaryFrame]rules.ParameterEffectSummary
-	selfLoops map[summaryFrame]bool
-	stack []summaryFrame
-	visits int
-	current summaryFrame
 }
 
 func newParameterEffectAnalysis(
@@ -81,11 +61,6 @@ func newParameterEffectAnalysis(
 		effects: effects,
 		noReturns: noReturns,
 		rebound: make(map[types.Object]bool),
-		order: make(map[summaryFrame]int),
-		ownReceivers: make(map[types.Object]bool),
-		lows: make(map[summaryFrame]int),
-		pending: make(map[summaryFrame]rules.ParameterEffectSummary),
-		selfLoops: make(map[summaryFrame]bool),
 	}
 	variants := effects.variantUses(packages_)
 	for _, pkg := range packages_ {
@@ -119,12 +94,10 @@ func newParameterEffectAnalysis(
 					closeMethod: conventionalCloseMethod(object, signature),
 					noOpClose: sourceProvesNoOpClose(function, pkg.TypesInfo),
 					summaries: make(map[int]rules.ParameterEffectSummary),
+					started: make(map[int]bool),
 				}
 				markReboundVariables(pkg.TypesInfo, function.Body, analysis.rebound)
 				analysis.definitions[object] = definition
-				if signature.Recv() != nil {
-					analysis.ownReceivers[signature.Recv()] = true
-				}
 				analysis.ordered = append(analysis.ordered, definition)
 			}
 		}
@@ -304,90 +277,32 @@ func (a *parameterEffectAnalysis) buildReceiver(
 	if definition.receiverBuilt {
 		return definition.receiver
 	}
-	return a.solve(
-		summaryFrame{definition: definition, index: -1},
-		func() rules.ParameterEffectSummary {
-			// A use off the allowlist may end the receiver under another
-			// name, so the receiver is handed off: callers read an
-			// unknown receiver summary as no effect at all. A summary
-			// that ends the receiver itself on every path stays true
-			// whatever other names it has, unless one of those uses may
-			// rebind it first.
-			receiver := definition.signature.Recv()
-			summary := a.summarizeParameter(
-				a.graphFor(definition),
-				definition.info,
-				receiver,
-				true,
-			)
-			followed, rebinds := a.receiverUses(definition, receiver, false)
-			if !followed && (rebinds || !summary.GuaranteesAny(receiverEndingEffects)) {
-				return handOffSummary()
-			}
-			return summary
-		},
+	if definition.receiverStarted {
+		return rules.ParameterEffectSummary{}
+	}
+	definition.receiverStarted = true
+	defer func() {
+		definition.receiverStarted = false
+	}()
+
+	// A use off the allowlist may end the receiver under another name, so
+	// the receiver is handed off: callers read an unknown receiver summary
+	// as no effect at all. A summary that ends the receiver itself on every
+	// path stays true whatever other names it has, unless one of those
+	// uses may rebind it first.
+	receiver := definition.signature.Recv()
+	definition.receiver = a.summarizeParameter(
+		a.graphFor(definition),
+		definition.info,
+		receiver,
+		true,
 	)
-}
-
-// solve returns the summary of frame. Summaries that reach each other form
-// a strongly connected component; each member of a cyclic one, with more
-// than one member or a call to itself, is unknown, as without cycle
-// handling, and every other summary is computed once its dependencies are
-// final. The components do not depend on the order summaries are asked
-// for, so neither do the results.
-func (a *parameterEffectAnalysis) solve(
-	frame summaryFrame,
-	compute func() rules.ParameterEffectSummary,
-) rules.ParameterEffectSummary {
-	if order, open := a.order[frame]; open {
-		a.lows[a.current] = min(a.lows[a.current], order)
-		a.selfLoops[frame] = a.selfLoops[frame] || frame == a.current
-		return rules.ParameterEffectSummary{}
+	followed, rebinds := a.receiverUses(definition, receiver, false)
+	if !followed && (rebinds || !definition.receiver.GuaranteesAny(receiverEndingEffects)) {
+		definition.receiver = handOffSummary()
 	}
-	index, outer := a.visits, a.current
-	a.visits++
-	a.order[frame], a.lows[frame] = index, index
-	a.stack = append(a.stack, frame)
-	a.current = frame
-	a.pending[frame] = compute()
-	a.current = outer
-	if a.lows[frame] != index {
-		a.lows[outer] = min(a.lows[outer], a.lows[frame])
-		return rules.ParameterEffectSummary{}
-	}
-	start := slices.Index(a.stack, frame)
-	members := a.stack[start:]
-	cyclic := len(members) > 1 || a.selfLoops[frame]
-	for _, member := range members {
-		summary := a.pending[member]
-		if cyclic {
-			summary = rules.ParameterEffectSummary{}
-		}
-		a.keep(member, summary)
-		delete(a.order, member)
-		delete(a.lows, member)
-		delete(a.pending, member)
-		delete(a.selfLoops, member)
-	}
-	a.stack = a.stack[:start]
-	return a.cached(frame)
-}
-
-// keep caches a final summary where the effect facts read it.
-func (a *parameterEffectAnalysis) keep(frame summaryFrame, summary rules.ParameterEffectSummary) {
-	if frame.index < 0 {
-		frame.definition.receiver, frame.definition.receiverBuilt = summary, true
-		return
-	}
-	frame.definition.summaries[frame.index] = summary
-}
-
-// cached returns the final summary of frame.
-func (a *parameterEffectAnalysis) cached(frame summaryFrame) rules.ParameterEffectSummary {
-	if frame.index < 0 {
-		return frame.definition.receiver
-	}
-	return frame.definition.summaries[frame.index]
+	definition.receiverBuilt = true
+	return definition.receiver
 }
 
 // receiverEndingEffects are the effects that end a receiver itself.
@@ -477,7 +392,7 @@ func (a *parameterEffectAnalysis) receiverUseFollowed(
 		// A method value may be called without its variadic arguments.
 		arguments := method.Signature().Params().Len()
 		if called {
-			arguments = len(call.Args)
+			arguments = callArguments(call)
 		} else if method.Signature().Variadic() {
 			arguments--
 		}
@@ -586,25 +501,27 @@ func (a *parameterEffectAnalysis) build(
 	if summary, built := definition.summaries[index]; built {
 		return summary
 	}
-	return a.solve(
-		summaryFrame{definition: definition, index: index},
-		func() rules.ParameterEffectSummary {
-			// A rebound parameter may hold another value than the caller
-			// passed when the function ends it, so the caller's value is
-			// handed off: an unknown summary would read as a borrow to
-			// some consumers.
-			parameter := definition.signature.Params().At(index)
-			if a.rebound[parameter] {
-				return handOffSummary()
-			}
-			return a.summarizeParameter(
-				a.graphFor(definition),
-				definition.info,
-				parameter,
-				false,
-			)
-		},
-	)
+	if definition.started[index] {
+		return rules.ParameterEffectSummary{}
+	}
+	definition.started[index] = true
+	defer delete(definition.started, index)
+
+	// A rebound parameter may hold another value than the caller passed
+	// when the function ends it, so the caller's value is handed off: an
+	// unknown summary would read as a borrow to some consumers.
+	parameter := definition.signature.Params().At(index)
+	summary := handOffSummary()
+	if !a.rebound[parameter] {
+		summary = a.summarizeParameter(
+			a.graphFor(definition),
+			definition.info,
+			parameter,
+			false,
+		)
+	}
+	definition.summaries[index] = summary
+	return summary
 }
 
 func (a *parameterEffectAnalysis) graphFor(definition *parameterEffectDefinition) *cfg.CFG {
@@ -883,10 +800,7 @@ func (a *parameterEffectAnalysis) parameterNodeEffect(
 					}
 					summary := a.receiverSummary(callee)
 					if !summary.Known {
-						// A method's own receiver cannot be rebound by the
-						// callee, and callers read its unknown summary as
-						// no effect, so the walk goes on to a later end.
-						if receiver && !a.ownReceivers[parameter] {
+						if receiver {
 							ambiguous = true
 							return false
 						}
@@ -1239,7 +1153,16 @@ func directParameterCompletion(
 		types.TypeString(parameter.Type(), nil) == "github.com/jackc/pgx/v5.Rows" {
 		return rules.ParameterEffectTransfer
 	}
-	return methodCompletion(function, len(call.Args))
+	return methodCompletion(function, callArguments(call))
+}
+
+// callArguments counts a call's arguments, where a spread variadic slice,
+// as in Close(options...), may be empty.
+func callArguments(call *ast.CallExpr) int {
+	if call.Ellipsis.IsValid() {
+		return len(call.Args) - 1
+	}
+	return len(call.Args)
 }
 
 // methodCompletion returns the effect a call of method with that many

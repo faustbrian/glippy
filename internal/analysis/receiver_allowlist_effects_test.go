@@ -143,6 +143,11 @@ func (invoke cancel) Run() { invoke() }
 type optioned struct{}
 
 func (*optioned) Close(options ...int) error { return nil }
+func (value *optioned) CloseSpread(options []int) error { return value.Close(options...) }
+func (value *optioned) CopyClosedSpread(options []int) error {
+	copied := *value
+	return copied.Close(options...)
+}
 func (value *optioned) CopyClosedWithOption() error {
 	copied := *value
 	return copied.Close(1)
@@ -204,6 +209,8 @@ func inspect(
 ) {
 	optional.ViaVariadicMethodValue()
 	optional.CopyClosedWithOption()
+	optional.CloseSpread(nil)
+	optional.CopyClosedSpread(nil)
 	number.ShutdownAliased()
 	current.Stop()
 	current.StopRebound(nil)
@@ -299,6 +306,7 @@ func inspect(
 	check(
 		[]string{
 			"Shutdown",
+			"CloseSpread",
 			"ShutdownParenthesized",
 			"ShutdownDiscarding",
 			"ShutdownValue",
@@ -325,6 +333,7 @@ func inspect(
 			"TupleCopy",
 			"ViaMethodArgument",
 			"ViaVariadicMethodValue",
+			"CopyClosedSpread",
 			"ViaLiteral",
 			"ViaGoroutine",
 			"Replace",

@@ -453,14 +453,10 @@ read with a pointer-free element and a receive, also through a pointer
 receiver, and a self-rewrite such as `*r = append(*r, x)` or `*r = T{}`;
 `*r = f()` still hands the receiver off. A method value of a pooled
 Release, or of a method that only ends with one, is partial on a type
-that also has Close. Summaries that reach each other through calls,
-method values or parameters form strongly connected components, found
-with Tarjan's algorithm. Every member of a cyclic one is unknown, as
-without cycle handling, and every other summary is computed once its
-dependencies are final, so no summary depends on declaration order. A
-method's own receiver walk goes past a call with an unknown summary,
-which cannot rebind it, so a later Close still ends it. The active
-schema becomes 42 and the cache component `native-effects-v42`.
+that also has Close. A direct call is judged by its own argument count
+and a method value by the fewest arguments it can be called with, where
+a spread variadic slice, as in `Close(options...)`, may be empty. The
+active schema becomes 42 and the cache component `native-effects-v42`.
 
 ## Alternatives
 
