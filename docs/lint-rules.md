@@ -3388,7 +3388,7 @@ reaching state proves the channel closed.
 - Effect facts: not required
 - Generated files: excluded
 - Type-error packages: excluded
-- Target matrix: union
+- Target matrix: intersection
 - Categories: `correctness`, `safety`
 
 ### Fixes
@@ -3456,7 +3456,7 @@ ON CONFLICT, or serialize the check and the insert.
 - Effect facts: not required
 - Generated files: excluded
 - Type-error packages: excluded
-- Target matrix: union
+- Target matrix: intersection
 - Categories: `correctness`
 
 ### Fixes
@@ -4294,7 +4294,7 @@ modules.
 - Effect facts: required
 - Generated files: excluded
 - Type-error packages: excluded
-- Target matrix: union
+- Target matrix: intersection
 - Categories: `correctness`, `safety`
 
 ### Fixes
@@ -5265,7 +5265,7 @@ caused by confusing os.TempDir with os.MkdirTemp or by forgetting to append a pr
 - Effect facts: not required
 - Generated files: excluded
 - Type-error packages: excluded
-- Target matrix: union
+- Target matrix: intersection
 - Categories: `safety`, `suspicious`
 
 ### Fixes
@@ -5560,7 +5560,7 @@ correct and report too, which is why the rule is opt-in.
 - Effect facts: required
 - Generated files: excluded
 - Type-error packages: excluded
-- Target matrix: union
+- Target matrix: intersection
 - Categories: `performance`
 
 ### Fixes
@@ -5639,7 +5639,7 @@ keep it, or a literal passed to sync.Once.Do, OnceFunc, OnceValue or OnceValues,
 - Effect facts: required
 - Generated files: excluded
 - Type-error packages: excluded
-- Target matrix: union
+- Target matrix: intersection
 - Categories: `performance`, `suspicious`
 
 ### Fixes
@@ -6307,7 +6307,7 @@ graph cannot reach a return, built-in panic, or runtime.Goexit after that defer.
 - Effect facts: required
 - Generated files: excluded
 - Type-error packages: excluded
-- Target matrix: union
+- Target matrix: intersection
 - Categories: `correctness`, `suspicious`
 
 ### Fixes
@@ -6899,7 +6899,7 @@ SA4017.
 - Effect facts: required
 - Generated files: excluded
 - Type-error packages: excluded
-- Target matrix: union
+- Target matrix: intersection
 - Categories: `correctness`, `suspicious`
 
 ### Fixes
@@ -10300,7 +10300,7 @@ type that may hold nil, does not.
 - Effect facts: required
 - Generated files: excluded
 - Type-error packages: excluded
-- Target matrix: union
+- Target matrix: intersection
 - Categories: `correctness`
 
 ### Fixes
@@ -10448,7 +10448,7 @@ its new owner and is not followed.
 - Effect facts: required
 - Generated files: excluded
 - Type-error packages: excluded
-- Target matrix: union
+- Target matrix: intersection
 - Categories: `correctness`
 
 ### Fixes
@@ -10525,7 +10525,7 @@ defer.
 - Effect facts: not required
 - Generated files: excluded
 - Type-error packages: excluded
-- Target matrix: union
+- Target matrix: intersection
 - Categories: `suspicious`, `correctness`
 
 ### Fixes
@@ -10813,7 +10813,7 @@ an empty value in error handling and fallback paths.
 - Effect facts: not required
 - Generated files: excluded
 - Type-error packages: excluded
-- Target matrix: union
+- Target matrix: intersection
 - Categories: `correctness`, `safety`
 
 ### Fixes
@@ -10930,7 +10930,7 @@ its finalizer parameter instead of capturing the outer variable.
 - Effect facts: not required
 - Generated files: excluded
 - Type-error packages: excluded
-- Target matrix: union
+- Target matrix: intersection
 - Categories: `correctness`, `safety`
 
 ### Fixes
@@ -11845,7 +11845,7 @@ statement that starts such a call directly, and goroutines started with sync.Wai
 - Effect facts: not required
 - Generated files: excluded
 - Type-error packages: excluded
-- Target matrix: union
+- Target matrix: intersection
 - Categories: `correctness`, `suspicious`
 
 ### Fixes
@@ -12755,7 +12755,7 @@ body has not been read, drained or passed to another function.
 - Effect facts: not required
 - Generated files: excluded
 - Type-error packages: excluded
-- Target matrix: union
+- Target matrix: intersection
 - Categories: `performance`
 
 ### Fixes
@@ -12832,7 +12832,7 @@ when every reaching state is closed.
 - Effect facts: required
 - Generated files: excluded
 - Type-error packages: excluded
-- Target matrix: union
+- Target matrix: intersection
 - Categories: `correctness`, `safety`, `suspicious`
 
 ### Fixes
@@ -12906,7 +12906,7 @@ reads StatusCode or Status and never lets the response escape, before or after t
 - Effect facts: not required
 - Generated files: excluded
 - Type-error packages: excluded
-- Target matrix: union
+- Target matrix: intersection
 - Categories: `suspicious`, `correctness`
 
 ### Fixes
@@ -13981,7 +13981,7 @@ nil.
 - Effect facts: required
 - Generated files: excluded
 - Type-error packages: excluded
-- Target matrix: union
+- Target matrix: intersection
 - Categories: `correctness`
 
 ### Fixes
@@ -14581,7 +14581,7 @@ use.
 - Effect facts: not required
 - Generated files: excluded
 - Type-error packages: excluded
-- Target matrix: union
+- Target matrix: intersection
 - Categories: `correctness`, `suspicious`
 
 ### Fixes
@@ -15153,7 +15153,7 @@ SA5007.
 - Effect facts: not required
 - Generated files: excluded
 - Type-error packages: excluded
-- Target matrix: union
+- Target matrix: intersection
 - Categories: `correctness`
 
 ### Fixes
@@ -17619,7 +17619,7 @@ standard-library set and configured blocking-function contracts.
 - Effect facts: required
 - Generated files: excluded
 - Type-error packages: excluded
-- Target matrix: union
+- Target matrix: intersection
 - Categories: `safety`, `suspicious`, `performance`
 
 ### Fixes
@@ -17681,7 +17681,7 @@ locally held without an observed escape.
 - Effect facts: not required
 - Generated files: excluded
 - Type-error packages: excluded
-- Target matrix: union
+- Target matrix: intersection
 - Categories: `correctness`, `safety`, `suspicious`
 
 ### Fixes
@@ -17976,7 +17976,7 @@ a copied loop header that was not updated. Staticcheck reports the same mistake 
 - Effect facts: not required
 - Generated files: excluded
 - Type-error packages: excluded
-- Target matrix: union
+- Target matrix: intersection
 - Categories: `correctness`, `suspicious`
 
 ### Fixes
@@ -18912,7 +18912,7 @@ the string itself, so the conversion is not reported. This is Staticcheck's SA60
 - Effect facts: not required
 - Generated files: excluded
 - Type-error packages: excluded
-- Target matrix: union
+- Target matrix: intersection
 - Categories: `performance`
 
 ### Fixes
@@ -19014,56 +19014,77 @@ None.
   break or continue, no break that ends the range itself and no continue to it before the reset: a
   reset under a condition or after a continue guard picks a chosen entry, such as the highest key,
   and breaking at a chosen entry would be deterministic too. Sinks are identified by their full
-  path, such as s.log, not only their root variable. It is reported when a call that can run after
-  the loop completes, in the same function and before any Reset or Truncate(0) of the buffer,
-  assignment to it of a value not built from it, or expression that passes on a pointer to it or to
-  a value that holds it, or a value that reaches it through a pointer field, such as
-  canonicalize(&buf), a *bytes.Buffer variable passed as an argument, a pointer to the struct whose
-  field it is or that struct by value when the field is a pointer, other than as the writer of
-  fmt.Fprint, Fprintf, Fprintln, io.WriteString or binary.Write, passes an expression that mentions
-  it to a Sum function of crypto/md5, crypto/sha1, crypto/sha256, crypto/sha512 or crypto/sha3, to
-  Write on a hash, or to ed25519.Sign, rsa.SignPKCS1v15, rsa.SignPSS, ecdsa.Sign or ecdsa.SignASN1.
-  Such a call is one in a statement that follows the loop, or a statement that encloses it, in its
-  block or clause; a break or continue resumes after the statement it leaves, and a return, goto or
-  fallthrough ends the search. The arguments of a defer or go statement, which are evaluated at
-  once, count, but the deferred or started call itself and the function literals in it are not
-  searched for digests, and neither are the else branch of an if whose then branch holds the loop,
-  another clause of the switch or select that holds it, or earlier statements of an enclosing loop
-  that run again on its next iteration. Resets are searched more widely than digests: in the
-  function literals of defer and go statements, and anywhere in an enclosing loop that the search
-  leaves, other than the map range itself, because that loop may run its body again before the
-  digest. An assignment of append(y[:0], ...) counts as a reset of the []byte it assigns and as a
-  write to it for any y, not only for that []byte itself. A write that copies another sink the loop
-  writes without a reset for each entry, as in x = append(x[:0], acc...) after acc = append(acc,
-  k...), counts as building x in iteration order. A function that has a goto back to a label before
-  the loop, or that takes the address of the buffer or of a value that holds it anywhere other than
-  as the writer of those write functions, as in w := &buf before the loop, is not reported, because
-  the goto can rerun a reset the search does not follow and the pointer can reset it under another
-  name. For a package-level buffer, or a field of one, every top-level declaration of the package
-  that mentions it is searched too, in every file: an address of it or of a value that holds it, in
-  a package-level initializer such as var w = &buf or in any function, or a Reset, a Truncate(0) or
-  an assignment of a value not built from it to the buffer or to a value that holds it, in any
-  function other than the outermost one that holds the loop, drops the candidate, whether or not the
-  loop's function calls that function. A variable of another package that its own package aliases or
-  resets is still reported. When a goto jumps back to a label after the loop and the span from the
-  label to the goto holds the digest, the whole span is searched for resets, because the goto can
-  run them before the digest runs again. A sort in place of the sink, or of a slice that shares its
-  backing array, after the loop ends the search: slices.Sort, SortFunc or SortStableFunc, also with
-  explicit type arguments, or sort.Slice, SliceStable, Sort, Stable, Strings, Ints or Float64s,
-  applied to the sink, a slice of it, buf.Bytes(), a conversion of one, such as byteOrder(b),
-  sort.Reverse of one, or a variable assigned one after the loop. A sort of only part of the buffer
-  ends the search too, although the rest keeps the iteration order. A sort of a copy, such as
-  slices.Clone(b), is not a reset, and a sort in the loop body is not followed. A variable assigned
-  a view before the loop counts only where the search passes its assignment before the sort, as it
-  does when it searches the whole body of an enclosing loop or a deferred function literal;
-  elsewhere a sort of it is not followed and the digest is still reported. Any other call that takes
-  the buffer by value, a []byte or buf.Bytes() is not treated as a reset, although it can rewrite
-  the contents in place through the shared backing array, so such a digest is still reported. A
-  method with a pointer receiver on a value that holds the sink, such as h.rebuild() for the sink
-  h.log, takes the address of that value, so a function that calls one anywhere is not reported, as
-  for &h; a method with a value receiver, and a method of the sink itself other than Reset or
-  Truncate(0), are not treated as a reset. Flows through other functions, fields, channels or later
-  copies are not followed.
+  path, such as s.log, not only their root variable, and the path includes the embedded fields that
+  a promoted field implies, so h.log for a log promoted from an embedded Inner and h.Inner.log are
+  the same sink for writes, resets, pointer methods, addresses and package-level changes. It is
+  reported when a call that can run after the loop completes, in the same function and before any
+  Reset or Truncate(0) of the buffer, assignment to it of a value not built from it, or expression
+  that passes on a pointer to it or to a value that holds it, or a value that reaches it through a
+  pointer field, such as canonicalize(&buf), a *bytes.Buffer variable passed as an argument, a
+  pointer to the struct whose field it is or that struct by value when the field is a pointer, other
+  than as the writer of fmt.Fprint, Fprintf, Fprintln, io.WriteString or binary.Write, passes an
+  expression that mentions it to a Sum function of crypto/md5, crypto/sha1, crypto/sha256,
+  crypto/sha512 or crypto/sha3, to Write on a hash, or to ed25519.Sign, rsa.SignPKCS1v15,
+  rsa.SignPSS, ecdsa.Sign or ecdsa.SignASN1. Such a call is one in a statement that follows the
+  loop, or a statement that encloses it, in its block or clause; a break or continue resumes after
+  the statement it leaves, and a return, goto or fallthrough ends the search. The arguments of a
+  defer or go statement, which are evaluated at once, count, but the deferred or started call itself
+  and the function literals in it are not searched for digests, and neither are the else branch of
+  an if whose then branch holds the loop, another clause of the switch or select that holds it, or
+  earlier statements of an enclosing loop that run again on its next iteration. Resets are searched
+  more widely than digests: in the function literals of defer and go statements, and anywhere in an
+  enclosing loop that the search leaves, other than the map range itself, because that loop may run
+  its body again before the digest. An assignment of append(y[:0], ...) counts as a reset of the
+  []byte it assigns and as a write to it for any y, not only for that []byte itself. A write that
+  copies another sink the loop writes without a reset for each entry, as in x = append(x[:0],
+  acc...) after acc = append(acc, k...), counts as building x in iteration order. A function that
+  has a goto back to a label before the loop, or that takes the address of the buffer or of a value
+  that holds it anywhere other than as the writer of those write functions, as in w := &buf before
+  the loop, is not reported, because the goto can rerun a reset the search does not follow and the
+  pointer can reset it under another name. For a package-level buffer, or a field of one, every
+  top-level declaration of the package that mentions it is searched too, in every file: an address
+  of it or of a value that holds it, in a package-level initializer such as var w = &buf or in any
+  function, or a Reset, a Truncate(0) or an assignment of a value not built from it to the buffer or
+  to a value that holds it, in any function other than the outermost one that holds the loop, drops
+  the candidate, whether or not the loop's function calls that function. A variable of another
+  package, or a field of one, is not reported, because only the loop's own package is searched and
+  that package may alias or reset it in its own code. A call after the loop, also in a defer or go
+  statement, of a variable that the loop's function declares with a function literal and never
+  assigns again or takes the address of, such as normalize := func() { buf.Reset() } before the
+  loop, searches the literal's body for resets where the call is; a literal that is not called after
+  the loop does not count, and a variable assigned again, a parameter or a result is not followed. A
+  literal written after the loop counts where it is called, in place or in a defer or go statement,
+  or passed to another function, which may call it; one that is only written there and never called
+  or passed does not count. A literal called in place or held by a called variable is searched for
+  digests as well as resets, as code written there would be. When a goto jumps back to a label after
+  the loop and the span from the label to the goto holds the digest, the whole span is searched for
+  resets, because the goto can run them before the digest runs again. A sort in place of the sink,
+  or of a slice that shares its backing array, after the loop ends the search: slices.Sort, SortFunc
+  or SortStableFunc, also with explicit type arguments, or sort.Slice, SliceStable, Sort, Stable,
+  Strings, Ints or Float64s, applied to the sink, a slice of it, buf.Bytes(), a conversion of one,
+  such as byteOrder(b), sort.Reverse of one, or a variable assigned one after the loop. A sort of
+  only part of the buffer ends the search too, although the rest keeps the iteration order. A sort
+  of a copy, such as slices.Clone(b), is not a reset. clear of the sink, or of a slice that shares
+  its backing array, after the loop zeroes the contents in place and ends the search like a sort; a
+  clear of a copy does not. A loop that builds the buffer across entries and whose body ends, in the
+  last statement that names the buffer, a value that holds it or a variable the body assigns or
+  declares from it, or from another such variable, with a sort of the whole buffer, of buf.Bytes(),
+  or of a slice-to-slice conversion or sort.Reverse of one, holds its contents in sorted order after
+  every entry and is not reported, provided the body has no goto, no labeled break or continue, no
+  break that ends the range and no continue before that sort; a buffer reset for each entry, a sort
+  of a slice of the buffer, a sort under a condition or a later write still reports. A conversion
+  through a string, such as []byte(string(b)), copies, so neither a sort nor a clear of it is a
+  reset. Sorts are assumed to order the bytes totally; a comparator that calls distinct bytes equal
+  keeps some of the iteration order. A variable assigned a view before the loop counts only where
+  the search passes its assignment before the sort, as it does when it searches the whole body of an
+  enclosing loop or a deferred function literal; elsewhere a sort of it is not followed and the
+  digest is still reported. Any other call that takes the buffer by value, a []byte or buf.Bytes()
+  is not treated as a reset, although it can rewrite the contents in place through the shared
+  backing array, so such a digest is still reported. A method with a pointer receiver on a value
+  that holds the sink, such as h.rebuild() for the sink h.log, takes the address of that value, so a
+  function that calls one anywhere is not reported, as for &h; a method with a value receiver, and a
+  method of the sink itself other than Reset or Truncate(0), are not treated as a reset. Flows
+  through other functions, fields, channels or later copies are not followed.
 - A map range is a range over a value whose type is a map, or over maps.All, maps.Keys or
   maps.Values of one. A range over a type parameter whose type set holds only maps is not
   recognized.
@@ -20752,7 +20773,7 @@ result is discarded by a call statement, go or defer statement, or blank assignm
 - Effect facts: required
 - Generated files: excluded
 - Type-error packages: excluded
-- Target matrix: union
+- Target matrix: intersection
 - Categories: `correctness`, `safety`
 
 ### Fixes
@@ -20975,7 +20996,7 @@ testing whether a value is NaN. Staticcheck reports the same defect as SA4012.
 - Effect facts: not required
 - Generated files: excluded
 - Type-error packages: excluded
-- Target matrix: union
+- Target matrix: intersection
 - Categories: `correctness`
 
 ### Fixes
@@ -21034,7 +21055,7 @@ targets. This is the gosec G115 check.
 - Effect facts: not required
 - Generated files: excluded
 - Type-error packages: excluded
-- Target matrix: union
+- Target matrix: intersection
 - Categories: `correctness`, `suspicious`
 
 ### Fixes
@@ -21432,7 +21453,7 @@ path where that transaction may still be open.
 - Effect facts: required
 - Generated files: excluded
 - Type-error packages: excluded
-- Target matrix: union
+- Target matrix: intersection
 - Categories: `performance`, `correctness`
 
 ### Fixes
@@ -21744,7 +21765,7 @@ control flow, an exact helper result state, or an exact selected-helper sibling 
 - Effect facts: required
 - Generated files: excluded
 - Type-error packages: excluded
-- Target matrix: union
+- Target matrix: intersection
 - Categories: `correctness`
 
 ### Fixes
@@ -21820,7 +21841,7 @@ summaries cannot infer. A dereference of a value proven nil is left to the nilne
 - Effect facts: required
 - Generated files: excluded
 - Type-error packages: excluded
-- Target matrix: union
+- Target matrix: intersection
 - Categories: `correctness`, `safety`
 
 ### Fixes
@@ -21995,7 +22016,7 @@ as SA5000.
 - Effect facts: not required
 - Generated files: excluded
 - Type-error packages: excluded
-- Target matrix: union
+- Target matrix: intersection
 - Categories: `correctness`
 
 ### Fixes
@@ -22117,7 +22138,7 @@ conservative nil/error return relationships from selected local-source modules.
 - Effect facts: required
 - Generated files: excluded
 - Type-error packages: excluded
-- Target matrix: union
+- Target matrix: intersection (union: nilderef)
 - Categories: `correctness`, `safety`
 
 ### Fixes
@@ -23249,7 +23270,7 @@ before the encoder reads them and silently corrupt the result.
 - Effect facts: not required
 - Generated files: excluded
 - Type-error packages: excluded
-- Target matrix: union
+- Target matrix: intersection
 - Categories: `correctness`, `safety`
 
 ### Fixes
@@ -23361,7 +23382,7 @@ extraction, then reports only result components assignable to Go's built-in erro
 - Effect facts: not required
 - Generated files: excluded
 - Type-error packages: excluded
-- Target matrix: union
+- Target matrix: intersection
 - Categories: `correctness`, `suspicious`
 
 ### Fixes
@@ -23424,7 +23445,7 @@ counterpart of Staticcheck's SA4009.
 - Effect facts: not required
 - Generated files: excluded
 - Type-error packages: excluded
-- Target matrix: union
+- Target matrix: intersection
 - Categories: `correctness`, `suspicious`
 
 ### Fixes
@@ -24597,8 +24618,11 @@ None.
 - A tag whose value for the key is exactly "-" excludes the field from that encoder and is not
   reported; "-," names the field "-" and is reported. An unexported field that is not embedded is
   not reported, because the standard library and the common encoders do not write it; one written by
-  a tool that does, such as tinylib/msgp with -unexported, is a missed case. Test files are not
-  checked.
+  a tool that does, such as tinylib/msgp with -unexported, is a missed case. Under a json tag an
+  embedded field with an unexported name, which is the name of its type or alias, also a generic
+  alias instance, is not reported either, for its value or its map keys: encoding/json v1 ignores it
+  when its type, after removing one pointer, is not a struct, and v2 refuses to marshal it. Other
+  tags still report it, because encoding/xml writes it. Test files are not checked.
 - No fix is offered: whether to freeze the current numbers or switch to names depends on what is
   already stored.
 
@@ -24657,7 +24681,7 @@ earlier in the function, and the value was not built from a literal there.
 - Effect facts: not required
 - Generated files: excluded
 - Type-error packages: excluded
-- Target matrix: union
+- Target matrix: intersection
 - Categories: `correctness`
 
 ### Fixes
@@ -24723,7 +24747,7 @@ returning path reaches neither Close nor an ownership hand-off. A deferred Close
 - Effect facts: required
 - Generated files: excluded
 - Type-error packages: excluded
-- Target matrix: union
+- Target matrix: intersection
 - Categories: `correctness`, `safety`
 
 ### Fixes
@@ -24794,7 +24818,7 @@ the results has its error used, since a checked Close returns the remaining stat
 - Effect facts: not required
 - Generated files: excluded
 - Type-error packages: excluded
-- Target matrix: union
+- Target matrix: intersection
 - Categories: `correctness`
 
 ### Fixes
@@ -24868,7 +24892,7 @@ caller.
 - Effect facts: required
 - Generated files: excluded
 - Type-error packages: excluded
-- Target matrix: union
+- Target matrix: intersection
 - Categories: `correctness`, `safety`
 
 ### Fixes
@@ -25013,7 +25037,7 @@ pgx.ForEachRow or another helper outside the selected modules transfers ownershi
 - Effect facts: required
 - Generated files: excluded
 - Type-error packages: excluded
-- Target matrix: union
+- Target matrix: intersection
 - Categories: `correctness`, `safety`
 
 ### Fixes
@@ -28198,7 +28222,7 @@ cleanup.
 - Effect facts: required
 - Generated files: excluded
 - Type-error packages: excluded
-- Target matrix: union
+- Target matrix: intersection
 - Categories: `correctness`, `safety`, `suspicious`
 
 ### Fixes
@@ -28315,7 +28339,7 @@ reports only when every reaching state is closed.
 - Effect facts: required
 - Generated files: excluded
 - Type-error packages: excluded
-- Target matrix: union
+- Target matrix: intersection
 - Categories: `correctness`, `safety`, `suspicious`
 
 ### Fixes
@@ -30605,7 +30629,7 @@ followed too.
 - Effect facts: required
 - Generated files: excluded
 - Type-error packages: excluded
-- Target matrix: union
+- Target matrix: intersection
 - Categories: `correctness`, `maintainability`
 
 ### Fixes
@@ -31209,7 +31233,7 @@ does a helper that the effect summaries prove completes it.
 - Effect facts: required
 - Generated files: excluded
 - Type-error packages: excluded
-- Target matrix: union
+- Target matrix: intersection
 - Categories: `correctness`, `safety`
 
 ### Fixes
@@ -31346,7 +31370,7 @@ effects and returned-alias contracts. A deferred Rollback covers every path.
 - Effect facts: required
 - Generated files: excluded
 - Type-error packages: excluded
-- Target matrix: union
+- Target matrix: intersection
 - Categories: `correctness`, `safety`
 
 ### Fixes
@@ -31457,7 +31481,7 @@ transaction-completion effects, and reports only when every reaching state is co
 - Effect facts: required
 - Generated files: excluded
 - Type-error packages: excluded
-- Target matrix: union
+- Target matrix: intersection
 - Categories: `correctness`, `safety`
 
 ### Fixes
@@ -31734,7 +31758,7 @@ before the append the slice, is assigned.
 - Effect facts: not required
 - Generated files: excluded
 - Type-error packages: excluded
-- Target matrix: union
+- Target matrix: intersection
 - Categories: `correctness`, `suspicious`
 
 ### Fixes
@@ -31915,7 +31939,7 @@ end it early.
 - Effect facts: required
 - Generated files: excluded
 - Type-error packages: excluded
-- Target matrix: union
+- Target matrix: intersection
 - Categories: `correctness`, `suspicious`
 
 ### Fixes
@@ -32931,7 +32955,7 @@ variables are tracked.
 - Effect facts: not required
 - Generated files: excluded
 - Type-error packages: excluded
-- Target matrix: union
+- Target matrix: intersection
 - Categories: `correctness`
 
 ### Fixes
@@ -33213,7 +33237,7 @@ SSA proves are the same value.
 - Effect facts: not required
 - Generated files: excluded
 - Type-error packages: excluded
-- Target matrix: union
+- Target matrix: intersection
 - Categories: `suspicious`
 
 ### Fixes
@@ -34538,7 +34562,7 @@ delivers a stale value after Reset, so call Reset and ignore its result.
 - Effect facts: not required
 - Generated files: excluded
 - Type-error packages: excluded
-- Target matrix: union
+- Target matrix: intersection
 - Categories: `correctness`, `suspicious`
 
 ### Fixes
@@ -35167,7 +35191,7 @@ definitely nil and whose concrete type is converted to an error interface result
 - Effect facts: not required
 - Generated files: excluded
 - Type-error packages: excluded
-- Target matrix: union
+- Target matrix: intersection
 - Categories: `correctness`
 
 ### Fixes
@@ -35244,7 +35268,7 @@ results of named types are the new states.
 - Effect facts: required
 - Generated files: excluded
 - Type-error packages: excluded
-- Target matrix: union
+- Target matrix: intersection
 - Categories: `correctness`, `safety`
 
 ### Fixes
@@ -35687,7 +35711,7 @@ normally returning path can leave the Flush error unobserved.
 - Effect facts: required
 - Generated files: excluded
 - Type-error packages: excluded
-- Target matrix: union
+- Target matrix: intersection
 - Categories: `correctness`, `safety`
 
 ### Fixes
@@ -35987,7 +36011,7 @@ the matching Rows.Err result.
 - Effect facts: required
 - Generated files: excluded
 - Type-error packages: excluded
-- Target matrix: union
+- Target matrix: intersection
 - Categories: `correctness`, `suspicious`
 
 ### Fixes
@@ -36067,7 +36091,7 @@ result.
 - Effect facts: required
 - Generated files: excluded
 - Type-error packages: excluded
-- Target matrix: union
+- Target matrix: intersection
 - Categories: `correctness`, `suspicious`
 
 ### Fixes
@@ -36264,7 +36288,7 @@ rather than successful error discards.
 - Effect facts: required
 - Generated files: excluded
 - Type-error packages: excluded
-- Target matrix: union
+- Target matrix: intersection
 - Categories: `correctness`, `safety`
 
 ### Fixes
@@ -36822,7 +36846,7 @@ return state.
 - Effect facts: not required
 - Generated files: excluded
 - Type-error packages: excluded
-- Target matrix: union
+- Target matrix: intersection
 - Categories: `correctness`, `safety`
 
 ### Fixes
@@ -38654,7 +38678,7 @@ set.
 - Effect facts: not required
 - Generated files: excluded
 - Type-error packages: excluded
-- Target matrix: union
+- Target matrix: intersection
 - Categories: `maintainability`
 
 ### Fixes
@@ -38796,7 +38820,7 @@ reuse, stops tracking.
 - Effect facts: required
 - Generated files: excluded
 - Type-error packages: excluded
-- Target matrix: union
+- Target matrix: intersection
 - Categories: `correctness`, `safety`
 
 ### Fixes
@@ -39139,7 +39163,7 @@ counter state underflows.
 - Effect facts: not required
 - Generated files: excluded
 - Type-error packages: excluded
-- Target matrix: union
+- Target matrix: intersection
 - Categories: `correctness`, `safety`
 
 ### Fixes
@@ -40150,7 +40174,7 @@ write into its spare capacity, breaks that contract. Staticcheck reports the sam
 - Effect facts: not required
 - Generated files: excluded
 - Type-error packages: excluded
-- Target matrix: union
+- Target matrix: intersection
 - Categories: `correctness`, `suspicious`
 
 ### Fixes
@@ -40211,7 +40235,7 @@ path neither finalizes nor transfers it.
 - Effect facts: required
 - Generated files: excluded
 - Type-error packages: excluded
-- Target matrix: union
+- Target matrix: intersection
 - Categories: `correctness`, `safety`
 
 ### Fixes

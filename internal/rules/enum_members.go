@@ -260,7 +260,6 @@ type importedEnumSets struct {
 	lock sync.Mutex
 	constants map[*types.Package]map[*types.TypeName][]enumCandidate
 	ignores map[*types.Package]enumIgnores
-	sources *enumSourceChecker
 	err error
 }
 
@@ -304,7 +303,7 @@ func importedEnumMembers(ctx *TypesContext, typeName *types.TypeName) ([]enumMem
 					)
 				},
 			)
-		} else if err := sourceEnumConstants(ctx, sets, imported, constants);
+		} else if err := sourceEnumConstants(ctx, imported, constants);
 			err != nil && sets.err == nil {
 			sets.err = err
 		}
@@ -363,22 +362,16 @@ func scopeEnumConstants(
 // compares equal to the cases read from export data.
 func sourceEnumConstants(
 	ctx *TypesContext,
-	sets *importedEnumSets,
 	imported *types.Package,
 	constants map[*types.TypeName][]enumCandidate,
 ) error {
-	if sets.sources == nil {
-		sets.sources = &enumSourceChecker{
-			ctx: ctx,
-			fileSet: token.NewFileSet(),
-			checked: make(map[string]*types.Package),
-		}
+	checker := enumSourceCheckerOf(ctx)
+	if checker == nil {
+		return fmt.Errorf("read enum constants of %s: no load scope", imported.Path())
 	}
-	checker := sets.sources
-	checked, err := checker.check(imported.Path())
-	if err == nil {
-		err = checker.err
-	}
+	checker.lock.Lock()
+	checked, err := checker.check(ctx, imported.Path())
+	checker.lock.Unlock()
 	if err != nil {
 		return err
 	}
@@ -405,73 +398,118 @@ func sourceEnumConstants(
 	return nil
 }
 
-// enumSourceChecker type-checks packages of the analyzed package's import
-// closure from their compiled sources, keeping only what constants need:
-// const declarations, type declarations that name another type, and the
-// imports those use. Each import is checked the same way, with the
-// analysis target's sizes, so a constant derived from another package's
-// constant or from a type's size has the same value whichever packages
-// the run selects. Type errors in what is left out are ignored; a constant
-// that depends on it has no value.
+// enumSourceChecker type-checks packages of an import closure from their
+// compiled sources, keeping only what constants need: const declarations,
+// type declarations that name another type, and the imports those use.
+// Each import is checked the same way, with the analysis target's sizes,
+// so a constant derived from another package's constant or from a type's
+// size has the same value whichever packages the run selects. Type errors
+// in what is left out are ignored; a constant that depends on it has no
+// value.
+//
+// One checker serves every analyzed package of a load that has the same
+// sizes, and checks each package the load lists once: a package's
+// identity fixes its files and the packages its imports bind to, so the
+// result is the same whichever analyzed package asks first.
 type enumSourceChecker struct {
-	ctx *TypesContext
+	lock sync.Mutex
 	fileSet *token.FileSet
-	checked map[string]*types.Package
+	checked map[any]enumSourceCheck
+	// checks counts the packages type-checked.
+	checks int
+}
+
+// enumSourceCheck is a package's reduced check and the first error
+// reading its sources or those of a package it imports, which go/types
+// would otherwise drop.
+type enumSourceCheck struct {
+	checked *types.Package
 	err error
 }
 
-// fail records the first error reading a package's sources, which
-// go/types would otherwise drop, and returns it.
-func (c *enumSourceChecker) fail(err error) error {
-	if c.err == nil {
-		c.err = err
+// enumSourceKey keys a load's enum source checker by the target's sizes.
+type enumSourceKey struct {
+	sizes types.Sizes
+}
+
+// enumSourceCheckerOf returns the checker the load shares for the
+// context's sizes, or nil when the context has no load scope.
+func enumSourceCheckerOf(ctx *TypesContext) *enumSourceChecker {
+	if ctx.loadScope == nil {
+		return nil
+	}
+	return ctx.loadScope.memoized(
+		enumSourceKey{sizes: ctx.Sizes()},
+		func() any {
+			return &enumSourceChecker{
+				fileSet: token.NewFileSet(),
+				checked: make(map[any]enumSourceCheck),
+			}
+		},
+	).(*enumSourceChecker)
+}
+
+// check type-checks the package with the given package path, resolving
+// it and its imports through ctx, once per package the load lists. The
+// caller holds the lock.
+func (c *enumSourceChecker) check(ctx *TypesContext, path string) (*types.Package, error) {
+	identity, listed := ctx.identifyImport(path)
+	if !listed {
+		return nil, fmt.Errorf("sources of %s are not listed", path)
+	}
+	if done, found := c.checked[identity]; found {
+		return done.checked, done.err
+	}
+	files, err := c.parse(ctx, path)
+	if err != nil {
+		c.checked[identity] = enumSourceCheck{err: err}
+		return nil, err
+	}
+	for _, file := range files {
+		keepEnumDeclarations(file)
+		pruneEnumImports(ctx, path, file)
+	}
+	importer := &enumImporter{checker: c, ctx: ctx, from: path}
+	config := types.Config{Importer: importer, Sizes: ctx.Sizes(), Error: func(error) {}}
+	checked, _ := config.Check(path, c.fileSet, files, nil)
+	c.checks++
+	c.checked[identity] = enumSourceCheck{checked: checked, err: importer.err}
+	return checked, importer.err
+}
+
+// enumImporter resolves the imports of one package's source as the load
+// binds them, so a vendored import finds its vendor/ package, and keeps
+// the first error reading an import's sources.
+type enumImporter struct {
+	checker *enumSourceChecker
+	ctx *TypesContext
+	from string
+	err error
+}
+
+func (i *enumImporter) Import(path string) (*types.Package, error) {
+	imported, bound := i.ctx.ResolveImport(i.from, path)
+	if !bound {
+		return nil, i.fail(fmt.Errorf("import %q of %s is not listed", path, i.from))
+	}
+	checked, err := i.checker.check(i.ctx, imported.Path)
+	if err != nil {
+		i.fail(err)
+	}
+	return checked, err
+}
+
+// fail records the first error and returns it.
+func (i *enumImporter) fail(err error) error {
+	if i.err == nil {
+		i.err = err
 	}
 	return err
 }
 
-// check type-checks the package with the given package path once.
-func (c *enumSourceChecker) check(path string) (*types.Package, error) {
-	if checked, found := c.checked[path]; found {
-		return checked, nil
-	}
-	files, err := c.parse(path)
-	if err != nil {
-		return nil, c.fail(err)
-	}
-	for _, file := range files {
-		keepEnumDeclarations(file)
-		c.pruneImports(path, file)
-	}
-	config := types.Config{
-		Importer: enumImporter{checker: c, from: path},
-		Sizes: c.ctx.Sizes(),
-		Error: func(error) {},
-	}
-	checked, _ := config.Check(path, c.fileSet, files, nil)
-	c.checked[path] = checked
-	return checked, nil
-}
-
-// enumImporter resolves the imports of one package's source as the load
-// binds them, so a vendored import finds its vendor/ package.
-type enumImporter struct {
-	checker *enumSourceChecker
-	from string
-}
-
-func (i enumImporter) Import(path string) (*types.Package, error) {
-	imported, bound := i.checker.ctx.ResolveImport(i.from, path)
-	if !bound {
-		return nil, i.checker.fail(
-			fmt.Errorf("import %q of %s is not listed", path, i.from),
-		)
-	}
-	return i.checker.check(imported.Path)
-}
-
 // parse parses a package's compiled sources.
-func (c *enumSourceChecker) parse(path string) ([]*ast.File, error) {
-	sources, listed, err := c.ctx.ImportSources(path)
+func (c *enumSourceChecker) parse(ctx *TypesContext, path string) ([]*ast.File, error) {
+	sources, listed, err := ctx.ImportSources(path)
 	if err != nil {
 		return nil, fmt.Errorf("read enum constants of %s: %w", path, err)
 	}
@@ -519,13 +557,13 @@ func keepEnumDeclarations(file *ast.File) {
 	file.Decls = kept
 }
 
-// pruneImports keeps only the imports of a file of the package from whose
+// pruneEnumImports keeps only the imports of a file of the package from whose
 // names its kept declarations qualify, so only the packages constants use
 // are checked, and a dot import. An import the load does not bind is
 // kept, and fails the check, only while a used qualifier has no import.
 // Unsafe is dropped: unsafe.Sizeof of a left-out type would give a wrong
 // size rather than no value. Declarations left with no specs are dropped.
-func (c *enumSourceChecker) pruneImports(from string, file *ast.File) {
+func pruneEnumImports(ctx *TypesContext, from string, file *ast.File) {
 	used := make(map[string]bool)
 	ast.Inspect(
 		file,
@@ -544,7 +582,7 @@ func (c *enumSourceChecker) pruneImports(from string, file *ast.File) {
 		name := ""
 		if spec.Name != nil {
 			name = spec.Name.Name
-		} else if imported, found := c.ctx.ResolveImport(
+		} else if imported, found := ctx.ResolveImport(
 			from,
 			strings.Trim(spec.Path.Value, `"`),
 		);

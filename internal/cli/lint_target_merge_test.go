@@ -500,16 +500,14 @@ func TestRunLintTargetMatrixIntersectsUnreachableCode(t *testing.T) {
 		)
 		return exitCode, stdout.String(), stderr.String()
 	}
-	// stop is defined in a GOOS-suffixed file, so its no-return fact is
-	// withheld from the shared caller in stop.go on every target, even
-	// when windows is the only one configured (DEVELOP-7410). Line 5 is
-	// therefore not reported; applying facts that every configured target
-	// agrees on would report it again (DEVELOP-7438).
+	// stop is defined in a GOOS-suffixed file. A configured target's run
+	// keeps build-variant facts, because its findings carry its tag, so
+	// windows reports line 5 (DEVELOP-7438).
 	if exitCode, stdout, stderr := lint(windowsTarget);
 		exitCode != ExitFindings ||
 			!strings.Contains(stdout, path + ":10:2: ") ||
 			!strings.Contains(stdout, windowsPath + ":7:2: ") ||
-			strings.Contains(stdout, path + ":5:2: ") ||
+			!strings.Contains(stdout, path + ":5:2: ") ||
 			stderr != "" {
 		t.Fatalf(
 			"runLintCheck(windows only) = exit %d\nstdout:\n%s\nstderr %q",
@@ -523,8 +521,8 @@ func TestRunLintTargetMatrixIntersectsUnreachableCode(t *testing.T) {
 	)
 	want := path +
 		":10:2: warn[unreachable-code][linux/amd64,windows/amd64]: unreachable code\n"
-	// Line 5 stays unreported after DEVELOP-7438 too, because linux and
-	// windows disagree about stop.
+	// Line 5 is unreachable only on windows, and unreachable-code keeps
+	// a finding only when every target that compiles the file reports it.
 	if exitCode != ExitFindings ||
 		!strings.HasPrefix(stdout, want) ||
 		!strings.Contains(

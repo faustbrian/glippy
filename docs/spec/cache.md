@@ -164,7 +164,7 @@ loaded-graph input.
 Every native entry MUST include the `nilability-models-v1` component, the
 SHA-256 digest of the paths and bytes of the library nilability model files
 embedded in the binary, so an entry computed with different models never
-hits. An effect-aware native entry MUST include the `native-effects-v40` component.
+hits. An effect-aware native entry MUST include the `native-effects-v41` component.
 Its digest binds the effect schema version, canonically ordered no-return
 identities, testing-skip identities, testing-failure identities, and every
 exported parameter-effect identity, parameter index,
@@ -236,6 +236,11 @@ filesystems and a product-wide warm-performance claim remain open. The
 [Linux cache-platform rehearsal](../research/cache-platform-evidence-2026-08-12.md)
 exercises root pinning, symlink containment, store lifecycle, and the CLI cache
 boundary on the recorded Linux pair.
+
+A run for one target of a configured matrix keeps build-variant effect
+facts that other runs withhold (ADR 0017), so its whole-run and root
+keys MUST carry a configured-target marker, and its effect-fact digest
+MUST differ from a guarded run's over the same facts.
 
 An explicit `analysis.targets` matrix MUST reuse the invocation-owned store but
 MUST execute one package load per canonical target. GOOS, GOARCH, sorted build

@@ -6,6 +6,7 @@ import (
 	"maps"
 	"os"
 	"path/filepath"
+	"reflect"
 	"slices"
 	"strings"
 	"testing"
@@ -94,7 +95,7 @@ func assertDependencyEditRebuild(t *testing.T, recompiled bool) {
 		t.Fatal(err)
 	}
 	// A session whose roots' test recompiles a local package loads in full
-	// today, so the recompiled case only guards a future incremental path
+	// today, so the recompiled case guards the full load such sessions take
 	// (freshLayersMatchColdLoad); either way the facts must match a cold
 	// load's.
 	if statistics := session.Statistics(); !recompiled && statistics.IncrementalLoads != 1 {
@@ -336,6 +337,81 @@ func TestPackageSessionRebuildSolvesNilabilityInOneProgram(t *testing.T) {
 	}
 }
 
+// TestPackageSessionDropsRemovedTestVariantWrites has dep's external test
+// set dep.Default, which dep's in-package test variant declares, and an
+// edit to the test remove the write but keep the import. The session must
+// then load its facts again, since the variant's summaries read Default
+// as Unknown only while the write exists, so its foreign writes equal a
+// cold load's of the edited tree (DEVELOP-7439).
+func TestPackageSessionDropsRemovedTestVariantWrites(t *testing.T) {
+	t.Parallel()
+
+	root := t.TempDir()
+	external := filepath.Join(root, "dep", "dep_test.go")
+	header := "package dep_test\n\nimport \"example.com/m/dep\"\n\n"
+	original := header + "func use() {\n\tdep.Default = &dep.T{}\n\t_ = dep.Get().F\n}\n"
+	for path, contents := range
+		map[string]string{
+			filepath.Join(root, "go.mod"): "module example.com/m\n\ngo 1.26.0\n",
+			filepath.Join(
+				root,
+				"dep",
+				"dep.go",
+			): "package dep\n\ntype T struct{ F int }\n\n" +
+				"var Default *T\n\nfunc Get() *T { return Default }\n",
+			filepath.Join(root, "dep", "internal_test.go"): "package dep\n",
+			external: original,
+		} {
+		if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		writePackageSessionFixture(t, path, contents)
+	}
+	options := PackageLoadOptions{
+		Dir: root,
+		Patterns: []string{"file=" + external},
+		Requirement: rules.RequireControlFlow,
+		Tests: true,
+		LoadEffectFacts: true,
+		LoadNilabilityFacts: true,
+		ModuleMode: ModuleReadonly,
+		// An editor sends the open document as an overlay.
+		Overlay: map[string][]byte{external: []byte(original)},
+	}
+	session := NewPackageSession()
+	loaded, err := session.load(context.Background(), "1.26", options)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(loaded.effectFacts.foreignWrittenGlobals) == 0 {
+		t.Fatal("the external test's write into dep.Default was not noted")
+	}
+	edited := header + "func use() {\n\t_ = dep.Get().F\n}\n"
+	options.Overlay = map[string][]byte{external: []byte(edited)}
+	reloaded, err := session.load(context.Background(), "1.26", options)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if statistics := session.Statistics(); statistics.IncrementalLoads != 1 {
+		t.Fatalf("session statistics = %#v, want an incremental reload", statistics)
+	}
+	cold, err := LoadPackages(context.Background(), options)
+	if err != nil {
+		t.Fatal(err)
+	}
+	got, want := reloaded.effectFacts, cold.effectFacts
+	if !maps.Equal(got.foreignWrittenGlobals, want.foreignWrittenGlobals) {
+		t.Errorf(
+			"foreign writes = %q, a cold load's %q",
+			slices.Sorted(maps.Keys(got.foreignWrittenGlobals)),
+			slices.Sorted(maps.Keys(want.foreignWrittenGlobals)),
+		)
+	}
+	if got.digest() != want.digest() {
+		t.Errorf("effect facts digest differs from a cold load's")
+	}
+}
+
 // TestPackageSessionRechecksFieldDeclarationsOnARootEdit edits a root so a
 // type becomes a copy of another whose field a contract declares
 // differently. A cold run rejects the contract; the session reusing its
@@ -507,9 +583,10 @@ func assertSessionRejectsLikeAColdLoad(
 	return session.Statistics()
 }
 
-// writeRecheckProject writes package p with an internal test file and an
-// external test importing helper, which imports p without reading its
-// fields, so the session retains helper recompiled for p's test.
+// writeRecheckProject writes package p with an internal test file and,
+// with helper, an external test importing helper, which imports p without
+// reading its fields, so the load recompiles helper for p's test and the
+// session is not kept (DEVELOP-7454).
 func writeRecheckProject(t *testing.T, root, config string, helper bool) {
 	t.Helper()
 	for _, directory := range []string{"p", "helper"} {
@@ -545,9 +622,8 @@ func writeRecheckProject(t *testing.T, root, config string, helper bool) {
 
 // TestPackageSessionRechecksFieldsPastARetainedRootCopy removes a declared
 // field from a root whose test recompiles a helper, which would still hold
-// the old copy of the root. Such a session loads in full today, so this
-// guards a future incremental path (DEVELOP-7454); the error must match a
-// cold load's either way.
+// the old copy of the root. Such a session loads in full (DEVELOP-7454),
+// and the error must match a cold load's.
 func TestPackageSessionRechecksFieldsPastARetainedRootCopy(t *testing.T) {
 	t.Parallel()
 
@@ -564,8 +640,8 @@ func TestPackageSessionRechecksFieldsPastARetainedRootCopy(t *testing.T) {
 	if statistics.IncrementalLoads != 0 {
 		t.Fatalf(
 			"session statistics = %#v: a root edit with a retained test-recompiled helper " +
-				"now reloads incrementally, so the contract re-check must leave out the " +
-				"helper's old root copy (DEVELOP-7454)",
+				"reloaded incrementally; an incremental path must also leave the helper's " +
+				"old root copy out of the contract re-check (DEVELOP-7454)",
 			statistics,
 		)
 	}
@@ -592,6 +668,212 @@ func TestPackageSessionRechecksFunctionContractsOnARootEdit(t *testing.T) {
 		t.Fatalf(
 			"session statistics = %#v, want a full reload after the re-check",
 			statistics,
+		)
+	}
+}
+
+// TestPackageSessionLoadsRetainedRootCopiesInFull edits a root whose
+// external test imports a helper that imports the root, so the session
+// would retain the helper with its own copy of the root: helper [p.test]
+// when p's internal test recompiles it, or plain helper when p has no
+// internal test. The session loads in full and gives a cold load's
+// diagnostics and facts (DEVELOP-7454).
+func TestPackageSessionLoadsRetainedRootCopiesInFull(t *testing.T) {
+	t.Parallel()
+
+	for _, layout := range
+		[]struct {
+			name string
+			internalTest bool
+			nested bool
+		}{
+			{"recompiled helper", true, false},
+			{"helper", false, false},
+			{"recompiled internal package of a helper", true, true},
+			{"internal package of a helper", false, true},
+		} {
+		internalTest := layout.internalTest
+		root := t.TempDir()
+		original := "package p\n\n// Config is a link.\ntype Config struct{ Next *Config }\n"
+		writeRecheckProject(t, root, original, true)
+		if !internalTest {
+			if err := os.Remove(filepath.Join(root, "p", "p_internal_test.go"));
+				err != nil {
+				t.Fatal(err)
+			}
+		}
+		// The helper reaches the root only through its internal package,
+		// which the session's available imports leave out.
+		if layout.nested {
+			nested := filepath.Join(root, "helper", "internal", "x")
+			if err := os.MkdirAll(nested, 0o755); err != nil {
+				t.Fatal(err)
+			}
+			writePackageSessionFixture(
+				t,
+				filepath.Join(nested, "x.go"),
+				"package x\n\nimport \"example.com/project/p\"\n\nvar _ p.Config\n",
+			)
+			writePackageSessionFixture(
+				t,
+				filepath.Join(root, "helper", "helper.go"),
+				"package helper\n\nimport _ \"example.com/project/helper/internal/x\"\n",
+			)
+		}
+		configPath := filepath.Join(root, "p", "config.go")
+		options := PackageLoadOptions{
+			Dir: root,
+			Patterns: []string{"./p"},
+			Requirement: rules.RequireControlFlow,
+			Tests: true,
+			LoadEffectFacts: true,
+			LoadNilabilityFacts: true,
+			ModuleMode: ModuleReadonly,
+			Overlay: map[string][]byte{configPath: []byte(original)},
+		}
+		session := NewPackageSession()
+		first, err := session.load(context.Background(), "1.26", options)
+		if err != nil {
+			t.Fatal(err)
+		}
+		helperPath := "example.com/project/helper"
+		if layout.nested {
+			helperPath = "example.com/project/helper/internal/x"
+		}
+		recompiled := false
+		packages.Visit(
+			first.Packages,
+			nil,
+			func(pkg *packages.Package) {
+				recompiled = recompiled ||
+					pkg.PkgPath == helperPath && pkg.ForTest != ""
+			},
+		)
+		if recompiled != internalTest {
+			t.Fatalf("%s: helper recompiled = %t", layout.name, recompiled)
+		}
+		options.Overlay = map[string][]byte{
+			configPath: []byte(original + "\nfunc G() {}\n"),
+		}
+		rebuilt, err := session.load(context.Background(), "1.26", options)
+		if err != nil {
+			t.Fatal(err)
+		}
+		cold, err := LoadPackages(context.Background(), options)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if statistics := session.Statistics();
+			statistics.FullLoads != 2 || statistics.IncrementalLoads != 0 {
+			t.Fatalf(
+				"%s: session statistics = %#v, want a full reload",
+				layout.name,
+				statistics,
+			)
+		}
+		if !reflect.DeepEqual(rebuilt.Diagnostics, cold.Diagnostics) ||
+			rebuilt.effectFacts.digest() != cold.effectFacts.digest() {
+			t.Errorf(
+				"%s: the session's diagnostics or facts differ from a cold load's",
+				layout.name,
+			)
+		}
+	}
+}
+
+// TestPackageSessionResolvesLayerFieldsAgainstEditedOwners edits a root
+// so Alias becomes a copy of Config, which makes the contract's
+// Alias.Next declaration cover Config.Next too. A helper the root's
+// external test imports reads Config.Next, so its summary changes. The
+// helper imports the root, so the session loads in full and gives the
+// facts a cold load gives (DEVELOP-7452, DEVELOP-7454).
+func TestPackageSessionResolvesLayerFieldsAgainstEditedOwners(t *testing.T) {
+	t.Parallel()
+
+	root := t.TempDir()
+	for _, directory := range []string{"p", "helper"} {
+		if err := os.MkdirAll(filepath.Join(root, directory), 0o755); err != nil {
+			t.Fatal(err)
+		}
+	}
+	writePackageSessionFixture(
+		t,
+		filepath.Join(root, "go.mod"),
+		"module example.com/project\n\ngo 1.26.0\n",
+	)
+	configPath := filepath.Join(root, "p", "config.go")
+	original := "package p\n\n// Config is a link.\ntype Config struct{ Next *Config }\n\n" +
+		"// Alias is another link.\ntype Alias struct{ Next *Config }\n"
+	writePackageSessionFixture(t, configPath, original)
+	writePackageSessionFixture(
+		t,
+		filepath.Join(root, "p", "p_test.go"),
+		"package p_test\n\nimport _ \"example.com/project/helper\"\n",
+	)
+	writePackageSessionFixture(
+		t,
+		filepath.Join(root, "helper", "helper.go"),
+		"package helper\n\nimport \"example.com/project/p\"\n\n" +
+			"// Next returns the link after config.\n" +
+			"func Next(config *p.Config) *p.Config { return config.Next }\n",
+	)
+	set, err := contracts.ParseFiles(
+		[]contracts.File{
+			{
+				Path: "contracts.toml",
+				Bytes: []byte(
+					"version = 1\n[[fields]]\nsymbol = \"example.com/project/p.Alias.Next\"\nstate = \"non-nil\"\n",
+				),
+			},
+		},
+	)
+	if err != nil {
+		t.Fatal(err)
+	}
+	options := PackageLoadOptions{
+		Dir: root,
+		Patterns: []string{"./p"},
+		Requirement: rules.RequireControlFlow,
+		Tests: true,
+		LoadEffectFacts: true,
+		LoadNilabilityFacts: true,
+		ModuleMode: ModuleReadonly,
+		Contracts: set,
+		Overlay: map[string][]byte{configPath: []byte(original)},
+	}
+	session := NewPackageSession()
+	before, err := session.load(context.Background(), "1.26", options)
+	if err != nil {
+		t.Fatal(err)
+	}
+	// edit reloads config.go as source; it returns the session's facts,
+	// a cold load's, and how many nilability programs the session built.
+	edit := func(source string) (*nativeEffectFacts, *nativeEffectFacts, int) {
+		t.Helper()
+		options.Overlay = map[string][]byte{configPath: []byte(source)}
+		rebuilt, err := session.load(context.Background(), "1.26", options)
+		if err != nil {
+			t.Fatal(err)
+		}
+		cold, err := LoadPackages(context.Background(), options)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return rebuilt.effectFacts, cold.effectFacts, rebuilt.effectFacts.nilabilityPrograms
+	}
+	rebuilt, cold, programs := edit(
+		"package p\n\n// Config is a link.\ntype Config struct{ Next *Config }\n\n" +
+			"// Alias renames Config.\ntype Alias Config\n",
+	)
+	if before.effectFacts.digest() == cold.digest() {
+		t.Fatal("the edit does not change the helper's facts, so the test proves nothing")
+	}
+	if programs == 0 ||
+		rebuilt.digest() != cold.digest() ||
+		session.Statistics().IncrementalLoads != 0 {
+		t.Errorf(
+			"session facts differ from a cold load's after an owner edit (statistics %#v)",
+			session.Statistics(),
 		)
 	}
 }
