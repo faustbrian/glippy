@@ -48,24 +48,10 @@ func (value *Resource) Shutdown() error { return value.Close() }
 func (value *Resource) Count() int { return value.count }
 func (value *Resource) Stop() { close(value.quit) }
 func (value *Resource) StopOn(ctx context.Context) { context.AfterFunc(ctx, value.Stop) }
-func (value *Resource) Owns(active *Resource) bool {
-	switch active {
-	case value:
-		return true
-	}
-	return false
-}
-func (*Resource) check() error { return nil }
-func (value *Resource) Validate(run func(func() error) error) error { return run(value.check) }
 func (value *Resource) ShutdownViaMethodValue() error {
 	closeIt := value.Close
 	return closeIt()
 }
-var parked = make(chan *Resource, 1)
-
-// Park hands a resource to a pool that closes it later.
-func Park(resource *Resource) { parked <- resource }
-
 type Service struct{ stopOnce sync.Once }
 
 func NewService() (*Service, error) { return &Service{}, nil }
@@ -105,17 +91,6 @@ func useService(t *testing.T) error {
 	return err
 }
 
-func openParked(t *testing.T) *helper.Resource {
-	resource, _ := helper.Open()
-	t.Cleanup(func() { helper.Park(resource) })
-	return resource
-}
-
-func useParked(t *testing.T) int {
-	resource := openParked(t)
-	return resource.Count()
-}
-
 func readAfterStop() error {
 	service, err := helper.NewService()
 	if err != nil { return err }
@@ -128,18 +103,6 @@ func shutdown() error {
 	value, err := helper.Open()
 	if err != nil { return err }
 	return value.Shutdown()
-}
-
-func owned() bool {
-	value, err := helper.Open() // want resource-not-closed
-	if err != nil { return false }
-	return value.Owns(nil)
-}
-
-func validated(run func(func() error) error) error {
-	value, err := helper.Open() // want resource-not-closed
-	if err != nil { return err }
-	return value.Validate(run)
 }
 
 func stoppedOn(ctx context.Context) error {

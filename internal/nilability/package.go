@@ -2,6 +2,7 @@ package nilability
 
 import (
 	"fmt"
+	"go/token"
 	"go/types"
 	"slices"
 
@@ -125,6 +126,12 @@ type Config struct {
 	// callers only the convention its signature gives and what is
 	// declared. Nil marks nothing.
 	BuildVariant func(*types.Func) (variant bool, withheld bool)
+	// BuildVariantFile reports whether a file is build-constrained,
+	// GOOS/GOARCH-suffixed or cgo; nil is no file. A package variable
+	// declared in one, or stored into by code in one, may have another
+	// state on another target, so it keeps only a non-nil state. Nil
+	// marks nothing.
+	BuildVariantFile func(*token.File) bool
 	// MaxInstructions and MaxPasses default to the design note's limits.
 	MaxInstructions int
 	MaxPasses int
@@ -489,6 +496,9 @@ func (p *Package) ExportedGlobalStates() map[*types.Var]State {
 			// Nothing in the package touches it, so it keeps its zero
 			// value unless another package sets it, as for p.globals.
 			state = p.zeroGlobalState(global)
+		}
+		if state.State != NonNil && p.variantDeclared(global) {
+			continue
 		}
 		switch state.State {
 		case NonNil, MayNil:
