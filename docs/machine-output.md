@@ -48,16 +48,20 @@ The statistics document contains:
 The whole-run reasons are `listing-failed`, `go-env-failed`,
 `build-facts-failed`, `recent-or-unreadable-source`, `environment-unreadable`
 and `recent-module-file` for an unkeyed run, and `source-changed`,
-`load-diagnostics`, `embed-changed`, `mixed-listings`, `unlisted-reads`,
-`listing-changed`, `oversized`, `manifest-conflict`, `result-conflict`,
-`manifest-unreadable` and `manifest-chain-full` for a skipped store. A source
-modified less than two seconds before the run's listing is too recent to key,
-since a later edit might keep the same stamp. After a `manifest-conflict` the
-result itself is written but cannot be reached, behind another run's manifest.
-`manifest-unreadable` also covers a result already stored at the run key and a
-listed directory that can no longer be read. The `package-loading` phase
-includes the whole-run cache's key listing, a real `go list` run, also on a
-run the cache restores.
+`recent-source`, `load-diagnostics`, `embed-changed`, `mixed-listings`,
+`unlisted-reads`, `listing-changed`, `oversized`, `manifest-conflict`,
+`result-conflict`, `manifest-unreadable` and `manifest-chain-full` for a
+skipped store. A source modified less than two seconds before the run's listing
+is too recent to trust its stamp, since a later edit might keep the same stamp:
+the run is still keyed by the source's content and may restore a result or
+reuse the stored results of roots that do not import that source, but it stores
+nothing (`recent-source`). A file the go command keeps unchanged, which is
+keyed by its stamp, is too recent to key (`recent-or-unreadable-source`). After
+a `manifest-conflict` the result itself is written but cannot be reached,
+behind another run's manifest. `manifest-unreadable` also covers a result
+already stored at the run key and a listed directory that can no longer be
+read. The `package-loading` phase includes the whole-run cache's key listing, a
+real `go list` run, also on a run the cache restores.
 
 Every cost metric contains `calls`, `duration_ns`, `allocations`, and
 `allocated_bytes`. Durations and allocations are observations and therefore

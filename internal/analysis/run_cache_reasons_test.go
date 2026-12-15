@@ -5,6 +5,7 @@ import (
 	"os"
 	"path/filepath"
 	"testing"
+	"time"
 
 	pkgfactanalyzer "golang.org/x/tools/go/analysis/passes/pkgfact"
 
@@ -14,8 +15,8 @@ import (
 )
 
 // TestRunPackagesStatisticsExplainWholeRunCacheSkips covers --stats for the
-// whole-run cache: a run with a source too recent to key counts why it was
-// not keyed, and a run the cache restores counts no analysis load.
+// whole-run cache: a run with a source too recent to store counts why it was
+// not stored, and a run the cache restores counts no analysis load.
 func TestRunPackagesStatisticsExplainWholeRunCacheSkips(t *testing.T) {
 	t.Parallel()
 
@@ -83,10 +84,21 @@ func TestRunPackagesStatisticsExplainWholeRunCacheSkips(t *testing.T) {
 		}
 		return statistics.Snapshot()
 	}
-	// The source was just written, so its stamp cannot show a later edit.
+	// The source was just modified, so its stamp cannot show a later edit:
+	// the run is keyed, but its result is not stored.
+	backdate(t, root)
+	future := time.Now().Add(time.Hour)
+	if err := os.Chtimes(filepath.Join(root, "reasons.go"), future, future); err != nil {
+		t.Fatal(err)
+	}
 	recent := lint()
-	if recent.Cache.WholeRunUnkeyed["recent-or-unreadable-source"] != 1 {
-		t.Fatalf("unkeyed reasons = %v", recent.Cache.WholeRunUnkeyed)
+	if len(recent.Cache.WholeRunUnkeyed) != 0 ||
+		recent.Cache.WholeRunSkipped["recent-source"] != 1 {
+		t.Fatalf(
+			"unkeyed and skipped reasons = %v and %v",
+			recent.Cache.WholeRunUnkeyed,
+			recent.Cache.WholeRunSkipped,
+		)
 	}
 	if recent.AnalysisLoads != 1 {
 		t.Fatalf("analysis loads = %d, want 1", recent.AnalysisLoads)
@@ -106,6 +118,33 @@ func TestRunPackagesStatisticsExplainWholeRunCacheSkips(t *testing.T) {
 			"a restored run counted %d analysis loads and %d listings, want 0 and some",
 			restored.AnalysisLoads,
 			restored.PackageLoads.Calls,
+		)
+	}
+	// A recent run with unchanged contents restores the stored result,
+	// because restoring checks every source's contents.
+	if err := os.Chtimes(filepath.Join(root, "reasons.go"), future, future); err != nil {
+		t.Fatal(err)
+	}
+	recentRestored := lint()
+	if recentRestored.AnalysisLoads != 0 || len(recentRestored.Cache.WholeRunUnkeyed) != 0 {
+		t.Fatalf(
+			"a recent unchanged run counted %d analysis loads and unkeyed reasons %v",
+			recentRestored.AnalysisLoads,
+			recentRestored.Cache.WholeRunUnkeyed,
+		)
+	}
+	// Content of the same length with the same stamp is still seen, so the
+	// stored result is not restored and the new one is not stored.
+	writeTypesFixture(t, filepath.Join(root, "reasons.go"), "package reasons\n\nfunc G() {}\n")
+	if err := os.Chtimes(filepath.Join(root, "reasons.go"), future, future); err != nil {
+		t.Fatal(err)
+	}
+	edited := lint()
+	if edited.AnalysisLoads != 1 || edited.Cache.WholeRunSkipped["recent-source"] != 1 {
+		t.Fatalf(
+			"a recent edited run counted %d analysis loads and skipped reasons %v",
+			edited.AnalysisLoads,
+			edited.Cache.WholeRunSkipped,
 		)
 	}
 }

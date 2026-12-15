@@ -11,6 +11,7 @@ import (
 	"slices"
 	"sync"
 	"testing"
+	"time"
 
 	"golang.org/x/tools/go/ssa"
 
@@ -226,6 +227,32 @@ func TestRunPackagesReusesRootsAChangeDidNotReach(t *testing.T) {
 		registry,
 		[]string{module + "/a", module + "/leaf"},
 	)
+	// A source modified too recently for its stamp to show a later edit,
+	// as right after an editor saves it, leaves the run keyed: roots that do
+	// not read it are still reused, while its own root and every root that
+	// imports it are analyzed, even when it is unchanged. An unchanged run
+	// still restores, since restoring checks every source's contents.
+	recent := func(path string) {
+		t.Helper()
+		future := time.Now().Add(time.Hour)
+		if err := os.Chtimes(filepath.Join(root, path), future, future); err != nil {
+			t.Fatal(err)
+		}
+	}
+	write("d/d.go", "package d\nfunc F() { _ = 2 }\n")
+	recent("d/d.go")
+	check("a recent edit of d", registry, []string{module + "/d"})
+	write("d/d.go", "package d\nfunc F() { _ = 3 }\n")
+	backdate(t, root)
+	recent("leaf/leaf.go")
+	check(
+		"an edit of d beside a recent unchanged leaf, which a imports",
+		registry,
+		[]string{module + "/a", module + "/d", module + "/leaf"},
+	)
+	// Neither run stored a result, so the next steps start from a stored run.
+	backdate(t, root)
+	lint(registry, true)
 	// Other patterns naming the same roots miss the whole-run cache but
 	// find every root, as an unchanged run whose whole-run entry is too
 	// large to store does; no root is analyzed.
