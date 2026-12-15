@@ -74,9 +74,11 @@ interface's name, such as `example.com/project/store.Store.Get`. Glippy MUST
 reject a method spelled through an interface that embeds it, or through a
 type defined from the declaring interface, as `type Again Store`, and name
 the declaring interface in the error. A package loaded from export data
-that defines a type from another package's interface is the one exception:
-export data does not record where such a copied method came from, so it
-resolves there and fails strict loading from source. Glippy MUST
+that defines a type from another package's interface is an exception:
+export data does not record which interface declared such a copied
+method, so it resolves there and fails strict loading from source, and a
+contract on the declaring interface does not cover calls through the
+defined type there. Glippy MUST
 resolve identities through loaded `go/types` packages and objects. It MUST NOT match import aliases,
 suffixes, bare names, promoted method names, or naming conventions such as
 `Fatal`, `Must`, or `Close`.
