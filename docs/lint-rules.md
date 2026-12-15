@@ -12769,10 +12769,23 @@ None.
 - Passing the response to a statically resolved selected-module function completes the obligation
   when the strict body summary of its *http.Response parameter ends the body on every normally
   returning path, and leaves it open when the helper only reads Body, through Read or the exact io
-  reads, fields, Cookies, Location or ProtoAtLeast on every path. A close inside an if condition
-  counts on every path through it, even behind && or ||, because the control-flow graph treats the
-  condition as one step. Any other destination, including a helper that closes on some paths only, a
-  parameter of another type, a function value or a dynamic call, takes over the response.
+  reads, fields, Cookies, Location or ProtoAtLeast on every path. A close or ending call on the
+  right of && or || in one control-flow step runs only on some paths, unless the left operand proves
+  the parameter or its Body nil whenever it skips the right one, as for a direct body Close, such as
+  value != nil && value.Body != nil &&, nil != value && or !(value == nil) &&. Only in an assignment
+  to blank identifiers whose value reaches the ending call through parentheses, ! and binary
+  operators alone, with no call after the close, as in _ = flag && resp.Body.Close() == nil, and
+  only when the helper has no second such close that may cover the first, does the helper count as
+  borrowing the body, so its caller keeps the obligation, and a caller that can learn the helper's
+  condition anyway, by recomputing it, as in if resp.StatusCode != http.StatusOK { return } after a
+  helper that closes only then, or from a result, pointer or variable the helper sets from it, is
+  reported where it skips the close; in an expression statement, which always passes the value to a
+  call, behind any other call, or in a return, an if or for condition or any other statement, the
+  value may tell the caller whether the body closed, so the helper takes over the response. This is
+  stricter than the summary of a close under a separate if statement, as in if flag {
+  resp.Body.Close() }, which closes on some paths only and so still takes over the response. Any
+  other destination, including a helper that closes on some paths only, a parameter of another type,
+  a function value or a dynamic call, takes over the response.
 - A statically resolved helper in a selected local-source module that provably borrows Body leaves
   the obligation open; guaranteed closure or transfer must cover every normally returning helper
   path. For a *http.Response or io.ReadCloser parameter the rule uses its own strict body summary,
@@ -39137,6 +39150,23 @@ None.
   before the return is still reported. A call nested in a deferred call's arguments, or an
   immediately invoked function literal there, runs at the defer statement and is judged there as an
   immediate call is.
+- An immediately invoked function literal that is not on the right of && or || and assigns the
+  variable in a plain assignment before any other reference to it, on every path that returns, reads
+  only the new value when its statement references the variable nowhere else except as the target of
+  a plain = or := assignment. This holds in place, in a deferred or go call's arguments and for a
+  deferred or go literal itself, whose goroutine reads its own write unless another goroutine races
+  with it. Any other reference in the statement, including an argument of the literal's call or one
+  in a call after it, keeps the literal a use, because Go does not order every such read against the
+  call. A literal that reads the variable first, assigns it on only some paths, or assigns it only
+  through a nested literal or a call is still a use. So is a literal that assigns the variable in a
+  select case, which the control-flow graph places before the select as if every case ran, or that
+  defers any call outside a nested literal, since a recovered panic returns without the assignment.
+  A call in the literal before its assignment that reads the consumed value through a closure,
+  pointer or method value made earlier is not seen.
+- Inside a literal's body only a plain assignment replaces the variable; a nested literal never
+  does, even one invoked in place. A replacing literal nested inside an invoked literal that does
+  not itself replace the variable is therefore reported as a use, and so is a read after a nested
+  deferred call whose argument literal replaces the variable at the defer statement.
 - A consuming call on the right of && or || in any expression, including an if or for condition, as
   in _ = flag && value.Close() == nil, runs only on some paths, so it stops tracking a live value
   unless the left operand is the value's own nil guard, value == nil || or value != nil &&; a value

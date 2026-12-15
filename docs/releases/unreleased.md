@@ -54,3 +54,34 @@ callback that closes only on a path proven nil, as in
 `if file != nil { panic(err) }; file.Close()`, no longer manages it. The
 native effect cache component becomes `native-effects-v74`, so cached
 entries from earlier versions miss once and are rebuilt.
+
+## Short-Circuit Closes
+
+A close on the right of `&&` or `||` runs only when the left operand
+does not decide the result, but a return, an assignment or a call
+argument keeps the whole expression in one control-flow step. The leak
+rules `http-response-body-not-closed`, `pgx-conn-not-released`,
+`pgx-rows-not-closed`, `sql-transaction-not-committed`,
+`sql-transaction-not-completed` and `statement-outside-transaction`, and
+the parameter and receiver summaries they read, now treat such a close,
+as in `return flag && f.Close() == nil`, as closing on only some paths,
+so they can report values they missed before, and the use-after rules
+can report less. A left operand that is the value's own nil guard,
+`value == nil ||` or `value != nil &&`, still lets the close count, and
+a callee there that may hand the value off still hands it off. The
+native effect cache component becomes `native-effects-v75`, so cached
+entries from earlier versions miss once and are rebuilt.
+
+Receiver-copy groups and cleanup-managed results read the same closes
+as conditional, so `_ = flag && c.Close() == nil` no longer discharges a
+copy group, and `t.Cleanup(func() { _ = flag && f.Close() == nil })` no
+longer manages a test helper's result, whose callers report it again.
+The native effect cache component becomes `native-effects-v76`.
+
+`http-response-body-not-closed` now reports the caller of a helper that
+closes the body only in `_ = flag && r.Body.Close() == nil`, because
+the body stays open where `flag` is false. A helper that may pass the
+outcome on, through a call, a return, a condition or a second such
+close, takes over the response instead, and a nil guard such as
+`r != nil && r.Body != nil &&` still lets the close count. The native
+effect cache component becomes `native-effects-v77`.

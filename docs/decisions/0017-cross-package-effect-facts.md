@@ -1038,6 +1038,31 @@ the result, while a callee there that may hand the value off still
 does. No fact field changes, but cleanup-managed results do, so the
 active schema becomes 76 and the cache component `native-effects-v76`.
 
+On 2026-12-14 the strict HTTP body parameter summary reads a body
+`Close`, or a call that ends the body, on the right of `&&` or `||` in
+one control-flow node as running on only some paths. go/cfg keeps a
+whole `if` or `for` condition, return, assignment or call argument in
+one node, so `return flag && r.Body.Close() == nil` ended the body on
+every path and callers missed the leak where `flag` is false. Unless
+the left operand proves the parameter or its body nil whenever it skips
+the end, as `rules.HTTPResponseShortCircuitGuard` decides for chained,
+reversed and negated guards such as `r != nil && r.Body != nil &&`,
+such an end now counts as a borrow, so the caller keeps the obligation,
+only in an assignment to blank identifiers whose value reaches the
+ending call through parentheses, `!` and binary operators alone, as in
+`_ = flag && r.Body.Close() == nil`. Anywhere else the value may tell
+the caller whether the body closed: an expression statement always
+passes it to a call, as `closed.Store(flag && r.Body.Close() == nil)`
+does, and a return or a condition hands it on directly, as in
+`if discard(resp) { return }`. So the summary is unknown there and the
+caller treats the call as a hand-off, as it does for a call after the
+end in the same assignment and for a second such end, which may cover
+the first. A caller that can learn the helper's condition anyway, by
+recomputing it or from a value the helper sets from it, is reported
+where it skips the close. A possible hand-off there still hands the body
+off. No fact field changes, but summaries do, so the
+active schema becomes 77 and the cache component `native-effects-v77`.
+
 ## Alternatives
 
 - Load the complete dependency syntax closure with `packages.NeedDeps`:
