@@ -384,6 +384,35 @@ func checkout(order orders.Order[orders.Pending]) orders.Order[orders.Shipped] {
 	}
 }
 
+// TestTypestateTreatsReplacingLiteralsAsReplacement covers the shared
+// consumed-use walk: an immediately invoked literal that assigns the
+// consumed value before reading it reads only the new state, while one
+// that reads it first is still a use.
+func TestTypestateTreatsReplacingLiteralsAsReplacement(t *testing.T) {
+	t.Parallel()
+
+	input := typestateOrders +
+		`
+func replacedByLiteral(order Order[Pending]) string {
+	paid, _ := Pay(order, 1)
+	return func() Order[Pending] { order = New("b"); return order }().ID() + paid.ID()
+}
+
+func readByLiteral(order Order[Pending]) string {
+	paid, _ := Pay(order, 1)
+	return func() string { id := order.ID(); order = New("b"); return id }() + paid.ID()
+}
+`
+	result := runTypestate(t, input)
+	diagnostics := result.Files[0].Diagnostics
+	want := strings.Index(input, "order.ID(); order")
+	if len(diagnostics) != 1 ||
+		diagnostics[0].Message != `"order" is used after a transition consumed it` ||
+		diagnostics[0].Range.Start != want {
+		t.Fatalf("typestate diagnostics = %#v, want one at %d", diagnostics, want)
+	}
+}
+
 func runTypestate(t testing.TB, input string) analysis.PackageResult {
 	t.Helper()
 	result := runTypestateFiles(t, map[string]string{"orders.go": input})

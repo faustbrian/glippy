@@ -119,3 +119,67 @@ decision.
 
 The rule is new and opt-in. It changes no profile, so this is a minor
 change.
+
+## Replacing Literals, 2026-12-13
+
+An immediately invoked literal that assigns the consumed variable
+before it reads it, as in this call, reads only the new value:
+
+```go
+run(func() *W { w = New(); return w }())
+```
+
+The rule reported it as a use. It now walks the literal's own
+control-flow graph and treats it as a replacement when every path that
+returns assigns the variable in a plain assignment before any other
+reference to it. A path that ends in a call that does not return needs
+no assignment. A literal that takes the variable as an argument reads it
+before the body runs, so it is a use. A literal is also rejected when
+its body, outside nested literals, assigns the variable in a select
+case, because go/cfg places every case's communication in the block
+before the select as if each one ran, or defers any call, because a
+deferred recover lets a panic return without the assignment. A literal
+in the right operand of `&&` or `||` may not run, so it replaces
+nothing.
+
+Inside the body only a plain assignment counts. A nested literal never
+replaces the variable, even one invoked in place, so a replacing
+literal nested inside an invoked literal that does not itself replace
+the variable is still reported, as it was before. This is a known false
+positive, kept because each attempt to judge nested literals mishandled
+another shape: the arguments of a deferred call run at the defer
+statement, while a literal on the right of `&&` or `||` may not run.
+
+The literal counts as a replacement only when its statement references
+the variable nowhere else, except as a plain assignment target such as
+`w = func() *W { w = New(); return w }()`. Go orders calls, receives and
+logical operations, but not operands, receivers, fields or conversion
+operands against a call, and a literal passed to an earlier call may run
+inside it. An earlier version judged each such reference by its
+position, and review found that receives, logical operations, literals
+passed to earlier calls and select cases each read the consumed value
+where it skipped them. So any other reference, including an argument of
+the literal's call, as in `run(w, fresh())`, `run(fresh(), w.Len())` or
+`run(<-w.Done, fresh())`, keeps the literal a use. This reports some
+statements whose other reference reads the new value, such as
+`run(fresh(), w.Len())` in gc, but outside the indirect reads below it
+misses no read the base rule reported. A call in the literal before its
+assignment that reads the consumed value through a closure, pointer or
+method value made earlier is not seen, as the rule already misses
+indirect reads elsewhere.
+
+The same holds in a deferred or go call's arguments, which run at the
+statement, and for a deferred or go literal itself. A goroutine reads
+its own write unless another goroutine races with it, which is a data
+race rather than a use after consume. A literal that reads the variable
+first, assigns it on only some paths, assigns it through a nested
+literal, or reads it on the right of its own assignment is still a use.
+
+`typestate` shares this consumed-use walk through its consume policy,
+so a replacing literal is not reported after a transition either, and a
+literal that reads the consumed value first still is.
+
+`resource-used-after-close` never looks inside a literal: it reports
+only curated operations found by a call walk that stops at nested
+literals, and a literal that refers to the resource makes its state
+unknown. The false positive cannot arise there, so it needs no change.

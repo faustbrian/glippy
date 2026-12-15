@@ -210,7 +210,7 @@ import "example.com/consumed/helper"
 func writeAfterDeferredInvokedLiteral(run func(*helper.Writer), p []byte) {
 	writer := helper.NewWriter()
 	_ = writer.Close()
-	defer run(func() *helper.Writer { writer = helper.NewWriter(); return writer }()) // want value-used-after-consume
+	defer run(func() *helper.Writer { writer = helper.NewWriter(); return writer }())
 	_, _ = writer.Write(p)
 }
 
@@ -228,7 +228,7 @@ func writeAfterDeferredNestedAddress(
 func writeAfterInvokedLiteral(run func(*helper.Writer), p []byte) {
 	writer := helper.NewWriter()
 	_ = writer.Close()
-	run(func() *helper.Writer { writer = helper.NewWriter(); return writer }()) // want value-used-after-consume
+	run(func() *helper.Writer { writer = helper.NewWriter(); return writer }())
 	_, _ = writer.Write(p)
 }
 
@@ -262,6 +262,415 @@ func writeAfterAsynchronousNestedAddress(
 	_ = writer.Close()
 	go run(wrap(&writer)) // want value-used-after-consume
 	_, _ = writer.Write(p)
+}
+`
+	writeFixture(t, path, sample)
+	assertHelperDiagnostics(t, root, path, sample)
+}
+
+// TestValueUsedAfterConsumeTreatsReplacingLiteralsAsReplacement covers
+// an immediately invoked literal that refers to the consumed value. One
+// that assigns the variable before any read of it on every path that
+// returns reads only the new value, whether it is called in place, in a
+// deferred or go call's arguments, or as the deferred or go call
+// itself, where the goroutine reads its own write unless another one
+// races with it, as long as the statement references the variable
+// nowhere else except as the target of a plain = or := assignment. Any
+// other reference in the statement, before or after the literal, keeps
+// the literal a use, because Go does not order every such read against
+// the call. A literal that reads the variable first, takes it as an
+// argument, assigns it only on some paths, reads it on the right of its
+// own assignment or assigns it only in a nested literal is still a use,
+// and so is one that assigns it in a select case or defers any call,
+// since a recovered panic returns without the assignment. A literal on
+// the right of && or || may not run and replaces nothing, and a
+// replacing literal nested in another invoked literal is still
+// reported, a known false positive.
+func TestValueUsedAfterConsumeTreatsReplacingLiteralsAsReplacement(t *testing.T) {
+	t.Parallel()
+
+	root := t.TempDir()
+	writeFixture(t, filepath.Join(root, "go.mod"), "module example.com/consumed\n\ngo 1.26.0\n")
+	writeFixture(
+		t,
+		filepath.Join(root, "helper", "helper.go"),
+		`package helper
+
+type Writer struct{ count int }
+
+func NewWriter() *Writer { return &Writer{} }
+func (*Writer) Close() error { return nil }
+func (writer *Writer) Write(p []byte) (int, error) { return len(p) + writer.count, nil }
+func (writer *Writer) Len() int { return writer.count }
+
+type Handle int
+
+func (Handle) Close() error { return nil }
+`,
+	)
+	path := filepath.Join(root, "sample.go")
+	sample := `package sample
+
+import (
+	"io"
+
+	"example.com/consumed/helper"
+)
+
+func replacedInAsynchronousArgument(run func(*helper.Writer)) {
+	writer := helper.NewWriter()
+	_ = writer.Close()
+	go run(func() *helper.Writer { writer = helper.NewWriter(); return writer }())
+}
+
+func replacedInDeferredLiteral(p []byte) {
+	writer := helper.NewWriter()
+	_ = writer.Close()
+	defer func() { writer = helper.NewWriter(); _, _ = writer.Write(p) }()
+}
+
+func replacedInAsynchronousLiteral(p []byte) {
+	writer := helper.NewWriter()
+	_ = writer.Close()
+	go func() { writer = helper.NewWriter(); _, _ = writer.Write(p) }()
+}
+
+func replacedOnEveryBranch(run func(*helper.Writer), fresh bool) {
+	writer := helper.NewWriter()
+	_ = writer.Close()
+	run(func() *helper.Writer {
+		if fresh {
+			writer = helper.NewWriter()
+		} else {
+			writer = &helper.Writer{}
+		}
+		return writer
+	}())
+}
+
+func replacedAfterPanic(run func(*helper.Writer), broken bool) {
+	writer := helper.NewWriter()
+	_ = writer.Close()
+	run(func() *helper.Writer {
+		if broken {
+			panic("broken")
+		}
+		writer = helper.NewWriter()
+		return writer
+	}())
+}
+
+func replacedBesideOperand(run func(*helper.Writer, *helper.Writer)) {
+	writer := helper.NewWriter()
+	_ = writer.Close()
+	run(writer, func() *helper.Writer { writer = helper.NewWriter(); return writer }()) // want value-used-after-consume
+}
+
+func replacedThroughParentheses(run func(*helper.Writer)) {
+	writer := helper.NewWriter()
+	_ = writer.Close()
+	run((func() *helper.Writer { (writer) = helper.NewWriter(); return writer })())
+}
+
+func replacedBeforeAnotherLiteral(run func(*helper.Writer, *helper.Writer)) {
+	writer := helper.NewWriter()
+	_ = writer.Close()
+	run(
+		func() *helper.Writer { writer = helper.NewWriter(); return writer }(),
+		func() *helper.Writer { return nil }(),
+	)
+}
+
+func readInNestedReplacingLiteral(run func(*helper.Writer)) {
+	writer := helper.NewWriter()
+	_ = writer.Close()
+	run(func() *helper.Writer {
+		return func() *helper.Writer { writer = helper.NewWriter(); return writer }() // want value-used-after-consume
+	}())
+}
+
+func replacedAfterLoop(run func(*helper.Writer), more func() bool) {
+	writer := helper.NewWriter()
+	_ = writer.Close()
+	run(func() *helper.Writer {
+		count := 0
+		for more() {
+			count++
+		}
+		writer = helper.NewWriter()
+		return writer
+	}())
+}
+
+func readInLaterCall(run func(*helper.Writer, int)) {
+	writer := helper.NewWriter()
+	_ = writer.Close()
+	run(func() *helper.Writer { writer = helper.NewWriter(); return writer }(), writer.Len()) // want value-used-after-consume
+}
+
+func readBetweenReplacingLiterals(run func(*helper.Writer, int, *helper.Writer)) {
+	writer := helper.NewWriter()
+	_ = writer.Close()
+	run(
+		func() *helper.Writer { writer = helper.NewWriter(); return writer }(), // want value-used-after-consume
+		writer.Len(),
+		func() *helper.Writer { writer = helper.NewWriter(); return writer }(),
+	)
+}
+
+func replacedBesideConversion(run func(io.Writer, *helper.Writer)) {
+	writer := helper.NewWriter()
+	_ = writer.Close()
+	run(io.Writer(writer), func() *helper.Writer { writer = helper.NewWriter(); return writer }()) // want value-used-after-consume
+}
+
+func replacedBesideBuiltin(run func(int, *helper.Writer)) {
+	writer := helper.NewWriter()
+	_ = writer.Close()
+	run(len([]*helper.Writer{writer}), func() *helper.Writer { writer = helper.NewWriter(); return writer }()) // want value-used-after-consume
+}
+
+func replacedBesideStoredLiteral(run func(func() int, *helper.Writer)) {
+	writer := helper.NewWriter()
+	_ = writer.Close()
+	run(func() int { return writer.Len() }, func() *helper.Writer { writer = helper.NewWriter(); return writer }()) // want value-used-after-consume
+}
+
+func replacedBesideLiteralInEarlierCall(
+	run func(int, *helper.Writer),
+	wrap func(func() int) int,
+) {
+	writer := helper.NewWriter()
+	_ = writer.Close()
+	run(wrap(func() int { return writer.Len() }), func() *helper.Writer { writer = helper.NewWriter(); return writer }()) // want value-used-after-consume
+}
+
+func replacedInLeftOperand(run func(bool, int), fresh bool) {
+	writer := helper.NewWriter()
+	_ = writer.Close()
+	run(func() bool { writer = helper.NewWriter(); return true }() && fresh, writer.Len()) // want value-used-after-consume
+}
+
+func replacedBesideNestedDefer(run func(*helper.Writer)) {
+	writer := helper.NewWriter()
+	_ = writer.Close()
+	run(func() *helper.Writer {
+		finish := func() { defer func() {}() }
+		writer = helper.NewWriter()
+		finish()
+		return writer
+	}())
+}
+
+func replacedAfterOtherSelect(run func(*helper.Writer), ready chan *helper.Writer) {
+	writer := helper.NewWriter()
+	_ = writer.Close()
+	run(func() *helper.Writer {
+		select {
+		case other := <-ready:
+			_ = other
+		default:
+		}
+		writer = helper.NewWriter()
+		return writer
+	}())
+}
+
+func shadowedInLiteral(run func(*helper.Writer)) {
+	writer := helper.NewWriter()
+	_ = writer.Close()
+	run(func(writer *helper.Writer) *helper.Writer { return writer }(helper.NewWriter()))
+}
+
+func readBeforeReplacing(run func(*helper.Writer), p []byte) {
+	writer := helper.NewWriter()
+	_ = writer.Close()
+	run(func() *helper.Writer {
+		_, _ = writer.Write(p) // want value-used-after-consume
+		writer = helper.NewWriter()
+		return writer
+	}())
+}
+
+func replacedOnSomePaths(run func(*helper.Writer), fresh bool) {
+	writer := helper.NewWriter()
+	_ = writer.Close()
+	run(func() *helper.Writer {
+		if fresh {
+			writer = helper.NewWriter()
+		}
+		return writer // want value-used-after-consume
+	}())
+}
+
+func replacedInLoop(run func(*helper.Writer), more func() bool) {
+	writer := helper.NewWriter()
+	_ = writer.Close()
+	run(func() *helper.Writer {
+		for more() {
+			writer = helper.NewWriter()
+		}
+		return writer // want value-used-after-consume
+	}())
+}
+
+func replacedFromItself(run func(*helper.Writer), wrap func(*helper.Writer) *helper.Writer) {
+	writer := helper.NewWriter()
+	_ = writer.Close()
+	run(func() *helper.Writer { writer = wrap(writer); return writer }()) // want value-used-after-consume
+}
+
+func replacedInNestedLiteral(run func(*helper.Writer)) {
+	writer := helper.NewWriter()
+	_ = writer.Close()
+	run(func() *helper.Writer {
+		replace := func() { writer = helper.NewWriter() }
+		replace()
+		return writer // want value-used-after-consume
+	}())
+}
+
+func readBesideStoredLiteral(run func(*helper.Writer, func())) {
+	writer := helper.NewWriter()
+	_ = writer.Close()
+	run(writer, func() { _ = func() *helper.Writer { writer = helper.NewWriter(); return writer }() }) // want value-used-after-consume
+}
+
+func readBesideConditionalLiteral(fresh bool) {
+	writer := helper.NewWriter()
+	_ = writer.Close()
+	func(*helper.Writer) { if fresh { writer = helper.NewWriter() } }(writer) // want value-used-after-consume
+}
+
+func incrementedInLiteral(run func(helper.Handle)) {
+	handle := helper.Handle(1)
+	_ = handle.Close()
+	run(func() helper.Handle { handle += 1; return handle }()) // want value-used-after-consume
+}
+
+func readInEarlierCall(run func(int, *helper.Writer)) {
+	writer := helper.NewWriter()
+	_ = writer.Close()
+	run(writer.Len(), func() *helper.Writer { writer = helper.NewWriter(); return writer }()) // want value-used-after-consume
+}
+
+func readInEarlierParenthesizedLiteral(run func(int, *helper.Writer)) {
+	writer := helper.NewWriter()
+	_ = writer.Close()
+	run((func() int { return writer.Len() })(), func() *helper.Writer { writer = helper.NewWriter(); return writer }()) // want value-used-after-consume
+}
+
+func readThroughConversionInEarlierCall(
+	run func(int, *helper.Writer),
+	describe func(io.Writer) int,
+) {
+	writer := helper.NewWriter()
+	_ = writer.Close()
+	run(describe(io.Writer(writer)), func() *helper.Writer { writer = helper.NewWriter(); return writer }()) // want value-used-after-consume
+}
+
+func readBesidePartialReplacement(run func(*helper.Writer, *helper.Writer), fresh bool) {
+	writer := helper.NewWriter()
+	_ = writer.Close()
+	run(writer, func() *helper.Writer { if fresh { writer = helper.NewWriter(); return writer }; return nil }()) // want value-used-after-consume
+}
+
+func readAfterSelectReplacement(run func(*helper.Writer), ready chan *helper.Writer) {
+	writer := helper.NewWriter()
+	_ = writer.Close()
+	run(func() *helper.Writer {
+		select {
+		case writer = <-ready:
+		default:
+		}
+		return writer // want value-used-after-consume
+	}())
+}
+
+func readAfterRecoveredReplacement(run func(*helper.Writer, int), broken bool) {
+	writer := helper.NewWriter()
+	_ = writer.Close()
+	run(func() *helper.Writer {
+		defer func() { recover() }()
+		if broken {
+			panic("broken")
+		}
+		writer = helper.NewWriter()
+		return writer // want value-used-after-consume
+	}(), writer.Len())
+}
+
+func readAsLiteralArgument() {
+	writer := helper.NewWriter()
+	_ = writer.Close()
+	func(*helper.Writer) { writer = helper.NewWriter() }(writer) // want value-used-after-consume
+}
+
+func readAfterNestedDeferredArgumentReplacement(
+	run func(*helper.Writer),
+	cleanup func(*helper.Writer),
+) {
+	writer := helper.NewWriter()
+	_ = writer.Close()
+	run(func() *helper.Writer {
+		defer cleanup(func() *helper.Writer { writer = helper.NewWriter(); return writer }()) // want value-used-after-consume
+		return writer
+	}())
+}
+
+func readAfterNestedConditionalReplacement(run func(*helper.Writer), fresh bool) {
+	writer := helper.NewWriter()
+	_ = writer.Close()
+	run(func() *helper.Writer {
+		_ = fresh && func() bool { writer = helper.NewWriter(); return true }()
+		return writer // want value-used-after-consume
+	}())
+}
+
+func readAfterConditionalReplacement(run func(bool, int), fresh bool) {
+	writer := helper.NewWriter()
+	_ = writer.Close()
+	run(fresh || func() bool { writer = helper.NewWriter(); return true }(), writer.Len()) // want value-used-after-consume
+}
+
+func readAfterNestedConditionalArgument(
+	run func(bool, int),
+	check func(*helper.Writer) bool,
+	fresh bool,
+) {
+	writer := helper.NewWriter()
+	_ = writer.Close()
+	run(fresh && check(func() *helper.Writer { writer = helper.NewWriter(); return writer }()), writer.Len()) // want value-used-after-consume
+}
+
+func compoundBesideReplacement(run func(helper.Handle, helper.Handle)) {
+	handle := helper.Handle(1)
+	_ = handle.Close()
+	run(func() helper.Handle { handle += 1; return 0 }(), func() helper.Handle { handle = helper.Handle(2); return handle }()) // want value-used-after-consume
+}
+
+func replacedIntoItself() {
+	writer := helper.NewWriter()
+	_ = writer.Close()
+	writer = func() *helper.Writer { writer = helper.NewWriter(); return writer }()
+}
+
+func readInDeferredLiteral(p []byte) {
+	writer := helper.NewWriter()
+	_ = writer.Close()
+	defer func() { _, _ = writer.Write(p); writer = helper.NewWriter() }() // want value-used-after-consume
+}
+
+func readInAsynchronousLiteral(p []byte) {
+	writer := helper.NewWriter()
+	_ = writer.Close()
+	go func() { _, _ = writer.Write(p); writer = helper.NewWriter() }() // want value-used-after-consume
+}
+
+func storedLiteral(p []byte) func() {
+	writer := helper.NewWriter()
+	_ = writer.Close()
+	return func() { _, _ = writer.Write(p) } // want value-used-after-consume
 }
 `
 	writeFixture(t, path, sample)
