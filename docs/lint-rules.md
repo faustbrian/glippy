@@ -12733,11 +12733,10 @@ None.
   assignment's right-hand side, a return or a call argument, as in return ok && resp.Body.Close() ==
   nil, directly or through a helper or method whose own Close sits there, runs only on some paths,
   so it does not close the body unless the left operand is the value's own nil guard, value == nil
-  || or value != nil &&, or, for a direct body Close, any left operand that proves the response or
-  its Body nil whenever it skips the Close, comparing either with nil in either order and combining
-  such comparisons with &&, || and !, as in resp != nil && resp.Body != nil &&, nil != resp && or
-  !(resp.Body == nil) &&. A hand-off there, or a callee that may hand the value off, still ends the
-  obligation.
+  || or value != nil &&, or any left operand that proves the response or its Body nil whenever it
+  skips the Close, comparing either with nil in either order and combining such comparisons with &&,
+  || and !, as in resp != nil && resp.Body != nil &&, nil != resp && or !(resp.Body == nil) &&. A
+  hand-off there, or a callee that may hand the value off, still ends the obligation.
 - Taking the value's address, as in cleanup(&value) or p := &value, hands it off, without checking
   what the holder of the pointer does, except as a formatting argument.
 - Responses are recognized from net/http Get, Head, Post, and PostForm functions, Client.Do, Get,
@@ -28622,6 +28621,12 @@ None.
   not prove resource state preservation.
 - Receiver effects require a direct method selection; dynamic dispatch and promoted methods on an
   outer receiver remain unknown.
+- A Close, or a call whose parameter or receiver summary closes the resource, on the right of && or
+  || in any expression, including an if or for condition, as in _ = flag && f.Close() == nil, runs
+  only on some paths, so it makes an open resource unknown and a later operation is not reported,
+  even in an if body that runs only after the Close, unless the left operand is the resource's own
+  nil guard, value == nil || or value != nil &&. A resource already closed stays closed, and such a
+  Close is never named as the related close.
 - Deferred close calls do not close the resource at registration time and therefore do not affect
   later statements in the same function. A deferred call likewise runs a method value passed
   straight to it only at return, so passing a reopening method value to it leaves the value closed
@@ -31784,6 +31789,13 @@ None.
   at the statement, so go log.Print(tx.Rollback()) completes the transaction there, while a go
   statement whose call still refers to the transaction, as its function, a function literal, or a
   value it receives, makes its state unknown.
+- A Commit or Rollback, or a helper whose parameter summary completes the transaction, on the right
+  of && or || in any expression, including an if or for condition, as in _ = flag && tx.Commit() ==
+  nil, runs only on some paths, so it makes an open transaction unknown and a later statement is not
+  reported, even in an if body that runs only after the Commit, unless the left operand is the
+  transaction's own nil guard, tx == nil || or tx != nil &&. Such a call on a transaction already
+  completed is still reported and leaves it completed, and it is never named as the related
+  completion.
 - Generated files and packages with type errors are excluded.
 
 ### Example: Do not execute after committing a transaction
@@ -35569,6 +35581,9 @@ None.
   if condition comparing the transition's own error variable with nil restores the old state, and
   only when that transition is the if's init or an earlier statement of the same list; switch
   statements do not restore.
+- A transition on the right of && or || in any expression, including an if or for condition, runs
+  only on some paths, so it stops tracking a live value unless the left operand is the value's own
+  nil guard, value == nil || or value != nil &&; a value already consumed stays consumed.
 - Pointer fields declared in type declarations are not reported by themselves; the pointer is
   reported where it is taken or stored. Pointer receivers of the state type's own methods are not
   reported.
@@ -39129,6 +39144,10 @@ None.
   before the return is still reported. A call nested in a deferred call's arguments, or an
   immediately invoked function literal there, runs at the defer statement and is judged there as an
   immediate call is.
+- A consuming call on the right of && or || in any expression, including an if or for condition, as
+  in _ = flag && value.Close() == nil, runs only on some paths, so it stops tracking a live value
+  unless the left operand is the value's own nil guard, value == nil || or value != nil &&; a value
+  already consumed stays consumed.
 - Close on a resource is often tolerant of later use, so the rule is opt-in. Name() string and Err()
   error methods, and a multipart writer's boundary, stay valid after Close and are not reported.
   Test files, which check closed-state errors on purpose, are skipped unless include-tests is set.
