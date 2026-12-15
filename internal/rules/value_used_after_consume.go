@@ -475,7 +475,9 @@ func consumableCandidates(
 // consumedUse returns the first reference to object in one CFG node that
 // counts as a use of a consumed value.
 func (b *resourceUseBuilder) consumedUse(node ast.Node, object types.Object) ast.Node {
-	replacement := b.invokedReplacement(node, object)
+	if b.invokedReplacement(node, object) != nil {
+		return nil
+	}
 	var use ast.Node
 	info := b.ctx.Info()
 	ast.PreorderStack(
@@ -488,9 +490,6 @@ func (b *resourceUseBuilder) consumedUse(node ast.Node, object types.Object) ast
 				info.Uses[identifier] != object ||
 				len(stack) == 0 {
 				return use == nil
-			}
-			if replacement != nil && !callBefore(info, stack, replacement) {
-				return false
 			}
 			child := ast.Node(identifier)
 			depth := len(stack) - 1
@@ -559,13 +558,13 @@ func (b *resourceUseBuilder) observesSelection(
 
 // invokedReplacement returns the first immediately invoked function
 // literal call in node, outside any other literal and the right operand
-// of && or ||, that does not take object as an argument, which Go
-// evaluates before the body, and whose
-// literal assigns object before reading it on every path that returns.
-// The literal then reads only the new value. Go evaluates calls in
-// lexical order, so a call that ends before it reads the consumed value
-// and one after it the new value, but it leaves unspecified when a
-// variable operand outside any call is read.
+// of && or ||, whose literal assigns object before reading it on every
+// path that returns, when node references object nowhere else except as
+// a plain assignment target. The literal then reads only the new value.
+// Any other reference, even an argument of the call, is rejected, because
+// Go leaves unspecified when an operand is read relative to the call, and
+// a call, receive or logical operation that ends before it, or a literal
+// passed to such a call, reads the consumed value.
 func (b *resourceUseBuilder) invokedReplacement(node ast.Node, object types.Object) *ast.CallExpr {
 	info := b.ctx.Info()
 	var replacement *ast.CallExpr
@@ -583,16 +582,7 @@ func (b *resourceUseBuilder) invokedReplacement(node ast.Node, object types.Obje
 				literal, invoked := ast.Unparen(current.Fun).(*ast.FuncLit)
 				if invoked &&
 					!shortCircuited(current, stack) &&
-					!slices.ContainsFunc(
-						current.Args,
-						func(argument ast.Expr) bool {
-							return expressionUsesObject(
-								info,
-								argument,
-								object,
-							)
-						},
-					) &&
+					!referencedOutside(info, node, current, object) &&
 					b.literalReplacesBeforeRead(literal, object) {
 					replacement = current
 				}
@@ -621,36 +611,48 @@ func shortCircuited(node ast.Node, stack []ast.Node) bool {
 	return false
 }
 
-// callBefore reports whether stack holds a function call that ends before
-// replacement starts, and so runs before it, and no literal that is not
-// invoked in place, which may run at any later time. Go orders only
-// calls, receives and logical operations, so a conversion or a builtin
-// call orders nothing.
-func callBefore(info *types.Info, stack []ast.Node, replacement *ast.CallExpr) bool {
-	before := false
-	for index, node := range stack {
-		switch node := node.(type) {
-		case *ast.FuncLit:
-			parent := max(index - 1, 0)
-			for parent > 0 {
-				if _, paren := stack[parent].(*ast.ParenExpr); !paren {
-					break
-				}
-				parent--
-			}
-			call, invoked := stack[parent].(*ast.CallExpr)
-			if !invoked || ast.Unparen(call.Fun) != node {
+// referencedOutside reports whether node references object in call's
+// arguments, or outside call other than as a plain target of an
+// assignment, which only stores the call's result.
+func referencedOutside(
+	info *types.Info,
+	node ast.Node,
+	call *ast.CallExpr,
+	object types.Object,
+) bool {
+	found := false
+	ast.PreorderStack(
+		node,
+		nil,
+		func(current ast.Node, stack []ast.Node) bool {
+			if found {
 				return false
 			}
-		case *ast.CallExpr:
-			function := info.Types[node.Fun]
-			before = before ||
-				node.End() <= replacement.Pos() &&
-					!function.IsType() &&
-					!function.IsBuiltin()
-		}
-	}
-	return before
+			if current == call {
+				found = slices.ContainsFunc(
+					call.Args,
+					func(argument ast.Expr) bool {
+						return expressionUsesObject(info, argument, object)
+					},
+				)
+				return false
+			}
+			identifier, ok := current.(*ast.Ident)
+			if !ok || info.Uses[identifier] != object {
+				return true
+			}
+			assignment, assigned := ast.Node(nil), false
+			if len(stack) > 0 {
+				assignment = stack[len(stack) - 1]
+			}
+			if statement, ok := assignment.(*ast.AssignStmt); ok {
+				assigned = slices.Contains(statement.Lhs, ast.Expr(identifier))
+			}
+			found = !assigned
+			return false
+		},
+	)
+	return found
 }
 
 // literalReplacesBeforeRead reports whether every path through literal
