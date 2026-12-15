@@ -9,7 +9,7 @@ after changing the mapping.
   parity harness compares these checks and lists the remaining differences.
 - **partial**: the rules' documented scope is narrower than the check's; the
   note says how.
-- **gap**: no Glippy rule reports it yet; DEVELOP-6525 tracks the gaps.
+- **gap**: no Glippy rule reports it yet.
 - **out of scope**: Glippy deliberately does not report it, for the reason
   given.
 
@@ -32,7 +32,7 @@ go run . compare -glippy /tmp/glippy testdata/corpus
 
 A finding that the two tools report on different lines shows up on both
 sides. The harness only lists differences; the notes in the table above
-say which differences are intended, and DEVELOP-6525 records the results.
+say which differences are intended.
 
 To compare every module of the private application monorepo and every
 golib module, one module at a time, run the make target with the two
@@ -46,8 +46,7 @@ make staticcheck-parity APP_ROOT=/path/to/app-monorepo GOLIB_ROOT=$HOME/Develope
 
 CI runs only the harness's unit tests, with fake tools. The full
 comparison needs private checkouts that CI does not have, and it takes
-about half an hour, so it is a manual run whose result is recorded on
-DEVELOP-6525.
+about half an hour, so it is run by hand.
 
 ## Migrating staticcheck.conf
 
