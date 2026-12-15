@@ -109,8 +109,8 @@ func TestReadMethodReadsTheOperationVerb(t *testing.T) {
 	t.Parallel()
 
 	cases := map[string]bool{
-		"get_operation": true,
-		"list_tracking_events_feed": true,
+		"get_invoice": true,
+		"list_order_events_feed": true,
 		"orders.get": true,
 		"orders/searchByCustomer": true,
 		"GetOrder": true,

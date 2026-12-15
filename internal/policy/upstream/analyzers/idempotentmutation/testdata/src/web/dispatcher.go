@@ -25,4 +25,20 @@ func Mounts(mux *http.ServeMux, dispatcher *jsonrpc.Dispatcher, authenticate fun
 	mux.HandleFunc("POST /v5/rpc", func(writer http.ResponseWriter, request *http.Request) { // want `resilience/idempotent-mutation: HTTP route "POST /v5/rpc" is registered without go-idempotency`
 		rpcHandler.ServeHTTP(writer, request)
 	})
+	// A Dispatcher is not an http.Handler: a handler built from one is a
+	// handler of its own, not a mount.
+	mux.Handle("POST /webhooks", newWebhookHandler(store{}, dispatcher)) // want `resilience/idempotent-mutation: HTTP route "POST /webhooks" is registered without go-idempotency`
 }
+
+type store struct{}
+
+type webhookHandler struct {
+	store      store
+	dispatcher *jsonrpc.Dispatcher
+}
+
+func newWebhookHandler(store store, dispatcher *jsonrpc.Dispatcher) *webhookHandler {
+	return &webhookHandler{store: store, dispatcher: dispatcher}
+}
+
+func (*webhookHandler) ServeHTTP(http.ResponseWriter, *http.Request) {}

@@ -311,12 +311,13 @@ the upstream fixtures still pass unchanged:
 - `resilience/idempotent-mutation` does not inspect a go-jsonrpc method whose
   constant name declares a read: its operation, after the last `.` or `/`,
   starts with get, list, query, search, find, fetch, lookup, retrieve, read,
-  count, describe, show or suggest and joins no second operation with or or
-  and. It also skips a mutating HTTP or go-router route whose handler
-  expression holds a go-jsonrpc `HTTPHandler` or `Dispatcher`, because the
-  dispatcher's methods are checked where they are registered. go-analysis
-  v1.4.0 presumes every method mutates and reports dispatcher mounts, which
-  made 25 of 43 findings in one application monorepo false positives.
+  count, describe, show or suggest and has no later `or` or `and` word. It
+  also skips a mutating HTTP route whose handler expression, or go-router
+  route whose `Handler` field, holds a go-jsonrpc `HTTPHandler`, because the
+  dispatcher's methods are checked where they are registered in a governed
+  package. go-analysis v1.4.0 presumes every method mutates and reports
+  dispatcher mounts, which made 25 of 43 findings in one application monorepo
+  false positives.
 
 Reason: identical code over an identical pass is the lowest-risk route to
 identical findings. A rewrite onto native facts would make every finding a new

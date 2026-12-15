@@ -1176,13 +1176,13 @@ var definitions = []definition{
 			"method's name is its declaration, as the method is for HTTP: a constant name whose " +
 			"operation, the part after its last . or /, starts with a read verb (get, list, query, " +
 			"search, find, fetch, lookup, retrieve, read, count, describe, show, or suggest) in " +
-			"snake, kebab, or camel case and joins no second operation with or or and, such as " +
+			"snake, kebab, or camel case and has no later or or and word, such as " +
 			"list_orders or orders.get, declares a read and is not inspected. Every other method, " +
 			"including get_or_create_cart and any non-constant name, is presumed to mutate. A " +
-			"POST, PUT, PATCH, or DELETE route whose handler expression holds a go-jsonrpc " +
-			"HTTPHandler or Dispatcher, as a value or a wrapped argument outside function " +
-			"literals, mounts the dispatcher and is not reported; its methods are checked where " +
-			"they are registered.",
+			"POST, PUT, PATCH, or DELETE route whose handler expression, or go-router Handler " +
+			"field, holds a go-jsonrpc HTTPHandler, as a value or a wrapped argument outside " +
+			"function literals, mounts the dispatcher and is not reported; its methods are " +
+			"checked where they are registered in a governed package.",
 		example: rules.Example{
 			Title: "Route mutations through go-idempotency",
 			Incorrect: "return registry.Register(\"orders.create\", createHandler(service))",
