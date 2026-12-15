@@ -151,6 +151,39 @@ func reportedUnchecked() int {
 	}
 	return next.f
 }
+
+func cleanup()
+
+// A deferred call keeps named results in memory, so the error the
+// sentinel check reads is a load of the stored call result.
+func silentNamedResultPastSentinel() (n int, err error) {
+	defer cleanup()
+	next, err := mutate()
+	if err != nil {
+		if !errors.Is(err, ErrRejected) {
+			return 0, err
+		}
+	}
+	return next.f, nil
+}
+
+func silentNamedResultComparedWithSentinel() (n int, err error) {
+	defer cleanup()
+	next, err := mutate()
+	if err != nil && err != ErrRejected {
+		return 0, err
+	}
+	return next.f, nil
+}
+
+func reportedNamedResultOtherSentinel() (n int, err error) {
+	defer cleanup()
+	next, err := mutate()
+	if err != nil && !errors.Is(err, ErrOther) {
+		return 0, err
+	}
+	return next.f, nil
+}
 `
 	pkg := buildTestPackage(
 		t,
@@ -194,8 +227,8 @@ func reportedUnchecked() int {
 			}
 		}
 	}
-	if checked != 12 {
-		t.Errorf("checked %d probes, want 12", checked)
+	if checked != 15 {
+		t.Errorf("checked %d probes, want 15", checked)
 	}
 }
 
