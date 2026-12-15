@@ -88,4 +88,4 @@ response instead, so its callers stay silent, and a left operand that
 proves the response or its body nil, as in
 `r != nil && r.Body != nil &&`, `nil != r &&` or `!(r == nil) &&`, still
 lets the close count. The native effect cache component becomes
-`native-effects-v78`.
+`native-effects-v77`.

@@ -1057,7 +1057,7 @@ does, and a return or a condition hands it on directly, as in
 `if discard(resp) { return }`. So the summary is unknown there and the
 caller treats the call as a hand-off. A possible hand-off there still
 hands the body off. No fact field changes, but summaries do, so the
-active schema becomes 78 and the cache component `native-effects-v78`.
+active schema becomes 77 and the cache component `native-effects-v77`.
 
 ## Alternatives
 
