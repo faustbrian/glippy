@@ -120,4 +120,31 @@ func TestRunPackagesStatisticsExplainWholeRunCacheSkips(t *testing.T) {
 			restored.PackageLoads.Calls,
 		)
 	}
+	// A recent run with unchanged contents restores the stored result,
+	// because restoring checks every source's contents.
+	if err := os.Chtimes(filepath.Join(root, "reasons.go"), future, future); err != nil {
+		t.Fatal(err)
+	}
+	recentRestored := lint()
+	if recentRestored.AnalysisLoads != 0 || len(recentRestored.Cache.WholeRunUnkeyed) != 0 {
+		t.Fatalf(
+			"a recent unchanged run counted %d analysis loads and unkeyed reasons %v",
+			recentRestored.AnalysisLoads,
+			recentRestored.Cache.WholeRunUnkeyed,
+		)
+	}
+	// Content of the same length with the same stamp is still seen, so the
+	// stored result is not restored and the new one is not stored.
+	writeTypesFixture(t, filepath.Join(root, "reasons.go"), "package reasons\n\nfunc G() {}\n")
+	if err := os.Chtimes(filepath.Join(root, "reasons.go"), future, future); err != nil {
+		t.Fatal(err)
+	}
+	edited := lint()
+	if edited.AnalysisLoads != 1 || edited.Cache.WholeRunSkipped["recent-source"] != 1 {
+		t.Fatalf(
+			"a recent edited run counted %d analysis loads and skipped reasons %v",
+			edited.AnalysisLoads,
+			edited.Cache.WholeRunSkipped,
+		)
+	}
 }

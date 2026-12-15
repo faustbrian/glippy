@@ -107,7 +107,8 @@ type packageRunCacheSource struct {
 
 // preparePackageRunCache lists the run's package graph and builds its key.
 // It returns nil when the run cannot be keyed, which leaves the run
-// uncached; a file modified too recently to trust its stamp is one reason.
+// uncached; a file the go command keeps unchanged that was modified too
+// recently to trust its stamp is one reason.
 func preparePackageRunCache(
 	ctx context.Context,
 	plan *packageCachePlan,
@@ -196,7 +197,8 @@ func preparePackageRunCache(
 		return current, true
 	}
 	recentPackages := make(map[string]bool)
-	// stampContent stamps a source the key identifies by its content. One
+	// stampContent stamps a source the key identifies by its content, or the
+	// package directory, whose new files only the listing shows. One
 	// modified too recently is still stamped, so a later edit that changes
 	// its stamp is seen, but it keeps the run from storing results and its
 	// package's importers from reusing theirs.
@@ -216,8 +218,9 @@ func preparePackageRunCache(
 		loaded,
 		nil,
 		func(pkg *packages.Package) {
-			// One file too recent or unreadable leaves the run unkeyed, so
-			// nothing after it is hashed or built.
+			// One unreadable file, or one the go command keeps unchanged that
+			// is too recent, leaves the run unkeyed, so nothing after it is
+			// hashed or built.
 			if !keyable {
 				return
 			}
