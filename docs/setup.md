@@ -8,14 +8,31 @@ directory that holds `go.mod` or `go.work`. In a `go.work` workspace, keep
 
 ## 1. Install A Pinned Version
 
+Download the archive for your platform from the
+[v1.12.0 release](https://github.com/faustbrian/glippy/releases/tag/v1.12.0),
+verify it, and put `glippy` on your `PATH`. On an Apple silicon Mac:
+
 ```sh
-go install github.com/faustbrian/glippy/cmd/glippy@v1.12.0
+base=https://github.com/faustbrian/glippy/releases/download/v1.12.0
+curl -fsSLO "$base/glippy_v1.12.0_darwin_arm64.tar.gz"
+curl -fsSLO "$base/glippy_v1.12.0_checksums.txt"
+grep "  glippy_v1.12.0_darwin_arm64.tar.gz$" glippy_v1.12.0_checksums.txt | shasum -a 256 -c -
+tar -xzf glippy_v1.12.0_darwin_arm64.tar.gz glippy
+sudo mv glippy /usr/local/bin/
 glippy version
 ```
 
-`go install` needs Go 1.27. Glippy checks source for Go 1.25 through 1.27 and
-runs on macOS and Linux. Every developer and CI job should use the same
-version; formatting and findings can change between releases.
+Archives exist for `darwin_amd64`, `darwin_arm64`, `linux_amd64`, and
+`linux_arm64`. Windows is not supported. Or build from source with Go 1.27:
+
+```sh
+go install github.com/faustbrian/glippy/cmd/glippy@v1.12.0
+```
+
+Glippy checks source for Go 1.25 through 1.27, and needs the `go` command on
+`PATH` to load packages for type-aware rules. Every developer and CI job
+should use the same Glippy version; formatting and findings can change
+between releases.
 
 ## 2. Create The Configuration
 
@@ -375,7 +392,8 @@ never writes source. Exit code 0 means clean, 1 means findings, and any other
 nonzero code is a tool, source, configuration or filesystem failure that must
 also fail the job.
 
-GitHub Actions:
+In GitHub Actions, this job installs the pinned release with
+`go install` and runs the check:
 
 ```yaml
 name: Glippy
@@ -392,8 +410,10 @@ jobs:
   glippy:
     runs-on: ubuntu-24.04
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-go@v5
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
         with:
           go-version: "1.27"
       - run: go install github.com/faustbrian/glippy/cmd/glippy@v1.12.0
@@ -403,19 +423,12 @@ jobs:
 
 Glippy loads packages offline and never downloads a missing module, so the
 job runs `go mod download` first. Skip that step when dependencies are
-vendored.
+vendored. `--reporter=github` turns findings into pull request annotations.
+Other reporters are `text` (the default), `short`, `json` and `sarif`.
 
-`--reporter=github` turns findings into pull request annotations. Other
-reporters are `text` (the default), `short`, `json` and `sarif`. A pre-commit
-hook can run the same command:
-
-```sh
-#!/bin/sh
-exec glippy check ./...
-```
-
-The [CI guide](ci-and-precommit.md) has a hardened GitHub Actions job with
-pinned action commits, a Woodpecker step and a versioned Git hook.
+The [CI guide](ci-and-precommit.md) installs the verified release archive
+instead of building from source, keeps the analysis cache between runs, and
+has Woodpecker and pre-commit setups.
 
 ## 12. Verify The Setup
 

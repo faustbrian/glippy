@@ -5,20 +5,15 @@ with one rule registry, preset model, suppression syntax, baseline format,
 deterministic reporter, and fix coordinator. It does **not** claim to replace
 the complete `go vet` command.
 
-This boundary was refreshed on 2026-12-03 against Go 1.27.2 and x/tools v0.53.0.
-It must be revisited when either dependency changes its analyzer catalog or
-behavior.
+This page describes the analyzers in Go 1.27.2 and x/tools v0.53.0.
 
-The [toolchain refresh audit](../internal-docs/research/go-frontend-audit.md#go-1272-toolchain-refresh)
-records the export-data V5 reader repair and adapted-analyzer changes. In
-particular, `printf-arguments` now rejects `%d` for pointer-address formatting
+With Go 1.27.2, `printf-arguments` now rejects `%d` for pointer-address formatting
 in Go 1.27 source (use `%p`), while older source follows its previous semantics.
 `unused-result` excludes direct calls in a `testing.B.Loop` body, and
 `unsafe-host-port` safely handles multi-valued call arguments. Rule IDs, presets,
 and fix-safety classifications are unchanged.
 
-The [x/tools v0.53.0 refresh](../internal-docs/research/go-frontend-audit.md#xtools-v0530-refresh)
-changes `suspicious-string-conversion` fixes. `convert-single-rune` is now
+x/tools v0.53.0 changes `suspicious-string-conversion` fixes. `convert-single-rune` is now
 offered only for types of at most 32 bits and constants in the int32 range.
 Wider integers instead get the new `format-code-point` suggestion, which
 formats with `%c` and preserves the conversion's result. When neither
@@ -102,7 +97,7 @@ stdout plus 1 MiB stderr. Unsaved editor buffers and fix validation reach it
 as a go command overlay, so it analyzes the same bytes as the rest of the
 run; an unsaved external test file the load did not include is left out,
 since `go vet` would otherwise compile it with its package. Temporary overlay
-files are task-owned and removed, and are named after a SHA-256 digest of
+files belong to the run and are removed afterwards, and are named after a SHA-256 digest of
 their original paths, so a result the build cache replays still maps to its
 source.
 
@@ -121,9 +116,12 @@ dependency that a test recompiles against the test build, as `go vet` does,
 with the cgo exception the behavioral differences below describe.
 As in `go vet`, a package with type errors is skipped and exports no facts; its
 load errors are reported on their own.
-This is not a generic vettool, runtime plugin, or external-analyzer API. The
-decision and resource evidence are in
-[`research/v0.5-printf-fact-execution-2026-08-19.md`](../internal-docs/research/v0.5-printf-fact-execution-2026-08-19.md).
+This is not a generic vettool, runtime plugin, or external-analyzer API.
+Maintainer detail: the
+[toolchain audit](../internal-docs/research/go-frontend-audit.md#go-1272-toolchain-refresh)
+and the
+[printf execution record](../internal-docs/research/v0.5-printf-fact-execution-2026-08-19.md)
+hold the evidence behind this page.
 
 ## Behavioral Differences
 

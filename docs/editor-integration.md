@@ -1,42 +1,42 @@
 # Editor Integration
 
-The stable boundary and the evidence gate for any future persistent service are
-recorded in
-[ADR 0013](../internal-docs/decisions/0013-editor-integration-architecture.md).
+Glippy plugs into an editor in two ways:
 
-Repositories replacing gofmt, gofumpt, or golines should complete the
-[formatter migration workflow](migration-from-go-formatters.md) before enabling
-format-on-save. Glippy must be the only active formatter for the selected files.
+- **Format on save** runs `glippy fmt` on the buffer through standard input and
+  output. Every editor that can run an external formatter supports this.
+- **The language server** `glippy lsp` publishes lint diagnostics, offers quick
+  fixes, and formats documents. Run it beside `gopls`: `gopls` keeps
+  completion, navigation, and type information, and Glippy adds its findings.
 
-Glippy's stable editor boundary is a complete Go file on standard input and the
-formatted file on standard output:
+Glippy must be the only formatter for a Go file. Turn off format-on-save from
+gopls, gofmt, gofumpt, goimports, or golines for the files Glippy formats, or
+the two formatters will undo each other's layout. Repositories moving from
+another formatter should follow the
+[formatter migration guide](migration-from-go-formatters.md) first.
+
+## Format On Save
+
+The editor sends the complete file on standard input and replaces the buffer
+with standard output:
 
 ```sh
 glippy fmt --stdin-filepath=/absolute/path/to/source.go
 ```
 
-`--stdin-filepath` supplies project-root and `.glippy.toml` discovery context. It
-may name a file that does not exist yet, and Glippy never writes that path in
-standard-input mode. Omit the option when no meaningful project path exists;
-the default formatter configuration is then used. Fragment buffers require an
-explicit `--fragment=declaration`, `--fragment=statement`, or
-`--fragment=expression` argument.
+`--stdin-filepath` tells Glippy where the buffer lives, so it can find the
+project root, `.glippy.toml`, and the Go version of the containing module. The
+file does not have to exist yet, and Glippy never writes it. Leave the option
+out for a buffer with no meaningful path; Glippy then uses the default
+configuration. To format a fragment rather than a whole file, add
+`--fragment=declaration`, `--fragment=statement`, or `--fragment=expression`.
 
-The same path selects the source language according to the
-[supported-version contract](supported-go-versions.md). Unsupported or
-malformed project language directives fail without formatted output.
+On success Glippy writes the formatted file to standard output and exits 0.
+On a parse error, configuration error, or unsupported Go version it writes a
+message to standard error and exits nonzero. Editors must keep the original
+buffer whenever the exit code is nonzero. Do not combine standard-input
+formatting with `--write`, `--check`, `--diff`, or the JSON reporter.
 
-On success Glippy writes only the complete formatted source to stdout and exits
-zero. Parse, configuration, and pre-output cancellation failures write a
-diagnostic to stderr, exit nonzero, and produce no formatted source. A stdout
-failure can expose a partial stream, so editors must retain the original buffer
-on every nonzero exit. Do not combine standard-input formatting with `--write`,
-`--check`, `--diff`, or the JSON reporter.
-
-## Conform.nvim
-
-This configuration uses Glippy for Go buffers and disables a second LSP formatting
-pass:
+### Neovim With Conform.nvim
 
 ```lua
 require("conform").setup({
@@ -57,20 +57,14 @@ require("conform").setup({
 })
 ```
 
-Conform.nvim sends the buffer on stdin by default and expands `$FILENAME` to
-its resolved buffer filename. For an unnamed Go buffer it currently fabricates
-an `unnamed_temp.go` path under Neovim's working directory, so configuration
-selection follows that directory until the buffer is saved.
+`lsp_format = "never"` stops gopls from formatting the same buffer a second
+time. Conform.nvim gives an unnamed buffer a temporary `unnamed_temp.go` path
+in Neovim's working directory, so Glippy uses that directory's configuration
+until the buffer is saved.
 
-The example is based on Conform.nvim
-[`619363c`](https://github.com/stevearc/conform.nvim/tree/619363c30309d29ffa631e67c8183f2a72caa373).
-Its current help defines custom commands and arguments, stdin formatting,
-format-on-save, and the default `lsp_format = "never"` behavior; its runner
-defines `$FILENAME` and unnamed-buffer expansion.
+### Helix
 
-## Helix
-
-Add the formatter override to `languages.toml`:
+Add this to `languages.toml`:
 
 ```toml
 [[language]]
@@ -79,122 +73,186 @@ auto-format = true
 formatter = { command = "glippy", args = ["fmt", "--stdin-filepath", "%{buffer_name}"] }
 ```
 
-Helix gives the formatter the current buffer on stdin, replaces the buffer from
-stdout after success, and expands `%{buffer_name}` in formatter arguments. Save
-an unnamed buffer before relying on project-specific configuration; without a
-stable filename, invoke `glippy fmt` without `--stdin-filepath` instead.
+When `formatter` is set, Helix uses it instead of a language server's
+formatting. Save a new buffer before relying on project configuration; an
+unsaved buffer has no stable path.
 
-The example is based on Helix
-[`079a789`](https://github.com/helix-editor/helix/tree/079a789e8cb08ead67f19e1971a1b7438b37354b),
-whose current language configuration documents `formatter`, `auto-format`, the
-stdin/stdout contract, and `%{buffer_name}` expansion.
+### Zed
 
-## Diagnostics And Code Actions
+Add this to `settings.json`:
 
-Start the stdio language server with:
+```json
+{
+  "languages": {
+    "Go": {
+      "format_on_save": "on",
+      "formatter": {
+        "external": {
+          "command": "glippy",
+          "arguments": ["fmt", "--stdin-filepath", "{buffer_path}"]
+        }
+      }
+    }
+  }
+}
+```
+
+## Language Server
+
+Start the server over standard input and output:
 
 ```sh
 glippy lsp
 ```
 
-Configure it beside `gopls`, leaving Go language intelligence to `gopls` and
-assigning Glippy diagnostics, code actions, and formatting to Glippy. Do not
-also run the one-shot formatter for the same save event. The client must send
-absolute local `file:` URIs and full-document synchronization updates with
-strictly increasing versions.
+The server supports:
 
-The server publishes syntax diagnostics without package loading. When enabled
-rules require types, CFG, or SSA, it loads the containing package with the
-current buffer as an overlay and uses the configured persistent cache. Invalid
-source or project state is a document diagnostic rather than a fallback to a
-different policy. Closing the buffer clears its diagnostics.
+- diagnostics for open Go files and `go.mod` files, published as you type;
+- quick-fix code actions and a `source.fixAll.glippy` action for Go files;
+- document formatting for Go files, with the same output as `glippy fmt`.
 
-Clients may also send `go.mod` buffers. Glippy only reports diagnostics for
-them: the enabled go.mod rules check the current buffer with the same
-suppressions and baseline as `glippy check`, a formatting request returns no
-edits, and no code actions are offered. The buffer never replaces the go.mod on
-disk in the package loads of open Go documents, so an unsaved go.mod edit does
-not change their analysis.
+It has no completion, hover, navigation, rename, or symbol features; keep
+`gopls` for those. The client must send absolute `file:` URIs and full-document
+changes. Glippy advertises full-document sync, so standard clients do this
+without extra configuration.
 
-A go.mod buffer gets findings only when `glippy check ./...` run from a
-workspace folder would check it: the go.mod of a main module that owns a
-package of that run. Glippy asks every folder that contains the go.mod or lies
-in its directory, so a testdata fixture, a nested module, a go.work member
-below its root, a module without packages, and a dependency's go.mod outside
-every folder get none. When no folder's check reaches the go.mod because a
-check cannot run, or the client names no local folder, the check runs from the go.mod's own directory; a go.mod
-whose check cannot run gets none. The check that reaches the go.mod supplies
-its rules, configuration and baseline, so a configuration nested in that folder
-applies to the go.mod as it does for `glippy check`. When several folders'
-checks reach it, the innermost folder wins, whatever order the client lists
-the folders in; among folders at the same depth, the first by path wins.
-
-Analysis runs asynchronously from protocol message handling. Full-document
-changes are briefly debounced, supersede and cancel older analysis, and can
-publish only the exact current workspace versions. A code-action request that
-arrives during analysis waits for that snapshot; another document change
-rejects it with LSP `ContentModified` instead of using stale diagnostics.
-
-One server session retains at most eight validated typed package results within
-a deterministic 256 MiB accounted-memory budget. Format-capable source is
-charged at sixteen times its exact bytes and compact dependency source at twice
-its bytes. This weight drives deterministic eviction; it is not a process RSS
-measurement. A changed open package invalidates itself and every cached open
-reverse dependant; unrelated open packages reuse their result while code actions
-receive the new complete workspace overlay. Captured disk-source contents,
-Go-file directory membership, module and workspace control files, configured
-baselines, and configuration identity are revalidated before reuse. The edited
-package is reparsed and re-typechecked from retained compact dependency types,
-then receives fresh CFG, SSA, effects, and diagnostics. A changed active source
-in the main module, an active workspace module, or a local replacement also
-rechecks its retained reverse dependency closure without a full package load.
-An import added by a changed local dependency reuses a compatible retained
-package or may use one bounded exact types load before the reverse closure and
-selected-module effects are rebuilt. Newly loaded mutable local layers preserve
-compatible retained transitive type identities. Source membership,
-build-selection, module/workspace-control, cgo, parse, type, or unresolved
-dependency-import changes fall back to the complete loader.
-
-When the client advertises dynamic watched-file registration, the server
-registers `workspace/didChangeWatchedFiles` for Go sources, module and workspace
-control files, Glippy configuration, and TOML or JSON policy inputs. A valid
-created, changed, or deleted local file notification cancels superseded
-analysis, invalidates the matching cached package and open reverse dependants
-from the retained package graph, and republishes the exact current open-document
-snapshot. Notifications are bounded, normalized to sorted unique absolute paths,
-and never replace editor overlays with disk contents.
-
-Rule diagnostics carry a documentation link to the canonical generated rule
-catalog; `glippy explain <rule>` renders the same metadata locally.
-When a declared rule fix cannot be offered safely for the exact buffer, the
-published diagnostic carries `data.withheld_fixes` entries with stable `name`,
-`reason`, and `message` fields. The initial `comments` reason means the rewrite
-would discard comments. This is diagnostic provenance, not a code action or an
-authorization to edit the document.
-
-Safe quick fixes and a `source.fixAll.glippy` action are available by default.
-Launch with one or both explicit flags to broaden the offered action classes:
+By default the server offers only safe fixes. Launch it with extra flags to
+offer more:
 
 ```sh
 glippy lsp --fix-suggestions
 glippy lsp --fix-suggestions --fix-unsafe
+glippy lsp --config=/absolute/path/to/.glippy.toml
 ```
 
-Each action is bound to the exact open document version and returns one
-whole-document replacement. Glippy rejects stale, overlapping, ambiguous, or
-invalid fixes; reparses, formats, and reanalyzes the complete in-memory result;
-and never writes the source file. Suggestion and unsafe authorization are
-independent, and the fix-all action always includes safe fixes only. Canceled
-requests return the protocol request-canceled error without publishing their
-result.
+`--config` pins one configuration file for the whole session instead of
+discovering it per file. See [fix classes](command-reference.md#fix-classes)
+for what separates safe, suggestion, and unsafe fixes.
 
-Each document resolves the configuration, baseline, and `[[lint.overrides]]`
-paths that `glippy check` uses for its path, including the go.work directory
-root of a [workspace member](command-reference.md#workspace-members). For Go
-documents, the server does not use the client's workspace folders for this;
-go.mod buffers follow the workspace-folder check above.
+### Neovim
 
-The server rediscovers configuration for each analysis or formatting request,
-so later requests observe a changed configuration without weakening an
-in-flight request's snapshot. An explicit policy can be pinned for the complete
-session with `--config=/absolute/path/to/.glippy.toml`.
+With Neovim 0.11 or later and
+[nvim-lspconfig](https://github.com/neovim/nvim-lspconfig) or the built-in
+client:
+
+```lua
+vim.lsp.config("glippy", {
+  cmd = { "glippy", "lsp" },
+  filetypes = { "go", "gomod" },
+  root_markers = { "go.work", "go.mod", ".git" },
+})
+vim.lsp.enable("glippy")
+```
+
+With an older Neovim, register Glippy as a custom nvim-lspconfig server:
+
+```lua
+local configs = require("lspconfig.configs")
+if not configs.glippy then
+  configs.glippy = {
+    default_config = {
+      cmd = { "glippy", "lsp" },
+      filetypes = { "go", "gomod" },
+      root_dir = require("lspconfig.util").root_pattern("go.work", "go.mod", ".git"),
+    },
+  }
+end
+require("lspconfig").glippy.setup({})
+```
+
+Both gopls and Glippy offer formatting, so `vim.lsp.buf.format()` alone may
+run both. Format with Conform.nvim as shown above, or call
+`vim.lsp.buf.format({ name = "glippy" })`.
+
+### Helix
+
+Define the server and attach it next to gopls in `languages.toml`. Limit
+Glippy to diagnostics and code actions, and keep formatting on the `formatter`
+command from [the Helix format-on-save example](#helix):
+
+```toml
+[language-server.glippy]
+command = "glippy"
+args = ["lsp"]
+
+[[language]]
+name = "go"
+language-servers = ["gopls", { name = "glippy", only-features = ["diagnostics", "code-action"] }]
+```
+
+### VS Code
+
+There is no official Glippy extension for VS Code. A generic LSP client
+extension that can launch a command over standard input and output can run
+`glippy lsp` for the `go` language. Use it for diagnostics and code actions,
+and select it as the default formatter for Go only if you want Glippy to
+format on save instead of the Go extension.
+
+### Zed
+
+There is no Glippy extension for Zed, and Zed only starts language servers
+that an extension registers. Use the [external formatter](#zed) for format on
+save and run `glippy check` from the terminal or a task for diagnostics.
+
+### GoLand And Other JetBrains IDEs
+
+There is no official Glippy plugin. The third-party
+[LSP4IJ](https://plugins.jetbrains.com/plugin/23257-lsp4ij) plugin can launch
+a user-defined language server: set the command to `glippy lsp` and map it to
+Go files. Turn off GoLand's own reformat-on-save for Go files if you let
+Glippy format them.
+
+## How The Server Behaves
+
+Analysis runs in the background. Rapid edits are debounced, and a newer edit
+cancels older analysis, so diagnostics always match the current buffer. A
+code action requested while analysis runs waits for it; a further edit
+rejects the request with the LSP `ContentModified` error rather than applying
+a fix to stale text. Closing a buffer clears its diagnostics.
+
+Syntax-only rules run without loading packages. When enabled rules need type
+information, the server loads the containing package with your unsaved
+buffers in place of the files on disk, and uses the persistent analysis
+cache. Invalid source or configuration appears as a diagnostic on the
+document. The server keeps a bounded set of recently analyzed packages in
+memory, so an edit rechecks only the affected packages.
+
+When the client supports watched-file registration, the server watches Go
+sources, `go.mod`, `go.sum`, `go.work`, `.glippy.toml`, and policy inputs, and
+rechecks open documents when one of them changes on disk.
+
+Each Go document uses the same configuration, baseline, and
+`[[lint.overrides]]` that `glippy check` would use for its path, including the
+`go.work` root of a [workspace member](command-reference.md#workspace-members).
+The configuration is rediscovered for every request, so edits to
+`.glippy.toml` take effect on the next analysis.
+
+### Fixes
+
+Each code action is tied to the exact document version and returns one edit
+that replaces the whole document. Glippy rejects stale, overlapping, or
+ambiguous fixes, and reparses, formats, and reanalyzes the result before
+offering it. The server never writes files. The fix-all action applies safe
+fixes only, whatever flags the server was started with. Fixed files are
+normalized by the formatter that `lint.fix-formatter` selects.
+
+When a rule's fix cannot be offered safely for the current buffer, the
+diagnostic's `data.withheld_fixes` lists each withheld fix with `name`,
+`reason`, and `message` fields. The `comments` reason means the rewrite would
+drop comments. Each rule diagnostic also links to the rule's documentation;
+`glippy explain <rule>` shows the same text locally.
+
+### go.mod Files
+
+The server reports diagnostics for `go.mod` buffers but offers no fixes for
+them, and a formatting request returns no edits. An unsaved `go.mod` buffer
+never replaces the file on disk when Go packages are loaded.
+
+A `go.mod` buffer gets findings only when `glippy check ./...`, run from a
+workspace folder, would check it: the `go.mod` of a main module that owns a
+package in that run. Testdata fixtures, nested modules, `go.work` members
+below the folder, modules without packages, and dependencies outside every
+folder get none. When several workspace folders reach the same `go.mod`, the
+innermost folder supplies the rules, configuration, and baseline. When the
+client names no local folder, or no folder's check can run, the check runs
+from the `go.mod` file's own directory.

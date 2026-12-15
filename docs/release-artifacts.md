@@ -1,10 +1,51 @@
 # Release Artifacts
 
+Each Glippy release on
+[GitHub Releases](https://github.com/faustbrian/glippy/releases) has these
+files, shown here for v1.12.0:
+
+```text
+glippy_v1.12.0_darwin_amd64.tar.gz
+glippy_v1.12.0_darwin_arm64.tar.gz
+glippy_v1.12.0_linux_amd64.tar.gz
+glippy_v1.12.0_linux_arm64.tar.gz
+glippy_v1.12.0_manifest.json
+glippy_v1.12.0_checksums.txt
+```
+
+Each archive holds the `glippy` executable, `LICENSE`, and
+`THIRD_PARTY_LICENSES.txt`. The binaries are statically linked and need no Go
+installation to run, although type-aware lint rules use the `go` command to
+load packages. Windows is not supported.
+
+## Verifying A Download
+
+Check the archive against the checksum file:
+
+```sh
+grep "  glippy_v1.12.0_linux_amd64.tar.gz$" glippy_v1.12.0_checksums.txt | shasum -a 256 -c -
+```
+
+Every file is also covered by a signed GitHub build attestation, which proves
+it was built by this repository's release workflow:
+
+```sh
+gh attestation verify glippy_v1.12.0_linux_amd64.tar.gz --repo faustbrian/glippy
+```
+
+The manifest records the release version, source revision, Go toolchain, and
+the size and SHA-256 digest of every archive.
+
+## Maintainer Detail: Building Releases
+
+The rest of this page describes how releases are built and verified. It is
+not needed to install or use Glippy.
+
 The maintainer-only release builder produces deterministic artifacts for the
 admitted release targets. It is not a public Glippy command and does not widen
 the product CLI.
 
-Run it from a clean source revision with a task-owned disposable `GOCACHE`:
+Run it from a clean source revision with an empty, disposable `GOCACHE`:
 
 ```text
 go run ./internal/releasecmd \

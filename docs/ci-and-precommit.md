@@ -1,20 +1,19 @@
 # Continuous Integration And Pre-Commit
 
-Use `glippy check` as the non-mutating repository gate. It reports both formatting
-differences and enabled lint diagnostics, sorts output deterministically, and
-does not rewrite source. Exit code 1 means actionable findings; exit codes 2
-through 6 and 130 are tool, source, configuration, filesystem, conflict, or
-cancellation outcomes rather than ordinary findings.
+Run `glippy check ./...` in CI and in pre-commit hooks. It reports formatting
+differences and lint findings together and never changes source. Exit code 0
+means clean and 1 means findings. Codes 2 through 6 and 130 mean Glippy could
+not finish (source, configuration, filesystem, conflict, internal, or
+cancellation errors), so they must fail the job too.
 
-Pin the stable `v1.12.0` release for reproducible automation. Untagged commits
-and branch heads remain development artifacts rather than supported
-installation contracts.
+Pin one Glippy release everywhere: formatting and findings can change between
+releases. The examples below use `v1.12.0`. Prebuilt archives exist for macOS
+and Linux on amd64 and arm64.
 
 ## GitHub Actions
 
-The following job checks out the project and tagged Glippy source into separate
-directories. Keeping the tool source outside the project checkout prevents
-`./...` from selecting Glippy itself.
+This workflow downloads the release archive for the runner, verifies it
+against the release checksum file, and runs the check:
 
 ```yaml
 name: Glippy
@@ -27,224 +26,201 @@ on:
 permissions:
   contents: read
 
+env:
+  GLIPPY_VERSION: v1.12.0
+
 jobs:
-  check:
+  glippy:
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     steps:
-      - name: Check out project
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          path: project
           persist-credentials: false
-      - name: Check out Glippy v1.12.0
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+      - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
         with:
-          repository: faustbrian/glippy
-          ref: v1.12.0
-          path: glippy-tool
-          persist-credentials: false
-      - name: Install the recorded Go toolchain
-        uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e
-        with:
-          go-version: 1.27.4
-          cache: false
-      - name: Build pinned Glippy
+          go-version-file: go.mod
+      - name: Install Glippy
         shell: bash
-        working-directory: glippy-tool
-        env:
-          GOTOOLCHAIN: local
         run: |
           set -euo pipefail
-          task_root=$(mktemp -d "$RUNNER_TEMP/glippy-build.XXXXXX")
-          cleanup() {
-            trap - EXIT HUP INT TERM
-            if [ -d "$task_root/modcache" ] &&
-              ! GOMODCACHE="$task_root/modcache" go clean -modcache >/dev/null 2>&1; then
-              chmod -R u+w "$task_root/modcache"
-            fi
-            find "$task_root" -mindepth 1 -delete
-            rmdir "$task_root"
-          }
-          trap cleanup EXIT
-          trap 'exit 129' HUP
-          trap 'exit 130' INT
-          trap 'exit 143' TERM
-          GOCACHE="$task_root/cache" GOMODCACHE="$task_root/modcache" \
-            GOENV=off GOWORK=off go build -o "$RUNNER_TEMP/glippy" ./cmd/glippy
-      - name: Download project modules
-        working-directory: project
-        run: go mod download
-      - name: Check formatting and lint
-        working-directory: project
-        run: "$RUNNER_TEMP/glippy check ./..."
+          case "$RUNNER_OS-$RUNNER_ARCH" in
+            Linux-X64) platform=linux_amd64 ;;
+            Linux-ARM64) platform=linux_arm64 ;;
+            macOS-X64) platform=darwin_amd64 ;;
+            macOS-ARM64) platform=darwin_arm64 ;;
+            *) echo "no Glippy archive for $RUNNER_OS-$RUNNER_ARCH" >&2; exit 1 ;;
+          esac
+          archive="glippy_${GLIPPY_VERSION}_${platform}.tar.gz"
+          checksums="glippy_${GLIPPY_VERSION}_checksums.txt"
+          base="https://github.com/faustbrian/glippy/releases/download/${GLIPPY_VERSION}"
+          mkdir -p "$RUNNER_TEMP/glippy"
+          cd "$RUNNER_TEMP/glippy"
+          curl -fsSLO "$base/$archive"
+          curl -fsSLO "$base/$checksums"
+          grep "  $archive\$" "$checksums" | shasum -a 256 -c -
+          tar -xzf "$archive" glippy
+          echo "$RUNNER_TEMP/glippy" >> "$GITHUB_PATH"
+      - run: glippy version
+      - run: go mod download
+      - run: glippy check --reporter=github ./...
 ```
 
-Glippy loads packages offline and never downloads a missing module, so the
-job downloads the project's modules before the check; drop that step for a
-vendored project. The workflow intentionally pins action commits, the Go
-toolchain, and the stable Glippy tag. It grants no write permission and invokes no fix mode. If a
-repository
-needs machine diagnostics, replace the final command with:
+- The Go toolchain is still needed: Glippy loads packages through the `go`
+  command for type-aware rules.
+- Glippy never downloads modules, so the job runs `go mod download` first.
+  Drop that step for a vendored project.
+- `--reporter=github` turns findings into pull request annotations. Leave it
+  out for plain text output.
+- To verify where the archive came from as well as its integrity, add
+  `gh attestation verify "$archive" --repo faustbrian/glippy` with
+  `GH_TOKEN: ${{ github.token }}` in the step's environment. See
+  [release artifacts](release-artifacts.md).
+
+### Installing With go install
+
+If you would rather build from source, replace the install step with:
+
+```yaml
+      - run: go install github.com/faustbrian/glippy/cmd/glippy@v1.12.0
+```
+
+Building Glippy needs Go 1.27, so set `go-version: "1.27"` in the
+`setup-go` step. The build runs on every job unless the Go build cache is
+kept.
+
+### Machine-Readable Reports
+
+For a JSON report, replace the check command with:
 
 ```sh
-"$RUNNER_TEMP/glippy" check --reporter=json ./... > glippy-report.json
+glippy check --reporter=json ./... > glippy-report.json
 ```
 
-Preserve the command's exit status when uploading the report. A JSON document
-with `complete: false` is not a successful partial check.
+Keep the command's exit status when uploading the report. A report with
+`complete: false` is not a successful partial check. See
+[machine output](machine-output.md) for the schema.
 
 ## Keeping The Analysis Cache Between Runs
 
-From v1.11.0, Glippy keeps typed analysis results in a cache. A run whose
-sources did not change restores its findings instead of analyzing again, and
-a run after an edit reuses the rule results of the packages the edit did not
-reach. Every entry is keyed by the
-Glippy build, the Go toolchain, the configuration and the exact sources it
-describes, and each read is checked against a digest, so a stale or damaged
-entry is only a miss. Releases before v1.11.0 keep the cache off unless a
-configuration sets `[cache]` `enabled = true`.
+Glippy caches typed analysis results. A run whose sources did not change
+restores its findings instead of analyzing again, and a run after an edit
+reuses results for packages the edit did not reach. Entries are keyed by the
+Glippy build, the Go toolchain, the configuration, and the exact sources, and
+every read is checked against a digest, so a stale or damaged entry is only a
+miss. The cache is on by default from v1.11.0.
 
-A CI job gains from the cache when it keeps the cache directory between runs.
-Point `GLIPPY_CACHE_DIR` at a directory outside the project, key the saved
-directory by the Glippy version, and save it whether or not the check finds
-anything:
+To keep the cache between CI runs, point `GLIPPY_CACHE_DIR` at a directory
+outside the project, key the saved cache by Glippy version, and save it whether
+or not the check found anything. In the workflow above, replace the final step
+with:
 
 ```yaml
-      - name: Name the Glippy analysis cache
-        id: glippy-cache
-        shell: bash
-        run: |
-          set -euo pipefail
-          version=$("$RUNNER_TEMP/glippy" version | tr ' ' '-')
-          echo "prefix=$RUNNER_OS-$version-" >> "$GITHUB_OUTPUT"
       - name: Restore the Glippy analysis cache
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ${{ runner.temp }}/glippy-cache
-          key: ${{ steps.glippy-cache.outputs.prefix }}${{ github.sha }}
-          restore-keys: ${{ steps.glippy-cache.outputs.prefix }}
+          key: ${{ runner.os }}-glippy-${{ env.GLIPPY_VERSION }}-${{ github.sha }}
+          restore-keys: ${{ runner.os }}-glippy-${{ env.GLIPPY_VERSION }}-
       - name: Check formatting and lint
-        working-directory: project
         env:
           GLIPPY_CACHE_DIR: ${{ runner.temp }}/glippy-cache
-        run: "$RUNNER_TEMP/glippy check ./..."
+        run: glippy check --reporter=github ./...
       - name: Save the Glippy analysis cache
         if: ${{ always() }}
         uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ${{ runner.temp }}/glippy-cache
-          key: ${{ steps.glippy-cache.outputs.prefix }}${{ github.sha }}
+          key: ${{ runner.os }}-glippy-${{ env.GLIPPY_VERSION }}-${{ github.sha }}
 ```
 
-The key ends with the commit so each run saves its own state, and the restore
+Each run saves its own state under a key ending in the commit, and the restore
 prefix picks the newest earlier state for the same Glippy version. A new
-release cannot use the old entries, so its first run starts from an empty
-directory. Glippy prunes the directory after each run once it exceeds
-`cache.max-entries` or `cache.max-bytes`, down to a tenth below the limit;
-a lower `max-bytes` for CI keeps each saved cache small against the
-repository's cache quota. On other runners the same
-applies: keep one directory per Glippy version and set `GLIPPY_CACHE_DIR` to
-it.
+release cannot use old entries, so its first run starts empty. Glippy prunes
+the directory after each run once it exceeds `cache.max-entries` or
+`cache.max-bytes`; a lower `max-bytes` keeps each saved cache small against
+the repository's cache quota.
 
-Glippy refuses a cache inside the project, and a run fails when its cache
-directory cannot be created or written, for example when `HOME` is unset or
-read-only in a container. A warm cache must stay writable too: a run that
-restores an entry refreshes its modification time, at most once an hour, so
-pruning keeps what runs still read. The error says to set `GLIPPY_CACHE_DIR` to a
-writable directory outside the project, or to turn the cache off with
-`[cache]` `enabled = false`, which a job that must always analyze from scratch
-also does.
+Glippy refuses a cache directory inside the project, and a run fails when the
+cache directory cannot be created or written, for example when `HOME` is unset
+or read-only in a container. Set `GLIPPY_CACHE_DIR` to a writable directory
+outside the project, or turn the cache off with `[cache]` `enabled = false`.
 
-## Incremental Pull-request Adoption
+## Adopting Glippy In A Repository With Existing Findings
 
-Repositories with existing findings can initially fetch full history and gate
-only code introduced by a pull request:
+A repository with existing findings can start by checking only the code a pull
+request changes. Fetch full history so the base branch exists locally:
 
 ```yaml
-- uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
-  with:
-    fetch-depth: 0
-    persist-credentials: false
-- run: glippy check --new-from=origin/main ./...
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      # ... install Glippy as above ...
+      - run: glippy check --new-from=origin/main ./...
 ```
 
-The named remote ref must exist locally. Glippy resolves its merge base with
-`HEAD`, analyzes complete packages, counts but hides pre-existing diagnostics,
-and treats formatting as actionable only when the complete transformation is
-owned by changed lines. Move to the unfiltered `glippy check ./...` gate once
-the repository is clean enough to enforce all findings.
+Glippy finds the merge base of the named ref and `HEAD`, analyzes complete
+packages, counts but hides findings that already existed, and reports
+formatting only when the whole change is on changed lines. Switch to plain
+`glippy check ./...` once the repository is clean. A
+[baseline](baselines.md) is the other way to adopt Glippy gradually.
 
 ## Woodpecker
 
-The same source-pinned, non-mutating gate can run as one ordinary Woodpecker
-step. This example deliberately uses no Glippy-specific plugin or hosted
-service:
+The same install and check as one Woodpecker step on a Linux runner:
 
 ```yaml
 steps:
   - name: glippy
     image: golang:1.27.4-bookworm@sha256:ce59b41415e2524ae99926fe1f37ce48ba8c194dcbd2a56a65436cdcefa2bd34
+    environment:
+      GLIPPY_VERSION: v1.12.0
     commands:
       - |
         set -eu
-        task_root=$(mktemp -d /tmp/glippy-ci.XXXXXX)
-        cleanup() {
-          status=$?
-          trap - EXIT HUP INT TERM
-          if [ -d "$task_root/modcache" ] &&
-            ! GOMODCACHE="$task_root/modcache" go clean -modcache >/dev/null 2>&1; then
-            chmod -R u+w "$task_root/modcache"
-          fi
-          find "$task_root" -mindepth 1 -delete
-          rmdir "$task_root"
-          exit "$status"
-        }
-        trap cleanup EXIT
-        trap 'exit 129' HUP
-        trap 'exit 130' INT
-        trap 'exit 143' TERM
-        git clone --filter=blob:none https://github.com/faustbrian/glippy.git "$task_root/source"
-        git -C "$task_root/source" checkout --detach v1.12.0
-        GOCACHE="$task_root/cache" GOMODCACHE="$task_root/modcache" \
-          GOENV=off GOTOOLCHAIN=local GOWORK=off \
-          go build -C "$task_root/source" \
-            -o "$task_root/glippy" ./cmd/glippy
-        GOCACHE="$task_root/cache" GOMODCACHE="$task_root/modcache" \
-          GOTOOLCHAIN=local go mod download
-        GOCACHE="$task_root/cache" GOMODCACHE="$task_root/modcache" \
-          GLIPPY_CACHE_DIR="$task_root/glippy-cache" GOENV=off \
-          GOTOOLCHAIN=local "$task_root/glippy" check ./...
+        case "$(uname -m)" in
+          x86_64) platform=linux_amd64 ;;
+          aarch64) platform=linux_arm64 ;;
+          *) echo "no Glippy archive for $(uname -m)" >&2; exit 1 ;;
+        esac
+        archive="glippy_${GLIPPY_VERSION}_${platform}.tar.gz"
+        checksums="glippy_${GLIPPY_VERSION}_checksums.txt"
+        base="https://github.com/faustbrian/glippy/releases/download/${GLIPPY_VERSION}"
+        tool=$(mktemp -d)
+        curl -fsSL -o "$tool/$archive" "$base/$archive"
+        curl -fsSL -o "$tool/$checksums" "$base/$checksums"
+        (cd "$tool" && grep "  $archive\$" "$checksums" | sha256sum -c -)
+        tar -xzf "$tool/$archive" -C "$tool" glippy
+        go mod download
+        GLIPPY_CACHE_DIR="$tool/cache" "$tool/glippy" check ./...
 ```
 
-Woodpecker checks out the project before the step and supplies it as the
-working directory. The temporary source, module cache, build cache, and binary
-belong only to the step and are removed on success, failure, or interruption.
-The command does not request repository credentials or a source-writing mode.
+Woodpecker checks out the project before the step and runs the commands in
+it. The step needs no repository credentials and never writes source.
 
-## Generic Shell CI
+## Other CI Systems
 
-When CI already provisions an exact Glippy binary, the repository gate is the
-same on every supported runner:
+When CI already provides a Glippy binary, assert its version before running
+the check, so an ambient or upgraded binary cannot change the result:
 
 ```sh
 set -eu
-glippy_version=$(glippy version)
-test "$glippy_version" = "glippy v1.12.0"
+test "$(glippy version)" = "glippy v1.12.0"
 exec glippy check ./...
 ```
 
-Update the pinned version deliberately when adopting a later release. The
-explicit version assertion prevents an ambient or silently upgraded binary
-from deciding the repository policy. Exit 1 is an actionable formatting or
-lint finding; every other nonzero exit is a tool outcome and must fail the job
-rather than being accepted as partial analysis.
+Any nonzero exit fails the job. Exit 1 is a finding; every other code is a
+tool failure, never a partial pass.
 
-## Versioned Git Hook
+## Pre-Commit Hooks
 
-Keep the hook in the repository rather than copying unrelated versions into
-each developer's `.git/hooks` directory. For example, commit this executable as
-`.githooks/pre-commit`:
+Install the same Glippy release locally (see [setup](setup.md#1-install-a-pinned-version))
+and run the same non-mutating command as CI.
+
+### Versioned Git Hook
+
+Commit this executable as `.githooks/pre-commit`:
 
 ```sh
 #!/bin/sh
@@ -254,36 +230,55 @@ set -eu
 exec "$GLIPPY_BIN" check ./...
 ```
 
-Each developer enables the repository-owned hook once:
+Each developer enables the repository's hooks once:
 
 ```sh
 git config core.hooksPath .githooks
 ```
 
-Install or provision the repository's pinned Glippy release or reviewed source
-revision before enabling the hook; leaving `GLIPPY_BIN` unset resolves `glippy`
-from `PATH`. The hook uses the same non-mutating command as CI and must not use
-`fmt --write`, `lint --fix`,
-suggestion fixes, or unsafe fixes. Developers can run those commands
-deliberately before committing and review the resulting source changes.
+`GLIPPY_BIN` lets a developer point at a specific binary; otherwise `glippy`
+is taken from `PATH`.
 
-Glippy checks filesystem content, not staged Git blobs. With partially staged
-files, the hook therefore evaluates the complete working-tree file. Reconcile
-partial staging before treating the hook result as proof of the exact commit,
-or have CI check the resulting commit after it is created.
+### The pre-commit Framework
+
+With [pre-commit](https://pre-commit.com), add a local hook to
+`.pre-commit-config.yaml`:
+
+```yaml
+repos:
+  - repo: local
+    hooks:
+      - id: glippy
+        name: glippy check
+        entry: glippy check ./...
+        language: system
+        types: [go]
+        pass_filenames: false
+```
+
+Glippy checks whole packages, so the hook ignores the file list and checks the
+module.
+
+### What Hooks Should Not Do
+
+Hooks should not run `glippy fmt --write` or `glippy lint --fix`. Run those
+yourself and review the changes before committing.
+
+Glippy checks the files on disk, not the staged content. With partially staged
+files the hook sees the whole working-tree file, so let CI check the commit
+itself.
 
 ## Scope And Configuration
 
-Run from the project root so `.glippy.toml`, `go.mod`, `go.work`, and recursive
-patterns resolve consistently. Typed selections must share one project root
-and configuration. Separate heterogeneous roots into distinct invocations.
+Run Glippy from the project root so `.glippy.toml`, `go.mod`, `go.work`, and
+`./...` resolve the same way everywhere. One invocation checks one project
+root and configuration; run separate invocations for separate roots.
 
-The configured Go source version, build tags, GOOS, GOARCH, cgo selection, and
-enabled lint tiers are result inputs. Keep the same configuration in local
-hooks and CI rather than relying on ambient target variables. Generated files
-remain readable but are not writable; `check` itself never writes them.
+The Go source version, build tags, `GOOS`, `GOARCH`, cgo setting, and enabled
+rules all affect results. Keep them in `.glippy.toml` rather than relying on
+environment variables, so hooks and CI agree. `check` never writes generated
+files or any other source.
 
-During formatter migration, remove competing gofmt, gofumpt, or golines gates
-in the same coordinated change. See the
-[formatter migration guide](migration-from-go-formatters.md) and
-[command reference](command-reference.md) for the complete adoption boundary.
+When migrating from another formatter, remove its CI and hook checks in the
+same change. See the [formatter migration guide](migration-from-go-formatters.md)
+and the [command reference](command-reference.md).
