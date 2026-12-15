@@ -141,6 +141,36 @@ func objectObligationEffect(
 	acceptedEffects ParameterEffectKind,
 	returnsAlias func(*ast.CallExpr, int, int) bool,
 ) obligationEffect {
+	return guardedObjectObligationEffect(
+		info,
+		node,
+		object,
+		func(binary *ast.BinaryExpr) bool {
+			return ShortCircuitNilGuard(info, binary, object)
+		},
+		complete,
+		receiverEffect,
+		parameterEffect,
+		acceptedEffects,
+		returnsAlias,
+	)
+}
+
+// guardedObjectObligationEffect is objectObligationEffect with the nil
+// guards that let a short-circuit right operand run whenever the
+// obligation is live: guarded reports whether an && or || operator's left
+// operand is one.
+func guardedObjectObligationEffect(
+	info *types.Info,
+	node ast.Node,
+	object types.Object,
+	guarded func(*ast.BinaryExpr) bool,
+	complete func(*ast.CallExpr) bool,
+	receiverEffect func(*ast.CallExpr) ParameterEffectSummary,
+	parameterEffect func(*ast.CallExpr, int) ParameterEffectSummary,
+	acceptedEffects ParameterEffectKind,
+	returnsAlias func(*ast.CallExpr, int, int) bool,
+) obligationEffect {
 	effect := obligationOpen
 	assignment, _ := node.(*ast.AssignStmt)
 	ast.PreorderStack(
@@ -158,7 +188,7 @@ func objectObligationEffect(
 			}
 			switch current := current.(type) {
 			case *ast.CallExpr:
-				conditional := ShortCircuitOperand(info, current, stack, object)
+				conditional := shortCircuitOperandUnless(current, stack, guarded)
 				if complete != nil && !conditional && complete(current) {
 					effect = obligationCompleted
 					return false
