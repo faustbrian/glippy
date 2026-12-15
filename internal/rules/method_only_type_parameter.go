@@ -28,7 +28,7 @@ func (methodOnlyTypeParameterRule) Metadata() Metadata {
 		NodeInterests: []NodeKind{NodeFuncDecl},
 		Categories: []Category{CategoryStyle, CategoryMaintainability},
 		KnownLimitations: []string{
-			"Callers that instantiate the function explicitly, as describe[T](value), must change when it stops being generic.",
+			"Callers that instantiate the function explicitly, as `describe[T](value)`, must change when it stops being generic.",
 			"A method value such as value.String, an assignment to the parameter, and passing it to another function all count as uses an interface may not preserve, so they keep the type parameter unreported.",
 			"Type parameters of generic types and their methods are not checked.",
 			"No fix is offered because the signature change reaches every caller.",

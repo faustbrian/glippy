@@ -35,7 +35,7 @@ func (retryOnClientErrorRule) Metadata() Metadata {
 			"A range over an integer, such as for range 3, is not checked by this rule.",
 			"A status is the StatusCode field of the attempt's http.Response, or of a local declared in the loop body from it, an integer result of the retried call whose name contains status, or a local declared in the loop body and assigned once from one of them. A response read before the attempt, such as when the attempt is a Decode, is not followed.",
 			"The loop body is followed from the attempt with the error nil, the response non-nil and the status fixed. Conditions on the status, the error, the response and constants are evaluated. A condition the rule cannot evaluate that reads the response, the status, the error or a local derived from them, such as a classification helper, a lookup table or retry := shouldRetry(response), stops the rule from reporting; other conditions, such as an attempt counter, are followed both ways. Inner loops, type switches, goto, labeled branches other than a continue of the retry loop, and assigning the response, status or error again also stop it.",
-			"Errors classified as permanent by a helper, rather than by status, are not checked; DEVELOP-6367 plans that classification.",
+			"Errors classified as permanent by a helper, rather than by status, are not checked.",
 			"Test files, generated files and packages with type errors are excluded.",
 		},
 		Examples: []Example{

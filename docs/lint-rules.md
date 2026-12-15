@@ -19645,8 +19645,8 @@ None.
 
 ### Known limitations
 
-- Callers that instantiate the function explicitly, as describe[T](value), must change when it stops
-  being generic.
+- Callers that instantiate the function explicitly, as `describe[T](value)`, must change when it
+  stops being generic.
 - A method value such as value.String, an assignment to the parameter, and passing it to another
   function all count as uses an interface may not preserve, so they keep the type parameter
   unreported.
@@ -28474,16 +28474,16 @@ None.
   comparison, and any other field change keep the result an obligation. An integer field holding a
   handle remains a known limit.
 - Cleanup-managed results and receiver-copy groups read a condition inside a function literal
-  differently (DEVELOP-7561). A Cleanup callback must close or hand off the value on every path on
-  which the value may be non-nil, so a nil guard, as in if file != nil { file.Close() }, manages the
-  result, while a close under any other condition, as in if keep { file.Close() }, leaves it
-  unmanaged, so its caller must close it. This catches a callback that forgets the close on a
-  non-nil branch; the cost is a report for a deliberate condition such as an already-closed flag. A
-  receiver-copy group counts a Close inside a literal that runs on any path through the literal, as
-  in defer func() { if err != nil { c.Close() } }(), because that literal sits beside the value and
-  a close on failure while success hands the value on is common; the cost is that a literal
-  forgetting the close on one branch discharges the group. The literal itself must still run, or be
-  registered, on every normally returning path.
+  differently. A Cleanup callback must close or hand off the value on every path on which the value
+  may be non-nil, so a nil guard, as in if file != nil { file.Close() }, manages the result, while a
+  close under any other condition, as in if keep { file.Close() }, leaves it unmanaged, so its
+  caller must close it. This catches a callback that forgets the close on a non-nil branch; the cost
+  is a report for a deliberate condition such as an already-closed flag. A receiver-copy group
+  counts a Close inside a literal that runs on any path through the literal, as in defer func() { if
+  err != nil { c.Close() } }(), because that literal sits beside the value and a close on failure
+  while success hands the value on is common; the cost is that a literal forgetting the close on one
+  branch discharges the group. The literal itself must still run, or be registered, on every
+  normally returning path.
 - A helper that closes a field of its value, as in value.file.Close(), and returns without ending
   the value hands the value off, unless it assigns that field a non-nil value anywhere in the
   function. A field replaced through an alias of the value, through the field's address, through a
@@ -28901,8 +28901,7 @@ None.
   rule from reporting; other conditions, such as an attempt counter, are followed both ways. Inner
   loops, type switches, goto, labeled branches other than a continue of the retry loop, and
   assigning the response, status or error again also stop it.
-- Errors classified as permanent by a helper, rather than by status, are not checked; DEVELOP-6367
-  plans that classification.
+- Errors classified as permanent by a helper, rather than by status, are not checked.
 - Test files, generated files and packages with type errors are excluded.
 
 ### Example: Retry only transient statuses
