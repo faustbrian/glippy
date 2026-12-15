@@ -542,3 +542,167 @@ func use() error {
 		t.Fatalf("initialized declaration diagnostic = %#v", diagnostic)
 	}
 }
+
+// TestHTTPResponseBodyUsedAfterCloseReadsShortCircuitCloses covers a
+// body Close on the right of && or || in one control-flow node, which
+// runs only when the left operand does not decide the result, so a later
+// read may meet an open body and is not reported. A Close on the left, or
+// one behind the response's or its body's own nil guard, still closes it,
+// and a conditional Close of a closed body is itself a use and leaves it
+// closed. Only unconditional closes are named as related.
+func TestHTTPResponseBodyUsedAfterCloseReadsShortCircuitCloses(t *testing.T) {
+	t.Parallel()
+
+	input := `package sample
+
+import (
+	"io"
+	"net/http"
+)
+
+func closeBody(body io.ReadCloser) bool { return body.Close() == nil }
+func use(bool) {}
+
+func andClose(flag bool) error {
+	andResp, err := http.Get("https://example.com/and")
+	if err != nil { return err }
+	_ = flag && andResp.Body.Close() == nil
+	_, err = io.ReadAll(andResp.Body)
+	return err
+}
+
+func orClose(flag bool) error {
+	orResp, err := http.Get("https://example.com/or")
+	if err != nil { return err }
+	_ = flag || orResp.Body.Close() == nil
+	_, err = orResp.Body.Read(nil)
+	return err
+}
+
+func argumentClose(flag bool) error {
+	argumentResp, err := http.Get("https://example.com/argument")
+	if err != nil { return err }
+	use(flag && argumentResp.Body.Close() == nil)
+	_, err = io.ReadAll(argumentResp.Body)
+	return err
+}
+
+func conditionClose(flag bool) error {
+	conditionResp, err := http.Get("https://example.com/condition")
+	if err != nil { return err }
+	if flag && conditionResp.Body.Close() == nil {
+		_, err = io.ReadAll(conditionResp.Body)
+	}
+	return err
+}
+
+func helperClose(flag bool) error {
+	helperResp, err := http.Get("https://example.com/helper")
+	if err != nil { return err }
+	_ = flag && closeBody(helperResp.Body)
+	_, err = io.ReadAll(helperResp.Body)
+	return err
+}
+
+func otherGuard(other *http.Response) error {
+	otherResp, err := http.Get("https://example.com/other")
+	if err != nil { return err }
+	_ = other != nil && otherResp.Body.Close() == nil
+	_, err = io.ReadAll(otherResp.Body)
+	return err
+}
+
+func leftClose(flag bool) error {
+	leftResp, err := http.Get("https://example.com/left")
+	if err != nil { return err }
+	_ = leftResp.Body.Close() == nil && flag
+	_, err = io.ReadAll(leftResp.Body)
+	return err
+}
+
+func responseGuard() error {
+	respGuard, err := http.Get("https://example.com/response")
+	if err != nil { return err }
+	_ = respGuard != nil && respGuard.Body.Close() == nil
+	_, err = io.ReadAll(respGuard.Body)
+	return err
+}
+
+func bodyGuard() error {
+	bodyGuarded, err := http.Get("https://example.com/body")
+	if err != nil { return err }
+	_ = bodyGuarded.Body != nil && bodyGuarded.Body.Close() == nil
+	_, err = io.ReadAll(bodyGuarded.Body)
+	return err
+}
+
+func nilOrGuard() error {
+	orGuard, err := http.Get("https://example.com/nil")
+	if err != nil { return err }
+	if orGuard == nil || orGuard.Body.Close() != nil {
+		return nil
+	}
+	_, err = io.ReadAll(orGuard.Body)
+	return err
+}
+
+func closedThenConditional(flag bool) error {
+	closedFirst, err := http.Get("https://example.com/first")
+	if err != nil { return err }
+	_ = closedFirst.Body.Close()
+	_ = flag && closedFirst.Body.Close() == nil
+	_, err = io.ReadAll(closedFirst.Body)
+	return err
+}
+
+func conditionalThenClosed(flag bool) error {
+	closedLater, err := http.Get("https://example.com/later")
+	if err != nil { return err }
+	_ = flag && closedLater.Body.Close() == nil
+	_ = closedLater.Body.Close()
+	_, err = io.ReadAll(closedLater.Body)
+	return err
+}
+`
+	result := runHTTPResponseBodyUsedAfterClose(t, input, "go1.25")
+	want := []struct {
+		operation string
+		close string
+		operationOccurrence int
+		closeOccurrence int
+	}{
+		{operation: "io.ReadAll(leftResp.Body)", close: "leftResp.Body.Close()"},
+		{operation: "io.ReadAll(respGuard.Body)", close: "respGuard.Body.Close()"},
+		{operation: "io.ReadAll(bodyGuarded.Body)", close: "bodyGuarded.Body.Close()"},
+		{operation: "io.ReadAll(orGuard.Body)", close: "orGuard.Body.Close()"},
+		// The conditional Close is a use of the closed body, and it is
+		// never the related close.
+		{
+			operation: "closedFirst.Body.Close()",
+			close: "closedFirst.Body.Close()",
+			operationOccurrence: 1,
+		},
+		{operation: "io.ReadAll(closedFirst.Body)", close: "closedFirst.Body.Close()"},
+		{
+			operation: "io.ReadAll(closedLater.Body)",
+			close: "closedLater.Body.Close()",
+			closeOccurrence: 1,
+		},
+	}
+	if len(result.Files) != 1 || len(result.Files[0].Diagnostics) != len(want) {
+		t.Fatalf("HTTP response body short-circuit result = %#v", result)
+	}
+	for index, expected := range want {
+		diagnostic := result.Files[0].Diagnostics[index]
+		start := nthIndex(input, expected.operation, expected.operationOccurrence)
+		closeStart := nthIndex(input, expected.close, expected.closeOccurrence)
+		if diagnostic.RuleID != "http-response-body-used-after-close" ||
+			diagnostic.Range.Start != start ||
+			diagnostic.Range.End != start + len(expected.operation) ||
+			len(diagnostic.Related) != 1 ||
+			diagnostic.Related[0].Range.Start != closeStart ||
+			diagnostic.Related[0].Range.End != closeStart + len(expected.close) {
+			t.Fatalf("diagnostic[%d] = %#v", index, diagnostic)
+		}
+	}
+}
