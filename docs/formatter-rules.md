@@ -260,6 +260,6 @@ refuses generated files and unsafe symlink selections and validates the entire
 selected result before replacement.
 
 The normative contracts and implementation evidence remain in the
-[formatter specification](spec/formatter.md),
-[width decision](decisions/0003-width-and-indentation.md), and
-[comment/directive decision](decisions/0009-comment-attachment-and-directives.md).
+[formatter specification](../internal-docs/spec/formatter.md),
+[width decision](../internal-docs/decisions/0003-width-and-indentation.md), and
+[comment/directive decision](../internal-docs/decisions/0009-comment-attachment-and-directives.md).

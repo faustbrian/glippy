@@ -2,7 +2,7 @@
 
 The stable boundary and the evidence gate for any future persistent service are
 recorded in
-[ADR 0013](decisions/0013-editor-integration-architecture.md).
+[ADR 0013](../internal-docs/decisions/0013-editor-integration-architecture.md).
 
 Repositories replacing gofmt, gofumpt, or golines should complete the
 [formatter migration workflow](migration-from-go-formatters.md) before enabling

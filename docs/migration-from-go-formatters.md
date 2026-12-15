@@ -25,7 +25,7 @@ currently recorded divergence classes are:
 Gofumpt adds policy beyond gofmt, and golines rewrites long lines around a
 gofmt-compatible pipeline. They therefore cannot remain authoritative after a
 Glippy migration either. The exact Glippy compatibility decision and evidence are in
-[ADR 0004](decisions/0004-gofmt-compatibility.md). The current canonical output
+[ADR 0004](../internal-docs/decisions/0004-gofmt-compatibility.md). The current canonical output
 is documented in the [formatter rules](formatter-rules.md).
 
 ## Rehearse Without Mutation
@@ -101,8 +101,8 @@ leave Glippy-formatted source under a gofmt, gofumpt, or golines gate.
 ## Adoption Evidence
 
 The external `pkg/prompts` module was migrated to Glippy as its sole formatter.
-The [external dogfood record](research/external-dogfood-2026-08-11.md),
-[adoption review](research/prompts-adoption-review-2026-08-12.md) and
-[delivery record](research/prompts-adoption-delivery-evidence-2026-08-22.md)
+The [external dogfood record](../internal-docs/research/external-dogfood-2026-08-11.md),
+[adoption review](../internal-docs/research/prompts-adoption-review-2026-08-12.md) and
+[delivery record](../internal-docs/research/prompts-adoption-delivery-evidence-2026-08-22.md)
 show representative before and after layouts and the gates the migration
 passed.

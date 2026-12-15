@@ -82,7 +82,7 @@ samples used 3,236,823,040-3,463,626,752 bytes and completed in 23.19-31.13
 seconds. The final-tree confirmation used 3,429,040,128 bytes. The complete
 workload, heap attribution, command, and limitations are
 recorded in
-[`../docs/research/v0.5-memory-reduction-2026-08-16.md`](../docs/research/v0.5-memory-reduction-2026-08-16.md).
+[`../internal-docs/research/v0.5-memory-reduction-2026-08-16.md`](../internal-docs/research/v0.5-memory-reduction-2026-08-16.md).
 
 The 2026-08-19 follow-up isolates the exact upstream `printf` fact graph in a
 serialized same-binary unitchecker process. Three production-path samples used
@@ -94,7 +94,7 @@ The script's default typed ceiling is now 2,147,483,648 bytes; callers may set a
 lower explicit budget but must not raise a release claim without new recorded
 evidence. The execution decision and remaining portable-evidence boundary are
 in
-[`../docs/research/v0.5-printf-fact-execution-2026-08-19.md`](../docs/research/v0.5-printf-fact-execution-2026-08-19.md).
+[`../internal-docs/research/v0.5-printf-fact-execution-2026-08-19.md`](../internal-docs/research/v0.5-printf-fact-execution-2026-08-19.md).
 
 ### Retained-heap phase profiles
 
@@ -128,7 +128,7 @@ allocations/op with exactly 1.000 package load/op. This is a focused
 same-process reuse probe, not a portable editor-latency budget or evidence of
 incremental type checking within the changed package. The complete contract and
 limits are recorded in
-[`../docs/research/v0.5-incremental-workspace-analysis-2026-08-16.md`](../docs/research/v0.5-incremental-workspace-analysis-2026-08-16.md).
+[`../internal-docs/research/v0.5-incremental-workspace-analysis-2026-08-16.md`](../internal-docs/research/v0.5-incremental-workspace-analysis-2026-08-16.md).
 
 The workspace result session also enforces a deterministic 256 MiB accounted
 memory budget across at most eight entries. Three samples after adding that
@@ -642,12 +642,12 @@ retains normalized historical and current Darwin arm64 typed outputs plus their
 unified diff. The other native targets retain their budget summaries; their
 build-selected diagnostics may differ. The current aggregate-budget calibration
 is recorded in
-[`../docs/research/v0.8-aggregate-budget-calibration-2026-08-25.md`](../docs/research/v0.8-aggregate-budget-calibration-2026-08-25.md).
+[`../internal-docs/research/v0.8-aggregate-budget-calibration-2026-08-25.md`](../internal-docs/research/v0.8-aggregate-budget-calibration-2026-08-25.md).
 The historical arm64 rehearsal is recorded in
-[`../docs/research/v0.5-current-revision-arm64-budget-evidence-2026-08-21.md`](../docs/research/v0.5-current-revision-arm64-budget-evidence-2026-08-21.md).
+[`../internal-docs/research/v0.5-current-revision-arm64-budget-evidence-2026-08-21.md`](../internal-docs/research/v0.5-current-revision-arm64-budget-evidence-2026-08-21.md).
 The failed calibration run and the complete exact-candidate native rerun are
 recorded in
-[`../docs/research/v0.5-native-typed-budget-calibration-2026-08-21.md`](../docs/research/v0.5-native-typed-budget-calibration-2026-08-21.md).
+[`../internal-docs/research/v0.5-native-typed-budget-calibration-2026-08-21.md`](../internal-docs/research/v0.5-native-typed-budget-calibration-2026-08-21.md).
 
 The first native run, [`31611144933`](https://github.com/faustbrian/glippy/actions/runs/31611144933),
 rejected the original 15-second maximum. Its first repository-scale samples
@@ -709,4 +709,4 @@ replacement release-workflow ceiling is provisionally 3 GiB, leaving 42.8%
 headroom over the largest first observation. It remains provisional until the
 complete exact-candidate campaign passes every runner. The calibration and
 diagnostic-fingerprint boundary are recorded in
-[`../docs/research/v0.8-aggregate-budget-calibration-2026-08-25.md`](../docs/research/v0.8-aggregate-budget-calibration-2026-08-25.md).
+[`../internal-docs/research/v0.8-aggregate-budget-calibration-2026-08-25.md`](../internal-docs/research/v0.8-aggregate-budget-calibration-2026-08-25.md).

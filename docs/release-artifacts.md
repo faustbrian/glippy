@@ -75,13 +75,13 @@ version, Go toolchain, module inputs, and target set are identical. The tests
 build the complete target set twice, compare every emitted byte, verify the
 checksums, extract the current-host binary, and execute `glippy version` to prove
 the linked version. The independent
-[release platform rehearsal](research/release-platform-evidence-2026-08-12.md)
+[release platform rehearsal](../internal-docs/research/release-platform-evidence-2026-08-12.md)
 also produced the complete target set on network-isolated Linux arm64, executed
 its native archive, and matched all four output files byte-for-byte with an
 independent Darwin arm64 build of the same revision and version. That rehearsal
 predates amd64 admission and therefore covers the earlier two-target set only.
 The later
-[amd64 rehearsal](research/release-amd64-evidence-2026-08-12.md) built the
+[amd64 rehearsal](../internal-docs/research/release-amd64-evidence-2026-08-12.md) built the
 four-target set independently on Darwin arm64 and emulated Linux amd64, matched
 all six files byte-for-byte, and executed every target binary on its declared
 operating system and architecture. The amd64 executions used Rosetta and Docker
@@ -125,7 +125,7 @@ macOS/Linux amd64/arm64 jobs passed, and the dependent reproducibility job
 proved byte-identical release files and contract snapshots across runners.
 The native latency, aggregate-memory, and reproducibility results are recorded
 in the
-[v0.8 budget calibration](research/v0.8-aggregate-budget-calibration-2026-08-25.md).
+[v0.8 budget calibration](../internal-docs/research/v0.8-aggregate-budget-calibration-2026-08-25.md).
 
 GitHub Releases is the selected publication channel. A push of a canonical
 semantic-version tag invokes the repository's `Publish release` workflow. It
@@ -161,7 +161,7 @@ The workflow published all six deterministic assets and GitHub attestations.
 Independent verification closed the checksums, manifest, archive contents,
 native Darwin arm64 binary metadata, canonical release body, provenance, and
 version-pinned `go install` channel. Exact identities and digests are in the
-[v1.0.0 release evidence](research/release-v1.0.0-evidence-2026-08-27.md).
+[v1.0.0 release evidence](../internal-docs/research/release-v1.0.0-evidence-2026-08-27.md).
 
 The historical Gox `v0.1.0` release was built from reviewed commit `c0435d6` by
 successful workflow run
@@ -169,7 +169,7 @@ successful workflow run
 The workflow published all six checksummed assets and GitHub attestations after
 the maintainer accepted the final naming risk, reviewed the candidate, and
 authorized the tag. Exact identities and post-publication verification are in
-the [v0.1.0 release evidence](research/release-v0.1.0-evidence-2026-08-13.md).
+the [v0.1.0 release evidence](../internal-docs/research/release-v0.1.0-evidence-2026-08-13.md).
 Those assets remain named `gox_*` and contain the `gox` binary; this source
 migration does not rewrite them. Ordinary pushes and manual workflow
 dispatches still cannot invoke publication.

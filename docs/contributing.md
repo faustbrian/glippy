@@ -69,9 +69,9 @@ coordinator, formatter, and CLI own those operations once per run.
 Start with the observable dialect. Define the construct's flat form, canonical
 broken form, legal break points, comment behavior, required punctuation, and
 width exceptions before changing lowering. The
-[formatter specification](spec/formatter.md),
+[formatter specification](../internal-docs/spec/formatter.md),
 [formatter rules](formatter-rules.md), and
-[equivalence contract](spec/equivalence.md) are the current authority.
+[equivalence contract](../internal-docs/spec/equivalence.md) are the current authority.
 
 Formatter work normally touches `internal/format/format.go` and, only when a
 language-independent layout primitive is missing, `internal/format/doc`.
@@ -154,7 +154,7 @@ The [rule roadmap](rule-roadmap.md) defines the post-foundation investigation
 order and evidence queue. A roadmap entry is not an accepted rule ID; the
 candidate-specific admission record below remains the implementation gate.
 
-Before implementation, add an evidence record under `docs/research` that
+Before implementation, add an evidence record under `internal-docs/research` that
 states:
 
 1. the observable defect or undesirable behavior;
