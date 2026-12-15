@@ -150,23 +150,23 @@ positive, kept because each attempt to judge nested literals mishandled
 another shape: the arguments of a deferred call run at the defer
 statement, while a literal on the right of `&&` or `||` may not run.
 
-Go orders only calls, receives and logical operations, and the rule
-does not treat conversions or builtin calls as ordered. A reference
-inside a function call that ends before the literal, such as `w.Len()`
-in `run(w.Len(), fresh())`, reads the consumed value and is still
-judged. One inside a call after the literal reads the new value. These
-references in the literal's statement are skipped although they may
-read the consumed value, so the rule can miss a real use there but
-never reports one that is not:
-
-- Any reference not inside a function call that ends before the
-  literal: an operand, as in `run(w, fresh())`; a receiver, as in
-  `w.M(fresh())`; a field, index or composite operand; and the operand
-  of a conversion or builtin call, as in `run(io.Writer(w), fresh())`.
-- A reference inside a literal that is not invoked in place, which may
-  run at any later time.
-- A reference outside a function call in the left operand of `&&` or
-  `||`.
+The literal counts as a replacement only when its statement references
+the variable nowhere else, except as a plain assignment target such as
+`w = func() *W { w = New(); return w }()`. Go orders calls, receives
+and logical operations, but not operands, receivers, fields or
+conversion operands against a call, and a literal passed to an earlier
+call may run inside it. An earlier version judged each such reference by
+its position, and review found that receives, logical operations,
+literals passed to earlier calls and select cases each read the consumed
+value where it skipped them. So any other reference, including an
+argument of the literal's call, as in `run(w, fresh())`,
+`run(fresh(), w.Len())` or `run(<-w.Done, fresh())`, keeps the literal
+a use. This reports some statements whose other reference reads the
+new value, such as `run(fresh(), w.Len())` in gc, but outside the
+closure case below it misses no read the base rule reported. A call in the literal before its
+assignment that reads the consumed value through a closure made earlier
+is not seen, as the rule already misses indirect reads through closures
+elsewhere.
 
 The same holds in a deferred or go call's arguments, which run at the
 statement, and for a deferred or go literal itself. A goroutine reads
