@@ -257,8 +257,8 @@ func LoadParsed(path string, input []byte, parsed *ast.File) (*File, error) {
 	return file, nil
 }
 
-// IndexDeferred reports whether the file's lossless index has not been
-// built yet: LoadParsed defers it until a reader first needs it.
+// IndexDeferred reports whether no build of the file's lossless index has
+// started yet: LoadParsed defers it until a reader first needs it.
 func (f *File) IndexDeferred() bool {
 	return f.deferred != nil && !f.built.Load()
 }
