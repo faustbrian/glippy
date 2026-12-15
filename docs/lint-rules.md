@@ -12775,8 +12775,11 @@ None.
   the parameter or its Body nil whenever it skips the right one, as for a direct body Close, such as
   value != nil && value.Body != nil &&, nil != value && or !(value == nil) &&. Only in an assignment
   to blank identifiers whose value reaches the ending call through parentheses, ! and binary
-  operators alone, as in _ = flag && resp.Body.Close() == nil, does the helper count as borrowing
-  the body, so its caller keeps the obligation; in an expression statement, which always passes the
+  operators alone, with no call after the close, as in _ = flag && resp.Body.Close() == nil, and
+  only when the helper has no second such close that may cover the first, does the helper count as
+  borrowing the body, so its caller keeps the obligation, and a caller that recomputes the helper's
+  condition, as in if resp.StatusCode != http.StatusOK { return } after a helper that closes only
+  then, is reported where it skips the close; in an expression statement, which always passes the
   value to a call, behind any other call, or in a return, an if or for condition or any other
   statement, the value may tell the caller whether the body closed, so the helper takes over the
   response. This is stricter than the summary of a close under a separate if statement, as in if

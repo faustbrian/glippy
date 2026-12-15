@@ -345,7 +345,8 @@ func (a *httpResponseResultAnalysis) localOwned(
 // *http.Response parameter whose summary proves that the callee never
 // hands on the body and closes it, if at all, only on the right of && or
 // || in an assignment to blank identifiers that discards whether it
-// closed, so the response stays the caller's to close.
+// closed, with no later call, so the response stays the caller's to
+// close.
 func (a *httpResponseResultAnalysis) borrowsHTTPResponse(
 	info *types.Info,
 	call *ast.CallExpr,

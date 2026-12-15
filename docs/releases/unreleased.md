@@ -87,5 +87,8 @@ value on, through a call, a return or a condition, as in
 response instead, so its callers stay silent, and a left operand that
 proves the response or its body nil, as in
 `r != nil && r.Body != nil &&`, `nil != r &&` or `!(r == nil) &&`, still
-lets the close count. The native effect cache component becomes
+lets the close count. A call after the close in the same assignment, or
+a second such close in the helper, also takes over the response. A
+caller that rechecks the helper's condition itself is still reported
+where it skips the close. The native effect cache component becomes
 `native-effects-v77`.

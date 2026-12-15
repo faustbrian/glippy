@@ -191,6 +191,25 @@ func fetch(flag bool) (*http.Response, error) {
 
 func handOffHelper(response *http.Response, flag bool) { _ = flag && keep(response) }
 
+func coverHelper(response *http.Response, flag bool) {
+	_ = (flag && response.Body.Close() == nil) || response.Body.Close() == nil
+}
+
+func splitCoverHelper(response *http.Response, flag bool) {
+	_ = flag && response.Body.Close() == nil
+	_ = !flag && response.Body.Close() == nil
+}
+
+func mark(target *bool) bool { *target = true; return true }
+
+func markHelper(response *http.Response, flag bool, closed *bool) {
+	_ = flag && response.Body.Close() == nil && mark(closed)
+}
+
+func earlyCallHelper(response *http.Response, flag bool) {
+	_ = check(flag) && response.Body.Close() == nil
+}
+
 func callAnd(flag bool) {
 	response, err := http.Get("https://example.com/and")
 	if err != nil { return }
@@ -446,6 +465,33 @@ func callHandOff(flag bool) {
 	if err != nil { return }
 	handOffHelper(response, flag)
 }
+
+func callCover(flag bool) {
+	response, err := http.Get("https://example.com/cover")
+	if err != nil { return }
+	coverHelper(response, flag)
+}
+
+func callSplitCover(flag bool) {
+	response, err := http.Get("https://example.com/split-cover")
+	if err != nil { return }
+	splitCoverHelper(response, flag)
+}
+
+func callMark(flag bool) {
+	response, err := http.Get("https://example.com/mark")
+	if err != nil { return }
+	var closed bool
+	markHelper(response, flag, &closed)
+	if closed { return }
+	response.Body.Close()
+}
+
+func callEarlyCall(flag bool) {
+	response, err := http.Get("https://example.com/early-call")
+	if err != nil { return }
+	earlyCallHelper(response, flag)
+}
 `
 	result := runHTTPResponseBodyNotClosed(t, input, "go1.25")
 	if len(result.Files) != 1 {
@@ -467,6 +513,7 @@ func callHandOff(flag bool) {
 		"callNested",
 		"callFlagGuard",
 		"callFetch",
+		"callEarlyCall",
 	}
 	if !reflect.DeepEqual(got, want) {
 		t.Fatalf("helper short-circuit diagnostics = %#v, want %#v", got, want)

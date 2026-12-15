@@ -117,6 +117,7 @@ func (a *httpBodyAnalysis) summarize(
 	info := definition.info
 	ends := make(httpBodyEnds)
 	known := true
+	conditional := 0
 	ast.PreorderStack(
 		definition.declaration.Body,
 		nil,
@@ -129,6 +130,7 @@ func (a *httpBodyAnalysis) summarize(
 			if effect == rules.HTTPBodyEnded &&
 				httpBodyShortCircuit(info, identifier, stack, parameter) {
 				effect = conditionalBodyEnd(stack)
+				conditional++
 			}
 			if slices.ContainsFunc(stack, asynchronousNode) {
 				effect = rules.HTTPBodyUnknown
@@ -138,7 +140,10 @@ func (a *httpBodyAnalysis) summarize(
 			return false
 		},
 	)
-	if !known {
+	// Two conditional ends may cover each other, as in
+	// _ = flag && r.Body.Close() == nil || r.Body.Close() == nil, so
+	// only a single one can leave the body open on some path.
+	if !known || conditional > 1 {
 		return rules.HTTPBodyUnknown
 	}
 	graph := a.noReturns.graphFor(definition.declaration, definition.declaration.Body, info)
@@ -214,9 +219,11 @@ func httpBodyShortCircuit(
 // conditionalBodyEnd classifies an end that runs only on some paths. The
 // innermost call on the stack is the ending call itself. Only an
 // assignment to blank identifiers whose value reaches that call through
-// parentheses, ! and binary operators alone discards whether the body
-// closed, so the caller cannot learn it and keeps the body as after a
-// borrow. An expression statement always holds a call, which receives the
+// parentheses, ! and binary operators alone, with no call after it,
+// discards whether the body closed, so the helper reports nothing about
+// it and the caller keeps the body as after a borrow. A caller that
+// recomputes the helper's condition can still know, and is then reported
+// where it skips the close. An expression statement always holds a call, which receives the
 // value, as closed.Store(flag && r.Body.Close() == nil) does, and a call
 // between, a return, a condition or any other statement may pass it on
 // too, as in return bad && r.Body.Close() == nil with a caller that
@@ -229,6 +236,7 @@ func conditionalBodyEnd(stack []ast.Node) rules.HTTPBodyEffect {
 	for !callNode(stack[index]) {
 		index--
 	}
+	ending := stack[index]
 	index--
 	for !statementNode(stack[index]) {
 		if !discardingExpression(stack[index]) {
@@ -237,10 +245,31 @@ func conditionalBodyEnd(stack []ast.Node) rules.HTTPBodyEffect {
 		index--
 	}
 	assignment, _ := stack[index].(*ast.AssignStmt)
-	if assignment != nil && !slices.ContainsFunc(assignment.Lhs, notBlank) {
+	if assignment != nil &&
+		!slices.ContainsFunc(assignment.Lhs, notBlank) &&
+		!slices.ContainsFunc(assignment.Rhs, callAfter(ending.End())) {
 		return rules.HTTPBodyBorrowed
 	}
 	return rules.HTTPBodyUnknown
+}
+
+// callAfter returns a predicate that reports whether an expression holds
+// a call starting after position, which runs only after the ending call
+// and so may record whether it ran, as mark in
+// _ = flag && r.Body.Close() == nil && mark(closed) does.
+func callAfter(position token.Pos) func(ast.Expr) bool {
+	return func(expression ast.Expr) bool {
+		found := false
+		ast.Inspect(
+			expression,
+			func(node ast.Node) bool {
+				call, ok := node.(*ast.CallExpr)
+				found = found || ok && call.Pos() > position
+				return !found
+			},
+		)
+		return found
+	}
 }
 
 // callNode reports whether a node is a call.
