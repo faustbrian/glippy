@@ -785,9 +785,9 @@ func (c *packageRunCache) decode(
 	return core, sources, entry, true
 }
 
-// loadRestoredSource builds a restored source as the package load built it:
-// source that parses cleanly defers its lossless index to first use, so a
-// cached run does not index the dependency files that nothing reads.
+// loadRestoredSource builds the same File that source.Load builds,
+// deferring the index for cleanly parsing source, so a cached run does not
+// index the dependency files that nothing reads.
 func loadRestoredSource(path string, input []byte) (*source.File, error) {
 	if err := source.ValidateSize(int64(len(input))); err != nil {
 		return source.Load(path, input)
@@ -796,7 +796,7 @@ func loadRestoredSource(path string, input []byte) (*source.File, error) {
 		token.NewFileSet(),
 		path,
 		input,
-		parser.AllErrors | parser.ParseComments,
+		parser.AllErrors | parser.ParseComments | parser.SkipObjectResolution,
 	)
 	if err != nil {
 		return source.Load(path, input)

@@ -1,9 +1,11 @@
 package analysis
 
 import (
+	"encoding/json"
 	"reflect"
 	"testing"
 
+	"github.com/faustbrian/glippy/internal/rules"
 	"github.com/faustbrian/glippy/internal/source"
 )
 
@@ -97,5 +99,63 @@ func TestLoadRestoredSourceMatchesLoad(t *testing.T) {
 				}
 			},
 		)
+	}
+}
+
+// TestPackageRunCacheDecodeDefersSourceIndexes covers a restored run's
+// sources: a clean source keeps its lossless index unbuilt until a reader
+// first needs it, as the package load leaves it, while a source that only
+// source.Load accepts is indexed at once.
+func TestPackageRunCacheDecodeDefersSourceIndexes(t *testing.T) {
+	t.Parallel()
+
+	clean := "/module/p/clean.go"
+	carriage := "/module/p/carriage.go"
+	overlay := map[string][]byte{
+		clean: []byte("package p\n\n// F does nothing.\nfunc F() {}\n"),
+		carriage: []byte("package p\r\n\r\nvar V = 1\r\n"),
+	}
+	entry := packageRunCacheEntry{
+		Version: packageRunCacheVersion,
+		Files: []string{carriage, clean},
+	}
+	for _, path := range entry.Files {
+		file, err := source.Load(path, overlay[path])
+		if err != nil {
+			t.Fatal(err)
+		}
+		entry.Sources = append(
+			entry.Sources,
+			packageRunCacheSource{Path: path, Digest: file.Digest()},
+		)
+	}
+	encoded, err := json.Marshal(entry)
+	if err != nil {
+		t.Fatal(err)
+	}
+	registry, err := rules.NewRegistry()
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, sources, _, ok := (&packageRunCache{}).decode(registry, nil, overlay, encoded)
+	if !ok {
+		t.Fatal("decode rejected a matching entry")
+	}
+	restored, found := sources.Lookup(clean)
+	if !found {
+		t.Fatalf("restored sources lack %s", clean)
+	}
+	if !restored.IndexDeferred() {
+		t.Fatal("decode indexed a clean source before any reader needed it")
+	}
+	if len(restored.Tokens()) == 0 || restored.IndexDeferred() {
+		t.Fatal("reading a clean source's tokens did not build its index")
+	}
+	indexed, found := sources.Lookup(carriage)
+	if !found {
+		t.Fatalf("restored sources lack %s", carriage)
+	}
+	if indexed.IndexDeferred() {
+		t.Fatal("decode deferred the index of a source only source.Load accepts")
 	}
 }
