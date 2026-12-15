@@ -254,4 +254,4 @@ returns, `if` and `for` conditions, assignments to a variable and a
 field, a discard-style helper, left-hand closes, a close compared with
 nil on the right, each nil guard, including chained, `||`, reversed and
 negated ones, a later unconditional close and a hand-off. Summaries
-change, so the schema becomes 78.
+change, so the schema becomes 77.
