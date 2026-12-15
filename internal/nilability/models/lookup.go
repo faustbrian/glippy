@@ -85,9 +85,8 @@ func (d Declared) Empty() bool {
 // Lookup returns what the project contracts and library models declare
 // about one function. A contract replaces the whole result or parameter
 // entry it names and leaves the other indexes to the model. A contract
-// that declares the call returns retracts a model's noreturn; contracts do
-// not resolve interface methods, so a model entry on an interface method
-// has no override yet.
+// that declares the call returns retracts a model's noreturn. Both apply to
+// interface methods, such as testing.TB.FailNow, as to concrete ones.
 func Lookup(contractSet contracts.Resolved, modelSet Resolved, function *types.Func) Declared {
 	declared := Declared{Results: map[int]Result{}, Params: map[int]Param{}}
 	if function == nil {
