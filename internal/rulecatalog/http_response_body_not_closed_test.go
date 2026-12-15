@@ -1313,3 +1313,166 @@ func dereferenced() (http.Response, error) {
 		t.Fatalf("response helper diagnostics = %#v, want %#v", got, want)
 	}
 }
+
+// TestHTTPResponseBodyNotClosedReadsShortCircuitClosesAsConditional
+// covers a body Close on the right of && or || in one control-flow node,
+// which runs only when the left operand does not decide the result, so
+// the body stays open on the other path. A Close on the left, or one
+// behind a left operand that proves the response or its body nil when
+// it skips the Close, chained, reversed or negated, closes it.
+func TestHTTPResponseBodyNotClosedReadsShortCircuitClosesAsConditional(t *testing.T) {
+	t.Parallel()
+
+	input := `package sample
+
+import "net/http"
+
+func use(bool) {}
+
+func andClose(flag bool) {
+	andResponse, err := http.Get("https://example.com/and")
+	if err != nil { return }
+	_ = flag && andResponse.Body.Close() == nil
+}
+
+func orClose(flag bool) {
+	orResponse, err := http.Get("https://example.com/or")
+	if err != nil { return }
+	_ = flag || orResponse.Body.Close() == nil
+}
+
+func argumentClose(flag bool) {
+	argumentResponse, err := http.Get("https://example.com/argument")
+	if err != nil { return }
+	use(flag && argumentResponse.Body.Close() == nil)
+}
+
+func returnClose(flag bool) bool {
+	returnResponse, err := http.Get("https://example.com/return")
+	if err != nil { return false }
+	return flag && returnResponse.Body.Close() == nil
+}
+
+func conditionClose(flag bool) {
+	conditionResponse, err := http.Get("https://example.com/condition")
+	if err != nil { return }
+	if flag && conditionResponse.Body.Close() == nil { return }
+}
+
+func otherGuard(other *http.Response) {
+	otherResponse, err := http.Get("https://example.com/other")
+	if err != nil { return }
+	_ = other == nil || otherResponse.Body.Close() == nil
+}
+
+func invertedGuard() {
+	invertedResponse, err := http.Get("https://example.com/inverted")
+	if err != nil { return }
+	_ = invertedResponse.Body == nil && invertedResponse.Body.Close() == nil
+}
+
+func leftClose(flag bool) {
+	leftResponse, err := http.Get("https://example.com/left")
+	if err != nil { return }
+	_ = leftResponse.Body.Close() == nil && flag
+}
+
+func responseGuardOr() {
+	orGuard, err := http.Get("https://example.com/or-guard")
+	if err != nil { return }
+	_ = orGuard == nil || orGuard.Body.Close() == nil
+}
+
+func responseGuardAnd() {
+	andGuard, err := http.Get("https://example.com/and-guard")
+	if err != nil { return }
+	_ = andGuard != nil && andGuard.Body.Close() == nil
+}
+
+func bodyGuardOr() {
+	bodyOrGuard, err := http.Get("https://example.com/body-or")
+	if err != nil { return }
+	_ = bodyOrGuard.Body == nil || bodyOrGuard.Body.Close() == nil
+}
+
+func bodyGuardAnd() {
+	bodyAndGuard, err := http.Get("https://example.com/body-and")
+	if err != nil { return }
+	_ = (bodyAndGuard.Body) != nil && bodyAndGuard.Body.Close() == nil
+}
+
+func chainedGuard() {
+	chainedGuard, err := http.Get("https://example.com/chained")
+	if err != nil { return }
+	_ = chainedGuard != nil && chainedGuard.Body != nil && chainedGuard.Body.Close() == nil
+}
+
+func reversedGuard() {
+	reversedGuard, err := http.Get("https://example.com/reversed")
+	if err != nil { return }
+	_ = nil != reversedGuard && reversedGuard.Body.Close() == nil
+}
+
+func negatedGuard() {
+	negatedGuard, err := http.Get("https://example.com/negated")
+	if err != nil { return }
+	_ = !(negatedGuard == nil) && negatedGuard.Body.Close() == nil
+}
+
+func chainedBodyGuard() {
+	chainedBody, err := http.Get("https://example.com/chained-body")
+	if err != nil { return }
+	_ = chainedBody == nil || chainedBody.Body == nil || chainedBody.Body.Close() != nil
+}
+
+func reversedBodyGuard() {
+	reversedBody, err := http.Get("https://example.com/reversed-body")
+	if err != nil { return }
+	_ = nil == reversedBody.Body || reversedBody.Body.Close() != nil
+}
+
+func negatedBodyGuard() {
+	negatedBody, err := http.Get("https://example.com/negated-body")
+	if err != nil { return }
+	_ = !(negatedBody.Body == nil) && negatedBody.Body.Close() == nil
+}
+
+func partialGuard(flag bool) {
+	partialResponse, err := http.Get("https://example.com/partial")
+	if err != nil { return }
+	_ = flag && partialResponse != nil && partialResponse.Body.Close() == nil
+}
+
+func negatedWrongGuard() {
+	negatedWrongResponse, err := http.Get("https://example.com/negated-wrong")
+	if err != nil { return }
+	_ = !(negatedWrongResponse != nil) && negatedWrongResponse.Body.Close() == nil
+}
+`
+	result := runHTTPResponseBodyNotClosed(t, input, "go1.25")
+	want := []string{
+		"andResponse",
+		"orResponse",
+		"argumentResponse",
+		"returnResponse",
+		"conditionResponse",
+		"otherResponse",
+		"invertedResponse",
+		// A guard that proves nothing when the Close is skipped, behind
+		// another operand or negated the wrong way, leaves it conditional.
+		"partialResponse",
+		"negatedWrongResponse",
+	}
+	if len(result.Files) != 1 || len(result.Files[0].Diagnostics) != len(want) {
+		t.Fatalf("http-response-body-not-closed short-circuit result = %#v", result)
+	}
+	for index, name := range want {
+		diagnostic := result.Files[0].Diagnostics[index]
+		start := strings.Index(input, name + ", err")
+		if diagnostic.RuleID != "http-response-body-not-closed" ||
+			diagnostic.Range.Start != start ||
+			diagnostic.Range.End != start + len(name) {
+			t.Fatalf("diagnostic[%d] = %#v", index, diagnostic)
+		}
+	}
+}

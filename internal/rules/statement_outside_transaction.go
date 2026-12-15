@@ -69,6 +69,7 @@ func (statementOutsideTransactionRule) Metadata() Metadata {
 		RequiresEffectFacts: true,
 		Categories: []Category{CategoryCorrectness, CategorySuspicious},
 		KnownLimitations: []string{
+			"A Commit or Rollback on the right of && or || in an if or for condition, a plain expression, an assignment's right-hand side, a return or a call argument, as in return ok && tx.Commit() == nil, directly or through a helper or method whose own Commit or Rollback sits there, runs only on some paths, so it does not end the transaction, and a pool statement after it is still reported unless the left operand is the value's own nil guard, value == nil || or value != nil &&. A hand-off there, or a callee that may hand the value off, still ends the obligation.",
 			"Taking the transaction's address, as in run(&tx), ends the window in which statements outside it are reported, since the callee may complete it.",
 			"On an *sqlx.DB, the statement methods are the promoted database/sql ones and sqlx Get, Select, Queryx, QueryRowx, NamedExec, NamedQuery and MustExec with their Context variants; package-level sqlx functions that receive the pool, such as sqlx.Get(db, &value, query), are not reported.",
 			"The pool is matched by the identifier or field-selector path used to begin the transaction, such as pool or s.pool; a copy of the pool in another variable, a pool passed to a helper, and wrappers around the pool are not followed.",

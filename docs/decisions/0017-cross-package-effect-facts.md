@@ -1018,6 +1018,26 @@ comparison proves nil no longer manages the result, so
 unmanaged, and its callers report again. The fact set changes, so the
 active schema becomes 74 and the cache component `native-effects-v74`.
 
+On 2026-12-14 parameter and receiver summaries read a call on the right
+of `&&` or `||` in a plain expression as conditional, unless the left
+operand is the value's own nil guard, `value == nil ||` or
+`value != nil &&`. go/cfg does not split these operators, so an if or
+for condition, a return, an assignment's right-hand side or a call
+argument keeps them in one node, and a `Close` or a closing call there, as in
+`return flag && f.Close() == nil`, ended the value on every path. Such
+an end now counts only for some paths, as a callee that ends the value
+on only some paths does, while a possible hand-off there still hands
+the value off. No fact field changes, but summaries do, so the active
+schema becomes 75 and the cache component `native-effects-v75`.
+
+On 2026-12-14 cleanup-managed results read a Close on the right of
+`&&` or `||` in a cleanup callback as conditional too, with the same
+nil-guard exception, so
+`t.Cleanup(func() { _ = flag && f.Close() == nil })` no longer manages
+the result, while a callee there that may hand the value off still
+does. No fact field changes, but cleanup-managed results do, so the
+active schema becomes 76 and the cache component `native-effects-v76`.
+
 ## Alternatives
 
 - Load the complete dependency syntax closure with `packages.NeedDeps`:

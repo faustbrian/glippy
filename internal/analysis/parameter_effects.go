@@ -1305,6 +1305,7 @@ func (a *parameterEffectAnalysis) summarizeParameter(
 				effect, guaranteed, partial, ambiguous = a.parameterNodeEffect(
 					info,
 					node,
+					nil,
 					parameter,
 					receiver,
 				)
@@ -1560,6 +1561,7 @@ func loopBodyExits(body *ast.BlockStmt) bool {
 func (a *parameterEffectAnalysis) parameterNodeEffect(
 	info *types.Info,
 	node ast.Node,
+	enclosing []ast.Node,
 	parameter types.Object,
 	receiver bool,
 ) (rules.ParameterEffectKind, rules.ParameterEffectKind, rules.ParameterEffectKind, bool) {
@@ -1573,9 +1575,46 @@ func (a *parameterEffectAnalysis) parameterNodeEffect(
 	ambiguous := false
 	ast.PreorderStack(
 		node,
-		nil,
+		enclosing,
 		func(current ast.Node, stack []ast.Node) bool {
 			if effect != 0 || ambiguous {
+				return false
+			}
+			if binary, ok := current.(*ast.BinaryExpr);
+				ok &&
+					(binary.Op == token.LAND || binary.Op == token.LOR) &&
+					!rules.ShortCircuitNilGuard(info, binary, parameter) {
+				// The right operand runs only on some paths, unless the
+				// left one is the value's own nil guard, so what it ends
+				// counts as a callee that ends the value on only some
+				// paths does, but a possible hand-off still hands the
+				// value off.
+				within := append(slices.Clip(stack), binary)
+				var leftPartial rules.ParameterEffectKind
+				effect, guaranteed, leftPartial, ambiguous = a.parameterNodeEffect(
+					info,
+					binary.X,
+					within,
+					parameter,
+					receiver,
+				)
+				partial |= leftPartial
+				if effect != 0 || ambiguous {
+					return false
+				}
+				right, _, rightPartial, rightAmbiguous := a.parameterNodeEffect(
+					info,
+					binary.Y,
+					within,
+					parameter,
+					receiver,
+				)
+				partial |= right | rightPartial
+				ambiguous = rightAmbiguous
+				if right & rules.ParameterEffectTransfer != 0 {
+					effect = rules.ParameterEffectTransfer
+					guaranteed = effect
+				}
 				return false
 			}
 			if literal, nested := current.(*ast.FuncLit); nested {

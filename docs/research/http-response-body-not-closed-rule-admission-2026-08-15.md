@@ -184,3 +184,22 @@ change move the fact schema to 34 and the cache component to
 other rules that read it report the same findings as before;
 go-bulkhead, go-config and the RabbitMQ libraries, where an earlier
 shared version of this change moved findings, match the base run again.
+
+## 2026-12-13 Short-Circuit Body Closes
+
+DEVELOP-7560 made the shared obligation walk read a close on the right
+of `&&` or `||` as conditional, but this rule checks a direct
+`Body.Close` call before that walk, so
+`_ = flag && resp.Body.Close() == nil` still closed the body on every
+path (DEVELOP-7584). go/cfg keeps these operators in one node even in
+an if or for condition. A direct body Close there now leaves the
+obligation open unless the left operand proves the response or its
+body nil whenever it skips the Close: false for `&&`, true for `||`.
+The exported `rules.HTTPResponseShortCircuitGuard` decides this with
+the existing failure-condition prover, so chained guards such as
+`resp != nil && resp.Body != nil &&`, reversed ones such as
+`nil != resp &&` and negated ones such as `!(resp.Body == nil) &&`
+all count, while `flag && resp != nil &&` does not. A first version
+that accepted only one plain comparison reported those three shapes
+in review. The change only adds reports, each on a path where the
+body stays open.

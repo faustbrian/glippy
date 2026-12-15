@@ -115,7 +115,7 @@ func closureWalksForChain(t *testing.T, depth int, budget int) (walks int) {
 			panic(recovered)
 		}
 	}()
-	if groups.closes(deferred, member, false) {
+	if groups.closes(deferred, member, false, true) {
 		t.Fatalf("depth %d chain closes c", depth)
 	}
 	return walks

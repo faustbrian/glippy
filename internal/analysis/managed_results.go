@@ -662,11 +662,13 @@ func (a *managedResultAnalysis) localObjectIsAliasedOrEscaped(
 							node,
 							object,
 							argument,
+							false,
 						) ||
 							a.callReceiverEndsValue(
 								info,
 								node,
 								object,
+								false,
 							)) {
 						continue
 					}
@@ -1065,7 +1067,7 @@ func (a *managedResultAnalysis) nodeClosesObject(
 	ast.PreorderStack(
 		node,
 		nil,
-		func(current ast.Node, _ []ast.Node) bool {
+		func(current ast.Node, stack []ast.Node) bool {
 			if closed {
 				return false
 			}
@@ -1079,12 +1081,14 @@ func (a *managedResultAnalysis) nodeClosesObject(
 			if !ok {
 				return true
 			}
+			// A call in a short-circuit operand may not run.
+			conditional := rules.ShortCircuitOperand(info, call, stack, object)
 			if completion, _ := directParameterCompletion(info, call, object);
-				completion == rules.ParameterEffectClose {
+				completion == rules.ParameterEffectClose && !conditional {
 				closed = true
 				return false
 			}
-			if a.callReceiverEndsValue(info, call, object) {
+			if a.callReceiverEndsValue(info, call, object, conditional) {
 				closed = true
 				return false
 			}
@@ -1096,7 +1100,13 @@ func (a *managedResultAnalysis) nodeClosesObject(
 				if directEffectObject(info, expression) != object {
 					continue
 				}
-				if a.callArgumentEndsValue(info, call, object, argument) {
+				if a.callArgumentEndsValue(
+					info,
+					call,
+					object,
+					argument,
+					conditional,
+				) {
 					closed = true
 					return false
 				}
@@ -1115,15 +1125,20 @@ const cleanupEndingEffects = rules.ParameterEffectClose | rules.ParameterEffectT
 
 // cleanupEnds reports whether a cleanup callback's call manages the value
 // it passes: a hand-off of a value the callee rebinds before using it may
-// end another value.
-func cleanupEnds(summary rules.ParameterEffectSummary) bool {
-	return summary.GuaranteesAny(cleanupEndingEffects) && !summary.Rebound
+// end another value. A conditional call, one in a short-circuit operand,
+// may not run, so it manages the value only when its callee may hand the
+// value off, which is read as managing it, as any hand-off is.
+func cleanupEnds(summary rules.ParameterEffectSummary, conditional bool) bool {
+	return summary.GuaranteesAny(cleanupEndingEffects) &&
+		!summary.Rebound &&
+		(!conditional || summary.Kinds & rules.ParameterEffectTransfer != 0)
 }
 
 func (a *managedResultAnalysis) callReceiverEndsValue(
 	info *types.Info,
 	call *ast.CallExpr,
 	object types.Object,
+	conditional bool,
 ) bool {
 	if info == nil || call == nil || object == nil || a.effects == nil {
 		return false
@@ -1131,7 +1146,7 @@ func (a *managedResultAnalysis) callReceiverEndsValue(
 	callee := typeutil.StaticCallee(info, call)
 	return callee != nil &&
 		staticCallReceiverObject(info, call) == object &&
-		cleanupEnds(a.effects.ReceiverEffect(callee))
+		cleanupEnds(a.effects.ReceiverEffect(callee), conditional)
 }
 
 func (a *managedResultAnalysis) callArgumentEndsValue(
@@ -1139,6 +1154,7 @@ func (a *managedResultAnalysis) callArgumentEndsValue(
 	call *ast.CallExpr,
 	object types.Object,
 	argument int,
+	conditional bool,
 ) bool {
 	if info == nil ||
 		call == nil ||
@@ -1155,7 +1171,7 @@ func (a *managedResultAnalysis) callArgumentEndsValue(
 	parameter, valid := rules.StaticCallParameter(info, call, callee, argument)
 	return valid &&
 		a.effects != nil &&
-		cleanupEnds(a.effects.ParameterEffect(callee, parameter))
+		cleanupEnds(a.effects.ParameterEffect(callee, parameter), conditional)
 }
 
 func (a *managedResultAnalysis) callMayReturn(info *types.Info) func(*ast.CallExpr) bool {

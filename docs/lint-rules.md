@@ -12729,6 +12729,15 @@ None.
 
 ### Known limitations
 
+- A body Close on the right of && or || in an if or for condition, a plain expression, an
+  assignment's right-hand side, a return or a call argument, as in return ok && resp.Body.Close() ==
+  nil, directly or through a helper or method whose own Close sits there, runs only on some paths,
+  so it does not close the body unless the left operand is the value's own nil guard, value == nil
+  || or value != nil &&, or, for a direct body Close, any left operand that proves the response or
+  its Body nil whenever it skips the Close, comparing either with nil in either order and combining
+  such comparisons with &&, || and !, as in resp != nil && resp.Body != nil &&, nil != resp && or
+  !(resp.Body == nil) &&. A hand-off there, or a callee that may hand the value off, still ends the
+  obligation.
 - Taking the value's address, as in cleanup(&value) or p := &value, hands it off, without checking
   what the holder of the pointer does, except as a formatting argument.
 - Responses are recognized from net/http Get, Head, Post, and PostForm functions, Client.Do, Get,
@@ -24988,6 +24997,12 @@ None.
 
 ### Known limitations
 
+- A Close or Release on the right of && or || in an if or for condition, a plain expression, an
+  assignment's right-hand side, a return or a call argument, as in return ok && done(rows), directly
+  or through a helper or method whose own Close or Release sits there, runs only on some paths, so
+  it does not release the value unless the left operand is the value's own nil guard, value == nil
+  || or value != nil &&. A hand-off there, or a callee that may hand the value off, still ends the
+  obligation.
 - Candidates are identifier-backed local assignments or one-spec initialized local var declarations
   of a method named Acquire declared on pgxpool.Pool, including promoted methods, or of a
   same-package function whose every return passes on such a result or nil, that uses the acquired
@@ -25140,6 +25155,12 @@ None.
 
 ### Known limitations
 
+- A Close or Release on the right of && or || in an if or for condition, a plain expression, an
+  assignment's right-hand side, a return or a call argument, as in return ok && done(rows), directly
+  or through a helper or method whose own Close or Release sits there, runs only on some paths, so
+  it does not release the value unless the left operand is the value's own nil guard, value == nil
+  || or value != nil &&. A hand-off there, or a callee that may hand the value off, still ends the
+  obligation.
 - Candidates are identifier-backed local assignments or one-spec initialized local var declarations
   whose call result has the exact type pgx.Rows; rows received as parameters, stored in fields, or
   held in containers are not tracked.
@@ -28441,6 +28462,18 @@ None.
   summary is unknown, as in func (l *Local) Park() { Keep(l) }, hands it off, as calling the helper
   directly does. A helper that calls the method back, as in a recursion, leaves the method unknown,
   so its callers are still reported, and so does a callee without source, such as json.NewEncoder.
+- A call on the right of && or || in an if or for condition, a plain expression, an assignment's
+  right-hand side, a return or a call argument, as in _ = flag && closeIt(), runs only on some
+  paths, unless the left operand is the value's own nil guard, value == nil || or value != nil &&,
+  so a Close there, a call whose parameter or receiver summary closes the value, a bound literal
+  that closes it, and a test cleanup that closes it only that way neither end the value, discharge a
+  receiver-copy group nor manage a cleanup result, and a helper that closes its value only that way
+  closes it on some paths only. Inside a function literal that runs with a receiver-copy group, a
+  close on either side discharges the group, as a close under a condition there does. A hand-off
+  there, or a call whose callee may hand the value off, still takes the value over, and a call on
+  the left still runs on every path. Whether the operand ran is not correlated with a later check of
+  the expression's result, so closing the value again only when the result shows the first close did
+  not run still reports.
 - Dynamic calls, interface dispatch, recursion, local aliases, and helpers outside selected modules
   retain the conservative ownership-transfer behavior when no summary is available.
 - Passing the value to a fmt function, or as an any-typed argument of a log or log/slog function or
@@ -31457,6 +31490,12 @@ None.
 
 ### Known limitations
 
+- A Commit on the right of && or || in an if or for condition, a plain expression, an assignment's
+  right-hand side, a return or a call argument, as in return ok && tx.Commit() == nil, directly or
+  through a helper or method whose own Commit sits there, runs only on some paths, so it does not
+  commit the transaction unless the left operand is the value's own nil guard, value == nil || or
+  value != nil &&. A hand-off there, or a callee that may hand the value off, still ends the
+  obligation.
 - Taking the value's address, as in cleanup(&value) or p := &value, hands it off, without checking
   what the holder of the pointer does, except as a formatting argument.
 - Transactions are the ones sql-transaction-not-completed recognizes: a call to a function or method
@@ -31594,6 +31633,12 @@ None.
 
 ### Known limitations
 
+- A Commit or Rollback on the right of && or || in an if or for condition, a plain expression, an
+  assignment's right-hand side, a return or a call argument, as in return ok && tx.Commit() == nil,
+  directly or through a helper or method whose own Commit or Rollback sits there, runs only on some
+  paths, so it does not complete the transaction unless the left operand is the value's own nil
+  guard, value == nil || or value != nil &&. A hand-off there, or a callee that may hand the value
+  off, still ends the obligation.
 - Taking the value's address, as in cleanup(&value) or p := &value, hands it off, without checking
   what the holder of the pointer does, except as a formatting argument.
 - The contract recognizes calls to a function or method whose name starts with begin, in any letter
@@ -31719,7 +31764,13 @@ None.
   conservative unknown state.
 - Deferred calls, including deferred helpers that complete the transaction, are not applied at
   registration time, and a CFG node containing multiple transaction calls becomes unknown instead of
-  assuming nested evaluation order.
+  assuming nested evaluation order. A call nested in a deferred call's arguments, or an immediately
+  invoked function literal there, runs at the defer statement and is judged there as an immediate
+  call is, so defer log.Print(tx.Rollback()) completes the transaction there, while a literal that
+  rebinds it or a helper given it becomes unknown. Go likewise evaluates a go statement's arguments
+  at the statement, so go log.Print(tx.Rollback()) completes the transaction there, while a go
+  statement whose call still refers to the transaction, as its function, a function literal, or a
+  value it receives, makes its state unknown.
 - Generated files and packages with type errors are excluded.
 
 ### Example: Do not execute after committing a transaction
@@ -32163,6 +32214,12 @@ None.
 
 ### Known limitations
 
+- A Commit or Rollback on the right of && or || in an if or for condition, a plain expression, an
+  assignment's right-hand side, a return or a call argument, as in return ok && tx.Commit() == nil,
+  directly or through a helper or method whose own Commit or Rollback sits there, runs only on some
+  paths, so it does not end the transaction, and a pool statement after it is still reported unless
+  the left operand is the value's own nil guard, value == nil || or value != nil &&. A hand-off
+  there, or a callee that may hand the value off, still ends the obligation.
 - Taking the transaction's address, as in run(&tx), ends the window in which statements outside it
   are reported, since the callee may complete it.
 - On an *sqlx.DB, the statement methods are the promoted database/sql ones and sqlx Get, Select,
