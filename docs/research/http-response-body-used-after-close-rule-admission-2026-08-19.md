@@ -105,3 +105,20 @@ The complete repository tests, affected race tests, vet, module tidy-diff,
 generated-documentation freshness, candidate build, formatter check, and
 candidate self-check pass. Final admission is subject only to the complete
 final-diff review recorded with this batch.
+
+## 2026-12-15 Short-Circuit Closes
+
+go/cfg keeps `&&` and `||` in one node, even in an if or for
+condition, so a body Close on the right of either operator, as in
+`_ = flag && resp.Body.Close() == nil`, closed the body on every path
+and a later read was reported, although the Close may not have run
+(DEVELOP-7587). Such a Close, or a helper whose parameter summary
+closes the body there, now makes an open body unknown. A left operand
+that is a nil guard of the response or its Body, accepted by the
+shared `rules.HTTPResponseShortCircuitGuard` as http-response-body-not-closed
+reads it, such as `resp != nil &&`, `resp.Body != nil &&` or
+`resp == nil ||`, still closes it. On a body already closed the Close
+is still reported and leaves it closed. The change only removes
+reports: a read in an if body that runs after
+`if flag && resp.Body.Close() == nil` is no longer reported. The
+related close never names a conditional Close.

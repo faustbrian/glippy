@@ -51,6 +51,9 @@ type httpResponseBodyCallKind uint8
 
 const (
 	httpResponseBodyCallClose httpResponseBodyCallKind = iota
+	// httpResponseBodyCallMaybeClose is a close on the right of && or ||,
+	// which runs only on some paths.
+	httpResponseBodyCallMaybeClose
 	httpResponseBodyCallOperation
 	httpResponseBodyCallBorrow
 	httpResponseBodyCallUnknown
@@ -85,6 +88,7 @@ func (httpResponseBodyUsedAfterCloseRule) Metadata() Metadata {
 			"A finding requires every reaching path to have closed the body; conditional closure, aliases, reassignment, ownership transfer, asynchronous or deferred execution, and unknown helpers become conservative unknown state.",
 			"A statically resolved helper with a proven close effect establishes closed state, while a proven borrow preserves state and a proven transfer stops tracking.",
 			"A CFG node containing multiple tracked calls becomes unknown because AST preorder does not prove every nested Go evaluation order.",
+			"A Body.Close, or a helper whose parameter summary closes the body, on the right of && or || in any expression, including an if or for condition, as in _ = flag && resp.Body.Close() == nil, runs only on some paths, so it makes an open body unknown and a later read is not reported, even in an if body that runs only after the Close, unless the left operand is a nil guard of the response or its Body, such as resp != nil &&, resp.Body != nil && or resp == nil ||. Such a Close of a body already closed is still reported and leaves it closed, and it is never named as the related close.",
 			"The rule remains suspicious because a custom RoundTripper can provide an io.ReadCloser with implementation-specific post-close behavior.",
 			"Generated files and packages with type errors are excluded.",
 		},
@@ -258,6 +262,12 @@ func (b *httpResponseBodyStateBuilder) transfer(
 				b.addIssue(effect.call)
 			}
 			state = httpResponseBodyClosed
+		case httpResponseBodyCallMaybeClose:
+			if state == httpResponseBodyClosed {
+				b.addIssue(effect.call)
+			} else {
+				state = httpResponseBodyUnknown
+			}
 		case httpResponseBodyCallOperation:
 			if state == httpResponseBodyClosed {
 				b.addIssue(effect.call)
@@ -297,7 +307,7 @@ func (b *httpResponseBodyStateBuilder) callEffects(node ast.Node) []httpResponse
 			method != "" {
 			kind := httpResponseBodyCallOperation
 			if method == "Close" {
-				kind = httpResponseBodyCallClose
+				kind = b.closeKind(node, call)
 			}
 			result = append(result, httpResponseBodyCallEffect{kind: kind, call: call})
 			continue
@@ -318,7 +328,7 @@ func (b *httpResponseBodyStateBuilder) callEffects(node ast.Node) []httpResponse
 				summary := b.ctx.ParameterEffect(call, index)
 				switch {
 				case summary.GuaranteesAny(ParameterEffectClose):
-					kind = httpResponseBodyCallClose
+					kind = b.closeKind(node, call)
 				case summary.Known && summary.Kinds == 0:
 					kind = httpResponseBodyCallBorrow
 				}
@@ -340,6 +350,35 @@ func (b *httpResponseBodyStateBuilder) callEffects(node ast.Node) []httpResponse
 		}
 	}
 	return result
+}
+
+// closeKind returns the kind of a call in node that closes the body; a
+// close on the right of && or || may not run unless the left operand is
+// the response's or its body's own nil guard.
+func (b *httpResponseBodyStateBuilder) closeKind(
+	node ast.Node,
+	call *ast.CallExpr,
+) httpResponseBodyCallKind {
+	conditional := false
+	ast.PreorderStack(
+		node,
+		nil,
+		func(current ast.Node, stack []ast.Node) bool {
+			if current == call {
+				conditional = responseBodyCloseShortCircuit(
+					b.ctx.Info(),
+					call,
+					stack,
+					b.candidate.object,
+				)
+			}
+			return current.Pos() <= call.Pos() && call.End() <= current.End()
+		},
+	)
+	if conditional {
+		return httpResponseBodyCallMaybeClose
+	}
+	return httpResponseBodyCallClose
 }
 
 func httpResponseBodyMethodName(
@@ -521,8 +560,11 @@ func collectHTTPResponseBodyCloseCalls(
 			if call == nil || deferredOrAsynchronousCall(call, stack) {
 				return true
 			}
-			if responseBodyCloseCall(ctx.Info(), call, response) ||
-				helperGuaranteesHTTPResponseBodyClose(ctx, call, response) {
+			// A close on the right of && or || may not run, so it is
+			// never the close a use follows.
+			if (responseBodyCloseCall(ctx.Info(), call, response) ||
+				helperGuaranteesHTTPResponseBodyClose(ctx, call, response)) &&
+				!responseBodyCloseShortCircuit(ctx.Info(), call, stack, response) {
 				result = append(result, call)
 			}
 			return true

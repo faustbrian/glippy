@@ -12947,6 +12947,12 @@ None.
   borrow preserves state and a proven transfer stops tracking.
 - A CFG node containing multiple tracked calls becomes unknown because AST preorder does not prove
   every nested Go evaluation order.
+- A Body.Close, or a helper whose parameter summary closes the body, on the right of && or || in any
+  expression, including an if or for condition, as in _ = flag && resp.Body.Close() == nil, runs
+  only on some paths, so it makes an open body unknown and a later read is not reported, even in an
+  if body that runs only after the Close, unless the left operand is a nil guard of the response or
+  its Body, such as resp != nil &&, resp.Body != nil && or resp == nil ||. Such a Close of a body
+  already closed is still reported and leaves it closed, and it is never named as the related close.
 - The rule remains suspicious because a custom RoundTripper can provide an io.ReadCloser with
   implementation-specific post-close behavior.
 - Generated files and packages with type errors are excluded.
