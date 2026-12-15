@@ -6,6 +6,8 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"go/parser"
+	"go/token"
 	"maps"
 	"os"
 	"os/exec"
@@ -732,7 +734,7 @@ func (c *packageRunCache) decode(
 				return packageRunCore{}, PackageSourceSet{}, entry, false
 			}
 		}
-		file, err := source.Load(recorded.Path, input)
+		file, err := loadRestoredSource(recorded.Path, input)
 		if file == nil ||
 			file.Digest() != recorded.Digest ||
 			(err != nil) !=
@@ -781,6 +783,25 @@ func (c *packageRunCache) decode(
 		core.byPath[diagnostic.Path] = append(core.byPath[diagnostic.Path], diagnostic)
 	}
 	return core, sources, entry, true
+}
+
+// loadRestoredSource builds the same File that source.Load builds,
+// deferring the index for cleanly parsing source, so a cached run does not
+// index the dependency files that nothing reads.
+func loadRestoredSource(path string, input []byte) (*source.File, error) {
+	if err := source.ValidateSize(int64(len(input))); err != nil {
+		return source.Load(path, input)
+	}
+	syntax, err := parser.ParseFile(
+		token.NewFileSet(),
+		path,
+		input,
+		parser.AllErrors | parser.ParseComments | parser.SkipObjectResolution,
+	)
+	if err != nil {
+		return source.Load(path, input)
+	}
+	return source.LoadParsed(path, input, syntax)
 }
 
 // goSourceLocations tells which listed files the go command keeps unchanged:

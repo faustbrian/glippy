@@ -19,6 +19,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"unicode/utf8"
 )
 
@@ -179,6 +180,8 @@ type File struct {
 	// inspects never pays for it.
 	lexical *fileIndex
 	deferred func() *fileIndex
+	// built records that a deferred index has been built.
+	built atomic.Bool
 }
 
 // fileIndex is the lossless lexical model of one physical source unit.
@@ -254,6 +257,12 @@ func LoadParsed(path string, input []byte, parsed *ast.File) (*File, error) {
 	return file, nil
 }
 
+// IndexDeferred reports whether no build of the file's lossless index has
+// started yet: LoadParsed defers it until a reader first needs it.
+func (f *File) IndexDeferred() bool {
+	return f.deferred != nil && !f.built.Load()
+}
+
 // index returns the lossless index, building a deferred one exactly once.
 func (f *File) index() *fileIndex {
 	if f.deferred != nil {
@@ -266,6 +275,7 @@ func (f *File) index() *fileIndex {
 // only input that Load accepts with the same metadata, so a failure here is
 // a broken invariant, not a property of the source.
 func (f *File) buildDeferredIndex() *fileIndex {
+	f.built.Store(true)
 	index, metadata, err := buildIndex(f.path, f.bytes)
 	if err != nil || index.tokenFile == nil {
 		panic(
