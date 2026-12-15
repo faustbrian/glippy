@@ -9,7 +9,7 @@ directory that holds `go.mod` or `go.work`. In a `go.work` workspace, keep
 ## 1. Install A Pinned Version
 
 ```sh
-go install github.com/faustbrian/glippy/cmd/glippy@v1.2.0
+go install github.com/faustbrian/glippy/cmd/glippy@v1.12.0
 glippy version
 ```
 
@@ -396,7 +396,7 @@ jobs:
       - uses: actions/setup-go@v5
         with:
           go-version: "1.27"
-      - run: go install github.com/faustbrian/glippy/cmd/glippy@v1.2.0
+      - run: go install github.com/faustbrian/glippy/cmd/glippy@v1.12.0
       - run: go mod download
       - run: glippy check --reporter=github ./...
 ```

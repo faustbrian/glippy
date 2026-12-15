@@ -6,7 +6,7 @@ does not rewrite source. Exit code 1 means actionable findings; exit codes 2
 through 6 and 130 are tool, source, configuration, filesystem, conflict, or
 cancellation outcomes rather than ordinary findings.
 
-Pin the stable `v1.2.0` release for reproducible automation. Untagged commits
+Pin the stable `v1.12.0` release for reproducible automation. Untagged commits
 and branch heads remain development artifacts rather than supported
 installation contracts.
 
@@ -37,11 +37,11 @@ jobs:
         with:
           path: project
           persist-credentials: false
-      - name: Check out Glippy v1.2.0
+      - name: Check out Glippy v1.12.0
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
           repository: faustbrian/glippy
-          ref: v1.2.0
+          ref: v1.12.0
           path: glippy-tool
           persist-credentials: false
       - name: Install the recorded Go toolchain
@@ -102,8 +102,8 @@ a run after an edit reuses the rule results of the packages the edit did not
 reach. Every entry is keyed by the
 Glippy build, the Go toolchain, the configuration and the exact sources it
 describes, and each read is checked against a digest, so a stale or damaged
-entry is only a miss. Releases before it, such as the `v1.2.0` pinned above,
-keep the cache off unless a configuration sets `[cache]` `enabled = true`.
+entry is only a miss. Releases before v1.11.0 keep the cache off unless a
+configuration sets `[cache]` `enabled = true`.
 
 A CI job gains from the cache when it keeps the cache directory between runs.
 Point `GLIPPY_CACHE_DIR` at a directory outside the project, key the saved
@@ -205,7 +205,7 @@ steps:
         trap 'exit 130' INT
         trap 'exit 143' TERM
         git clone --filter=blob:none https://github.com/faustbrian/glippy.git "$task_root/source"
-        git -C "$task_root/source" checkout --detach v1.2.0
+        git -C "$task_root/source" checkout --detach v1.12.0
         GOCACHE="$task_root/cache" GOMODCACHE="$task_root/modcache" \
           GOENV=off GOTOOLCHAIN=local GOWORK=off \
           go build -C "$task_root/source" \
@@ -230,7 +230,7 @@ same on every supported runner:
 ```sh
 set -eu
 glippy_version=$(glippy version)
-test "$glippy_version" = "glippy v1.2.0"
+test "$glippy_version" = "glippy v1.12.0"
 exec glippy check ./...
 ```
 
