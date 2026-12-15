@@ -35,6 +35,7 @@ func (typestateRule) Metadata() Metadata {
 		KnownLimitations: []string{
 			"//glippy:transition is read from the package being analyzed; a directive-marked transition in another package is not known there, while inferred generic transitions are known in every package.",
 			"Reuse is tracked for local variables and parameters only, as value-used-after-consume tracks them; a branch join of consumed and live states, an alias or an unknown helper stops tracking. Only an if condition comparing the transition's own error variable with nil restores the old state, and only when that transition is the if's init or an earlier statement of the same list; switch statements do not restore.",
+			"A transition on the right of && or || in any expression, including an if or for condition, runs only on some paths, so it stops tracking a live value unless the left operand is the value's own nil guard, value == nil || or value != nil &&; a value already consumed stays consumed.",
 			"Pointer fields declared in type declarations are not reported by themselves; the pointer is reported where it is taken or stored. Pointer receivers of the state type's own methods are not reported.",
 			"Composite literals outside function bodies, such as package-level variables, are not checked.",
 		},

@@ -376,6 +376,28 @@ func shortCircuitOperandUnless(
 	return false
 }
 
+// shortCircuitCall reports whether call, found within root, lies in a
+// short-circuit right operand for object, as ShortCircuitOperand decides.
+func shortCircuitCall(
+	info *types.Info,
+	root ast.Node,
+	call *ast.CallExpr,
+	object types.Object,
+) bool {
+	conditional := false
+	ast.PreorderStack(
+		root,
+		nil,
+		func(current ast.Node, stack []ast.Node) bool {
+			if current == call {
+				conditional = ShortCircuitOperand(info, call, stack, object)
+			}
+			return current.Pos() <= call.Pos() && call.End() <= current.End()
+		},
+	)
+	return conditional
+}
+
 // ShortCircuitNilGuard reports whether the operator's left operand is
 // exactly object == nil for || or object != nil for &&, so its right
 // operand runs whenever the object is not nil.
