@@ -91,7 +91,7 @@ researcher does not own or have permission to test.
 
 ## Supported Releases
 
-Security support follows the [product support policy](docs/support-policy.md).
-Until the first public release, the repository contains development artifacts
-only and no revision is a supported release. Reports against development code
-are still welcome through the private channel.
+Security support follows the [product support policy](docs/support-policy.md):
+the latest stable release receives security fixes. Earlier stable releases,
+prereleases, branches, and untagged commits are not supported. Reports against
+development code are still welcome through the private channel.

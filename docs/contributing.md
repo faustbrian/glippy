@@ -10,6 +10,19 @@ The Go toolchain frontend remains authoritative. Changes should extend
 `go/parser`, `go/ast`, `go/token`, `go/types`, `go/packages`, CFG, and SSA
 integration rather than introduce a parallel Go parser or type system.
 
+## Reporting Issues And Pull Requests
+
+Report bugs, false positives and feature requests as
+[GitHub issues](https://github.com/faustbrian/glippy/issues). Include the
+Glippy version, the command you ran, and the smallest source that shows the
+problem. Report security issues privately as described in the
+[security policy](../SECURITY.md), not in a public issue.
+
+Pull requests are welcome. Run `scripts/install-hooks.sh` once per clone; each
+worktree then runs its own `.githooks/pre-push`, which runs CI's format check
+and self-lint before each push. A new rule needs an admission record, as the
+[rule admission workflow](#rule-admission-workflow) below describes.
+
 ## Design Principles
 
 - **Go-native frontend.** Glippy builds on the standard parser, AST, token,

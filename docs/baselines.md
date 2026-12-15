@@ -22,7 +22,7 @@ Enable the document explicitly:
 [lint.baseline]
 path = ".glippy-baseline.json"
 report-stale = true
-expiry-cutoff = "2026-08-13"
+expiry-cutoff = "2027-12-31"
 ```
 
 Each entry identifies an exact rule ID and message key, a slash-separated
