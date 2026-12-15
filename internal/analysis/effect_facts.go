@@ -1767,6 +1767,11 @@ func loadNativeEffectFacts(
 		err != nil {
 		return nil, err
 	}
+	if options.LoadNilabilityFacts {
+		if err := solveImportedTestVariants(ctx, options, roots, facts); err != nil {
+			return nil, err
+		}
+	}
 	return facts, nil
 }
 
