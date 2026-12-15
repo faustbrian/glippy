@@ -1159,8 +1159,8 @@ var definitions = []definition{
 		policyKeys: []string{"idempotent-mutation-packages"},
 		owner: "platform-runtime",
 		documentation: "Inactive until idempotent-mutation-packages lists governed packages or /... " +
-			"trees. There the rule inspects go-jsonrpc Registry.Register calls (every method is " +
-			"presumed to mutate; RegisterSystem is not inspected), net/http ServeMux.Handle and " +
+			"trees. There the rule inspects go-jsonrpc Registry.Register calls (RegisterSystem is " +
+			"not inspected), net/http ServeMux.Handle and " +
 			"HandleFunc and the package-level http.Handle and HandleFunc whose constant pattern starts " +
 			"with POST, PUT, PATCH, or DELETE, and go-router Builder.Register calls whose router.Route " +
 			"literal lists one of those methods as a constant. A registration passes when its handler " +
@@ -1172,7 +1172,17 @@ var definitions = []definition{
 			"WithMiddleware option, or assigned from router.New with one; the wrapped result need " +
 			"not be the handler that is served. Mark a naturally idempotent operation with " +
 			"//analysis:idempotent and a reason on its own line directly above the registration; a " +
-			"marker without a reason is reported.",
+			"marker without a reason is reported. go-jsonrpc has no read or write flag, so a " +
+			"method's name is its declaration, as the method is for HTTP: a constant name whose " +
+			"operation, the part after its last . or /, starts with a read verb (get, list, query, " +
+			"search, find, fetch, lookup, retrieve, read, count, describe, show, or suggest) in " +
+			"snake, kebab, or camel case and joins no second operation with or or and, such as " +
+			"list_orders or orders.get, declares a read and is not inspected. Every other method, " +
+			"including get_or_create_cart and any non-constant name, is presumed to mutate. A " +
+			"POST, PUT, PATCH, or DELETE route whose handler expression holds a go-jsonrpc " +
+			"HTTPHandler or Dispatcher, as a value or a wrapped argument outside function " +
+			"literals, mounts the dispatcher and is not reported; its methods are checked where " +
+			"they are registered.",
 		example: rules.Example{
 			Title: "Route mutations through go-idempotency",
 			Incorrect: "return registry.Register(\"orders.create\", createHandler(service))",
@@ -1189,6 +1199,10 @@ var definitions = []definition{
 				"application-declared registrar interface is not reported.",
 			"Referring to go-idempotency keys, constants, or errors without beginning the operation " +
 				"does not count as routing.",
+			"A method named as a read is trusted to read; a read-named method that writes is not " +
+				"reported. A read with a non-constant name or another verb needs the marker.",
+			"A dispatcher held only as an http.Handler, or built inside another function, is not " +
+				"recognized as a mount.",
 		},
 	},
 	{

@@ -28189,18 +28189,26 @@ go-idempotency a retry can apply the mutation twice. Route the handler through g
 mark a naturally idempotent registration with //analysis:idempotent and a reason.
 
 Inactive until idempotent-mutation-packages lists governed packages or /... trees. There the rule
-inspects go-jsonrpc Registry.Register calls (every method is presumed to mutate; RegisterSystem is
-not inspected), net/http ServeMux.Handle and HandleFunc and the package-level http.Handle and
-HandleFunc whose constant pattern starts with POST, PUT, PATCH, or DELETE, and go-router
-Builder.Register calls whose router.Route literal lists one of those methods as a constant. A
-registration passes when its handler expression refers to a go-idempotency entry point
-(Middleware.Handler, Middleware.Call, Middleware.Handle, Runner.Run, Processor.Handle, or
-Service.Begin) directly, through a wrapping call, a method value, a function literal, or one hop
-into a same-package function, method, or ServeHTTP body, or when the registry, builder, or mux
-variable or field is passed directly to an entry point, to jsonrpc.NewDispatcher with a routing
-WithMiddleware option, or assigned from router.New with one; the wrapped result need not be the
-handler that is served. Mark a naturally idempotent operation with //analysis:idempotent and a
-reason on its own line directly above the registration; a marker without a reason is reported.
+inspects go-jsonrpc Registry.Register calls (RegisterSystem is not inspected), net/http
+ServeMux.Handle and HandleFunc and the package-level http.Handle and HandleFunc whose constant
+pattern starts with POST, PUT, PATCH, or DELETE, and go-router Builder.Register calls whose
+router.Route literal lists one of those methods as a constant. A registration passes when its
+handler expression refers to a go-idempotency entry point (Middleware.Handler, Middleware.Call,
+Middleware.Handle, Runner.Run, Processor.Handle, or Service.Begin) directly, through a wrapping
+call, a method value, a function literal, or one hop into a same-package function, method, or
+ServeHTTP body, or when the registry, builder, or mux variable or field is passed directly to an
+entry point, to jsonrpc.NewDispatcher with a routing WithMiddleware option, or assigned from
+router.New with one; the wrapped result need not be the handler that is served. Mark a naturally
+idempotent operation with //analysis:idempotent and a reason on its own line directly above the
+registration; a marker without a reason is reported. go-jsonrpc has no read or write flag, so a
+method's name is its declaration, as the method is for HTTP: a constant name whose operation, the
+part after its last . or /, starts with a read verb (get, list, query, search, find, fetch, lookup,
+retrieve, read, count, describe, show, or suggest) in snake, kebab, or camel case and joins no
+second operation with or or and, such as list_orders or orders.get, declares a read and is not
+inspected. Every other method, including get_or_create_cart and any non-constant name, is presumed
+to mutate. A POST, PUT, PATCH, or DELETE route whose handler expression holds a go-jsonrpc
+HTTPHandler or Dispatcher, as a value or a wrapped argument outside function literals, mounts the
+dispatcher and is not reported; its methods are checked where they are registered.
 
 Configured by [lint.policy] `idempotent-mutation-packages`. Owner: platform-runtime.
 
@@ -28235,6 +28243,10 @@ None.
   application-declared registrar interface is not reported.
 - Referring to go-idempotency keys, constants, or errors without beginning the operation does not
   count as routing.
+- A method named as a read is trusted to read; a read-named method that writes is not reported. A
+  read with a non-constant name or another verb needs the marker.
+- A dispatcher held only as an http.Handler, or built inside another function, is not recognized as
+  a mount.
 - Test files and external test packages are never analyzed, because go-analysis loads packages
   without tests.
 - Diagnostics offer no fixes, as in go-analysis.

@@ -104,3 +104,30 @@ func TestRunChecksFilesAfterTestFiles(t *testing.T) {
 		t.Fatalf("reported = %d, want 1 from the file after the test file", reported)
 	}
 }
+
+func TestReadMethodReadsTheOperationVerb(t *testing.T) {
+	t.Parallel()
+
+	cases := map[string]bool{
+		"get_operation": true,
+		"list_tracking_events_feed": true,
+		"orders.get": true,
+		"orders/searchByCustomer": true,
+		"GetOrder": true,
+		"query-shipment-status": true,
+		"lookup": true,
+		"orders.create_list": false,
+		"list.delete": false,
+		"get_or_create_cart": false,
+		"fetchAndLockJob": false,
+		"settle_listing": false,
+		"getter": false,
+		"orders.": false,
+		"": false,
+	}
+	for name, want := range cases {
+		if got := readMethod(name); got != want {
+			t.Errorf("readMethod(%q) = %t, want %t", name, got, want)
+		}
+	}
+}
