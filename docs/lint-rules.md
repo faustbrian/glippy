@@ -39133,17 +39133,17 @@ None.
   immediate call is.
 - An immediately invoked function literal that is not on the right of && or || and assigns the
   variable in a plain assignment before any other reference to it, on every path that returns, reads
-  only the new value when its statement references the variable nowhere else except as a plain
-  assignment target. This holds in place, in a deferred or go call's arguments and for a deferred or
-  go literal itself, whose goroutine reads its own write unless another goroutine races with it. Any
-  other reference in the statement, including an argument of the literal's call or one in a call
-  after it, keeps the literal a use, because Go does not order every such read against the call. A
-  literal that reads the variable first, assigns it on only some paths, or assigns it only through a
-  nested literal or a call is still a use. So is a literal that assigns the variable in a select
-  case, which the control-flow graph places before the select as if every case ran, or that defers
-  any call outside a nested literal, since a recovered panic returns without the assignment. A call
-  in the literal before its assignment that reads the consumed value through a closure made earlier
-  is not seen.
+  only the new value when its statement references the variable nowhere else except as the target of
+  a plain = or := assignment. This holds in place, in a deferred or go call's arguments and for a
+  deferred or go literal itself, whose goroutine reads its own write unless another goroutine races
+  with it. Any other reference in the statement, including an argument of the literal's call or one
+  in a call after it, keeps the literal a use, because Go does not order every such read against the
+  call. A literal that reads the variable first, assigns it on only some paths, or assigns it only
+  through a nested literal or a call is still a use. So is a literal that assigns the variable in a
+  select case, which the control-flow graph places before the select as if every case ran, or that
+  defers any call outside a nested literal, since a recovered panic returns without the assignment.
+  A call in the literal before its assignment that reads the consumed value through a closure,
+  pointer or method value made earlier is not seen.
 - Inside a literal's body only a plain assignment replaces the variable; a nested literal never
   does, even one invoked in place. A replacing literal nested inside an invoked literal that does
   not itself replace the variable is therefore reported as a use, and so is a read after a nested

@@ -162,11 +162,11 @@ where it skipped them. So any other reference, including an argument of
 the literal's call, as in `run(w, fresh())`, `run(fresh(), w.Len())` or
 `run(<-w.Done, fresh())`, keeps the literal a use. This reports some
 statements whose other reference reads the new value, such as
-`run(fresh(), w.Len())` in gc, but outside the closure case below it
+`run(fresh(), w.Len())` in gc, but outside the indirect reads below it
 misses no read the base rule reported. A call in the literal before its
-assignment that reads the consumed value through a closure made earlier
-is not seen, as the rule already misses indirect reads through closures
-elsewhere.
+assignment that reads the consumed value through a closure, pointer or
+method value made earlier is not seen, as the rule already misses
+indirect reads elsewhere.
 
 The same holds in a deferred or go call's arguments, which run at the
 statement, and for a deferred or go literal itself. A goroutine reads

@@ -268,23 +268,24 @@ func writeAfterAsynchronousNestedAddress(
 	assertHelperDiagnostics(t, root, path, sample)
 }
 
-// TestValueUsedAfterConsumeTreatsReplacingLiteralsAsReplacement covers an
-// immediately invoked literal that refers to the consumed value. One that
-// assigns the variable before any read of it on every path that returns
-// reads only the new value, whether it is called in place, in a deferred
-// or go call's arguments, or as the deferred or go call itself, where the
-// goroutine reads its own write unless another one races with it, as
-// long as the statement references the variable nowhere else except as a
-// plain assignment target. Any other reference in the statement, before
-// or after the literal, keeps the literal a use, because Go does not
-// order every such read against the call. A literal that reads the variable first, takes it as an
+// TestValueUsedAfterConsumeTreatsReplacingLiteralsAsReplacement covers
+// an immediately invoked literal that refers to the consumed value. One
+// that assigns the variable before any read of it on every path that
+// returns reads only the new value, whether it is called in place, in a
+// deferred or go call's arguments, or as the deferred or go call
+// itself, where the goroutine reads its own write unless another one
+// races with it, as long as the statement references the variable
+// nowhere else except as the target of a plain = or := assignment. Any
+// other reference in the statement, before or after the literal, keeps
+// the literal a use, because Go does not order every such read against
+// the call. A literal that reads the variable first, takes it as an
 // argument, assigns it only on some paths, reads it on the right of its
 // own assignment or assigns it only in a nested literal is still a use,
 // and so is one that assigns it in a select case or defers any call,
 // since a recovered panic returns without the assignment. A literal on
 // the right of && or || may not run and replaces nothing, and a
-// replacing literal nested in another invoked literal is still reported,
-// a known false positive.
+// replacing literal nested in another invoked literal is still
+// reported, a known false positive.
 func TestValueUsedAfterConsumeTreatsReplacingLiteralsAsReplacement(t *testing.T) {
 	t.Parallel()
 
@@ -640,6 +641,12 @@ func readAfterNestedConditionalArgument(
 	writer := helper.NewWriter()
 	_ = writer.Close()
 	run(fresh && check(func() *helper.Writer { writer = helper.NewWriter(); return writer }()), writer.Len()) // want value-used-after-consume
+}
+
+func compoundBesideReplacement(run func(helper.Handle, helper.Handle)) {
+	handle := helper.Handle(1)
+	_ = handle.Close()
+	run(func() helper.Handle { handle += 1; return 0 }(), func() helper.Handle { handle = helper.Handle(2); return handle }()) // want value-used-after-consume
 }
 
 func replacedIntoItself() {
