@@ -533,6 +533,98 @@ returns = true
 	}
 }
 
+// TestLookupContractOverridesInterfaceMethodModel checks that a project
+// contract naming an interface method takes precedence over the library
+// model entry for it: its returns retracts the model's noreturn and its
+// result entry replaces the model's (DEVELOP-7019).
+func TestLookupContractOverridesInterfaceMethodModel(t *testing.T) {
+	t.Parallel()
+
+	sub := check(
+		t,
+		"lib/sub",
+		`package sub
+
+type TB interface {
+	FailNow()
+	Value() *int
+}
+`,
+	)
+	declared := sub.Scope().Lookup("TB").Type().Underlying().(*types.Interface)
+	method := func(name string) *types.Func {
+		for index := range declared.NumExplicitMethods() {
+			if found := declared.ExplicitMethod(index); found.Name() == name {
+				return found
+			}
+		}
+		t.Fatalf("TB has no method %s", name)
+		return nil
+	}
+	library := parse(
+		t,
+		`schema = 1
+module = "std"
+go = ">=1.22"
+
+[[functions]]
+symbol = "lib/sub.TB.FailNow"
+noreturn = true
+
+[[functions]]
+symbol = "lib/sub.TB.Value"
+nil-results = [{ result = 0, state = "may-nil" }]
+`,
+	)
+	modelSet := library.Resolve(
+		Environment{
+			GoVersion: "go1.27.4",
+			Packages: []Package{{Types: sub, Standard: true}},
+		},
+	)
+	if got := Lookup(contracts.Resolved{}, modelSet, method("FailNow")); !got.NoReturn {
+		t.Fatal("the model's noreturn does not apply without a contract")
+	}
+	contractFiles, err := contracts.ParseFiles(
+		[]contracts.File{
+			{
+				Path: "c.toml",
+				Bytes: []byte(
+					`version = 1
+[[functions]]
+symbol = "lib/sub.TB.FailNow"
+returns = true
+
+[[functions]]
+symbol = "lib/sub.TB.Value"
+nil-results = [{ result = 0, state = "non-nil" }]
+`,
+				),
+			},
+		},
+	)
+	if err != nil {
+		t.Fatal(err)
+	}
+	contractSet, err := contracts.Resolve(contractFiles, []*types.Package{sub})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := Lookup(contractSet, modelSet, method("FailNow")); got.NoReturn || !got.Returns {
+		t.Errorf(
+			"Lookup(FailNow) = %+v, want the contract's returns to retract noreturn",
+			got,
+		)
+	}
+	result, found := Lookup(contractSet, modelSet, method("Value")).Result(0)
+	if !found ||
+		result.Origin != FromContract ||
+		result.State == nil ||
+		result.State.State != contracts.ResultNonNil {
+		t.Errorf("Lookup(Value) result 0 = %+v, want the contract's non-nil", result)
+	}
+}
+
 func TestResolveListsStandardNilErrorFunctions(t *testing.T) {
 	t.Parallel()
 

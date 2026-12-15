@@ -1063,6 +1063,12 @@ where it skips the close. A possible hand-off there still hands the body
 off. No fact field changes, but summaries do, so the
 active schema becomes 77 and the cache component `native-effects-v77`.
 
+DEVELOP-7019 lets a project contract name a method an interface declares,
+such as `testing.TB.FailNow`, so the same contract bytes can now bind a
+function they previously left deferred or unresolved, and change the
+no-return and other facts built from them. The active schema becomes 78 and
+the cache component `native-effects-v78`.
+
 ## Alternatives
 
 - Load the complete dependency syntax closure with `packages.NeedDeps`:

@@ -69,12 +69,31 @@ noreturn = true
 
 Function spelling is `package/path.Function`. Method spelling is
 `package/path.Type.Method`; pointer and value receivers use the same declared
-type name. Glippy MUST resolve identities through loaded `go/types` packages
+type name. A method an interface declares uses the same spelling with the
+interface's name, such as `testing.TB.FailNow`, and covers every call made
+through that interface; a type defined from the interface, as
+`type Again TB`, does not declare its methods, so `Again.FailNow` does not
+resolve. Glippy MUST resolve identities through loaded `go/types` packages
 and objects. It MUST NOT match import aliases, suffixes, bare names, promoted
 method names, or naming conventions such as `Fatal`, `Must`, or `Close`.
 
+A declaration takes precedence over the embedded library nilability model
+entry for the same function or interface method: it replaces each result or
+parameter entry it names, keeps the model's entries for the others, and,
+with `returns = true`, retracts the model's `noreturn`, as in:
+
+```toml
+[[functions]]
+symbol = "testing.TB.FailNow"
+returns = true
+```
+
+Leaving `noreturn` and `returns` out asserts nothing about whether the call
+returns, so the model's entry stands; `noreturn = false` is the same as
+leaving it out and does not retract the model's.
+
 A declaration for a package present in the loaded type graph MUST resolve to an
-exact function or declared method and MUST validate against every loaded test
+exact function, declared method or interface method and MUST validate against every loaded test
 variant of that package. A missing object or incompatible signature MUST fail
 analysis. A declaration for a package absent from a partial package load
 remains deferred; this permits one repository contract snapshot to serve file,

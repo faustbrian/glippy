@@ -1905,3 +1905,59 @@ func TestInstanceFieldErrorWithoutAnOwner(t *testing.T) {
 		t.Errorf("instanceFieldError() = %v", err)
 	}
 }
+
+// TestResolveBindsInterfaceMethods checks that a contract naming a method
+// an interface declares resolves to that method, as library models do, and
+// that one naming it through a defined type of the interface does not,
+// since the method belongs to the interface that declares it
+// (DEVELOP-7019).
+func TestResolveBindsInterfaceMethods(t *testing.T) {
+	t.Parallel()
+
+	package_ := checkFieldPackages(
+		t,
+		[][2]string{
+			{
+				"example.com/p",
+				"package p\n\ntype TB interface {\n\tFailNow()\n\tValue() *int\n}\n\ntype Again TB\n",
+			},
+		},
+	)[0]
+	parse := func(symbol string) Set {
+		t.Helper()
+		set, err := ParseFiles(
+			[]File{
+				{
+					Path: "c.toml",
+					Bytes: []byte(
+						"version = 1\n[[functions]]\nsymbol = \"" +
+							symbol +
+							"\"\nreturns = true\n",
+					),
+				},
+			},
+		)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return set
+	}
+	resolved, err := Resolve(parse("example.com/p.TB.FailNow"), []*types.Package{package_})
+	if err != nil {
+		t.Fatalf("Resolve(interface method) error = %v", err)
+	}
+	declared := package_.Scope().Lookup("TB").Type().Underlying().(*types.Interface)
+	var failNow *types.Func
+	for index := range declared.NumExplicitMethods() {
+		if method := declared.ExplicitMethod(index); method.Name() == "FailNow" {
+			failNow = method
+		}
+	}
+	if contract, found := resolved.Lookup(failNow); !found || !contract.Returns {
+		t.Fatalf("Lookup(TB.FailNow) = %+v, %t, want the returns contract", contract, found)
+	}
+	if _, err := Resolve(parse("example.com/p.Again.FailNow"), []*types.Package{package_});
+		err == nil || !strings.Contains(err.Error(), "does not resolve in loaded package") {
+		t.Fatalf("Resolve(defined interface type) error = %v, want unresolved symbol", err)
+	}
+}

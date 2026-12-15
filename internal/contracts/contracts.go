@@ -1568,6 +1568,33 @@ func Resolve(set Set, packages []*types.Package) (Resolved, error) {
 						method.Name()
 					bySymbol[symbol] = append(bySymbol[symbol], method)
 				}
+				// An interface's methods resolve under the interface that
+				// declares them, as library models name testing.TB.FailNow,
+				// and not under a type defined from it, which shares the
+				// same method objects (DEVELOP-7019).
+				declared, _ := named.Underlying().(*types.Interface)
+				if declared == nil {
+					continue
+				}
+				for methodIndex := 0;
+					methodIndex < declared.NumExplicitMethods();
+					methodIndex++ {
+					method := declared.ExplicitMethod(methodIndex)
+					recv := method.Signature().Recv()
+					if recv == nil {
+						continue
+					}
+					receiver, _ := types.Unalias(recv.Type()).(*types.Named)
+					if receiver == nil || receiver.Obj() != object {
+						continue
+					}
+					symbol := package_.Path() +
+						"." +
+						object.Name() +
+						"." +
+						method.Name()
+					bySymbol[symbol] = append(bySymbol[symbol], method)
+				}
 			}
 		}
 	}
