@@ -2283,6 +2283,8 @@ func rebuildPackageSessionEffectFacts(
 			return strings.Compare(left.ID, right.ID)
 		},
 	)
+	// This never solves a fresh non-root test variant, which
+	// freshLayersMatchColdLoad rejects, sending the session to a cold load.
 	// The fresh local packages are the layers a cold load would load, so
 	// they are solved the same way: each layer's own contracts and models,
 	// the layers' digest and nilability marks, test variants and writes to

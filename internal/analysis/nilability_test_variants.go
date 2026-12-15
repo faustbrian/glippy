@@ -10,77 +10,93 @@ import (
 	"golang.org/x/tools/go/packages"
 )
 
-// solveImportedTestVariants solves the nilability of each package under
-// test whose in-package test variant an external test root imports but the
-// roots leave out, as a file= query for the external test does. Nilability
-// keys a test variant's facts by the variant, and neither the effect
-// layers, which load without tests, nor the rule tier, which solves only
-// roots, would solve it, so the external test would read none of its
-// summaries (DEVELOP-7601). The variant is loaded from source on its own
-// and only its nilability is solved; its other effect facts share the
-// ordinary package's identity, which the layers already solved.
-func solveImportedTestVariants(
+// loadImportedTestVariants loads, from source and in one load, each
+// in-package test variant that an external test root imports but the roots
+// leave out, as a file= query for the external test does. Nilability keys
+// a test variant's facts by the variant, and neither the effect layers,
+// which load without tests, nor the rule tier, which solves only roots,
+// would solve it, so the external test would read none of its summaries
+// (DEVELOP-7601). It returns the load, for the caller's budgets, and the
+// well-typed variants in it.
+func loadImportedTestVariants(
 	ctx context.Context,
 	options PackageLoadOptions,
 	roots []*packages.Package,
-	facts *nativeEffectFacts,
-) error {
+) (PackageLoadResult, []*packages.Package, error) {
 	variants := importedTestVariants(roots)
 	if len(variants) == 0 {
-		return nil
+		return PackageLoadResult{}, nil, nil
 	}
-	fieldOwners := contracts.NewFieldOwners()
+	patterns := make([]string, 0, len(variants))
 	for _, variant := range variants {
-		if err := ctx.Err(); err != nil {
-			return err
-		}
 		testFile, found := inPackageTestFile(variant)
 		if !found {
-			return fmt.Errorf(
+			return PackageLoadResult{}, nil, fmt.Errorf(
 				"test variant %q lists no in-package test file",
 				variant.ID,
 			)
 		}
-		variantOptions := clonePackageLoadOptions(options)
-		variantOptions.Patterns = []string{"file=" + testFile}
-		variantOptions.Tests = true
-		variantOptions.LoadDependencySyntax = false
-		variantOptions.LoadEffectFacts = false
-		variantOptions.LoadPurityFacts = false
-		variantOptions.LoadNilabilityFacts = false
-		loaded, err := LoadPackages(ctx, variantOptions)
-		if err != nil {
-			return fmt.Errorf("load test variant %q: %w", variant.ID, err)
+		patterns = append(patterns, "file=" + testFile)
+	}
+	variantOptions := clonePackageLoadOptions(options)
+	variantOptions.Patterns = patterns
+	variantOptions.Tests = true
+	variantOptions.LoadDependencySyntax = false
+	variantOptions.LoadEffectFacts = false
+	variantOptions.LoadPurityFacts = false
+	variantOptions.LoadNilabilityFacts = false
+	loaded, err := LoadPackages(ctx, variantOptions)
+	if err != nil {
+		return PackageLoadResult{}, nil, fmt.Errorf("load imported test variants: %w", err)
+	}
+	byID := make(map[string]*packages.Package, len(loaded.Packages))
+	for _, pkg := range loaded.Packages {
+		if pkg != nil {
+			byID[pkg.ID] = pkg
 		}
-		index := slices.IndexFunc(
-			loaded.Packages,
-			func(pkg *packages.Package) bool {
-				return pkg.ID == variant.ID
-			},
-		)
-		if index < 0 {
-			return fmt.Errorf(
-				"loading %q did not return test variant %q",
-				testFile,
+	}
+	solvable := make([]*packages.Package, 0, len(variants))
+	for _, variant := range variants {
+		pkg := byID[variant.ID]
+		if pkg == nil {
+			return PackageLoadResult{}, nil, fmt.Errorf(
+				"loading imported test variants did not return %q",
 				variant.ID,
 			)
 		}
-		solved := loaded.Packages[index]
-		if solved.Types == nil || solved.TypesInfo == nil || solved.IllTyped {
-			continue
-		}
-		if err := addNilabilityFacts(
-			ctx,
-			[]*packages.Package{solved},
-			facts,
-			fieldOwners,
-			recordedNoReturn(facts),
-		);
-			err != nil {
-			return err
+		if pkg.Types != nil && pkg.TypesInfo != nil && !pkg.IllTyped {
+			solvable = append(solvable, pkg)
 		}
 	}
-	return nil
+	return loaded, solvable, nil
+}
+
+// solveImportedTestVariants solves the nilability of the variants
+// loadImportedTestVariants returned, once the layers' facts are known, with
+// no-return answers built as the rule tier builds a root's. Only their
+// nilability is solved. For functions declared in a package's non-test
+// files, the other effect facts share the ordinary package's identity,
+// which the layers already solved; functions declared only in its test
+// files, such as an export_test.go helper, get no other effect facts here.
+func solveImportedTestVariants(
+	ctx context.Context,
+	variants []*packages.Package,
+	facts *nativeEffectFacts,
+) error {
+	if len(variants) == 0 {
+		return nil
+	}
+	noReturns := newNoReturnAnalysis(ctx, variants, facts)
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+	return addNilabilityFacts(
+		ctx,
+		variants,
+		facts,
+		contracts.NewFieldOwners(),
+		noReturns.predicate(),
+	)
 }
 
 // importedTestVariants returns, sorted by ID, the in-package test variants

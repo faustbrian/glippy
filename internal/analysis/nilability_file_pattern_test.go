@@ -12,24 +12,76 @@ import (
 )
 
 // TestFilePatternOnExternalTestSeesTheTestVariantsSummaries runs nil-flow
-// on an external test whose package also has an in-package test file, so
-// the external test imports the package's test variant. A file= query for
-// the external test must report the dereference of a summary's possibly
-// nil result just as a query for the whole directory does, cold and in a
-// session (DEVELOP-7601). An edit that makes the summary non-nil then
-// clears the finding, in the session as in a cold run.
+// on an external test whose package may also have in-package test files,
+// so the external test imports the package's test variant. A file= query
+// for the external test must report the dereference of a summary's
+// possibly nil result just as a query for the whole directory does, cold
+// and in a session, whether the function is declared in a non-test file
+// or only in export_test.go (DEVELOP-7601). An edit that makes the
+// summary non-nil, to the non-test file or only to the in-package test
+// file, then clears the finding, in the session as in a cold run.
 func TestFilePatternOnExternalTestSeesTheTestVariantsSummaries(t *testing.T) {
 	t.Parallel()
 
+	const (
+		dep = "package dep\n\ntype T struct{ F int }\n\n" +
+			"var Default *T\n\nfunc Get() *T { return Default }\n"
+		depNonNil = "package dep\n\ntype T struct{ F int }\n\n" +
+			"var Default *T\n\nfunc Get() *T { return &T{} }\n"
+		exported = "package dep\n\nfunc GetForTest() *T { return Default }\n"
+		exportedNonNil = "package dep\n\nfunc GetForTest() *T { return &T{} }\n"
+	)
 	for _, test := range
 		[]struct {
 			name string
-			internalTest bool
+			// inPackage is the in-package test file's name and contents,
+			// or empty for none.
+			inPackage, inPackageText string
+			call string
 			session bool
+			// edited is the file the edit changes and its new contents.
+			edited, editedText string
 		}{
-			{"without in-package test", false, false},
-			{"with in-package test", true, false},
-			{"with in-package test in a session", true, true},
+			{
+				name: "without in-package test",
+				call: "dep.Get()",
+				edited: "dep.go",
+				editedText: depNonNil,
+			},
+			{
+				name: "with in-package test",
+				inPackage: "internal_test.go",
+				inPackageText: "package dep\n",
+				call: "dep.Get()",
+				edited: "dep.go",
+				editedText: depNonNil,
+			},
+			{
+				name: "with in-package test in a session",
+				inPackage: "internal_test.go",
+				inPackageText: "package dep\n",
+				call: "dep.Get()",
+				session: true,
+				edited: "dep.go",
+				editedText: depNonNil,
+			},
+			{
+				name: "declared in export_test.go",
+				inPackage: "export_test.go",
+				inPackageText: exported,
+				call: "dep.GetForTest()",
+				edited: "export_test.go",
+				editedText: exportedNonNil,
+			},
+			{
+				name: "declared in export_test.go in a session",
+				inPackage: "export_test.go",
+				inPackageText: exported,
+				call: "dep.GetForTest()",
+				session: true,
+				edited: "export_test.go",
+				editedText: exportedNonNil,
+			},
 		} {
 		t.Run(
 			test.name,
@@ -40,14 +92,15 @@ func TestFilePatternOnExternalTestSeesTheTestVariantsSummaries(t *testing.T) {
 				external := filepath.Join(root, "dep", "x_test.go")
 				files := map[string]string{
 					"go.mod": "module example.com/m\n\ngo 1.26.0\n",
-					"dep/dep.go": "package dep\n\ntype T struct{ F int }\n\n" +
-						"var Default *T\n\nfunc Get() *T { return Default }\n",
+					"dep/dep.go": dep,
 					"dep/x_test.go": "package dep_test\n\n" +
 						"import (\n\t\"testing\"\n\n\t\"example.com/m/dep\"\n)\n\n" +
-						"func TestX(t *testing.T) {\n\t_ = dep.Get().F\n}\n",
+						"func TestX(t *testing.T) {\n\t_ = " +
+						test.call +
+						".F\n}\n",
 				}
-				if test.internalTest {
-					files["dep/internal_test.go"] = "package dep\n"
+				if test.inPackage != "" {
+					files["dep/" + test.inPackage] = test.inPackageText
 				}
 				for name, content := range files {
 					path := filepath.Join(root, filepath.FromSlash(name))
@@ -127,11 +180,14 @@ func TestFilePatternOnExternalTestSeesTheTestVariantsSummaries(t *testing.T) {
 					filepath.Join(
 						root,
 						"dep",
-						"dep.go",
-					): []byte(
-						"package dep\n\ntype T struct{ F int }\n\n" +
-							"var Default *T\n\nfunc Get() *T { return &T{} }\n",
-					),
+						test.edited,
+					): []byte(test.editedText),
+				}
+				if got := run(nil, "./dep", edited); len(got) != 0 {
+					t.Fatalf(
+						"./dep diagnostics after the edit = %q, want none",
+						got,
+					)
 				}
 				if got := run(nil, "file=" + external, edited); len(got) != 0 {
 					t.Fatalf(
