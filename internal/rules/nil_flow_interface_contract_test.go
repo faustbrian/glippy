@@ -16,6 +16,14 @@ import (
 	"testing"
 )
 
+type Store interface {
+	Get() *int
+}
+
+func read(s Store) int {
+	return *s.Get()
+}
+
 func load(ok bool) (*int, error) {
 	if ok {
 		value := 1
@@ -34,21 +42,28 @@ func check(t testing.TB, ok bool) int {
 `
 
 // TestNilFlowHonorsContractOnInterfaceMethod checks that a project contract
-// naming the interface method testing.TB.FailNow binds to it, and that its
-// returns retracts the library model's noreturn, so nil-flow reports the
-// dereference the model's noreturn guarded (DEVELOP-7019).
+// naming a method the project's own interface declares binds to calls made
+// through that interface, so nil-flow reports the dereference of a result
+// it declares may be nil, and that returns on testing.TB.FailNow resolves
+// but leaves the call never returning, as glippy treats testing failures by
+// definition (DEVELOP-7019).
 func TestNilFlowHonorsContractOnInterfaceMethod(t *testing.T) {
 	t.Parallel()
 
 	if got := interfaceContractDiagnostics(t, ""); got != 0 {
+		t.Fatalf("diagnostics without a contract = %d, want none", got)
+	}
+	mayNil := "version = 1\n[[functions]]\nsymbol = \"example.com/app.Store.Get\"\n" +
+		"nil-results = [{ result = 0, state = \"may-nil\" }]\n"
+	if got := interfaceContractDiagnostics(t, mayNil); got != 1 {
+		t.Fatalf("diagnostics under a may-nil contract = %d, want the dereference", got)
+	}
+	returns := "version = 1\n[[functions]]\nsymbol = \"testing.TB.FailNow\"\nreturns = true\n"
+	if got := interfaceContractDiagnostics(t, returns); got != 0 {
 		t.Fatalf(
-			"diagnostics without a contract = %d, want none under the model's noreturn",
+			"diagnostics under a returns contract on testing.TB.FailNow = %d, want none",
 			got,
 		)
-	}
-	contract := "version = 1\n[[functions]]\nsymbol = \"testing.TB.FailNow\"\nreturns = true\n"
-	if got := interfaceContractDiagnostics(t, contract); got != 1 {
-		t.Fatalf("diagnostics under a returns contract = %d, want the dereference", got)
 	}
 }
 

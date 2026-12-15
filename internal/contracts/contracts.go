@@ -1533,6 +1533,9 @@ func resolveField(declaration Field, packages []*types.Package) ([]*types.Var, e
 // function or method is absent is invalid.
 func Resolve(set Set, packages []*types.Package) (Resolved, error) {
 	bySymbol := make(map[string][]*types.Func)
+	// declarers maps an interface method symbol spelled through a type that
+	// does not declare the method to the interface that does.
+	declarers := make(map[string]string)
 	packagePaths := make([]string, 0, len(packages))
 	seenPackages := make(map[string]struct{})
 	for _, package_ := range packages {
@@ -1546,6 +1549,7 @@ func Resolve(set Set, packages []*types.Package) (Resolved, error) {
 			seenPackages[package_.Path()] = struct{}{}
 			packagePaths = append(packagePaths, package_.Path())
 		}
+		sharedMethods := make(map[token.Pos][]interfaceMethod)
 		for _, name := range package_.Scope().Names() {
 			object := package_.Scope().Lookup(name)
 			switch object := object.(type) {
@@ -1569,32 +1573,59 @@ func Resolve(set Set, packages []*types.Package) (Resolved, error) {
 					bySymbol[symbol] = append(bySymbol[symbol], method)
 				}
 				// An interface's methods resolve under the interface that
-				// declares them, as library models name testing.TB.FailNow,
-				// and not under a type defined from it, which shares the
-				// same method objects (DEVELOP-7019).
+				// declares them, as library models name testing.TB.FailNow
+				// (DEVELOP-7019).
 				declared, _ := named.Underlying().(*types.Interface)
 				if declared == nil {
 					continue
 				}
 				for methodIndex := 0;
-					methodIndex < declared.NumExplicitMethods();
+					methodIndex < declared.NumMethods();
 					methodIndex++ {
-					method := declared.ExplicitMethod(methodIndex)
-					recv := method.Signature().Recv()
-					if recv == nil {
-						continue
-					}
-					receiver, _ := types.Unalias(recv.Type()).(*types.Named)
-					if receiver == nil || receiver.Obj() != object {
-						continue
-					}
+					method := declared.Method(methodIndex)
 					symbol := package_.Path() +
 						"." +
 						object.Name() +
 						"." +
 						method.Name()
-					bySymbol[symbol] = append(bySymbol[symbol], method)
+					recv := method.Signature().Recv()
+					if recv == nil {
+						continue
+					}
+					receiver, _ := types.Unalias(recv.Type()).(*types.Named)
+					if receiver == nil {
+						continue
+					}
+					// A method an embedded interface, or the interface a
+					// type is defined from, as type Again TB, declares
+					// keeps that interface as its receiver in source.
+					if receiver.Obj() != object {
+						declarers[symbol] = qualifiedTypeName(receiver.Obj())
+						continue
+					}
+					sharedMethods[method.Pos()] = append(
+						sharedMethods[method.Pos()],
+						interfaceMethod{object: object, method: method, symbol: symbol},
+					)
 				}
+			}
+		}
+		// Export data gives a type defined from an interface its own copy
+		// of each method, positioned where the interface declares it, so
+		// the copy that the nearest type declared before that position
+		// owns is the declared one and the others belong to defined types,
+		// which a source load leaves unresolved.
+		for position, shared := range sharedMethods {
+			var owner *types.TypeName
+			if position.IsValid() && len(shared) > 1 {
+				owner = methodOwner(position, shared)
+			}
+			for _, entry := range shared {
+				if owner != nil && entry.object != owner {
+					declarers[entry.symbol] = qualifiedTypeName(owner)
+					continue
+				}
+				bySymbol[entry.symbol] = append(bySymbol[entry.symbol], entry.method)
 			}
 		}
 	}
@@ -1657,6 +1688,15 @@ func Resolve(set Set, packages []*types.Package) (Resolved, error) {
 		}
 	}
 	for _, contract := range set.functions {
+		if declarer, found := declarers[contract.Symbol]; found {
+			return Resolved{}, sourceError(
+				contract.Source,
+				"function symbol %q names a method that interface %q declares; name it through %q",
+				contract.Symbol,
+				declarer,
+				declarer + contract.Symbol[strings.LastIndex(contract.Symbol, "."):],
+			)
+		}
 		candidates := bySymbol[contract.Symbol]
 		sort.Slice(
 			candidates,
@@ -1685,6 +1725,9 @@ func Resolve(set Set, packages []*types.Package) (Resolved, error) {
 		}
 		for _, function := range candidates {
 			if err := validateSignature(contract, function); err != nil {
+				return Resolved{}, err
+			}
+			if err := validateInterfaceMethod(contract, function); err != nil {
 				return Resolved{}, err
 			}
 		}
@@ -1833,6 +1876,78 @@ func validateSignature(contract Function, function *types.Func) error {
 				contract.Symbol,
 				relation.Result,
 				relation.Argument,
+			)
+		}
+	}
+	return nil
+}
+
+// interfaceMethod is one method that a named interface type lists, under
+// the symbol that spells it through that type.
+type interfaceMethod struct {
+	object *types.TypeName
+	method *types.Func
+	symbol string
+}
+
+// methodOwner returns the type whose declaration holds a method position
+// that several interface types share: the one declared nearest before it.
+// It returns nil when no type, or more than one, is nearest.
+func methodOwner(position token.Pos, shared []interfaceMethod) *types.TypeName {
+	var owner *types.TypeName
+	tied := false
+	for _, entry := range shared {
+		declared := entry.object.Pos()
+		switch {
+		case declared > position:
+		case owner == nil || declared > owner.Pos():
+			owner, tied = entry.object, false
+		case declared == owner.Pos() && entry.object != owner:
+			tied = true
+		}
+	}
+	if tied {
+		return nil
+	}
+	return owner
+}
+
+func qualifiedTypeName(object *types.TypeName) string {
+	if object.Pkg() == nil {
+		return object.Name()
+	}
+	return object.Pkg().Path() + "." + object.Name()
+}
+
+// validateInterfaceMethod rejects the effects that rules read only from a
+// statically resolved callee, which a call through an interface never has,
+// on a method an interface declares. Calls through the interface still
+// honor noreturn, returns and the nilability fields other than nil-error.
+func validateInterfaceMethod(contract Function, function *types.Func) error {
+	recv := function.Signature().Recv()
+	if recv == nil || !types.IsInterface(recv.Type()) {
+		return nil
+	}
+	for _, field := range
+		[]struct {
+			name string
+			set bool
+		}{
+			{name: "blocking", set: contract.Blocking},
+			{name: "must-use", set: len(contract.MustUse) != 0},
+			{name: "closes", set: len(contract.Closes) != 0},
+			{name: "takes-ownership", set: len(contract.TakesOwnership) != 0},
+			{name: "completes-transaction", set: len(contract.CompletesTransaction) != 0},
+			{name: "invokes-cancellation", set: len(contract.InvokesCancellation) != 0},
+			{name: "returns-alias", set: len(contract.ReturnsAlias) != 0},
+			{name: "nil-error", set: len(contract.NilError) != 0},
+		} {
+		if field.set {
+			return sourceError(
+				contract.Source,
+				"function symbol %q is an interface method, which %s does not apply to",
+				contract.Symbol,
+				field.name,
 			)
 		}
 	}

@@ -311,7 +311,15 @@ func (f *nativeEffectFacts) NilabilityDeclared(function *types.Func) (nilability
 	if entry, found := f.nilabilityDeclared[function]; found {
 		return entry.declared, entry.found
 	}
-	declared, found := declaredNilability(models.Lookup(f.contracts, f.models, function))
+	source := models.Lookup(f.contracts, f.models, function)
+	// A contract's returns retracts a library model's noreturn, but not
+	// for a call glippy treats as never returning by definition, such as
+	// testing.TB.FailNow, which every other no-return consumer still
+	// treats as never returning (DEVELOP-7019).
+	if source.Returns && !source.NoReturn && isAuthoritativeNoReturn(function) {
+		source.NoReturn, source.NoReturnOrigin = true, models.FromModel
+	}
+	declared, found := declaredNilability(source)
 	f.nilabilityDeclared[function] = declaredEntry{declared: declared, found: found}
 	return declared, found
 }

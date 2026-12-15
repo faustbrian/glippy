@@ -11,6 +11,8 @@ import (
 	"strings"
 	"testing"
 	"weak"
+
+	"golang.org/x/tools/go/gcexportdata"
 )
 
 const nilabilityContract = `version = 1
@@ -1908,10 +1910,105 @@ func TestInstanceFieldErrorWithoutAnOwner(t *testing.T) {
 
 // TestResolveBindsInterfaceMethods checks that a contract naming a method
 // an interface declares resolves to that method, as library models do, and
-// that one naming it through a defined type of the interface does not,
-// since the method belongs to the interface that declares it
+// that one naming it through an embedding interface or a type defined from
+// the interface is rejected with the declaring interface named, alike from
+// source and from export data, which copies a defined type's methods
 // (DEVELOP-7019).
 func TestResolveBindsInterfaceMethods(t *testing.T) {
+	t.Parallel()
+
+	fileSet := token.NewFileSet()
+	file, err := parser.ParseFile(
+		fileSet,
+		"p.go",
+		"package p\n\ntype Again TB\n\ntype TB interface {\n\tFailNow()\n\tValue() *int\n}\n\ntype Later TB\n\ntype Wide interface {\n\tTB\n\tOther()\n}\n",
+		0,
+	)
+	if err != nil {
+		t.Fatal(err)
+	}
+	source, err := new(types.Config).Check("example.com/p", fileSet, []*ast.File{file}, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var exported bytes.Buffer
+	if err := gcexportdata.Write(&exported, fileSet, source); err != nil {
+		t.Fatal(err)
+	}
+	imported, err := gcexportdata.Read(
+		&exported,
+		token.NewFileSet(),
+		make(map[string]*types.Package),
+		source.Path(),
+	)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, loaded := range
+		[]struct {
+			name string
+			package_ *types.Package
+		}{
+			{name: "source", package_: source},
+			{name: "export data", package_: imported},
+		} {
+		t.Run(
+			loaded.name,
+			func(t *testing.T) {
+				t.Parallel()
+
+				resolved, err := Resolve(
+					interfaceContract(t, "example.com/p.TB.FailNow", "returns = true"),
+					[]*types.Package{loaded.package_},
+				)
+				if err != nil {
+					t.Fatalf("Resolve(interface method) error = %v", err)
+				}
+				declared := loaded.package_.Scope().Lookup("TB").Type().Underlying().(*types.Interface)
+				var failNow *types.Func
+				for index := range declared.NumExplicitMethods() {
+					if method := declared.ExplicitMethod(index); method.Name() == "FailNow" {
+						failNow = method
+					}
+				}
+				if contract, found := resolved.Lookup(failNow); !found || !contract.Returns {
+					t.Fatalf("Lookup(TB.FailNow) = %+v, %t, want the returns contract", contract, found)
+				}
+				for _, symbol := range
+					[]string{
+						"example.com/p.Again.FailNow",
+						"example.com/p.Later.FailNow",
+						"example.com/p.Wide.FailNow",
+					} {
+					_, err := Resolve(
+						interfaceContract(t, symbol, "returns = true"),
+						[]*types.Package{loaded.package_},
+					)
+					if err == nil ||
+						!strings.Contains(
+							err.Error(),
+							`interface "example.com/p.TB" declares; name it through "example.com/p.TB.FailNow"`,
+						) {
+						t.Errorf("Resolve(%s) error = %v, want the declaring interface", symbol, err)
+					}
+				}
+				if _, err := Resolve(
+					interfaceContract(t, "example.com/p.Wide.Other", "returns = true"),
+					[]*types.Package{loaded.package_},
+				); err != nil {
+					t.Errorf("Resolve(Wide.Other) error = %v", err)
+				}
+			},
+		)
+	}
+}
+
+// TestResolveRejectsStaticEffectsOnInterfaceMethods checks that an
+// interface method contract may not state an effect that rules read only
+// from a statically resolved callee, which a call through the interface
+// never has, while noreturn, returns and nilability still bind
+// (DEVELOP-7019).
+func TestResolveRejectsStaticEffectsOnInterfaceMethods(t *testing.T) {
 	t.Parallel()
 
 	package_ := checkFieldPackages(
@@ -1919,45 +2016,55 @@ func TestResolveBindsInterfaceMethods(t *testing.T) {
 		[][2]string{
 			{
 				"example.com/p",
-				"package p\n\ntype TB interface {\n\tFailNow()\n\tValue() *int\n}\n\ntype Again TB\n",
+				"package p\n\ntype C interface{ Close() error }\n\ntype Store interface {\n\tOpen(c C) (C, error)\n}\n",
 			},
 		},
 	)[0]
-	parse := func(symbol string) Set {
-		t.Helper()
-		set, err := ParseFiles(
-			[]File{
-				{
-					Path: "c.toml",
-					Bytes: []byte(
-						"version = 1\n[[functions]]\nsymbol = \"" +
-							symbol +
-							"\"\nreturns = true\n",
-					),
-				},
+	symbol := "example.com/p.Store.Open"
+	for field, effect := range
+		map[string]string{
+			"blocking": "blocking = true",
+			"must-use": "must-use = [0]",
+			"closes": "closes = [0]",
+			"takes-ownership": "takes-ownership = [0]",
+			"completes-transaction": "completes-transaction = [0]",
+			"invokes-cancellation": "invokes-cancellation = [0]",
+			"returns-alias": "returns-alias = [{ result = 0, argument = 0 }]",
+			"nil-error": `nil-error = [{ value = 0, error = 1, when-error-nil = "non-nil" }]`,
+		} {
+		_, err := Resolve(interfaceContract(t, symbol, effect), []*types.Package{package_})
+		if err == nil ||
+			!strings.Contains(err.Error(), "is an interface method, which " + field + " does not apply to") {
+			t.Errorf("Resolve(%s) error = %v, want %s rejected", effect, err, field)
+		}
+	}
+	for _, effect := range
+		[]string{
+			"noreturn = true",
+			"returns = true",
+			`nil-results = [{ result = 0, state = "may-nil" }]`,
+			"requires-non-nil = [0]",
+		} {
+		if _, err := Resolve(interfaceContract(t, symbol, effect), []*types.Package{package_}); err != nil {
+			t.Errorf("Resolve(%s) error = %v", effect, err)
+		}
+	}
+}
+
+func interfaceContract(t *testing.T, symbol string, effect string) Set {
+	t.Helper()
+	set, err := ParseFiles(
+		[]File{
+			{
+				Path: "c.toml",
+				Bytes: []byte(
+					"version = 1\n[[functions]]\nsymbol = \"" + symbol + "\"\n" + effect + "\n",
+				),
 			},
-		)
-		if err != nil {
-			t.Fatal(err)
-		}
-		return set
-	}
-	resolved, err := Resolve(parse("example.com/p.TB.FailNow"), []*types.Package{package_})
+		},
+	)
 	if err != nil {
-		t.Fatalf("Resolve(interface method) error = %v", err)
+		t.Fatal(err)
 	}
-	declared := package_.Scope().Lookup("TB").Type().Underlying().(*types.Interface)
-	var failNow *types.Func
-	for index := range declared.NumExplicitMethods() {
-		if method := declared.ExplicitMethod(index); method.Name() == "FailNow" {
-			failNow = method
-		}
-	}
-	if contract, found := resolved.Lookup(failNow); !found || !contract.Returns {
-		t.Fatalf("Lookup(TB.FailNow) = %+v, %t, want the returns contract", contract, found)
-	}
-	if _, err := Resolve(parse("example.com/p.Again.FailNow"), []*types.Package{package_});
-		err == nil || !strings.Contains(err.Error(), "does not resolve in loaded package") {
-		t.Fatalf("Resolve(defined interface type) error = %v, want unresolved symbol", err)
-	}
+	return set
 }

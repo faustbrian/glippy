@@ -54,8 +54,8 @@ their `[[functions]]` declaration where that marker can be identified safely.
 
 ## Function Identity
 
-Each declaration targets one exact package-qualified function or declared
-method:
+Each declaration targets one exact package-qualified function, declared
+method or method an interface declares:
 
 ```toml
 [[functions]]
@@ -70,12 +70,20 @@ noreturn = true
 Function spelling is `package/path.Function`. Method spelling is
 `package/path.Type.Method`; pointer and value receivers use the same declared
 type name. A method an interface declares uses the same spelling with the
-interface's name, such as `testing.TB.FailNow`, and covers every call made
-through that interface; a type defined from the interface, as
-`type Again TB`, does not declare its methods, so `Again.FailNow` does not
-resolve. Glippy MUST resolve identities through loaded `go/types` packages
-and objects. It MUST NOT match import aliases, suffixes, bare names, promoted
-method names, or naming conventions such as `Fatal`, `Must`, or `Close`.
+interface's name, such as `example.com/project/store.Store.Get`. Glippy MUST
+reject a method spelled through an interface that embeds it, or through a
+type defined from the declaring interface, as `type Again Store`, and name
+the declaring interface in the error. Glippy MUST resolve identities through
+loaded `go/types` packages and objects. It MUST NOT match import aliases,
+suffixes, bare names, promoted method names, or naming conventions such as
+`Fatal`, `Must`, or `Close`.
+
+A call through an interface has no static callee, so a declaration on an
+interface method covers calls through that interface only for `noreturn`,
+`returns` and the nilability fields other than `nil-error`. Glippy MUST reject
+`must-use`, `closes`, `takes-ownership`, `completes-transaction`,
+`invokes-cancellation`, `blocking`, `nil-error` and `returns-alias` on an
+interface method.
 
 A declaration takes precedence over the embedded library nilability model
 entry for the same function or interface method: it replaces each result or
@@ -84,7 +92,7 @@ with `returns = true`, retracts the model's `noreturn`, as in:
 
 ```toml
 [[functions]]
-symbol = "testing.TB.FailNow"
+symbol = "go.uber.org/zap.Logger.Fatal"
 returns = true
 ```
 
@@ -93,9 +101,9 @@ returns, so the model's entry stands; `noreturn = false` is the same as
 leaving it out and does not retract the model's.
 
 A declaration for a package present in the loaded type graph MUST resolve to an
-exact function, declared method or interface method and MUST validate against every loaded test
-variant of that package. A missing object or incompatible signature MUST fail
-analysis. A declaration for a package absent from a partial package load
+exact function, declared method or interface method and MUST validate against
+every loaded test variant of that package. A missing object or incompatible
+signature MUST fail analysis. A declaration for a package absent from a partial package load
 remains deferred; this permits one repository contract snapshot to serve file,
 package, LSP, and whole-repository selections without forcing unrelated
 package loads.
@@ -138,7 +146,7 @@ returns-alias = [{ result = 0, argument = 0 }]
 | Field | Contract |
 | --- | --- |
 | `noreturn` | The call has no normal continuation when `true` |
-| `returns` | The call returns normally when `true`, which retracts an embedded library model's `noreturn` for it, as for a logger whose fatal hook returns. It does not change calls glippy treats as never returning by definition, such as `os.Exit`, `log.Fatal` and `runtime.Goexit`. A function MUST NOT declare both `noreturn` and `returns` |
+| `returns` | The call returns normally when `true`, which retracts an embedded library model's `noreturn` for it, as for a logger whose fatal hook returns. It does not change calls glippy treats as never returning by definition, such as `os.Exit`, `log.Fatal`, `runtime.Goexit` and the `testing` failure and skip methods `FailNow`, `Fatal`, `Fatalf`, `SkipNow`, `Skip` and `Skipf`, including through `testing.TB`. A function MUST NOT declare both `noreturn` and `returns` |
 | `must-use` | Each listed zero-based result must be consumed; `must-use-result` diagnoses an exact discarded result |
 | `closes` | Every normally returning path closes the listed zero-based parameter |
 | `takes-ownership` | Every normally returning path transfers ownership of the listed parameter away from the caller |
