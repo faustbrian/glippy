@@ -300,10 +300,156 @@ func indexed(errs []error) (money.Amount, error) {
 }
 
 func zeroVariableAssigned() (money.Amount, error) {
-	var zero money.Amount // want `zero money.Amount declaration`
+	var zero money.Amount
 	zero = mustAmount()
 	return zero, errors.New("fail")
 }
+
+func assignedBeforeRead(cents int64) (money.Amount, error) {
+	var added money.Amount
+	added, err := money.New(cents)
+	if err != nil {
+		return money.Amount{}, err
+	}
+	return added, nil
+}
+
+func assignedAfterUnrelatedStatements(cents int64) money.Amount {
+	var (
+		first money.Amount
+		second money.Amount
+	)
+	cents++
+	if cents > 10 {
+		cents = 10
+	}
+	first = mustAmount()
+	second, _ = money.New(cents)
+	return first.Add(second)
+}
+
+func assignedInCase(kind int) money.Amount {
+	switch kind {
+	case 1:
+		var picked money.Amount
+	labeled:
+		picked = mustAmount()
+		if kind > 1 {
+			goto labeled
+		}
+		return picked
+	}
+	return mustAmount()
+}
+
+func assignedOnlyInLoop(values []money.Amount) money.Amount {
+	var effective money.Amount // want `zero money.Amount declaration`
+	for _, value := range values {
+		effective = value
+	}
+	return effective
+}
+
+func assignedOnlyInBranch(set bool) money.Amount {
+	var chosen money.Amount // want `zero money.Amount declaration`
+	if set {
+		chosen = mustAmount()
+	}
+	return chosen
+}
+
+func readBeforeAssigned() money.Amount {
+	var total money.Amount // want `zero money.Amount declaration`
+	keep(total)
+	total = mustAmount()
+	return total
+}
+
+func assignedFromItself() money.Amount {
+	var total money.Amount // want `zero money.Amount declaration`
+	total = total.Add(mustAmount())
+	return total
+}
+
+func capturedBeforeAssigned() money.Amount {
+	var total money.Amount // want `zero money.Amount declaration`
+	read := func() money.Amount { return total }
+	total = mustAmount()
+	return read()
+}
+
+func addressTakenBeforeAssigned() money.Amount {
+	var total money.Amount // want `zero money.Amount declaration`
+	pointer := &total
+	total = mustAmount()
+	return *pointer
+}
+
+func readByLaterSpec() money.Amount {
+	var (
+		total money.Amount // want `zero money.Amount declaration`
+		copied = total
+	)
+	total = mustAmount()
+	return copied
+}
+
+func skippedByGoto(skip bool) money.Amount {
+	var total money.Amount // want `zero money.Amount declaration`
+	if skip {
+		goto done
+	}
+	total = mustAmount()
+done:
+	return total
+}
+
+func assignedIntoField() Order {
+	var total money.Amount // want `zero money.Amount declaration`
+	var order Order
+	order.Total = total
+	total = mustAmount()
+	return order
+}
+
+func keep(money.Amount) {}
+
+func lookupOptional(value *string) (money.Amount, bool, error) {
+	if value == nil || *value == "" {
+		return money.Amount{}, false, nil
+	}
+	amount, err := money.New(int64(len(*value)))
+	if err != nil {
+		return money.Amount{}, false, err
+	}
+	return amount, true, nil
+}
+
+func lookupFlagFirst(known bool) (bool, money.Amount) {
+	if !known {
+		return false, money.Amount{}
+	}
+	return true, mustAmount()
+}
+
+func lookupVariable(known bool) (money.Amount, bool, error) {
+	var zero money.Amount
+	if !known {
+		return zero, false, nil
+	}
+	return mustAmount(), true, nil
+}
+
+func lookupFound() (money.Amount, bool, error) {
+	return money.Amount{}, true, nil // want `money.Amount composite literal`
+}
+
+func lookupTypedFalse(known bool) (money.Amount, Missing, error) {
+	return money.Amount{}, Missing(known), nil // want `money.Amount composite literal`
+}
+
+// Missing is a named bool whose value is not a constant here.
+type Missing bool
 
 func zeroVariableUnused() {
 	var zero money.Amount // want `zero money.Amount declaration`
@@ -338,4 +484,16 @@ func zeroAfterError() (error, ids.Kind) {
 func mustAmount() money.Amount {
 	a, _ := money.New(1)
 	return a
+}
+
+func readByMethodCall() money.Amount {
+	var total money.Amount // want `zero money.Amount declaration`
+	total.Add(mustAmount())
+	return total
+}
+
+var assignedLater money.Amount // want `zero money.Amount declaration`
+
+func assignPackageLevel() {
+	assignedLater = mustAmount()
 }

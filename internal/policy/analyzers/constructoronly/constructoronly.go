@@ -11,7 +11,10 @@
 //     instantiations;
 //   - a conversion T(x) to a governed type from any other type, including
 //     another governed type;
-//   - a var declaration of a governed type without an initializer;
+//   - a var declaration of a governed type without an initializer, unless
+//     the variable is assigned before any read: the first statement after the
+//     declaration in its block that mentions the variable assigns it without
+//     reading it, and no goto between them can skip that assignment;
 //   - new(T) of a governed type;
 //   - an untyped constant, or the untyped nil, that becomes a governed value in
 //     a declaration, assignment, composite literal element, call argument,
@@ -20,10 +23,12 @@
 // The exact zero value returned on a failure path is not reported, because
 // callers discard it by convention: an empty literal T{}, or a local variable
 // declared without an initializer and read only in such returns. A return is
-// a failure path when its last result is the constant false, a call returning
-// an error, a package-level error variable such as a sentinel, a literal of
-// an error type or its address, or an error variable whose enclosing
-// if <variable> != nil holds the return. A zero constant such as "" or nil is still reported.
+// a failure path when another of its results is the constant false, in any
+// position, as in (T, bool, error), or when the zero value is not its last
+// result and that last result is a call returning an error, a package-level
+// error variable such as a sentinel, a literal of an error type or its
+// address, or an error variable whose enclosing if <variable> != nil holds
+// the return. A zero constant such as "" or nil is still reported.
 //
 // A listed type that its package does not declare as a non-alias,
 // non-interface type is reported at the import of that package, once per
@@ -336,7 +341,7 @@ func (check *checker) visit(node ast.Node, stack []ast.Node) {
 	case *ast.CallExpr:
 		check.call(node)
 	case *ast.ValueSpec:
-		check.valueSpec(node)
+		check.valueSpec(node, stack)
 	case ast.Expr:
 		check.constant(node, stack)
 	}
@@ -360,28 +365,35 @@ func (check *checker) discarded(expression ast.Expr, stack []ast.Node) bool {
 	return ok && check.failureResult(statement, expression, stack[:len(stack) - 1])
 }
 
-// failureResult reports whether expression is a result other than the last of
-// a return statement on a failure path: its last result is the constant false,
-// a call returning an error, a package-level error variable, a literal of an
-// error type or its address, or an error variable that an enclosing
-// if <variable> != nil has checked. Callers discard the other results on such
-// a path by convention. ancestors are the statement's enclosing nodes,
-// outermost first.
+// failureResult reports whether expression is a result of a return statement
+// on a failure path: another result is the constant false, as in (T, bool),
+// (T, bool, error) or (bool, T), or expression is not the last result and the
+// last is a call returning an error, a package-level error variable, a
+// literal of an error type or its address, or an error variable that an
+// enclosing if <variable> != nil has checked. Callers discard the other
+// results on such a path by convention. ancestors are the statement's
+// enclosing nodes, outermost first.
 func (check *checker) failureResult(
 	statement *ast.ReturnStmt,
 	expression ast.Expr,
 	ancestors []ast.Node,
 ) bool {
+	info := check.pass.TypesInfo
+	for _, other := range statement.Results {
+		value := info.Types[other].Value
+		if other != expression &&
+			value != nil &&
+			value.Kind() == constant.Bool &&
+			!constant.BoolVal(value) {
+			return true
+		}
+	}
 	last := statement.Results[len(statement.Results) - 1]
 	if last == expression {
 		return false
 	}
-	info := check.pass.TypesInfo
 	result := info.Types[last]
-	if result.Value != nil {
-		return result.Value.Kind() == constant.Bool && !constant.BoolVal(result.Value)
-	}
-	if !types.Implements(result.Type, errorInterface) {
+	if result.Value != nil || !types.Implements(result.Type, errorInterface) {
 		return false
 	}
 	switch last := ast.Unparen(last).(type) {
@@ -540,7 +552,7 @@ func (check *checker) call(call *ast.CallExpr) {
 	}
 }
 
-func (check *checker) valueSpec(spec *ast.ValueSpec) {
+func (check *checker) valueSpec(spec *ast.ValueSpec, stack []ast.Node) {
 	if spec.Type == nil || len(spec.Values) != 0 {
 		return
 	}
@@ -549,7 +561,9 @@ func (check *checker) valueSpec(spec *ast.ValueSpec) {
 		return
 	}
 	for _, name := range spec.Names {
-		if name.Name != "_" && !check.onlyDiscarded(name) {
+		if name.Name != "_" &&
+			!check.onlyDiscarded(name) &&
+			!check.assignedBeforeRead(spec, name, stack) {
 			check.report(
 				name.Pos(),
 				object,
@@ -557,6 +571,111 @@ func (check *checker) valueSpec(spec *ast.ValueSpec) {
 			)
 		}
 	}
+}
+
+// assignedBeforeRead reports whether the local variable that name declares in
+// spec is assigned before any read, so its zero value is never observed. The
+// first statement after the declaration in the same statement list that
+// mentions the variable must assign it, as x = f() or x, err := f(), without
+// reading it. A goto before that statement could skip the assignment, and a
+// later spec of the same declaration could read the zero value, so either
+// keeps the declaration reported. An assignment inside a loop or a branch is
+// not the first mentioning statement itself, so a zero that escapes when the
+// loop or branch does not run stays reported.
+func (check *checker) assignedBeforeRead(
+	spec *ast.ValueSpec,
+	name *ast.Ident,
+	stack []ast.Node,
+) bool {
+	// A package-level declaration sits directly in its file.
+	statement, ok := stack[len(stack) - 2].(*ast.DeclStmt)
+	if !ok {
+		return false
+	}
+	object := check.pass.TypesInfo.Defs[name]
+	declaration := statement.Decl.(*ast.GenDecl)
+	for _, later := range
+		declaration.Specs[slices.Index(declaration.Specs, ast.Spec(spec)) + 1:] {
+		if check.mentions(later, object) {
+			return false
+		}
+	}
+	var list []ast.Stmt
+	switch parent := stack[len(stack) - 3].(type) {
+	case *ast.BlockStmt:
+		list = parent.List
+	case *ast.CaseClause:
+		list = parent.Body
+	case *ast.CommClause:
+		list = parent.Body
+	default:
+		return false
+	}
+	for _, next := range list[slices.Index(list, ast.Stmt(statement)) + 1:] {
+		if labeled, ok := next.(*ast.LabeledStmt); ok {
+			next = labeled.Stmt
+		}
+		if !check.mentions(next, object) {
+			if containsGoto(next) {
+				return false
+			}
+			continue
+		}
+		assignment, ok := next.(*ast.AssignStmt)
+		if !ok || (assignment.Tok != token.ASSIGN && assignment.Tok != token.DEFINE) {
+			return false
+		}
+		// The statement mentions the variable, so it is assigned unless a
+		// mention reads it: on the right, or inside a target such as x.f.
+		for _, target := range assignment.Lhs {
+			if !check.isVariable(target, object) && check.mentions(target, object) {
+				return false
+			}
+		}
+		return !slices.ContainsFunc(
+			assignment.Rhs,
+			func(value ast.Expr) bool {
+				return check.mentions(value, object)
+			},
+		)
+	}
+	return false
+}
+
+// mentions reports whether node refers to object anywhere, including inside
+// a function literal.
+func (check *checker) mentions(node ast.Node, object types.Object) bool {
+	found := false
+	ast.Inspect(
+		node,
+		func(node ast.Node) bool {
+			if identifier, ok := node.(*ast.Ident);
+				ok && check.pass.TypesInfo.Uses[identifier] == object {
+				found = true
+			}
+			return !found
+		},
+	)
+	return found
+}
+
+// containsGoto reports whether node holds a goto statement outside function
+// literals.
+func containsGoto(node ast.Node) bool {
+	found := false
+	ast.Inspect(
+		node,
+		func(node ast.Node) bool {
+			switch node := node.(type) {
+			case *ast.FuncLit:
+				return false
+			case *ast.BranchStmt:
+				found = found || node.Tok == token.GOTO
+			}
+			return !found
+		},
+	)
+	return found
 }
 
 // constant reports an untyped constant expression that becomes a governed

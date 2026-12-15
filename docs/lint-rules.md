@@ -7174,18 +7174,22 @@ reported once per importing package at the import. Outside the type's own packag
 composite literal of a governed type, including &T{}, a literal whose type is elided inside another
 literal, also where the element type is *T, and an instantiation of a generic type; a conversion
 T(x) from any other type, including another governed type; a var declaration of a governed type
-without an initializer, other than the blank identifier; new(T); and an untyped constant or the
-untyped nil that becomes a governed value in a declaration, an assignment, a composite literal, a
-call argument, a return or a send. The exact zero value returned on a failure path is not reported,
-because callers discard it: an empty literal T{}, or a local variable declared without an
-initializer and read only in such returns. A return is a failure path when its last result is the
-constant false, a call returning an error, a package-level error variable such as a sentinel, a
-literal of an error type or its address, or an error variable that an enclosing if <variable> != nil
-holds the return in its body. A zero constant such as "" or nil is still reported. Calls, including
-constructors, method calls, type assertions, struct fields of a governed type, comparisons and
-switch cases with constants, and arithmetic are not reported. An alias names the type it aliases.
-Mark a reviewed site with //analysis:constructor-bypass and a reason on its own line directly above
-it; a marker without a reason is reported wherever it stands, including after code.
+without an initializer, other than the blank identifier and a local variable whose first mention
+after the declaration in its block assigns it without reading it, so its zero value is never read;
+an assignment only inside a loop or a branch keeps the declaration reported; new(T); and an untyped
+constant or the untyped nil that becomes a governed value in a declaration, an assignment, a
+composite literal, a call argument, a return or a send. The exact zero value returned on a failure
+path is not reported, because callers discard it: an empty literal T{}, or a local variable declared
+without an initializer and read only in such returns. A return is a failure path when another of its
+results is the constant false, in any position, as in (T, bool, error), or when the zero value is
+not its last result and that last result is a call returning an error, a package-level error
+variable such as a sentinel, a literal of an error type or its address, or an error variable that an
+enclosing if <variable> != nil holds the return in its body. A zero constant such as "" or nil is
+still reported. Calls, including constructors, method calls, type assertions, struct fields of a
+governed type, comparisons and switch cases with constants, and arithmetic are not reported. An
+alias names the type it aliases. Mark a reviewed site with //analysis:constructor-bypass and a
+reason on its own line directly above it; a marker without a reason is reported wherever it stands,
+including after code.
 
 domain/typed-identifier asks for named identifier types; this rule keeps values of governed named
 types from being built without their constructor.

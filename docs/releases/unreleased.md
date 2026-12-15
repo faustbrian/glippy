@@ -8,3 +8,13 @@ Status: draft notes for the next release
 sentinel error past `errors.Is(err, Sentinel)` or `err == Sentinel` also
 when the error is a named result of a function with a deferred call,
 which Go keeps in memory, so such callers are no longer reported.
+
+## Unobserved Zero Values In Constructor-Only
+
+`domain/constructor-only` no longer reports a zero `var` declaration of a
+governed type whose first mention after the declaration assigns it without
+reading it, as in `var a money.Amount` followed by `a, err := money.Parse(s)`.
+A variable assigned only inside a loop or a branch is still reported, because
+its zero value can escape. A zero value returned beside the constant `false`
+in any position, as in `return money.Amount{}, false, nil`, now counts as a
+failure path like a trailing `false`.
