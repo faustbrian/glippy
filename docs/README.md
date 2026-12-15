@@ -52,8 +52,9 @@ decided and released; you don't need them to use it.
   [supported Go versions](supported-go-versions.md).
 - [Compatibility policy](compatibility-policy.md): what may change between
   releases.
-- Release notes: [v1.2.0](releases/v1.2.0.md), [v1.1.0](releases/v1.1.0.md),
-  [v1.0.0](releases/v1.0.0.md).
+- Release notes: [v1.12.0](releases/v1.12.0.md),
+  [v1.11.0](releases/v1.11.0.md), [v1.10.0](releases/v1.10.0.md) and
+  every earlier release in [`releases/`](releases/).
 
 ## Project Internals
 
