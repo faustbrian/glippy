@@ -105,13 +105,13 @@ func RegisterLiteral(registry *jsonrpc.Registry, middleware *idempotencyrpc.Midd
 }
 
 func RegisterMarked(registry *jsonrpc.Registry, handler jsonrpc.Handler) error {
-	//analysis:idempotent read-only lookup with no side effects
-	if err := registry.Register("orders.get", handler); err != nil {
+	//analysis:idempotent recalculation overwrites totals with the same values
+	if err := registry.Register("orders.recalculate", handler); err != nil {
 		return err
 	}
-	// Lists are pure reads.
-	//analysis:idempotent	read-only listing
-	return registry.Register("orders.list", handler)
+	// Reindexing replaces the index with the same entries.
+	//analysis:idempotent	reindexing is a full replacement
+	return registry.Register("orders.reindex", handler)
 }
 
 func RegisterMarkerWithoutReason(registry *jsonrpc.Registry, handler jsonrpc.Handler) error {

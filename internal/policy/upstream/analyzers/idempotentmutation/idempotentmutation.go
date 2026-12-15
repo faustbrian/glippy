@@ -5,9 +5,15 @@
 // files, the analyzer inspects three registration forms:
 //
 //   - go-jsonrpc Registry.Register calls. go-jsonrpc carries no read or write
-//     marker, so every registered method is presumed to mutate state unless it
-//     is shown to route through go-idempotency or carries a reasoned
-//     //analysis:idempotent marker. RegisterSystem is not inspected.
+//     flag, so the method name is the declaration, as the method is for HTTP:
+//     a constant name whose operation, the part after its last '.' or '/',
+//     starts with a read verb (get, list, query, search, find, fetch, lookup,
+//     retrieve, read, count, describe, show or suggest) and has no later "or"
+//     or "and" word declares a read and is not inspected. Every
+//     other method, including one with a non-constant name, is presumed to
+//     mutate state unless it is shown to route through go-idempotency or
+//     carries a reasoned //analysis:idempotent marker. RegisterSystem is not
+//     inspected.
 //   - net/http ServeMux.Handle and HandleFunc calls, and the package-level
 //     http.Handle and http.HandleFunc, whose constant pattern starts with the
 //     POST, PUT, PATCH or DELETE method.
@@ -15,7 +21,11 @@
 //     of those methods as a constant in Methods.
 //
 // Patterns and routes without a constant mutating method are not inspected,
-// nor is a registration whose arguments come from one multi-value call.
+// nor is a registration whose arguments come from one multi-value call. An
+// HTTP registration whose handler expression, or a go-router registration
+// whose Handler field, holds a go-jsonrpc HTTPHandler outside function
+// literals mounts the dispatcher; it only routes to methods that are checked
+// where they are registered in a governed package, so it is not inspected.
 //
 // A registration routes through go-idempotency only when its handler
 // expression refers to a go-idempotency routing entry point:
@@ -53,6 +63,7 @@ import (
 	"go/types"
 	"path"
 	"strings"
+	"unicode"
 
 	shared "github.com/faustbrian/glippy/internal/policy/upstream/analysis"
 	"golang.org/x/tools/go/analysis"
@@ -107,6 +118,23 @@ var Rule = shared.Rule{
 var Analyzer, _ = New(Options{})
 
 var mutatingMethods = map[string]struct{}{"POST": {}, "PUT": {}, "PATCH": {}, "DELETE": {}}
+
+// readVerbs start the operation of a JSON-RPC method name that declares a read.
+var readVerbs = map[string]struct{}{
+	"get": {},
+	"list": {},
+	"query": {},
+	"search": {},
+	"find": {},
+	"fetch": {},
+	"lookup": {},
+	"retrieve": {},
+	"read": {},
+	"count": {},
+	"describe": {},
+	"show": {},
+	"suggest": {},
+}
 
 type packagePattern struct {
 	prefix string
@@ -238,6 +266,9 @@ func (check *checker) registration(call *ast.CallExpr) (registration, bool) {
 		}
 		description := "JSON-RPC method"
 		if name, ok := constantString(check.pass, call.Args[0]); ok {
+			if readMethod(name) {
+				return registration{}, false
+			}
 			description += fmt.Sprintf(" %q", name)
 		}
 		return check.newRegistration(call, call.Args[1], description), true
@@ -246,7 +277,7 @@ func (check *checker) registration(call *ast.CallExpr) (registration, bool) {
 			return registration{}, false
 		}
 		pattern, ok := constantString(check.pass, call.Args[0])
-		if !ok || !mutatingPattern(pattern) {
+		if !ok || !mutatingPattern(pattern) || check.mountsDispatcher(call.Args[1]) {
 			return registration{}, false
 		}
 		return check.newRegistration(
@@ -257,7 +288,7 @@ func (check *checker) registration(call *ast.CallExpr) (registration, bool) {
 	case routerRegistration(function):
 		// Register has one parameter, so it always has exactly one argument.
 		description, ok := check.routerRoute(call.Args[0])
-		if !ok {
+		if !ok || check.mountsDispatcher(check.routeHandler(call.Args[0])) {
 			return registration{}, false
 		}
 		// The whole Route literal is the handler: its Handler and Middleware
@@ -326,6 +357,105 @@ func (check *checker) mutatingMethod(expression ast.Expr) string {
 		}
 	}
 	return ""
+}
+
+// readMethod reports whether a JSON-RPC method name declares a read: its
+// operation, the part after the last '.' or '/', starts with a read verb and
+// has no later "or" or "and" word.
+func readMethod(name string) bool {
+	words := nameWords(name[strings.LastIndexAny(name, "./") + 1:])
+	if len(words) == 0 {
+		return false
+	}
+	if _, read := readVerbs[words[0]]; !read {
+		return false
+	}
+	for _, word := range words[1:] {
+		if word == "or" || word == "and" {
+			return false
+		}
+	}
+	return true
+}
+
+// nameWords splits snake, kebab and camel case into lower-case words.
+func nameWords(name string) []string {
+	var words []string
+	start := 0
+	for index, character := range name {
+		switch {
+		case character == '_' || character == '-':
+			words = appendWord(words, name[start:index])
+			start = index + 1
+		case unicode.IsUpper(character):
+			words = appendWord(words, name[start:index])
+			start = index
+		}
+	}
+	return appendWord(words, name[start:])
+}
+
+func appendWord(words []string, word string) []string {
+	if word == "" {
+		return words
+	}
+	return append(words, strings.ToLower(word))
+}
+
+// routeHandler returns the Handler field of a go-router Route literal, or nil
+// when the literal sets none.
+func (check *checker) routeHandler(expression ast.Expr) ast.Expr {
+	literal := ast.Unparen(expression).(*ast.CompositeLit)
+	route := check.pass.TypesInfo.TypeOf(literal).Underlying().(*types.Struct)
+	for index, element := range literal.Elts {
+		name, value := route.Field(index).Name(), element
+		if field, keyed := element.(*ast.KeyValueExpr); keyed {
+			name, value = field.Key.(*ast.Ident).Name, field.Value
+		}
+		if name == "Handler" {
+			return value
+		}
+	}
+	return nil
+}
+
+// mountsDispatcher reports whether a handler expression holds a go-jsonrpc
+// HTTPHandler outside function literals, whose bodies are handlers of their
+// own. A Dispatcher is not an http.Handler, so one passed to another
+// constructor builds a different handler.
+func (check *checker) mountsDispatcher(expression ast.Expr) bool {
+	if expression == nil {
+		return false
+	}
+	found := false
+	ast.Inspect(
+		expression,
+		func(node ast.Node) bool {
+			if found {
+				return false
+			}
+			switch node := node.(type) {
+			case *ast.FuncLit:
+				return false
+			case ast.Expr:
+				found = httpHandlerType(check.pass.TypesInfo.TypeOf(node))
+			}
+			return !found
+		},
+	)
+	return found
+}
+
+func httpHandlerType(value types.Type) bool {
+	if pointer, ok := value.(*types.Pointer); ok {
+		value = pointer.Elem()
+	}
+	named, ok := value.(*types.Named)
+	if !ok || named.Obj().Pkg() == nil {
+		return false
+	}
+	return named.Obj().Name() == "HTTPHandler" &&
+		modulePackage(named.Obj().Pkg().Path(), jsonrpcModule)
 }
 
 func routerRegistration(function *types.Func) bool {

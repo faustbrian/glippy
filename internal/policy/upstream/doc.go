@@ -14,7 +14,10 @@
 // diverged analyzer records its own digest and states the divergence in its
 // package documentation, and a fixture that exercises the divergence is
 // Glippy's own. nodefaulthttp diverges, with its fixture checked.go,
-// httpclienttimeout, with its fixtures elements.go and generics.go, and
+// httpclienttimeout, with its fixtures elements.go and generics.go,
+// idempotentmutation, whose idempotentmutation_internal_test.go and fixture
+// rpc/rpc.go change and whose fixtures rpc/read_only.go, web/dispatcher.go,
+// routes/dispatcher.go and the go-jsonrpc stub http.go are new, and
 // transactionrollback, whose transactionrollback_test.go,
 // transactionrollback_internal_test.go and fixture txapi.go change and whose
 // fixture closures.go is new, so porting any of them from upstream again would
