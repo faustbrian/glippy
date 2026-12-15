@@ -646,8 +646,10 @@ func referencedOutside(
 			if len(stack) > 0 {
 				assignment = stack[len(stack) - 1]
 			}
-			if statement, ok := assignment.(*ast.AssignStmt); ok &&
-				(statement.Tok == token.ASSIGN || statement.Tok == token.DEFINE) {
+			if statement, ok := assignment.(*ast.AssignStmt);
+				ok &&
+					(statement.Tok == token.ASSIGN ||
+						statement.Tok == token.DEFINE) {
 				assigned = slices.Contains(statement.Lhs, ast.Expr(identifier))
 			}
 			found = !assigned
