@@ -104,6 +104,62 @@ func TestNilnessHonorsModeledNoReturn(t *testing.T) {
 	}
 }
 
+// TestNilnessHonorsModeledNoReturnAfterASessionGainsTheImport checks that
+// a live package session, as watch mode and the editor use, applies the zap
+// model's no-return Fatal once an edit adds the zap import, as a cold run
+// does (DEVELOP-7380): the session first loads the app without zap, then
+// reloads it incrementally with the zap app as an overlay, and nilness
+// reports no dereference of a value proven nil after Fatal.
+func TestNilnessHonorsModeledNoReturnAfterASessionGainsTheImport(t *testing.T) {
+	t.Parallel()
+
+	root := t.TempDir()
+	writeN16Module(t, root, "package app\n\nfunc keep() int { return 1 }\n")
+	var ruleset []rules.Rule
+	for _, rule := range rules.DefaultRules() {
+		if rule.Metadata().ID == "nilness" {
+			ruleset = append(ruleset, rule)
+		}
+	}
+	registry, err := rules.NewRegistry(ruleset...)
+	if err != nil {
+		t.Fatal(err)
+	}
+	session := analysis.NewPackageSession()
+	options := analysis.PackageLoadOptions{
+		Dir: filepath.Join(root, "app"),
+		Patterns: []string{"."},
+		Env: n16Env(root),
+	}
+	run := func() analysis.PackageResult {
+		result, err := analysis.RunPackages(
+			context.Background(),
+			registry,
+			analysis.RunOptions{
+				Presets: []rules.Preset{
+					rules.PresetNursery,
+					rules.PresetSuspicious,
+				},
+				PackageSession: session,
+			},
+			options,
+		)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return result
+	}
+	run()
+	options.Overlay = map[string][]byte{filepath.Join(root, "app", "app.go"): []byte(n16App)}
+	result := run()
+	if statistics := session.Statistics(); statistics.IncrementalLoads != 1 {
+		t.Fatalf("session statistics = %#v, want one incremental reload", statistics)
+	}
+	if got := n16Reported(result); len(got) != 0 {
+		t.Fatalf("diagnostics after the session gained zap %q, want none", got)
+	}
+}
+
 // n16Diagnostics lints the zap app with nilness, and nil-flow when asked,
 // with a contract declaring that zap's Logger.Fatal returns when asked, and
 // returns each diagnostic's rule and source line.
@@ -111,6 +167,79 @@ func n16Diagnostics(t *testing.T, nilFlow, returns bool) []string {
 	t.Helper()
 
 	root := t.TempDir()
+	writeN16Module(t, root, n16App)
+
+	var ruleset []rules.Rule
+	if nilFlow {
+		ruleset = append(ruleset, rules.NewNilFlowRule())
+	}
+	for _, rule := range rules.DefaultRules() {
+		if rule.Metadata().ID == "nilness" {
+			ruleset = append(ruleset, rule)
+		}
+	}
+	registry, err := rules.NewRegistry(ruleset...)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var contractSet contracts.Set
+	if returns {
+		contractSet, err = contracts.ParseFiles(
+			[]contracts.File{
+				{
+					Path: "contracts.toml",
+					Bytes: []byte(
+						"version = 1\n[[functions]]\nsymbol = \"go.uber.org/zap.Logger.Fatal\"\nreturns = true\n",
+					),
+				},
+			},
+		)
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+	result, err := analysis.RunPackages(
+		context.Background(),
+		registry,
+		analysis.RunOptions{
+			Presets: []rules.Preset{rules.PresetNursery, rules.PresetSuspicious},
+		},
+		analysis.PackageLoadOptions{
+			Dir: filepath.Join(root, "app"),
+			Patterns: []string{"."},
+			Env: n16Env(root),
+			Contracts: contractSet,
+		},
+	)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return n16Reported(result)
+}
+
+// n16Reported returns each of result's diagnostics on the zap app as its
+// rule and source line, sorted.
+func n16Reported(result analysis.PackageResult) []string {
+	var reported []string
+	for _, file := range result.Files {
+		for _, diagnostic := range file.Diagnostics {
+			line := strings.Count(n16App[:diagnostic.Range.Start], "\n")
+			reported = append(
+				reported,
+				diagnostic.RuleID +
+					" " +
+					strings.TrimSpace(strings.Split(n16App, "\n")[line]),
+			)
+		}
+	}
+	slices.Sort(reported)
+	return reported
+}
+
+// writeN16Module writes the app module at root/app with app as its only
+// source, requiring a zap at v1.27.0 that a module cache under root holds.
+func writeN16Module(t *testing.T, root, app string) {
+	t.Helper()
 	stub, err := os.ReadFile(
 		filepath.Join("..", "nilability", "models", "testdata", "stubs", "zap", "zap.go"),
 	)
@@ -161,75 +290,21 @@ func n16Diagnostics(t *testing.T, nilFlow, returns bool) []string {
 				"go.uber.org/zap v1.27.0/go.mod " +
 				modHash +
 				"\n",
-			"app/app.go": n16App,
+			"app/app.go": app,
 		},
 	)
+}
 
-	var ruleset []rules.Rule
-	if nilFlow {
-		ruleset = append(ruleset, rules.NewNilFlowRule())
-	}
-	for _, rule := range rules.DefaultRules() {
-		if rule.Metadata().ID == "nilness" {
-			ruleset = append(ruleset, rule)
-		}
-	}
-	registry, err := rules.NewRegistry(ruleset...)
-	if err != nil {
-		t.Fatal(err)
-	}
-	var contractSet contracts.Set
-	if returns {
-		contractSet, err = contracts.ParseFiles(
-			[]contracts.File{
-				{
-					Path: "contracts.toml",
-					Bytes: []byte(
-						"version = 1\n[[functions]]\nsymbol = \"go.uber.org/zap.Logger.Fatal\"\nreturns = true\n",
-					),
-				},
-			},
-		)
-		if err != nil {
-			t.Fatal(err)
-		}
-	}
-	result, err := analysis.RunPackages(
-		context.Background(),
-		registry,
-		analysis.RunOptions{
-			Presets: []rules.Preset{rules.PresetNursery, rules.PresetSuspicious},
-		},
-		analysis.PackageLoadOptions{
-			Dir: filepath.Join(root, "app"),
-			Patterns: []string{"."},
-			Env: append(
-				os.Environ(),
-				"GOMODCACHE=" + filepath.Join(root, "modcache"),
-				"GOFLAGS=-modcacherw",
-				"GOSUMDB=off",
-				"GOWORK=off",
-			),
-			Contracts: contractSet,
-		},
+// n16Env is the go command environment that resolves the app module's zap
+// from the module cache writeN16Module wrote.
+func n16Env(root string) []string {
+	return append(
+		os.Environ(),
+		"GOMODCACHE=" + filepath.Join(root, "modcache"),
+		"GOFLAGS=-modcacherw",
+		"GOSUMDB=off",
+		"GOWORK=off",
 	)
-	if err != nil {
-		t.Fatal(err)
-	}
-	var reported []string
-	for _, file := range result.Files {
-		for _, diagnostic := range file.Diagnostics {
-			line := strings.Count(n16App[:diagnostic.Range.Start], "\n")
-			reported = append(
-				reported,
-				diagnostic.RuleID +
-					" " +
-					strings.TrimSpace(strings.Split(n16App, "\n")[line]),
-			)
-		}
-	}
-	slices.Sort(reported)
-	return reported
 }
 
 func writeN16Files(t *testing.T, root string, files map[string]string) {
