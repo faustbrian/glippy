@@ -67,6 +67,10 @@ type packageRunCache struct {
 	// restore; a store replaces them.
 	rejected map[cache.Key]bool
 	stamps []packageFactSourceStamp
+	// recent records a listed source modified too recently for its stamp to
+	// show a later edit. Such a run is keyed by the content it read and may
+	// restore or reuse results, but stores none.
+	recent bool
 	embeds []packageRunEmbeds
 	roots packageRootIndex
 	// effectLayers identifies, from the listing, the local packages that
@@ -191,6 +195,23 @@ func preparePackageRunCache(
 		run.stamps = append(run.stamps, current)
 		return current, true
 	}
+	recentPackages := make(map[string]bool)
+	// stampContent stamps a source the key identifies by its content. One
+	// modified too recently is still stamped, so a later edit that changes
+	// its stamp is seen, but it keeps the run from storing results and its
+	// package's importers from reusing theirs.
+	stampContent := func(pkg *packages.Package, path string) (packageFactSourceStamp, bool) {
+		current, err := stampPackageFactSource(path)
+		if err != nil {
+			return current, false
+		}
+		if racyPackageFactStamp(current, listed) {
+			run.recent = true
+			recentPackages[pkg.ID] = true
+		}
+		run.stamps = append(run.stamps, current)
+		return current, true
+	}
 	packages.Visit(
 		loaded,
 		nil,
@@ -203,7 +224,7 @@ func preparePackageRunCache(
 			graph = append(graph, pkg)
 			start := len(encoded)
 			defer func() {
-				run.roots.record(pkg, encoded[start:])
+				run.roots.record(pkg, encoded[start:], recentPackages[pkg.ID])
 			}()
 			encoded = appendDigestField(encoded, pkg.ID)
 			encoded = appendDigestField(encoded, pkg.Name)
@@ -261,7 +282,7 @@ func preparePackageRunCache(
 				}
 			}
 			if len(pkg.GoFiles) > 0 && !generated(pkg.GoFiles[0]) {
-				if _, ok := stamp(filepath.Dir(pkg.GoFiles[0]), true); !ok {
+				if _, ok := stampContent(pkg, filepath.Dir(pkg.GoFiles[0])); !ok {
 					unkey("recent-or-unreadable-source")
 					return
 				}
@@ -287,7 +308,15 @@ func preparePackageRunCache(
 					run.roots.addSource(path, info.Size())
 					continue
 				}
-				current, ok := stamp(path, true)
+				var current packageFactSourceStamp
+				var ok bool
+				// The key names a file the go command keeps unchanged by its
+				// stamp alone, so that stamp must be settled.
+				if immutable(path) {
+					current, ok = stamp(path, true)
+				} else {
+					current, ok = stampContent(pkg, path)
+				}
 				if !ok {
 					unkey("recent-or-unreadable-source")
 					return
@@ -593,6 +622,9 @@ func (c *packageRunCache) storable(result PackageResult) bool {
 func (c *packageRunCache) unstorableReason(result PackageResult) string {
 	if !packageFactSourcesUnchanged(c.stamps) {
 		return "source-changed"
+	}
+	if c.recent {
+		return "recent-source"
 	}
 	// The key lists packages but never builds them, so it cannot see a
 	// load that failed while compiling; such a run is not stored. A cgo

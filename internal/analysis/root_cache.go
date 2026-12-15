@@ -31,6 +31,12 @@ type packageRootIndex struct {
 	// closures holds, by package ID, a digest of the package's own inputs
 	// and of every package it imports, transitively.
 	closures map[string]cache.Digest
+	// recent holds, by package ID, whether the package or one it imports,
+	// transitively, has a source modified too recently for its stamp to show
+	// a later edit. A root that reads one is never reused, so an edit the
+	// stamps miss cannot leave reused and analyzed roots seeing different
+	// versions of it.
+	recent map[string]bool
 	// index keys the groups; it runs once a run misses the whole-run cache.
 	index func() error
 	groups []packageRootGroup
@@ -97,9 +103,10 @@ func (x *packageRootIndex) addSource(path string, size int64) {
 }
 
 // record digests one listed package after the packages it imports.
-func (x *packageRootIndex) record(pkg *packages.Package, own []byte) {
+func (x *packageRootIndex) record(pkg *packages.Package, own []byte, recent bool) {
 	if x.closures == nil {
 		x.closures = make(map[string]cache.Digest)
+		x.recent = make(map[string]bool)
 	}
 	x.packages++
 	if !effectModuleProvidesLocalSource(pkg.Module) {
@@ -113,8 +120,10 @@ func (x *packageRootIndex) record(pkg *packages.Package, own []byte) {
 	for _, path := range slices.Sorted(maps.Keys(pkg.Imports)) {
 		closure := x.closures[pkg.Imports[path].ID]
 		encoded = append(encoded, closure[:]...)
+		recent = recent || x.recent[pkg.Imports[path].ID]
 	}
 	x.closures[pkg.ID] = cache.DigestOf(encoded)
+	x.recent[pkg.ID] = recent
 }
 
 // key groups the listed roots and keys each group. The key includes the
@@ -319,7 +328,14 @@ func (c *packageRunCache) reuseRoots(
 		if err != nil {
 			return nil, fmt.Errorf("read package root cache: %w", err)
 		}
-		if encoded != nil && !bytes.Equal(encoded, packageRunOversizedMarker) {
+		if encoded != nil &&
+			!bytes.Equal(encoded, packageRunOversizedMarker) &&
+			!slices.ContainsFunc(
+				group.members,
+				func(id string) bool {
+					return c.roots.recent[id]
+				},
+			) {
 			found[index] = encoded
 			foundKeys[index] = key
 		} else {
