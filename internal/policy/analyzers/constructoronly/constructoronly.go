@@ -740,8 +740,11 @@ func breaksOut(statement ast.Stmt) bool {
 			switch node := node.(type) {
 			case *ast.FuncLit:
 				return false
-			case *ast.ForStmt, *ast.RangeStmt, *ast.SwitchStmt,
-				*ast.TypeSwitchStmt, *ast.SelectStmt:
+			case *ast.ForStmt,
+				*ast.RangeStmt,
+				*ast.SwitchStmt,
+				*ast.TypeSwitchStmt,
+				*ast.SelectStmt:
 				// Only a labeled break inside can leave the outer switch.
 				found = found || containsLabeledBreak(node)
 				return false
