@@ -17,8 +17,9 @@ import (
 // with no side effects. A file= query for the external test must report
 // what a query for the whole directory does, cold and in a session: no
 // nil dereference after the helper that exits, and the discarded result
-// of the pure one (DEVELOP-7642). An edit to export_test.go that makes
-// the exiting helper return then reports the dereference in both runs.
+// of the pure one and of a function of the external test that only calls
+// it (DEVELOP-7642). An edit to export_test.go that makes the exiting
+// helper return then reports the dereference in both runs.
 func TestFilePatternOnExternalTestSeesTestOnlyHelpersEffects(t *testing.T) {
 	t.Parallel()
 
@@ -53,7 +54,9 @@ func TestFilePatternOnExternalTestSeesTestOnlyHelpersEffects(t *testing.T) {
 							"\tvar p *dep.T\n" +
 							"\tif p == nil {\n\t\tdep.Fatal()\n\t}\n" +
 							"\t_ = p.F\n}\n\n" +
-							"func TestAdd(t *testing.T) {\n\tdep.Add(1, 2)\n}\n",
+							"func TestAdd(t *testing.T) {\n\tdep.Add(1, 2)\n}\n\n" +
+							"func sum() int { return dep.Add(1, 2) }\n\n" +
+							"func TestSum(t *testing.T) {\n\tsum()\n}\n",
 					} {
 					path := filepath.Join(root, filepath.FromSlash(name))
 					if err := os.MkdirAll(filepath.Dir(path), 0o700);
@@ -145,6 +148,7 @@ func TestFilePatternOnExternalTestSeesTestOnlyHelpersEffects(t *testing.T) {
 					nil,
 					[]string{
 						"x_test.go Add has no side effects and its result is discarded",
+						"x_test.go sum has no side effects and its result is discarded",
 						"x_test.go tautological condition: nil == nil",
 					},
 				)
@@ -159,6 +163,7 @@ func TestFilePatternOnExternalTestSeesTestOnlyHelpersEffects(t *testing.T) {
 					[]string{
 						"x_test.go Add has no side effects and its result is discarded",
 						"x_test.go nil dereference in field selection",
+						"x_test.go sum has no side effects and its result is discarded",
 						"x_test.go tautological condition: nil == nil",
 					},
 				)

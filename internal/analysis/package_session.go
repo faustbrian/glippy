@@ -2301,6 +2301,7 @@ func rebuildPackageSessionEffectFacts(
 		rootSources,
 		prefixes,
 		layers,
+		nil,
 		facts,
 		true,
 	);
