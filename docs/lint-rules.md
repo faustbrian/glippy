@@ -7175,21 +7175,24 @@ composite literal of a governed type, including &T{}, a literal whose type is el
 literal, also where the element type is *T, and an instantiation of a generic type; a conversion
 T(x) from any other type, including another governed type; a var declaration of a governed type
 without an initializer, other than the blank identifier and a local variable whose first mention
-after the declaration in its block assigns it without reading it, so its zero value is never read;
-an assignment only inside a loop or a branch keeps the declaration reported; new(T); and an untyped
-constant or the untyped nil that becomes a governed value in a declaration, an assignment, a
+after the declaration in its block assigns it without reading it, or is an if with an else, also
+through else if, or a switch or type switch with a default, whose every branch assigns it first
+while the condition, tag and case expressions do not mention it and no goto or break out of the
+switch can skip the assignment, so its zero value is never read; an assignment only inside a loop,
+an if without an else or a switch without a default keeps the declaration reported; new(T); and an
+untyped constant or the untyped nil that becomes a governed value in a declaration, an assignment, a
 composite literal, a call argument, a return or a send. The exact zero value returned on a failure
 path is not reported, because callers discard it: an empty literal T{}, or a local variable declared
 without an initializer and read only in such returns. A return is a failure path when another of its
-results is the constant false, in any position, as in (T, bool, error), or when the zero value is
-not its last result and that last result is a call returning an error, a package-level error
-variable such as a sentinel, a literal of an error type or its address, or an error variable that an
-enclosing if <variable> != nil holds the return in its body. A zero constant such as "" or nil is
-still reported. Calls, including constructors, method calls, type assertions, struct fields of a
-governed type, comparisons and switch cases with constants, and arithmetic are not reported. An
-alias names the type it aliases. Mark a reviewed site with //analysis:constructor-bypass and a
-reason on its own line directly above it; a marker without a reason is reported wherever it stands,
-including after code.
+results is the constant false, in any position, as in (T, bool, error), and none is the constant
+true, or when the zero value is not its last result and that last result is a call returning an
+error, a package-level error variable such as a sentinel, a literal of an error type or its address,
+or an error variable that an enclosing if <variable> != nil holds the return in its body. A zero
+constant such as "" or nil is still reported. Calls, including constructors, method calls, type
+assertions, struct fields of a governed type, comparisons and switch cases with constants, and
+arithmetic are not reported. An alias names the type it aliases. Mark a reviewed site with
+//analysis:constructor-bypass and a reason on its own line directly above it; a marker without a
+reason is reported wherever it stands, including after code.
 
 domain/typed-identifier asks for named identifier types; this rule keeps values of governed named
 types from being built without their constructor.
@@ -7227,16 +7230,21 @@ None.
   untyped constants are followed.
 - Values built through reflection, unsafe, encoding/json or database scanning are not reported.
 - An empty literal, or a zero variable read only in failure returns, is treated as discarded, so a
-  caller that reads it anyway is not caught. A failure path is recognized only by a final false, a
-  final call returning an error, a final package-level error variable, a final literal of an error
-  type or its address, or a final error variable checked by an enclosing if <variable> != nil: a
-  field, an index expression, or a variable checked any other way, including inside a longer &&
-  condition or by an early return, does not count, so its empty literal is reported. A call that
-  returns a nil error, a package-level error variable that is nil, and an error variable reassigned
-  to nil inside the checked branch are still treated as failures; sentinels are trusted never to be
-  nil.
+  caller that reads it anyway is not caught. A failure path is recognized only by a constant false
+  in any position beside no constant true, a final call returning an error, a final package-level
+  error variable, a final literal of an error type or its address, or a final error variable checked
+  by an enclosing if <variable> != nil: a field, an index expression, or a variable checked any
+  other way, including inside a longer && condition or by an early return, does not count, so its
+  empty literal is reported. A call that returns a nil error, a package-level error variable that is
+  nil, and an error variable reassigned to nil inside the checked branch are still treated as
+  failures; sentinels are trusted never to be nil.
 - A constant group that repeats a governed type, as in const ( A Kind = iota; B ), is reported once,
   at its first value.
+- A zero declaration counts as assigned before any read only through the first statement that
+  mentions it: an assignment, a block, an if with an else or a switch with a default. A select, a
+  branch that falls through before assigning, any goto or break out of the switch in such an if or
+  switch, and an assignment through a pointer or inside a called function keep it reported, even
+  when its zero value is never read.
 - Test files and external test packages are never analyzed, like every policy rule.
 - Diagnostics offer no fixes.
 
