@@ -90,7 +90,7 @@ the base, a function without a body, and a package-level function literal.
 ## Frequency And Classification
 
 A capped, read-only run over 92 golib modules and the eight application
-modules of the private application monorepo that the run covers reports
+modules of the external application codebase that the run covers reports
 no findings. One golib module did not load because of a type error in its
 own tests. A syntactic search of the same trees for a reslice appended
 into another variable finds four sites, and none qualifies: two use a full

@@ -72,8 +72,8 @@ interface or more than one hop away is not followed either.
 
 ## Frequency And Classification
 
-A read-only run governed each of the 263 Go modules under the monorepo's
-`apps` and `~/Developer/golib` as a whole, with this configuration in each
+A read-only run governed each of the 263 Go modules under the codebase's
+`apps` and golib as a whole, with this configuration in each
 module (`<module>` replaced by its path):
 
 ```toml
@@ -94,7 +94,7 @@ and `glippy lint --config=<file> --only=resilience/idempotent-consumer
 over-approximates real configuration, which lists only application
 consumer packages. It found 18 reports:
 
-- the application monorepo's three consumers (3): application B's import worker
+- the application codebase's three consumers (3): application B's import worker
   (`worker.dispatch` passed to `WithRunFunc`), application A's tracking event
   handler (passed to its RabbitMQ consumer runner), and application C's runtime
   worker (its telemetry-wrapped handler passed to `WorkerOptions`). Each

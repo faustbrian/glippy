@@ -37,7 +37,7 @@ None. A rename touches every use in the package.
 ## Frequency And Classification
 
 A capped, read-only run over 92 golib modules and the eight
-application modules of the private application monorepo that the run
+application modules of the external application codebase that the run
 covers, one module at a time, reports 4,941 findings, 2,552 in
 applications A–D and 2,389 in golib, 502 of them in test files: almost
 every unexported package-level variable and constant, such as

@@ -85,7 +85,7 @@ test file without `include-tests`.
 ## Frequency And Classification
 
 A read-only run over 93 golib modules and ten application modules of the
-private application monorepo produced five findings, all in non-test
+external application codebase produced five findings, all in non-test
 conformance harnesses of two golib modules that check closed-state
 behavior on purpose (`Next`, `Liveness` and `PublishRecord` after
 `Close`). An earlier form reported 243 findings: 229 in test files, now

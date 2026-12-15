@@ -91,7 +91,7 @@ No fix is offered. How to handle malformed input is a program decision;
 
 ## Frequency, Cost, And Dogfood
 
-Over the private application monorepo's applications and the reusable `go-*`
+Over the external application codebase's applications and the reusable `go-*`
 modules, the rule reports 7 production and 18 test sites, matching the
 survey's expectation of about zero true hits. The production sites are safe:
 five index fields of the trusted Unicode data file in `go-ecma-regexp`'s code

@@ -42,7 +42,7 @@ function named `make`.
 ## Frequency And Classification
 
 A capped, read-only run over 92 golib modules and the eight application
-modules of the private application monorepo reports 364 findings: 92 in
+modules of the external application codebase reports 364 findings: 92 in
 applications A–D and 272 in golib, 349 of them in test files, where small
 buffers collect results from a known number of goroutines. The 15
 production findings are signal channels with a buffer of two, an input

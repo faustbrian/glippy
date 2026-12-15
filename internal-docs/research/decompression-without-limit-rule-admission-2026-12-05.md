@@ -103,7 +103,7 @@ that consume a decompressor without a limit.
 
 ## Frequency, Cost, And Dogfood
 
-A read-only run over all 12 modules in the application monorepo and all 256
+A read-only run over all 12 modules in the application codebase and all 256
 golib modules, at any depth, with test files excluded, found two reports for
 `decompression-without-limit`:
 

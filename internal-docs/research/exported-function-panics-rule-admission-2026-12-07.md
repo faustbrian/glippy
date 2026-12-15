@@ -51,7 +51,7 @@ call cycle without a panic, a call through an interface, a shadowed
 ## Frequency And Classification
 
 A capped, read-only run over 92 golib modules and the eight application
-modules of the private application monorepo that the run covers reports
+modules of the external application codebase that the run covers reports
 120 findings, 11 in the applications and 109 in golib, all in production
 code. 21 call `panic` directly and 99 reach it through same-package
 helpers, 20 of them through a `Must` function. The 11 application findings

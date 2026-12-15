@@ -15,7 +15,7 @@ YAML policy, suppressions, configuration exceptions, JSON and SARIF reports,
 corpus runner, and advisory-to-blocking promotion records. Every new
 organization rule currently raises the question of which engine it belongs in.
 
-The only production consumer is the private application monorepo. It pins
+The only production consumer is the external application codebase. It pins
 go-analysis v1.4.0 by module hash and executable SHA-256 in one installer
 script, keeps one canonical application policy, runs the per-application gate
 in ten application pipelines, and runs a separate corpus workflow. That
@@ -184,7 +184,7 @@ does not fail and `-D warnings` does. The alternative, keeping today's exit
 behavior and carrying accepted advisory findings in a Glippy baseline, was
 rejected: it would make every new advisory finding fail the per-application
 gate, which is a promotion of all 27 rules by another name, and it would
-duplicate the monorepo's reviewed normalized baselines in a second format.
+duplicate the codebase's reviewed normalized baselines in a second format.
 
 The go-analysis `rules.<id>.severity` descriptor override has no Glippy
 equivalent and is not ported. No consumer sets it.
@@ -316,7 +316,7 @@ the upstream fixtures still pass unchanged:
   route whose `Handler` field, holds a go-jsonrpc `HTTPHandler`, because the
   dispatcher's methods are checked where they are registered in a governed
   package. go-analysis v1.4.0 presumes every method mutates and reports
-  dispatcher mounts, which made 25 of 43 findings in one application monorepo
+  dispatcher mounts, which made 25 of 43 findings in one application codebase
   false positives.
 
 Reason: identical code over an identical pass is the lowest-risk route to

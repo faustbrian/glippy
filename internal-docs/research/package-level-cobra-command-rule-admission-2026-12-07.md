@@ -27,7 +27,7 @@ value, and commands built inside a constructor are not.
 ## Frequency And Classification
 
 A capped, read-only run over 92 golib modules and the eight application
-modules of the private application monorepo that the run covers, test
+modules of the external application codebase that the run covers, test
 files included, in which one golib module did not load because of a type
 error in its own tests, reports no findings; the command-line tools in the
 run use go-cli, not Cobra.

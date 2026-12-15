@@ -132,7 +132,7 @@ including `0x1301`, a list held in a variable, a variable element, an ID
 ## Frequency And Classification
 
 A capped, read-only run of all six rules over the 10 application modules in
-the private application monorepo and the 248 golib modules, nested modules
+the external application codebase and the 248 golib modules, nested modules
 included, found no findings. A search of the same sources for `crypto/des`,
 `crypto/rc4`, `md4`, `ripemd160`, `InsecureIgnoreHostKey`,
 `VersionTLS10`, `VersionTLS11`, `CipherSuites`, and `GenerateKey` found

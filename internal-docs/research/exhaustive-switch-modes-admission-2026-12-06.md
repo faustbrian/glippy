@@ -71,7 +71,7 @@ remove reports. `package-scope-only` can only remove reports.
 
 ## Frequency And Classification
 
-A read-only run over the private application monorepo's applications and
+A read-only run over the external application codebase's applications and
 the reusable `go-*` modules (256 modules; 7 did not load because their local
 dependencies are out of step) used `glippy lint --config=<file>
 --only=missing-enum-switch-case --reporter=short ./...` in each module, once

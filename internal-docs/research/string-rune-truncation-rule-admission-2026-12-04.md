@@ -97,7 +97,7 @@ decision, and a rune-boundary cut changes non-ASCII output.
 
 ## Frequency, Cost, And Dogfood
 
-Over the private application monorepo's applications and the reusable `go-*`
+Over the external application codebase's applications and the reusable `go-*`
 modules, the rule reports 11 production and 15 test sites. Of the production
 sites, two are true positives filed as defects: a carrier adapter in an
 application cuts names, street lines, and cities to 40 bytes (DEVELOP-6511), and

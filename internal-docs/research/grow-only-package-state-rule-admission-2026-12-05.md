@@ -104,7 +104,7 @@ when the keys come from a bounded set, which is why the rule is opt-in.
 
 ## Frequency, Cost, And Dogfood
 
-A read-only run over all 12 modules in the application monorepo and all 256
+A read-only run over all 12 modules in the application codebase and all 256
 golib modules, at any depth, found one report:
 
 | Location | Class |

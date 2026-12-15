@@ -114,7 +114,7 @@ Clippy treat the pattern as a correctness defect and the analyzer excludes
 effectful equality.
 
 The locally built Glippy binary completed non-mutating correctness lint over
-both `./...` in this repository and `/Users/brian/Developer/go-libraries/pkg/prompts`
+both `./...` in this repository and `go-libraries/pkg/prompts`
 with exit 0 and no diagnostics. The prompts run used a task-owned module cache
 preloaded through the selected workspace dependency graph because ordinary
 Glippy analysis intentionally disables module lookup. The external repository's

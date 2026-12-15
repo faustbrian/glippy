@@ -65,7 +65,7 @@ and a multi-value declaration.
 ## Frequency And Classification
 
 A capped, read-only run over 92 golib modules and the eight application
-modules of the private application monorepo that the run covers reports
+modules of the external application codebase that the run covers reports
 37 findings, 20 of them in the applications and 28 in test files; 14
 carry a fix. Every finding was inspected and every one is correct: the
 loop appends one element on each of a known number of iterations. Three

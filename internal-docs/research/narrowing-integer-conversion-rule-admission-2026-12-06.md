@@ -118,7 +118,7 @@ suppression, a check the rule recognizes, or a wider type.
 
 ## Frequency And Classification
 
-A read-only run over the 10 application modules under the monorepo's
+A read-only run over the 10 application modules under the codebase's
 `apps` and the 92 golib `go-*` modules reported 1,808 findings: 1,074 in
 production code at 1,012 sites, 357 of them in the applications, and 734
 in tests. The most common pairs are `int` to `uint32` (155), `uint32` to

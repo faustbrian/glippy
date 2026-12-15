@@ -100,7 +100,7 @@ marshalers and xml's attribute and nesting rules are not modeled.
 
 ## Frequency And Classification
 
-Neither the application monorepo nor golib has a wire contract or a
+Neither the application codebase nor golib has a wire contract or a
 `//glippy:wire` marker yet, so a read-only run of the rule over the 263
 modules reports nothing. To check the round trip on real code, a copy of
 go-settings was given `packages = ["<module>/..."]` and its contract

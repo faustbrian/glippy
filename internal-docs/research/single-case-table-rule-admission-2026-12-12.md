@@ -74,9 +74,9 @@ decision.
 ## Frequency, Cost, And Dogfood
 
 A read-only run over 248 Golib modules and the nine modules of the
-private application monorepo, apart from two applications under rework,
+external application codebase, apart from two applications under rework,
 reports 6 tables: five in Golib (go-concurrency-limit, go-filesystem and
-three in go-identity) and one in the private application monorepo. All
+three in go-identity) and one in the external application codebase. All
 are correct one-case tables. Seven go-identity and go-passkey modules did
 not load because of in-progress work and were not analyzed.
 

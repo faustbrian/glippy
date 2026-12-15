@@ -54,7 +54,7 @@ fix.
 
 ## Frequency, Cost, And Dogfood
 
-A read-only run over the private application monorepo's Go modules, every
+A read-only run over the external application codebase's Go modules, every
 module under the local `go-*` checkouts, and Glippy itself reported
 nothing. Six `go-*` modules did not load because their local dependencies
 are out of step (`go-identity/oauth`, `go-identity/reference`,
@@ -124,7 +124,7 @@ parity now also gets these usestdlibvars sites and codes, so the `strict`
 and `pedantic` profiles report more; this is a minor change.
 
 A capped, read-only run over 92 golib modules and the eight application
-modules of the private application monorepo that the run covers reports
+modules of the external application codebase that the run covers reports
 85 findings, all in test files and 72 of them in the applications: 27
 `WriteHeader` arguments in test handlers, recorder `Code` comparisons, and
 `http.Response` literals in transport fakes. All are correct. One golib

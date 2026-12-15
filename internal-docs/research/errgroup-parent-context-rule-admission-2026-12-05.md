@@ -110,7 +110,7 @@ which cancellation the call observes, which the author should confirm.
 
 ## Frequency And Dogfood
 
-A read-only run over every module under the application monorepo's `apps`
+A read-only run over every module under the application codebase's `apps`
 and every local `go-*` checkout reported nothing, and neither does Glippy
 itself. None of those modules calls `errgroup.WithContext` today; only
 Glippy's own `loop-capture` rule mentions the package. The rule is

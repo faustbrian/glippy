@@ -98,7 +98,7 @@ it changes. In a rune literal, the help suggests the escape sequence.
 ## Frequency, Cost, And Dogfood
 
 A read-only run of this rule and the extended `invalid-directive` over the
-private application monorepo's Go modules, without its two applications
+external application codebase's Go modules, without its two applications
 under heavy rework, and every module under `golib`, 266 modules in all,
 reported no bidirectional control character; a sample file with one confirmed
 that the same command reports it. A text scan of the same trees for the nine characters

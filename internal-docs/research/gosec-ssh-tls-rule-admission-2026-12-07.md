@@ -107,7 +107,7 @@ positives.
 ## Frequency And Classification
 
 A capped, read-only run of the three rules over the 10 application modules
-in the private application monorepo and the 248 golib modules, nested
+in the external application codebase and the 248 golib modules, nested
 modules included, found no findings. A search of the same sources for
 `InsecureIgnoreHostKey`, `PublicKeyCallback`, and `VerifyPeerCertificate`
 outside test files found one near miss: a check that rejects a

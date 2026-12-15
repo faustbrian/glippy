@@ -61,7 +61,7 @@ changes. Values passed through fields or calls are not followed.
 
 ## Frequency And Dogfood
 
-A read-only run over the 12 application monorepo modules, the 139 golib
+A read-only run over the 12 application codebase modules, the 139 golib
 modules and Glippy found no reports before and after the changes above, so
 the rule is preventive.
 

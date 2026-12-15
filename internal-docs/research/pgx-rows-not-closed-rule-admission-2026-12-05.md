@@ -135,8 +135,8 @@ the helper, and the caller is not reported.
 ## Hit Run
 
 A read-only run with this rule and `pgx-conn-not-released` enabled covered every
-module under the private application monorepo and every
-`~/Developer/golib` `go-*` module. Six modules in `go-scim`, `go-passkey` and
+module under the external application codebase and every
+golib `go-*` module. Six modules in `go-scim`, `go-passkey` and
 `go-identity` fail to load for unrelated dependency reasons and were not
 analyzed.
 
@@ -160,8 +160,8 @@ The final run reports no findings.
 
 `correctness`, as a preventive rule. Every possible report is a path on which
 the rows are open at a normal return, which is a leak by construction, and the
-hit run over all of the private application monorepo and golib produces no false
-positives. The private application monorepo's policy sets `presets = []` and
+hit run over all of the external application codebase and golib produces no false
+positives. The external application codebase's policy sets `presets = []` and
 does not select this rule, so its gate is unchanged until the policy opts in.
 
 ## Compatibility

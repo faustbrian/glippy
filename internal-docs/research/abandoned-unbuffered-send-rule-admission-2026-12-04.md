@@ -101,7 +101,7 @@ No fix is offered. A buffer size or a cancellable send is a program decision.
 
 The survey prototype matched one test site and no production code with a
 syntactic matcher. Running the implemented rule over every module of the
-private application monorepo's applications and the reusable `go-*` modules
+external application codebase's applications and the reusable `go-*` modules
 reported nothing, because the contract also requires that the parent can
 leave without receiving and that the channel has no other use. A rerun after
 the `goto` loop handling, the shadowing and reassignment fixtures, and the

@@ -20,7 +20,7 @@ canceled. A long-running loop slows down and leaks.
 ## Existing Coverage
 
 The rule is modeled on golangci-lint's fatcontext, which five applications
-in the private application monorepo run (strict-rules survey, DEVELOP-6416,
+in the external application codebase run (strict-rules survey, DEVELOP-6416,
 rank 9). DEVELOP-6712 brings it into
 Glippy. `context-cancel-leak` reports a cancel function that is never
 called, not a chain that grows.
@@ -107,7 +107,7 @@ the loop body.
 
 ## Frequency, Cost, And Dogfood
 
-A read-only run over the private application monorepo and the reusable
+A read-only run over the external application codebase and the reusable
 `go-*` modules reported 2 findings, both in go-fault-injection, which
 derives the operation context once per injected cancel or deadline fault;
 the chain grows with the fault count, which is small. go-identity and
@@ -151,12 +151,12 @@ inside loops, a package-level literal, literals passed to
 `testing.TB` inside a loop, a reset inside a literal, and a literal deriving
 its own variable.
 
-A read-only run over the private application monorepo and the reusable
+A read-only run over the external application codebase and the reusable
 `go-*` modules found no field or function literal that grows a context;
 the two loop findings in go-fault-injection remain the only reports.
 
 ## Compatibility
 
 `suspicious` is not in the default preset; the strict and pedantic profiles,
-which enable it, now include the rule. No code in the private application
-monorepo is reported. It is a minor change.
+which enable it, now include the rule. No code in the external application
+codebase is reported. It is a minor change.

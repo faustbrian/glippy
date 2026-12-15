@@ -111,7 +111,7 @@ is not seen, and the index is reported. Slice bounds such as
 The latest read-only run, on 2026-12-06, covered every module in the
 monorepo and golib at any depth, 268 modules including Glippy, and found no
 reports, before and after a check in a tagless `switch` case counted as
-evidence. An earlier run over the 12 application monorepo modules, the 139
+evidence. An earlier run over the 12 application codebase modules, the 139
 top-level golib modules and Glippy also found none, before and after input
 checks counted as evidence and after that evidence became
 producer-specific. None of the

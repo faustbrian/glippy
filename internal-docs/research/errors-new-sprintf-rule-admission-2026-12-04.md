@@ -86,7 +86,7 @@ findings are still reported.
 
 ## Frequency, Cost, And Dogfood
 
-A read-only run over the 261 modules under the private application monorepo
+A read-only run over the 261 modules under the external application codebase
 and the reusable `go-*` modules, test files included, reported nothing and
 hit no load errors. The rule is preventive.
 

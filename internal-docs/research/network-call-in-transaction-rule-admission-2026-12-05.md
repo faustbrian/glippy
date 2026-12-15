@@ -147,7 +147,7 @@ helpers, wrappers that hide the transaction type, and asynchronous work.
 
 ## Frequency, Cost, And Dogfood
 
-A read-only run over all 12 modules in the application monorepo and all 256
+A read-only run over all 12 modules in the application codebase and all 256
 golib modules, at any depth and including test files, found no reports. That
 includes `go-identity/oauth/postgres`, whose transaction sites sit in a module
 that also makes HTTP calls. About 630 non-test lines in the corpus name a

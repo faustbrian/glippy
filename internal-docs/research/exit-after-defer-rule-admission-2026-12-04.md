@@ -25,7 +25,7 @@ is never called from any function that holds a live `defer`, and gocritic's
 
 The compiler, `go vet`, and Staticcheck accept the call. Glippy's `process-exit`
 restriction reports every exit, wherever it is. `gocritic` `exitAfterDefer` runs
-in four applications on the monorepo's golangci-lint floor, and the floor
+in four applications on the codebase's golangci-lint floor, and the floor
 excludes application A, where the one monorepo hit lives.
 
 ## Contract
@@ -66,7 +66,7 @@ program decision.
 
 ## Frequency, Cost, And Dogfood
 
-A read-only run over every module under the application monorepo's `apps` and
+A read-only run over every module under the application codebase's `apps` and
 the local `go-*` checkouts reported 1 production call in the monorepo and 31 in
 golib, plus 21 in tests, matching the survey's 1 / 31. Every production hit is
 in a `main` function, mostly golib examples. The sampled skipped calls stop a

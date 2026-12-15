@@ -103,7 +103,7 @@ The catch-up prototype counted 1,816 `.Must*(` calls, mostly in tests and
 package-level initialization, and one production `regexp.MustCompile` with a
 non-literal argument. Its search covered only selector calls with arguments.
 A read-only run of the implemented rule over the 149 modules under the
-private application monorepo's applications and the reusable `go-*` modules,
+external application codebase's applications and the reusable `go-*` modules,
 146 of which loaded with full type information, reported 48 calls:
 
 | Module | Calls | Sampled shape |

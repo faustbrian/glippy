@@ -99,7 +99,7 @@ write to.
 ## Frequency And Classification
 
 A capped, read-only run of the four rules over the 10 application modules
-in the private application monorepo and the 248 golib modules, nested
+in the external application codebase and the 248 golib modules, nested
 modules included, found no findings. A search of the same sources found
 only near misses: a test helper package that listens on `127.0.0.1:0`, and walk
 callbacks that only collect paths and read them later in another function.

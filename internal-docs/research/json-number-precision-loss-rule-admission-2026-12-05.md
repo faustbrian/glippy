@@ -72,7 +72,7 @@ filled; this is documented as a limitation.
 
 ## Frequency And Dogfood
 
-A read-only run over the 12 modules in the application monorepo, the 139
+A read-only run over the 12 modules in the application codebase, the 139
 golib modules and Glippy found no reports with the final contract. The
 earlier, looser contract's five application hits are classified above.
 `go-identity/oauth`, `go-identity/reference` and `go-passkey` did not load in

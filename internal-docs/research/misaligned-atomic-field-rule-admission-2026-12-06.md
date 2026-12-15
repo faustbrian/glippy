@@ -105,7 +105,7 @@ variables, and addresses passed through other expressions.
 ## Hit Run
 
 A read-only run with `--target=linux/386` on 2026-12-06 over the 10
-application modules of the private application monorepo and 253 local
+application modules of the external application codebase and 253 local
 golib module directories, including nested modules, reported nothing.
 Twenty of those module directories have packages that do not type-check
 for `linux/386`, mostly because they assign constants such as

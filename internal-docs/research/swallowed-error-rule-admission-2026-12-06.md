@@ -20,7 +20,7 @@ reads as if it returned the error.
 ## Existing Coverage
 
 The rule is modeled on golangci-lint's nilerr, which seven applications in
-the private application monorepo run (strict-rules survey, DEVELOP-6416,
+the external application codebase run (strict-rules survey, DEVELOP-6416,
 rank 3). DEVELOP-6712 brings it into Glippy now that the monorepo runs
 Glippy. No Glippy rule reports it:
 `discarded-error` and `blank-error-discard` report an error that is never
@@ -88,7 +88,7 @@ on the caller's contract.
 
 ## Frequency, Cost, And Dogfood
 
-A read-only run over the private application monorepo and the reusable
+A read-only run over the external application codebase and the reusable
 `go-*` modules reported 47 production and 4 test findings. Of the 17 in
 the monorepo, two looked like lost failures: a decryption helper that
 returns nil when an inner value does not authenticate, the case the survey
@@ -130,7 +130,7 @@ error with `errors.Is` or `Error()`, a tagged switch whose case compares the
 error with nil, and a nil branch whose error a closure's range may write.
 The `err != nil && retry` near miss is now reported.
 
-A read-only run over the private application monorepo and the reusable
+A read-only run over the external application codebase and the reusable
 `go-*` modules, made before conditions that examine the error stopped
 producing facts, a change that only removes reports, reported 55
 production findings, 21 of them in the monorepo,

@@ -43,7 +43,7 @@ and a constant case value.
 ## Frequency And Classification
 
 A capped, read-only run over 92 golib modules and the eight application
-modules of the private application monorepo that the run covers reports
+modules of the external application codebase that the run covers reports
 38 findings, all in test files and 18 of them in the applications: request
 constructors and `http.Request` literals in tests, and method checks in
 test handlers. All are correct. One golib module did not load because of a

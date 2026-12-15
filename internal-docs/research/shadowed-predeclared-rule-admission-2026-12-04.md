@@ -65,7 +65,7 @@ No fix is offered. Choosing a replacement name is a program decision.
 
 ## Frequency, Cost, And Dogfood
 
-A read-only run over every module under the application monorepo's `apps`
+A read-only run over every module under the application codebase's `apps`
 and the local `go-*` checkouts reported 11 production declarations in the
 monorepo and 209 in golib, plus 186 in tests. The survey's syntactic estimate
 was 10 / 211. Production names are `copy` (110), `max` (55), `min` (15),

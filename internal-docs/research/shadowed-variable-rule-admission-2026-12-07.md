@@ -49,7 +49,7 @@ the same scope.
 ## Frequency And Classification
 
 A capped, read-only run over 92 golib modules and the eight
-application modules of the private application monorepo that the run
+application modules of the external application codebase that the run
 covers, one module at a time, reports 141 findings: 54 in applications
 A–D and 87 in golib, 91 of them in test files. A sample of 21, every
 seventh finding, is all deliberate shadowing that the contract describes:

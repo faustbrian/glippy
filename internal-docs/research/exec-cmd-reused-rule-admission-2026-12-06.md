@@ -74,8 +74,8 @@ same `Cmd`, and variables whose address is taken are not followed.
 ## Hit Run
 
 A read-only run with `exec-start-not-waited` and `exec-cmd-reused` enabled, on
-an otherwise empty preset set, covered all 10 modules under the private
-application monorepo and all 93 `~/Developer/golib` `go-*`
+an otherwise empty preset set, covered all 10 modules under the external
+application codebase and all 93 golib `go-*`
 modules, and was repeated after the review fixes with the same result. Every
 module loaded. 28 of their files import `os/exec` and call a `Start` method. The
 rule reported one finding, a real defect: `go-library-tools`

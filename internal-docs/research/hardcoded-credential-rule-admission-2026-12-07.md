@@ -87,8 +87,8 @@ patterns are gosec's regular expressions unchanged.
 
 ## Frequency And Classification
 
-A capped, read-only run over the 10 application modules in the private
-application monorepo and the 248 golib modules, nested modules included,
+A capped, read-only run over the 10 application modules in the external
+application codebase and the 248 golib modules, nested modules included,
 first used Shannon entropy alone and reported 237 findings. Almost all were
 text under credential-like names: SQL statements, header names such as
 `X-CSRF-Token`, URNs, URLs, and dotted schema identifiers. zxcvbn rates
@@ -105,7 +105,7 @@ and trailing control bytes trimmed, the final run reports one
 finding: the RabbitMQ default `amqp://guest:guest@localhost:5672/` in a
 golib adapter, matched by the URL password format. It is a well-known
 local default; a suppression with that reason fits. The application
-monorepo's existing gosec G101 exclusions name token endpoint URLs and
+codebase's existing gosec G101 exclusions name token endpoint URLs and
 other non-secrets, which the rule does not report.
 
 ## Presets

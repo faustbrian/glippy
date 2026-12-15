@@ -114,8 +114,8 @@ a one-line form with a comment inside the condition also match.
 
 ## Frequency, Cost, And Dogfood
 
-A read-only run of the three S1 rules over the 261 modules under the private
-application monorepo and the reusable `go-*` modules, with
+A read-only run of the three S1 rules over the 261 modules under the external
+application codebase and the reusable `go-*` modules, with
 packages that did not load skipped, reported no instance of the form. The rule
 is preventive; Staticcheck already enforces S1008 in seven of the
 applications.

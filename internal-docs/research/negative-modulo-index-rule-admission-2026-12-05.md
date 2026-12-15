@@ -68,7 +68,7 @@ both rules.
 The latest read-only run, on 2026-12-06, covered every module in the
 monorepo and golib at any depth, 268 modules including Glippy, and
 reported 15 sites, 9 of them in tests, all ring or rotation indexes
-advanced from zero; an earlier run over the 12 application monorepo
+advanced from zero; an earlier run over the 12 application codebase
 modules, the 139 top-level golib modules and Glippy reported 14. The
 production sites are the same 6 in both runs, and none can be negative:
 

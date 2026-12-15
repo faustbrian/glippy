@@ -67,7 +67,7 @@ and `Unlock` call, including callers in other packages.
 
 ## Frequency, Cost, And Dogfood
 
-A read-only run over every module under the application monorepo's `apps`
+A read-only run over every module under the application codebase's `apps`
 and the local `go-*` checkouts reported 2 production fields in the monorepo
 and 3 in golib, plus 2 in golib tests. The survey's estimate was 1 / 5
 embedded and 2 / 0 pointer fields.

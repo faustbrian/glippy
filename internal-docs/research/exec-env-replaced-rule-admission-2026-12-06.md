@@ -79,8 +79,8 @@ so those replacements are missed.
 
 ## Hit Run
 
-The read-only run on 2026-12-06 covered the 10 Go modules in the private
-application monorepo and all 93 `~/Developer/golib/go-*`
+The read-only run on 2026-12-06 covered the 10 Go modules in the external
+application codebase and all 93 golib `go-*`
 modules, with every module loading. It reports one site, which is intended:
 
 - `internal/adapter/pdf/processor.go:228` in application A runs a PDF helper

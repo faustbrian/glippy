@@ -104,7 +104,7 @@ offset is the index.
 ## Frequency, Cost, And Dogfood
 
 A read-only run of the three Staticcheck loop rules over 266 modules, 12 in
-the private application monorepo and 254 reusable `go-*` modules, loaded 201
+the external application codebase and 254 reusable `go-*` modules, loaded 201
 modules with full type information; 65 were skipped because their packages
 did not load, mostly for dependencies unavailable offline. This rule
 reported nothing. All 91 golangci-lint configurations in those trees enable

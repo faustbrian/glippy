@@ -46,7 +46,7 @@ schema version 1. Fixtures pin both records.
 ## Frequency And Classification
 
 A capped, read-only run over 92 golib modules and the eight
-application modules of the private application monorepo that the run
+application modules of the external application codebase that the run
 covers, one module at a time, first reported 929 findings, 143 of
 them false positives: since Go 1.26, `new` also takes a value, as in
 `new(mustAmount(t, "1"))`, and the rule took the value's struct type for

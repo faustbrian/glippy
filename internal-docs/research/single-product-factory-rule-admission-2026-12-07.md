@@ -48,7 +48,7 @@ parameter result, a function that only panics, a method, and a test file.
 ## Frequency And Classification
 
 A capped, read-only run over 92 golib modules and the eight application
-modules of the private application monorepo that the run covers reports
+modules of the external application codebase that the run covers reports
 279 findings, 67 in the applications and 212 in golib, all in production
 code. 100 return a function type adapted to the interface, such as an
 option function, an `http.HandlerFunc` or a validator function, 23 more

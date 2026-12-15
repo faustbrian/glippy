@@ -39,7 +39,7 @@ side, and `a == b || b == a`.
 ## Frequency And Classification
 
 A capped, read-only run over 92 golib modules and the eight application
-modules of the private application monorepo that the run covers reports 2
+modules of the external application codebase that the run covers reports 2
 findings, both in one application's production code: `recordCount < 0 ||
 recordCount == 0`, which is `recordCount <= 0`. Both are correct by the
 contract, and the fix gives the shorter comparison. One golib module did

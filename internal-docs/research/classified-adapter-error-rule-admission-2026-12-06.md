@@ -7,7 +7,7 @@ unknown outcome decides booking correctness. A booking whose outcome is
 ambiguous must stay retryable and never be marked failed, and a permanent
 rejection must not be retried forever. Go errors carry no such class, so each
 adapter decides it with its own sentinels and status rules. A survey of the
-monorepo's adapters in applications A, B and C (DEVELOP-6367) found three
+codebase's adapters in applications A, B and C (DEVELOP-6367) found three
 unrelated models and several misclassifications, filed as DEVELOP-6702 to
 DEVELOP-6706. The `outcome` package of go-retry now gives errors a closed class;
 this rule makes adapters use it.
@@ -116,7 +116,7 @@ trailing marker and a look-alike directive.
 
 The rule reports nothing until configured, so a run over the golib modules
 without configuration is empty by construction. A read-only run over the
-private application monorepo governed each app's carrier adapters with:
+external application codebase governed each app's carrier adapters with:
 
 ```toml
 version = 1

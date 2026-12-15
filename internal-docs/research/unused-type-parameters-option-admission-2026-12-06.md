@@ -71,8 +71,8 @@ reported.
 
 ## Frequency And Classification
 
-A read-only run with the option on, over the private application
-monorepo's applications and the reusable `go-*` modules (256 modules, 7 of
+A read-only run with the option on, over the external application
+codebase's applications and the reusable `go-*` modules (256 modules, 7 of
 which did not load because their local dependencies are out of step), found
 no unused type parameter. The run used `glippy lint --config=<file>
 --only=unused-identifier --reporter=short ./...` in each module with:

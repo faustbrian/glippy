@@ -72,7 +72,7 @@ consumes the tick and changes control flow.
 
 ## Frequency, Cost, And Dogfood
 
-A read-only run over every module under the application monorepo's `apps`
+A read-only run over every module under the application codebase's `apps`
 and the local `go-*` checkouts reported nothing, matching the survey's
 0 / 0. The rule is preventive.
 

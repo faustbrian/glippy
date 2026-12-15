@@ -14,8 +14,8 @@ type ParserCode string // callers write parser.ParserCode
 Effective Go and Go Code Review Comments ask names not to stutter.
 revive's `exported` rule reports it as "type name will be used as
 parser.ParserCode by other packages, and that stutters; consider
-calling this Code". The golangci-lint overlays of the private
-application monorepo enable revive's default rule set, and with no
+calling this Code". The golangci-lint overlays of the external
+application codebase enable revive's default rule set, and with no
 `comments` exclusion preset the `exported` rule is active. This is part
 of closing the revive gaps for DEVELOP-6747.
 
@@ -67,7 +67,7 @@ later, and honours ordinary suppressions.
 ## Frequency, Cost, And Dogfood
 
 A read-only run of all seven new and changed rules together, one module at a
-time, over the Go modules of the private application monorepo, apart from two
+time, over the Go modules of the external application codebase, apart from two
 applications under rework, and all 256 golib modules reports 91
 names, all in production code:
 

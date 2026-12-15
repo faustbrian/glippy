@@ -90,7 +90,7 @@ Widening them is not part of this group.
 ## Frequency And Classification
 
 A capped, read-only run of both rules over the 10 application modules in
-the private application monorepo and the 248 golib modules, nested modules
+the external application codebase and the 248 golib modules, nested modules
 included, found no findings: no handler passes request input to
 `exec.Command` or to an outgoing request's URL.
 

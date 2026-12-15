@@ -86,7 +86,7 @@ signature and every caller.
 
 ## Frequency And Dogfood
 
-A read-only run over every module under the application monorepo's `apps`
+A read-only run over every module under the application codebase's `apps`
 and every local `go-*` checkout reported nothing, and neither does Glippy
 itself. Those modules call a `Do` method with a function literal in 517
 places, and none of the `sync.Once` ones panics or calls a `Must` function

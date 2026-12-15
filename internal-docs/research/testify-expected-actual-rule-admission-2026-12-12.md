@@ -82,7 +82,7 @@ reorder side effects of the arguments.
 ## Frequency, Cost, And Dogfood
 
 A read-only run over 248 Golib modules and the nine modules of the
-private application monorepo, apart from two applications under rework,
+external application codebase, apart from two applications under rework,
 about 41 of whose test files import testify, reports no swapped
 arguments. Seven go-identity and go-passkey modules did not load because
 of in-progress work and were not analyzed.

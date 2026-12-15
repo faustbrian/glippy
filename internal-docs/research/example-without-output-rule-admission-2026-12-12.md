@@ -72,12 +72,12 @@ run at all, are author decisions.
 
 ## Frequency, Cost, And Dogfood
 
-A read-only run over 248 Golib modules and the nine modules of the private
-application monorepo, apart from two applications under rework, reports
+A read-only run over 248 Golib modules and the nine modules of the external
+application codebase, apart from two applications under rework, reports
 38 examples in seven Golib modules: go-kafka (12), go-identity (11),
 go-event-sourcing (4), go-prompts (4), go-rabbitmq-streams (4), go-queue
 (2) and go-identifier (1). The sampled ones connect to a broker or a
-server, as the survey found. The private application monorepo has no
+server, as the survey found. The external application codebase has no
 examples.
 
 ## Compatibility

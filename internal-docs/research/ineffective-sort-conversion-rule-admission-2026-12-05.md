@@ -72,7 +72,7 @@ comment inside the assignment would be lost. Staticcheck always writes
 
 ## Frequency, Cost, And Dogfood
 
-A read-only run over the private application monorepo's Go modules, every
+A read-only run over the external application codebase's Go modules, every
 module under the local `go-*` checkouts, and Glippy itself reported
 nothing. Six `go-*` modules did not load because their local dependencies
 are out of step (`go-identity/oauth`, `go-identity/reference`,

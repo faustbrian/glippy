@@ -105,8 +105,8 @@ None. Choosing the encoded name is a format decision.
 
 ## Frequency, Cost, And Dogfood
 
-A capped, read-only run over the ten application modules of the private
-application monorepo and the 253 golib module directories, 263 modules
+A capped, read-only run over the ten application modules of the external
+application codebase and the 253 golib module directories, 263 modules
 in all, with every module loading, found 883 reports in 60 modules: 133
 in the applications and 750 in golib, 232 of them in test files. 677
 are json.Marshal calls, 141 json.Unmarshal, 60 json.Decoder.Decode, four xml calls and

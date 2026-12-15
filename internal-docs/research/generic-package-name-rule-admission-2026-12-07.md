@@ -38,7 +38,7 @@ None. Renaming a package changes every import of it.
 ## Frequency And Classification
 
 A capped, read-only run over 92 golib modules and the eight
-application modules of the private application monorepo that the run
+application modules of the external application codebase that the run
 covers, one module at a time, reports no findings. A textual search for
 package clauses with any default name over the same files finds none
 either, so the result is not a load gap: neither codebase has such a

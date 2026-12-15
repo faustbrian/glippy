@@ -140,8 +140,8 @@ later guarded `Err` check.
 
 ## Hit Run
 
-A read-only run with only this rule enabled covered every module in the private
-application monorepo and every `~/Developer/golib` `go-*`
+A read-only run with only this rule enabled covered every module in the external
+application codebase and every golib `go-*`
 module. Six modules in `go-scim`, `go-passkey` and `go-identity` fail to load
 for unrelated dependency reasons and were not analyzed. The run before the
 change produced no findings for this rule. After the change one finding
@@ -163,7 +163,7 @@ B's `legacyimport` semantic readers. Each iterated rows received from
 `ReadSemanticRecords`, which closes them and checks `Err` after the helper
 returns. The exemption removes all five.
 
-The private application monorepo's analysis policy sets `presets = []` and does
+The external application codebase's analysis policy sets `presets = []` and does
 not select this rule, so the extension adds no findings to its gate.
 
 ## Preset

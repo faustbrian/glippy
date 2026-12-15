@@ -26,9 +26,9 @@ A candidate counts as covered when one of these already reports it:
 - Glippy's catalog in [lint rules](../../docs/lint-rules.md), including the policy
   group from ADR 0023.
 - `go vet` with every analyzer except `fieldalignment` and `shadow`, which is
-  how the private application monorepo configures it.
+  how the external application codebase configures it.
 - Staticcheck's default SA, S, ST, and QF checks.
-- The application monorepo's golangci-lint floor: `bodyclose`,
+- The application codebase's golangci-lint floor: `bodyclose`,
   `contextcheck`, `errcheck`, `errorlint`, `exhaustive`, `gochecksumtype`,
   `gosec`, `govet`, `ineffassign`, `noctx`, `nolintlint`, `staticcheck`,
   `unused`, and `wrapcheck`. Its `std-error-handling` exclusion preset hides
@@ -59,7 +59,7 @@ Already planned elsewhere and excluded from this ranking:
 
 ## Method
 
-Hits were estimated read-only over the private application monorepo's
+Hits were estimated read-only over the external application codebase's
 applications and the reusable `go-*` modules: 18,178 Go files with vendor,
 `testdata`, and generated files excluded. A throwaway `go/parser` walker
 matched each syntactic shape, and `rg` covered the rest. Neither used type

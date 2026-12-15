@@ -53,7 +53,7 @@ its analyzer, positives and near misses alike:
 ## Frequency And Classification
 
 A read-only run of `glippy check -W deep-equal-errors,reflect-value-compare
---reporter=short ./...` over the private application monorepo's applications and the
+--reporter=short ./...` over the external application codebase's applications and the
 reusable `go-*` modules (258 modules; 7 did not load because their local
 dependencies are out of step) found 4 reports, all `deep-equal-errors` and
 all in `_test.go` files, each comparing on purpose so that the test fails

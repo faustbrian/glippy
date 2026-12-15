@@ -30,8 +30,8 @@ slice, no arguments, `Clean` and a same-named method.
 
 ## Hit Run
 
-One capped, sequential run over the applications of the private application
-monorepo and 253 golib module directories found no reports. Seven golib module directories failed to load from
+One capped, sequential run over the applications of the external application
+codebase and 253 golib module directories found no reports. Seven golib module directories failed to load from
 their local checkouts.
 
 ## Preset

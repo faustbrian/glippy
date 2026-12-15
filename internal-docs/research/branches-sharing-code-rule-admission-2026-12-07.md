@@ -52,7 +52,7 @@ pointer-method call on the condition's variable.
 ## Frequency And Classification
 
 A capped, read-only run over 92 golib modules and the eight application
-modules of the private application monorepo that the run covers reports 4
+modules of the external application codebase that the run covers reports 4
 findings, all trailing runs in golib production code: an error-checked call
 that closes both branches in each. All are correct by the contract,
 and none is a defect. A first run reported 5 more, in tests, whose shared

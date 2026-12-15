@@ -52,7 +52,7 @@ custom-function option.
 ## Hit Run
 
 One capped, sequential run on 2026-12-07 covered the 10 Go modules of the
-private application monorepo and the 253 golib module directories, and
+external application codebase and the 253 golib module directories, and
 every module loaded. The rule reports nothing: every structured slog call
 in the corpus uses one style. A probe module with a mixed call is reported
 through the CLI. No defect is filed.

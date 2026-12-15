@@ -76,7 +76,7 @@ locked, so that call is reported although `other` holds a different mutex.
 ## Frequency And Classification
 
 A capped, read-only run over 92 golib modules and the eight application
-modules of the private application monorepo first reported one finding, in
+modules of the external application codebase first reported one finding, in
 an application test: an HTTP handler literal locks a mutex with a deferred
 unlock in an `if` for one request path and again in a later `if` for
 another. The paths are exclusive, so the code is correct; the walker had

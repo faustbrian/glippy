@@ -60,7 +60,7 @@ queries, ill-typed loads and modules whose path has an internal element.
 ## Frequency And Classification
 
 A capped, read-only run over 92 golib modules and the eight application
-modules of the private application monorepo that the run covers reports 10
+modules of the external application codebase that the run covers reports 10
 findings, all in the applications and none in golib. Four name a
 production type as the only implementation, and six name a test double:
 those interfaces are ports whose production implementation is not in the

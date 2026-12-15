@@ -124,9 +124,9 @@ decision.
 ## Frequency, Cost, And Dogfood
 
 The survey's name-based prototype found 3 hits in Golib and 2 in the
-private application monorepo. A read-only typed run over 249 Golib
-modules, glippy included, and the ten modules of the private application
-monorepo reports 5 fields; seven Golib modules did not load because of
+external application codebase. A read-only typed run over 249 Golib
+modules, glippy included, and the ten modules of the external application
+codebase reports 5 fields; seven Golib modules did not load because of
 unresolved local dependencies.
 
 The first typed design, which tracked where case values could leave the

@@ -80,14 +80,14 @@ None: the location to use is a business decision.
 ## Frequency, Cost, And Dogfood
 
 A read-only run with `--only` and an empty `packages` list, so every
-package counts as business-local, over every Go module in the private
-application monorepo (12 modules) and every module under the
+package counts as business-local, over every Go module in the external
+application codebase (12 modules) and every module under the
 local `go-*` checkouts (253 modules) reported 43 calls, all in
 production code. Eight `go-*` modules did not load because their local checkouts reference
 packages missing from sibling checkouts; that is checkout drift, not a rule
 failure.
 
-- 21 are in the monorepo's application A carrier adapters and 12 in application
+- 21 are in the codebase's application A carrier adapters and 12 in application
   B catalogue imports, most parsing `time.DateOnly` business dates such as
   collection dates and catalogue validity ranges. Where the date is only
   compared with other dates parsed the same way, UTC midnight is consistent and

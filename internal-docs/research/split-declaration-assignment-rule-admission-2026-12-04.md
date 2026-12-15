@@ -99,8 +99,8 @@ without a fix.
 
 ## Frequency, Cost, And Dogfood
 
-A read-only run over the 12 Go modules of the private application
-monorepo and the 93 local `go-*` and Glippy modules reported nothing. The
+A read-only run over the 12 Go modules of the external application
+codebase and the 93 local `go-*` and Glippy modules reported nothing. The
 rule is preventive. Staticcheck v0.8.1 could not run on these modules
 because they require Go 1.27.
 

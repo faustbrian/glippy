@@ -23,7 +23,7 @@ value below zero or a `byte` above 255. `contradictory-condition`,
 `duplicate-condition`, and `subsumed-condition` compare conditions with each
 other. Neither knows that `len` is never negative, that `int(b)` for a `byte`
 stays below 256, or that `x & 0xF` stays below 16. Staticcheck's SA4003, on the
-private application monorepo's golangci floor, reports pointless comparisons of
+external application codebase's golangci floor, reports pointless comparisons of
 unsigned values; this rule does not depend on it.
 
 ## Contract
@@ -96,7 +96,7 @@ No fix is offered; the intended bound is a program decision.
 
 ## Frequency, Cost, And Dogfood
 
-A read-only run over the ten applications under the monorepo's `apps`
+A read-only run over the ten applications under the codebase's `apps`
 directory and all 139 `golib` modules found no hits. The rule is preventive:
 within its contract every report is a proven constant comparison, and the
 fixtures confirm each bounded form.

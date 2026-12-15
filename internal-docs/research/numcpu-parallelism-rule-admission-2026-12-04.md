@@ -86,7 +86,7 @@ the help says to remove the call instead, because any explicit
 
 ## Frequency, Cost, And Dogfood
 
-A read-only run over the private application monorepo's Go applications at
+A read-only run over the external application codebase's Go applications at
 `34d19cd7f0` and every module under the local `go-*` checkouts reported 0
 application hits and 6 library hits:
 

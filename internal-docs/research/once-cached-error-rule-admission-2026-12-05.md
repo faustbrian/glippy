@@ -113,7 +113,7 @@ by the next caller; `sync.OnceValues` would cache the error just the same.
 
 ## Frequency And Dogfood
 
-A read-only run over every module under the application monorepo's `apps`
+A read-only run over every module under the application codebase's `apps`
 and every local `go-*` checkout reported one finding, and Glippy itself one:
 
 - `go-barcode/gs1/element.go:248` caches the result of parsing the embedded

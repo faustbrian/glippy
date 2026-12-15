@@ -83,8 +83,8 @@ No fix is offered. Naming the sentinel or error type is an API decision.
 ## Frequency, Cost, And Dogfood
 
 A read-only run over 248 Golib modules and the nine modules of the
-private application monorepo, apart from two applications under rework,
-reports 653 returns, 30 of them in the private application monorepo.
+external application codebase, apart from two applications under rework,
+reports 653 returns, 30 of them in the external application codebase.
 Leaving out `_test.go` files took it from 1,359 to 699, the rest from
 test fakes, and leaving out main packages and methods of unexported
 types to 653. A sample shows validation and configuration errors, such as

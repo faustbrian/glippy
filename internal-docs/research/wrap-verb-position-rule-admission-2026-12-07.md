@@ -31,7 +31,7 @@ flag or an argument index, a non-constant format, an unparsable format, and
 ## Frequency And Classification
 
 A capped, read-only run over 92 golib modules and the eight application
-modules of the private application monorepo that the run covers reports
+modules of the external application codebase that the run covers reports
 52 findings, all in golib, 2 in tests. Nearly all put a sentinel after a
 context prefix and a detail after it, as in
 `fmt.Errorf("file resolver: %w: no allowed roots", ErrResourceDenied)`;

@@ -35,7 +35,7 @@ map of string pointers written through an index, and a function literal.
 ## Frequency And Classification
 
 A capped, read-only run over 92 golib modules and the eight modules of
-applications A–D in the private application monorepo that the run covers
+applications A–D in the external application codebase that the run covers
 reports 456 findings, 446 in the applications and 10 in golib; 97 are in
 test files. 203 parameters are named `value`, mostly optional-value
 helpers such as `func optionalValue(value *string) (string, bool)`, and

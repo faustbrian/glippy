@@ -50,7 +50,7 @@ variables in one loop, and each withholding condition below.
 ## Frequency And Classification
 
 A capped, read-only run over 92 golib modules and the eight application
-modules of the private application monorepo that the run covers reports
+modules of the external application codebase that the run covers reports
 15 findings, 4 of them in the applications and 4 in test files. Every
 finding was inspected and every one is correct: a string built part by
 part in a loop that does not otherwise read it. Most loops are short,

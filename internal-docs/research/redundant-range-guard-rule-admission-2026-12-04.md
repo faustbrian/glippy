@@ -95,8 +95,8 @@ produced source that builds.
 
 ## Frequency, Cost, And Dogfood
 
-A read-only run of the three rules over the 12 modules of the private
-application monorepo and the 93 reusable `go-*` modules reported nothing. Two
+A read-only run of the three rules over the 12 modules of the external
+application codebase and the 93 reusable `go-*` modules reported nothing. Two
 reusable modules did not load: `go-passkey` has a type error in its tests
 against the current `go-authentication` API, and `go-scim` needs a dependency
 missing from the module cache. The rules are preventive.

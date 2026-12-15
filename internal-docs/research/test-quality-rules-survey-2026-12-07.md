@@ -135,7 +135,7 @@ a typed rule, and the samples record where the prototype over-reports.
 | Corpus | Test files | `Test` functions | Subtests | Case tables | Examples | Helpers |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: |
 | The Golib modules | 8,324 | 30,830 | 8,595 | 1,945 | 417 | 1,259 |
-| The private application monorepo | 2,695 | 13,786 | 4,516 | 981 | 0 | 713 |
+| The external application codebase | 2,695 | 13,786 | 4,516 | 981 | 0 | 713 |
 
 Hits were classified as a real defect (the test misses what its name or
 data claims to check), a low-value test (correct but checks little), or a
@@ -170,8 +170,8 @@ func TestCancellationPropagates(t *testing.T) {
 - Preset: `restriction`.
 - Coverage: none in Glippy, Staticcheck or `go vet`; PHPUnit risky tests
   and jest `expect-expect` are the models.
-- Hits: 32 tests and 1 subtest in Golib, 13 tests in the private
-  application monorepo.
+- Hits: 32 tests and 1 subtest in Golib, 13 tests in the external
+  application codebase.
 
 Golib classification:
 
@@ -192,7 +192,7 @@ Golib classification:
   benchmark environment log in glippy, and a `main()` wrapper subtest in
   go-analysis.
 
-In the private application monorepo 11 hits are compile-time contract tests
+In the external application codebase 11 hits are compile-time contract tests
 in applications A and B, and 2 run a command's `main()` as a smoke test.
 
 Two prototype false-positive classes were fixed before counting: subtests
@@ -242,7 +242,7 @@ tests := []struct {
 - Preset: `suspicious`.
 - Coverage: `write-only-state` covers unexported struct fields and package
   variables, not fields of a function-local anonymous struct.
-- Hits: 3 in Golib, 2 in the private application monorepo.
+- Hits: 3 in Golib, 2 in the external application codebase.
 
 Both private hits are real defects. In application C a `want` field holds
 the expected outcome of every row and is never compared; the assertion
@@ -273,7 +273,7 @@ if err != nil {
 - Coverage: none; `swallowed-error` covers `return nil` from a function
   that found an error, not tests.
 - Hits: 42 returns or continues and 1 log in Golib, 12 returns in the
-  private application monorepo. Ten sampled returns were all deliberate
+  external application codebase. Ten sampled returns were all deliberate
   "either layer rejects" or "skip unparseable mutation" cases; the log was
   a documented best-effort cleanup. `t.Skip` on an error, 9 hits, is an
   explicit outcome and is not reported.
@@ -290,7 +290,7 @@ comment: `go test` compiles it and never runs it.
 - Coverage: golangci-lint `testableexamples`.
 - Hits: 32 of 417 examples in Golib, in go-kafka, go-event-sourcing,
   go-identity, go-prompts, go-rabbitmq-streams, go-queue and
-  go-identifier; none in the private application monorepo. The four
+  go-identifier; none in the external application codebase. The four
   sampled were deliberate: they connect to a broker.
 
 ### 6. `non-failing-assertion-helper`
@@ -331,8 +331,8 @@ A case table with one row ranged over by a loop.
   grows later.
 - Tier: syntax.
 - Preset: `restriction`.
-- Hits: 4 in Golib, in go-identity and go-event-sourcing; 0 in the private
-  application monorepo. All four are low-value, none a defect.
+- Hits: 4 in Golib, in go-identity and go-event-sourcing; 0 in the external
+  application codebase. All four are low-value, none a defect.
 
 ### 9. `test-never-reaches-package`
 

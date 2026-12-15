@@ -104,7 +104,7 @@ JavaScript, so this is a restriction rule, as the ticket suggests.
 ## Frequency And Classification
 
 A capped, read-only run of the four rules over the 10 application modules
-in the private application monorepo and the 248 golib modules, nested
+in the external application codebase and the 248 golib modules, nested
 modules included, found no findings for `conflicting-framing-headers`,
 `redirect-header-propagation`, or `cross-origin-bypass-pattern`.
 

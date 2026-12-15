@@ -15,7 +15,7 @@ func Run(raw string) int { return parse(raw) }
 `legacyParse` still has to be read, compiled, and kept consistent with the
 code around it, and it often marks a missed call or a half-finished refactor.
 This is the first rule of the dead-code work in DEVELOP-6496, and it is meant
-to let the application monorepo drop Staticcheck's `unused` (U1000) from its
+to let the application codebase drop Staticcheck's `unused` (U1000) from its
 golangci floor once Glippy runs in CI.
 
 ## Existing Coverage
@@ -107,7 +107,7 @@ the [compatibility policy](../../docs/compatibility-policy.md). A curated profil
 a good home either: package-wide unused reports would flood the recommended,
 strict, and pedantic profiles in code that has never run U1000. The rule is
 admitted to the `restriction` preset, which is enabled rule by rule, so the
-private application monorepo selects it by ID when it replaces U1000.
+external application codebase selects it by ID when it replaces U1000.
 
 ## Tier, Generated Files, Versions, And Suppressions
 
@@ -126,7 +126,7 @@ effects and is often only part of the intended cleanup.
 
 Parity was measured against Staticcheck v0.8.1 U1000 with tests enabled,
 built against the same `golang.org/x/tools` as Glippy, on every module under
-the application monorepo's `apps` directory and every module under `golib`.
+the application codebase's `apps` directory and every module under `golib`.
 The rule and Staticcheck report exactly the same positions on all of them.
 The ten applications have no hits from either tool, as expected while U1000
 runs in their CI. Of the 139 `golib` modules, eight have hits, 21 in total,

@@ -46,7 +46,7 @@ file, and a builtin call.
 ## Frequency And Classification
 
 A capped, read-only run over 92 golib modules and the eight application
-modules of the private application monorepo that the run covers, test
+modules of the external application codebase that the run covers, test
 files included, in which one golib module did not load because of a type
 error in its own tests, reports 7 findings, all in golib tests: 3
 `os.Chdir` calls restored by a `t.Cleanup` that changes back, 3

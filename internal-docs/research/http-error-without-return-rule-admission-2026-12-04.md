@@ -87,7 +87,7 @@ first.
 ## Frequency, Cost, And Dogfood
 
 The survey prototype matched one test site and no production code. Running
-the implemented rule over every module of the private application monorepo's
+the implemented rule over every module of the external application codebase's
 applications and the reusable `go-*` modules reported nothing. The rule is
 preventive.
 

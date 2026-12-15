@@ -54,7 +54,7 @@ or the author does that.
 ## Frequency And Classification
 
 A capped, read-only run over 92 golib modules and the eight
-application modules of the private application monorepo that the run
+application modules of the external application codebase that the run
 covers, one module at a time, reports 114 findings, 100 in applications
 A–D and 14 in golib, 105 of them in test files. Every finding read is a
 group that mixes standard-library and module imports, nearly all in

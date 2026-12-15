@@ -38,8 +38,8 @@ function value.
 
 ## Hit Run
 
-One capped, sequential run over the applications of the private application
-monorepo and 253 golib module directories found 16 reports. All are correct
+One capped, sequential run over the applications of the external application
+codebase and 253 golib module directories found 16 reports. All are correct
 code: 15 test whether one character or short value belongs to a literal set,
 such as `strings.Contains("0123456789", digit)`, and one checks on purpose
 whether input is a prefix of a longer constant sequence. No defects were

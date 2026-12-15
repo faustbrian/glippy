@@ -88,8 +88,8 @@ None. The replacement belongs in a new variable of this package.
 
 ## Frequency, Cost, And Dogfood
 
-A capped, read-only run over the ten application modules of the private
-application monorepo and the 253 golib module directories, 263 modules
+A capped, read-only run over the ten application modules of the external
+application codebase and the 253 golib module directories, 263 modules
 in all, with every module loading, found six reports, all in the tests
 of one golib module. They replace an exported sentinel to verify a
 documented replacement contract and restore it in a cleanup, so they

@@ -45,7 +45,7 @@ In the corpus every such site was a variable, which goes to the opt-in rule.
 
 ## Frequency And Dogfood
 
-A read-only run over the 12 application monorepo modules, the 139 golib
+A read-only run over the 12 application codebase modules, the 139 golib
 modules and Glippy found no reports outside test files, so the rule is
 preventive. The first form of the rule, which also followed variables and
 read test files, reported 33 sites, 28 in tests and 5 production sites that

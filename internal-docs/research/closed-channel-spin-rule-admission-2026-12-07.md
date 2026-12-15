@@ -51,7 +51,7 @@ before the test, a `return` in an earlier `if` with an init, `log.Fatalf`,
 ## Frequency And Classification
 
 A capped, read-only run over 91 golib modules and the eight application
-modules of the private application monorepo that the run covers reports
+modules of the external application codebase that the run covers reports
 no findings. One golib module did not
 load because of a type error in its tests. The fixtures are the evidence
 for the contract; the rule is preventive.

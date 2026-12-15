@@ -139,13 +139,13 @@ No fix is offered. What the check should compare is a test decision.
 
 The survey found no hits after excluding captured and address-taken
 variables. A read-only typed run over 248 Golib modules and the nine
-modules of the private application monorepo, apart from two applications
+modules of the external application codebase, apart from two applications
 under rework, reports 1 check: go-identity's ID tests guard their fixture
 with `if low < high { t.Fatal(...) }`, where both are string literals
 assigned above. The guard cannot fail; it states an invariant of the
 fixture rather than checking the package. Seven go-identity and go-passkey
-modules did not load because of in-progress work. The private application
-monorepo reports none.
+modules did not load because of in-progress work. The external application
+codebase reports none.
 
 ## Compatibility
 

@@ -45,7 +45,7 @@ unknown and skips the call.
 `database/sql` calls are not checked. The driver is chosen at run time, and
 SQLite drivers run several statements with arguments one after another. A
 wrapper is checked only when its declaring package imports pgx or pgxpool, which
-is how the monorepo's applications reach the pool.
+is how the codebase's applications reach the pool.
 
 ## Fixture
 
@@ -76,8 +76,8 @@ simple protocol would also report; the hit run found none.
 
 ## Hit Run
 
-A read-only run covered all 10 modules in the private application monorepo and
-all 92 `~/Developer/golib` `go-*` modules on 2026-12-06. `go-passkey` did not
+A read-only run covered all 10 modules in the external application codebase and
+all 92 golib `go-*` modules on 2026-12-06. `go-passkey` did not
 load because its tests still use `go-authentication/v2`; every other module
 loaded. The run reported no findings. These mismatches fail on every call, so
 code that has run once is already correct; the rule's value is catching them

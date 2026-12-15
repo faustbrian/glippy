@@ -169,8 +169,8 @@ of these unreported:
 ## Frequency And Classification
 
 The rule reports nothing until configured, so the golib modules are empty by
-construction. A read-only run over a `git archive` of the private
-application monorepo governed each application's model packages plus
+construction. A read-only run over a `git archive` of the external
+application codebase governed each application's model packages plus
 `github.com/faustbrian/go-money/v3.Money` and `.Amount`, with
 
 ```toml
@@ -237,7 +237,7 @@ In F, the two literals of its money type in adapters are the kind of site
 the rule exists for.
 
 No application was promoted; promotion is a separate change to the
-monorepo's own policy.
+codebase's own policy.
 
 ## Fix
 

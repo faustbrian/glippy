@@ -141,7 +141,7 @@ context, a missing signature and a range error.
 ## Hit Run
 
 Two capped runs, read-only, one module at a time: 10 modules in the
-private application monorepo, skipping two applications that are being
+external application codebase, skipping two applications that are being
 reworked, and 256 modules in the Go library workspace. In both runs 7
 library modules exited early on type errors in their own test packages
 from in-progress dependency upgrades, unrelated to the rule, and their

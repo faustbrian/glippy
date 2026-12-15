@@ -54,7 +54,7 @@ the copy in the same function.
 
 ## Frequency And Dogfood
 
-A read-only run over the 12 application monorepo modules, the 139 golib
+A read-only run over the 12 application codebase modules, the 139 golib
 modules and Glippy found no reports, so the rule is preventive.
 
 ## Preset

@@ -134,7 +134,7 @@ back to the identifier it reports.
 ## Frequency And Classification
 
 A read-only run over 259 modules, the golib modules, glippy itself and
-the ten application modules of the private application monorepo, reports
+the ten application modules of the external application codebase, reports
 no findings, so no false positives were recorded. Seven golib modules did
 not load because of type errors in their own code. A probe module with a
 counter incremented by goroutines started in a `WaitGroup.Go` loop is

@@ -58,7 +58,7 @@ assigns the counter.
 ## Frequency And Classification
 
 A capped, read-only run over 92 golib modules and the eight application
-modules of the private application monorepo that the run covers reports no
+modules of the external application codebase that the run covers reports no
 findings. One golib module did not load because of a type error in its
 tests.
 

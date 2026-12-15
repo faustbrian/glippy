@@ -47,7 +47,7 @@ self-referential constraints such as `interface{ Less(T) bool }`.
 ## Frequency And Classification
 
 A capped, read-only run over 92 golib modules and the eight modules of
-applications A–D in the private application monorepo that the run covers reports
+applications A–D in the external application codebase that the run covers reports
 one finding, in an application: a helper
 `stringifyIdentifier[T fmt.Stringer](identifier T, err error)` that calls
 `identifier.String()` when `err` is nil. An `fmt.Stringer` parameter does

@@ -75,10 +75,10 @@ path that already returns an error.
 ## Hit Run
 
 A read-only run with this rule and `pgx-batch-not-closed` enabled, on an
-otherwise empty preset set, covered all 10 modules under the private application
-monorepo and all 92 `~/Developer/golib` `go-*` modules. Every
+otherwise empty preset set, covered all 10 modules under the external application
+codebase and all 92 golib `go-*` modules. Every
 module loaded, and the run reported no findings. The only `SendBatch` callers
-are nine non-test files in the private application monorepo's applications A and
+are nine non-test files in the external application codebase's applications A and
 B. Most of their batches are built in loops, which the rule skips. By
 inspection, application B's fixed-size snapshot batches, such as the insert
 batch in `canonical_tracking_event_snapshot.go`, queue one statement, compare

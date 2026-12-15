@@ -55,7 +55,7 @@ format, extra arguments, `fmt.Sprint` with two arguments or a string,
 ## Frequency And Classification
 
 A capped, read-only run over 92 golib modules and the eight application
-modules of the private application monorepo that the run covers reports
+modules of the external application codebase that the run covers reports
 104 findings, 19 of them in the applications and 66 in test files. One
 golib module did not load because of a type error in its tests. Every
 inspected finding, a fifth of them spread over all modules, is a correct

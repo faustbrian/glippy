@@ -98,8 +98,8 @@ decision.
 
 ## Frequency, Cost, And Dogfood
 
-A read-only run over the ten Go modules in the private application monorepo and
-the 92 `~/Developer/golib` go-* module roots, test files included, reported
+A read-only run over the ten Go modules in the external application codebase and
+the 92 golib go-* module roots, test files included, reported
 nothing for either rule. go-passkey's test package did not type-check in the
 local checkout and was not analyzed. Our tests set environment and directory
 state with `t.Setenv` and `t.Chdir`, which already forbid the mistake; the rules

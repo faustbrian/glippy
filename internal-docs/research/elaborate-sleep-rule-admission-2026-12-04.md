@@ -20,7 +20,7 @@ timeout.
 This is Staticcheck S1037. The compiler and `go vet` accept the statement, and
 neither gofmt's `-s` simplifications nor the modernize adapter cover it.
 golangci-lint's staticcheck linter, which includes the S checks, runs in the
-application monorepo's applications A, B, C, D, E and F and in one
+application codebase's applications A, B, C, D, E and F and in one
 infrastructure module. The other applications, the reusable modules and Glippy
 users have no such check, and no Glippy rule covers it.
 
@@ -87,8 +87,8 @@ the exact output, and type-check it again with nothing left to fix.
 
 ## Frequency, Cost, And Dogfood
 
-A read-only run over the 12 Go modules under the private application
-monorepo and the 139 reusable `go-*` modules reported nothing. 145 modules
+A read-only run over the 12 Go modules under the external application
+codebase and the 139 reusable `go-*` modules reported nothing. 145 modules
 loaded with full type information; 6 reusable modules were skipped because
 their local checkouts did not type-check against their sibling modules. Part
 of the zero is existing enforcement, since Staticcheck runs in seven of the

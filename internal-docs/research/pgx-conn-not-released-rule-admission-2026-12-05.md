@@ -87,8 +87,8 @@ is likewise treated as a transfer.
 ## Hit Run
 
 A read-only run with this rule and `pgx-rows-not-closed` enabled covered every
-module in the private application monorepo and every
-`~/Developer/golib` `go-*` module, with six modules unloadable as in earlier
+module in the external application codebase and every
+golib `go-*` module, with six modules unloadable as in earlier
 runs. Earlier versions reported two false positives, which the contract now
 handles: application A's `runtimeschema/runtime.go:127` returns
 `connection.Release` as the caller's cleanup function, and application B's
@@ -99,7 +99,7 @@ helper. The final run reports no findings.
 
 `correctness`, as a preventive rule. Every possible report is a connection
 checked out at a normal return, which is a leak by construction, and the hit run
-produces no false positives. The private application monorepo's policy sets
+produces no false positives. The external application codebase's policy sets
 `presets = []` and does not select this rule, so its gate is unchanged until the
 policy opts in.
 

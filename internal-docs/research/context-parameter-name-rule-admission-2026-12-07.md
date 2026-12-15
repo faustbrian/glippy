@@ -39,7 +39,7 @@ the fixture shows it withheld when a package-level `ctx` exists.
 ## Frequency And Classification
 
 A capped, read-only run over 92 golib modules and the eight
-application modules of the private application monorepo that the run
+application modules of the external application codebase that the run
 covers, one module at a time, reports no findings, and a textual
 search for a parameter declared as `context context.Context` over the
 same files finds none, matching the survey. One golib module did not load

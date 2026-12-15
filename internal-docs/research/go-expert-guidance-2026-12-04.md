@@ -91,7 +91,7 @@ explicitly shut down idle workers".
 Coverage uses the [strict rules survey baseline](strict-rules-survey-2026-12-03.md#coverage-baseline):
 Glippy's catalog in [lint rules](../../docs/lint-rules.md) including the policy group,
 `go vet` with every analyzer except `fieldalignment` and `shadow`,
-Staticcheck's defaults, and the application monorepo's golangci-lint floor
+Staticcheck's defaults, and the application codebase's golangci-lint floor
 (`tools/go/golangci.yml` on `origin/main`). Two facts matter more here than in
 that survey:
 
@@ -122,9 +122,9 @@ Planned work counts as coverage: DEVELOP-6422 (the strict rule shortlist plus
 Hits were estimated read-only with a throwaway `go/parser` walker and `rg`,
 without type information:
 
-- the application monorepo's `apps` tree at `origin/main` `34d19cd7f0`
+- the application codebase's `apps` tree at `origin/main` `34d19cd7f0`
   (4,817 Go files), extracted with `git archive`; and
-- the local checkouts under `~/Developer/golib` (13,288 Go files, including
+- the local checkouts under golib (13,288 Go files, including
   Glippy and go-analysis).
 
 Vendor, `testdata`, and generated files were excluded. "Prod" means non-test
@@ -441,8 +441,8 @@ Most go-skills guidance repeats rows above or existing rules:
 
 ### New Guidelines
 
-Hits use the [method](#method) above on the same corpora: the private
-application monorepo's `origin/main` `34d19cd7f0` and the local golib checkouts,
+Hits use the [method](#method) above on the same corpora: the external
+application codebase's `origin/main` `34d19cd7f0` and the local golib checkouts,
 production code unless noted, read "monorepo / golib".
 
 | Guideline | go-skills source | Tier | Coverage | Hits and false positives |
@@ -499,7 +499,7 @@ go-authentication's, put commands under `cmd/` and private shared code under
 `internal/`.
 
 - **`internal/` in applications.** `go/SKILL.md`: "Applications: no
-  `internal/`". In the private application monorepo, 481 of the 526 Go package
+  `internal/`". In the external application codebase, 481 of the 526 Go package
   directories under `apps` sit below `internal/`, and 455 of them two to six
   levels deep. Every Go application uses it. go-skills' premise, "Nobody can
   import an executable's code anyway", does not hold: an application's

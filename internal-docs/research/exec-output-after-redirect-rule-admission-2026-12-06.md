@@ -111,8 +111,8 @@ fields and commands passed to helpers are not followed.
 
 ## Hit Run
 
-The read-only run on 2026-12-06 covered the 10 Go modules under the private
-application monorepo and all 93 `~/Developer/golib/go-*`
+The read-only run on 2026-12-06 covered the 10 Go modules under the external
+application codebase and all 93 golib `go-*`
 modules, with every module loading. It reports nothing: the corpus calls
 `Output` and `CombinedOutput` only on commands whose output fields are left
 unset.

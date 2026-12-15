@@ -107,8 +107,8 @@ type-check it again.
 
 Staticcheck's S1020 testdata yields the same 4 positives in Glippy and in
 Staticcheck 0.8.1, and an added fixture with the withheld cases matches
-Staticcheck's 5 reports. A read-only run over 266 modules, the 12 under the private application
-monorepo and the 254 reusable `go-*` and tool modules, reported nothing for this rule. Most applications already run Staticcheck, so the rule is mainly
+Staticcheck's 5 reports. A read-only run over 266 modules, the 12 under the external application
+codebase and the 254 reusable `go-*` and tool modules, reported nothing for this rule. Most applications already run Staticcheck, so the rule is mainly
 preventive for the others and for Glippy users.
 
 Each visited if statement does constant work. The focused benchmark is

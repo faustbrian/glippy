@@ -80,7 +80,7 @@ expectation, a fixed-precision format, or an external contract may depend on.
 ## Frequency, Cost, And Dogfood
 
 A read-only run of the implemented rule over the 10 application modules in
-the private application monorepo and the 254 reusable `go-*` modules reported
+the external application codebase and the 254 reusable `go-*` modules reported
 one literal: a full-precision `3.141592653589793` in a `go-geo` benchmark
 test, which is `math.Pi` written out. That matches the catch-up prototype's
 single hit and is a true positive with no false positives.

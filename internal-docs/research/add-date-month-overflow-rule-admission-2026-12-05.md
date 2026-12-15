@@ -57,8 +57,8 @@ None: clamping and normalizing are both valid intents.
 
 ## Frequency, Cost, And Dogfood
 
-A read-only run with `--only` over every Go module in the private
-application monorepo (12 modules) and every module under the
+A read-only run with `--only` over every Go module in the external
+application codebase (12 modules) and every module under the
 local `go-*` checkouts (253 modules) reported 15 calls: 7 in production code and 8 in tests. Eight `go-*` modules did not load because their local checkouts reference
 packages missing from sibling checkouts; that is checkout drift, not a rule
 failure.

@@ -102,8 +102,8 @@ decision.
 ## Frequency, Cost, And Dogfood
 
 The survey's syntactic prototype and a multiline `rg` search found no
-instance. A read-only run of the implemented rule over the private
-application monorepo's Go applications at `34d19cd7f0` and every module
+instance. A read-only run of the implemented rule over the external
+application codebase's Go applications at `34d19cd7f0` and every module
 under the local `go-*` checkouts reported nothing. Eight local library
 checkouts had type errors from work in progress and were skipped. The rule
 is preventive.

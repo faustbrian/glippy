@@ -62,7 +62,7 @@ monorepo and golib at any depth, 268 modules including Glippy, and
 reported 281 sites, 162 of them in tests. Counting checks on a split or
 matched input as evidence, including a check in a tagless `switch` case,
 removed none of them. Of the 119 production sites, 73 are in the modules
-an earlier run covered (the 12 application monorepo modules, the 139
+an earlier run covered (the 12 application codebase modules, the 139
 top-level golib modules and Glippy), which reported 80 then; the other 46
 are in nested modules that run skipped. None of the 46 is a defect:
 

@@ -60,7 +60,7 @@ key (`db`).
 ## Frequency And Classification
 
 A capped, read-only run over the golib `go-*` modules and applications A–D
-of the private application monorepo first reported 236 findings. Most came
+of the external application codebase first reported 236 findings. Most came
 from structs that tag only some fields with `json:",omitempty"` to keep
 their Go names on purpose, and one from an `XMLName` field; both are now
 excluded, as above, as are tags on unexported fields. The final run

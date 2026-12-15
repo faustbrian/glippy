@@ -95,7 +95,7 @@ just the same, and the timeout costs nothing.
 
 ## Frequency, Cost, And Dogfood
 
-A read-only run over all 12 modules in the application monorepo and all 256
+A read-only run over all 12 modules in the application codebase and all 256
 golib modules, at any depth, found no reports: every production server sets
 `ReadHeaderTimeout`, most from configuration, and none uses the package
 serving functions. The rule is preventive.

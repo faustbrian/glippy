@@ -109,8 +109,8 @@ leftover; a placeholder may need the intended condition instead.
 
 ## Frequency, Cost, And Dogfood
 
-The read-only hit run covered the ten Go modules in the private application
-monorepo and the 138 `~/Developer/golib` go-* modules, including the 172 sqlc
+The read-only hit run covered the ten Go modules in the external application
+codebase and the 138 golib go-* modules, including the 172 sqlc
 constants, test files included. It reported nothing: none of the 1,807 constant
 SQL texts outside tests, or the test texts, has an always-true WHERE clause.
 Dynamic builders in these trees append conditions at run time, which the rule

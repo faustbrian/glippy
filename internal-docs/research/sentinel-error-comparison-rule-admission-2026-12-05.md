@@ -25,7 +25,7 @@ reason. This is DEVELOP-6620's first candidate, part of DEVELOP-6600.
 
 Glippy had no rule for this. golangci-lint's errorlint
 ([polyfloyd/go-errorlint](https://github.com/polyfloyd/go-errorlint), v1.8.0)
-reports it, and applications A, B, C and D in the application monorepo enable
+reports it, and applications A, B, C and D in the application codebase enable
 errorlint. The `api/backend-error-boundary` documentation said errorlint stays
 authoritative for `errors.Is`; it now names this rule and `error-type-assertion`
 for errors.Is and errors.As use, and keeps errorlint for wrapping syntax until
@@ -83,8 +83,8 @@ DEVELOP-6637, so no narrower form separates the two.
 
 ## Frequency And Classification
 
-A read-only run over the 266 modules under the application monorepo's
-`apps` and `~/Developer/golib` found 53 reports, all in production code:
+A read-only run over the 266 modules under the application codebase's
+`apps` and golib found 53 reports, all in production code:
 
 - 29 are annotated `//nolint:errorlint` with a reason: exact outcome
   classification in go-rate-limit's postgres and valkey stores, go-config and

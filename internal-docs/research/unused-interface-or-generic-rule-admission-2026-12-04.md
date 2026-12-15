@@ -105,7 +105,7 @@ No fix is offered; removing an abstraction is a design decision.
 
 ## Frequency, Cost, And Dogfood
 
-A read-only run over the ten applications under the monorepo's `apps` directory
+A read-only run over the ten applications under the codebase's `apps` directory
 and all 139 `golib` modules found one hit: application A's
 `CanonicalConsumerClockInterface` in `internal/bootstrap`, an interface nothing
 in the module mentions. It is dead code, not a defect, and was left in place.

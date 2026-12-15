@@ -46,7 +46,7 @@ belongs to `pointer-to-reference-type`.
 ## Frequency And Classification
 
 A capped, read-only run over the golib `go-*` modules and applications A–D
-of the private application monorepo reports 20 findings, 17 in golib and
+of the external application codebase reports 20 findings, 17 in golib and
 3 in the applications, none in tests. All are pointers to named map types
 in JSON document structs, where `omitempty` on the pointer separates an
 absent member from an empty object. They are correct by the contract and

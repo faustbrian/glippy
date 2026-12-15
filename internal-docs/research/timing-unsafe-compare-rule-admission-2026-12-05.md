@@ -29,7 +29,7 @@ The ticket offered three signals: configured sensitive types, the results of
   rule.
 - **Sensitive types** from `security/sensitive-sink` are configured in the
   policy rules' configuration, which core rules do not read. Neither the
-  application monorepo nor golib configures sensitive types today, so the
+  application codebase nor golib configures sensitive types today, so the
   signal would find nothing; it can extend `timing-unsafe-secret-compare`
   later without changing its contract.
 

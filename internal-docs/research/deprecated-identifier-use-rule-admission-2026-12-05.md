@@ -131,8 +131,8 @@ table maps SA1019 to this rule.
 
 ## Frequency And Dogfood
 
-A read-only run over all 264 modules under the private application
-monorepo's applications and the reusable `go-*` modules, with tests,
+A read-only run over all 264 modules under the external application
+codebase's applications and the reusable `go-*` modules, with tests,
 reported 299 uses; Staticcheck v0.8.2 reported 86, all of which the rule
 also reports. The monorepo has none. Of the 213 extra reports, 182 are lines
 that Staticcheck finds too but that the modules suppress with

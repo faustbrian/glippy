@@ -93,7 +93,7 @@ No fix is offered; removing state may also remove the code that computes it.
 
 ## Frequency, Cost, And Dogfood
 
-A read-only run over the ten applications under the monorepo's `apps` directory
+A read-only run over the ten applications under the codebase's `apps` directory
 and all 139 `golib` modules found 15 reports. The applications have 8: three
 fields of application A's bootstrap test harness, a `titleFont` field in a
 carrier template's data in application B, three dependency fields of application

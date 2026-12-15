@@ -71,7 +71,7 @@ no fix is offered.
 
 ## Frequency And Classification
 
-A read-only run over the 10 application modules under the monorepo's `apps` and
+A read-only run over the 10 application modules under the codebase's `apps` and
 the 92 golib `go-*` modules reported two sites, both in one application's
 carrier adapters:
 

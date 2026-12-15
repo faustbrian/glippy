@@ -19,7 +19,7 @@ The same holds for `DEPRECATED:`, `Deprecated,`, a misspelling such as
 such as "This function is deprecated" or "Deprecated! Use X".
 
 gocritic reports these as `deprecatedComment`, one of its default checks,
-which the private application monorepo ran through golangci-lint before
+which the external application codebase ran through golangci-lint before
 it switched to Glippy. That switch documented the check as dropped. Part
 of DEVELOP-6738.
 
@@ -129,14 +129,14 @@ No fix is offered. The notice's wording is a maintainer decision.
 
 ## Frequency, Cost, And Dogfood
 
-A read-only run over 248 Golib modules and the nine modules of the private
-application monorepo, apart from two applications under rework, reports 19
+A read-only run over 248 Golib modules and the nine modules of the external
+application codebase, apart from two applications under rework, reports 19
 notices, all in Golib and all real: a `Deprecated:` line directly after
 the summary line, with no blank line between, in go-postgres (8),
 go-queue (5), go-queue-control-plane (2), go-rabbitmq-queues (2),
 go-http-client (1) and go-math (1). None of those identifiers is shown as
-deprecated by pkgsite or gopls. They are filed as DEVELOP-7359. The private
-application monorepo reports none.
+deprecated by pkgsite or gopls. They are filed as DEVELOP-7359. The external
+application codebase reports none.
 
 ## Compatibility
 

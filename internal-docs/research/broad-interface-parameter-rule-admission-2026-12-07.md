@@ -72,7 +72,7 @@ a local interface.
 ## Frequency And Classification
 
 A capped, read-only run over the golib `go-*` modules and applications A–D
-of the private application monorepo first reported 1,434 findings. Most
+of the external application codebase first reported 1,434 findings. Most
 were functions whose signature something else fixes: HTTP handlers taking
 an `http.ResponseWriter` (356), `Format` methods taking an `fmt.State`
 (212) and directory-walk callbacks taking an `fs.DirEntry` (41). Those

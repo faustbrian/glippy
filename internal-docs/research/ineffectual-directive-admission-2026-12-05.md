@@ -75,7 +75,7 @@ linking, escape analysis, or generated code, so it is a reviewed change.
 ## Frequency, Cost, And Dogfood
 
 A read-only run of the rule and of Staticcheck SA9009 over the applications
-under the monorepo's `apps` directory and every `golib` module found no hits,
+under the codebase's `apps` directory and every `golib` module found no hits,
 and a text scan of all 18,238 Go files there found no candidate. Outside
 test data, a scan of the local module cache found two shapes: the
 `klauspost/compress` defect above, which the rule reports, and Glippy's
@@ -165,7 +165,7 @@ reports it. Placement and arguments of known directives other than
 
 ### Dogfood
 
-A read-only run over the private application monorepo's Go modules, without
+A read-only run over the external application codebase's Go modules, without
 its two applications under heavy rework, and every module under `golib`,
 266 modules in all, found no unknown or spaced directive. A text scan of the same trees found
 only `build`, `embed`, `generate`, `linkname`, `noinline`, and `nosplit`,

@@ -79,8 +79,8 @@ They report, which is why the rule is opt-in.
 
 ## Hit Run
 
-A read-only run covered every module under the private application monorepo and
-every `~/Developer/golib` `go-*` module, with six modules unloadable as in
+A read-only run covered every module under the external application codebase and
+every golib `go-*` module, with six modules unloadable as in
 earlier runs. All five findings are in `main` packages of commands, examples and
 scripts, and all are intended:
 

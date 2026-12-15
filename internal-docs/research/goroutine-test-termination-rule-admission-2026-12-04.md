@@ -118,7 +118,7 @@ channel or a wait group that only the author can place.
 
 ## Frequency, Cost, And Dogfood
 
-A read-only run over the private application monorepo's Go modules, every
+A read-only run over the external application codebase's Go modules, every
 module under the local `go-*` checkouts, and Glippy itself, with this rule
 and `testing-goroutine-call` both enabled, reported nothing. Six `go-*`
 modules did not load because their local dependencies are out of step
@@ -185,5 +185,5 @@ in a nested function literal, a `Go` method of another type that runs its
 function in place, and a `require` call in the test goroutine.
 
 A read-only run over 248 Golib modules and the nine modules of the
-private application monorepo, about 41 of whose test files import
+external application codebase, about 41 of whose test files import
 testify's `require`, reports nothing with or without the extension.

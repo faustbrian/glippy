@@ -101,7 +101,7 @@ value only after it succeeds, are both program decisions.
 
 ## Frequency And Dogfood
 
-A read-only run over every module under the application monorepo's `apps`
+A read-only run over every module under the application codebase's `apps`
 and every local `go-*` checkout, and over Glippy itself, reported nothing.
 The rule is preventive.
 

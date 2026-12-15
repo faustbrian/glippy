@@ -81,7 +81,7 @@ camelCase parameter.
 ## Frequency And Classification
 
 A capped, read-only run over 92 golib modules and the eight application
-modules of the private application monorepo that the run covers first
+modules of the external application codebase that the run covers first
 reported 5 findings, all in string literals, 3 in the applications. Two
 were false positives: `ther` in test strings such as
 `"/provider\\other/acs"`, where misspell's escape rule blanked only `\o`.

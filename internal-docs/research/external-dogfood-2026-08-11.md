@@ -3,7 +3,7 @@
 ## Scope
 
 The first external formatter check used an immutable archive of
-`/Users/brian/Developer/go-libraries` commit
+a local `go-libraries` checkout commit
 `a6f1c1f66a1b754e7384da0f6e97e0b3587c5f71`. The live repository was rejected
 as evidence after a concurrently removed `.gocache-*` directory interrupted
 discovery. The archived snapshot prevents mutable workspace state from changing

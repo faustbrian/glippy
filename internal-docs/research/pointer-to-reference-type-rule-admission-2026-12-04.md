@@ -88,7 +88,7 @@ caller.
 
 ## Frequency, Cost, And Dogfood
 
-A first read-only run over the private application monorepo's Go
+A first read-only run over the external application codebase's Go
 applications at `34d19cd7f0` and every module under the local `go-*`
 checkouts reported four library parameters, all `operationErr *error` in
 `go-event-sourcing`'s otel and gotelemetry adapters. Each function is

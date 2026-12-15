@@ -85,7 +85,7 @@ comparison is wrong is a program decision.
 ## Frequency, Cost, And Dogfood
 
 The catch-up prototype found 80 case-folded switches and 6 case-folded
-comparisons over the private application monorepo and the reusable `go-*`
+comparisons over the external application codebase and the reusable `go-*`
 modules, with no mismatched constant. Running the implemented rule on
 applications A and B, `go-openapi`, and `go-http-client` reported nothing. The
 rule is preventive: it has no current hits in our code and cannot produce a

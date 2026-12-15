@@ -78,8 +78,8 @@ Glippy skips generated files entirely, as it does for every rule.
 
 ## Frequency, Cost, And Dogfood
 
-A read-only run of the three S1 rules over the 261 modules under the private
-application monorepo and the reusable `go-*` modules, with
+A read-only run of the three S1 rules over the 261 modules under the external
+application codebase and the reusable `go-*` modules, with
 packages that did not load skipped, reported no `for true` loop. The rule is
 preventive; Staticcheck already enforces S1006 in seven of the applications.
 

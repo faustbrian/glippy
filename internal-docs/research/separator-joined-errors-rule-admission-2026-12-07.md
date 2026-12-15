@@ -35,7 +35,7 @@ a word separator, a non-constant format, an unparsable format, and
 ## Frequency And Classification
 
 A capped, read-only run over 92 golib modules and the eight application
-modules of the private application monorepo that the run covers reports
+modules of the external application codebase that the run covers reports
 no findings, as the survey found. One golib module did not load because of
 a type error in its tests.
 

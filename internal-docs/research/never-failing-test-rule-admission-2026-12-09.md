@@ -184,7 +184,7 @@ No fix is offered. What a test should check is a test decision.
 ## Frequency, Cost, And Dogfood
 
 A read-only run over 249 Golib modules, glippy included, and the ten
-modules of the private application monorepo, at the reviewed head,
+modules of the external application codebase, at the reviewed head,
 reports 44 tests, one fewer than the survey's syntax prototype, which also
 reported one subtest, with no new false-positive class. Seven Golib
 modules did not load because of unresolved local dependencies.
@@ -216,7 +216,7 @@ Of the 31 Golib reports:
 - 2 rely on an oracle outside the testing API: a race-detector test in
   go-settings and a benchmark environment log in glippy.
 
-In the private application monorepo, 11 reports are compile-time contract
+In the external application codebase, 11 reports are compile-time contract
 tests, all with the compile-only message, and 2 run a command's `main()`
 as a smoke test.
 

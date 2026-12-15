@@ -93,8 +93,8 @@ its own work that way and returns a package error is reported.
 
 ## Frequency And Classification
 
-A read-only run over the 266 modules under the application monorepo's
-`apps` and `~/Developer/golib` found 23 reports, all in production code:
+A read-only run over the 266 modules under the application codebase's
+`apps` and golib found 23 reports, all in production code:
 
 - 19 are go-identity's public HTTP handlers, rate limiters, risk executors
   and session stores, which return `ErrUnavailable`, `ErrRateUnavailable`,
@@ -158,7 +158,7 @@ A context parameter the function reassigns used to count whatever it
 was reassigned to. That over-reported
 `ctx, cancel = context.WithTimeout(ctx, d)`, which turns the parameter
 into a budget, and `if ctx == nil { ctx = context.Background() }`. Up
-to 375 non-test lines in `~/Developer/golib` match
+to 375 non-test lines in golib match
 `ctx, cancel := context.WithTimeout(ctx` or `WithDeadline(ctx`; those
 in the parameter's own scope reassign it. A reassigned parameter now
 counts only when every reassignment derives it with `WithCancel`,

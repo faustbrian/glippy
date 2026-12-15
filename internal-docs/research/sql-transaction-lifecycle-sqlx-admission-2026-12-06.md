@@ -106,8 +106,8 @@ same API, which no rule reports.
 
 ## Hit Run
 
-The three rules ran read-only over every module in the private
-application monorepo, except two applications that are being reworked,
+The three rules ran read-only over every module in the external
+application codebase, except two applications that are being reworked,
 and in the Go library workspace, with the binary from `origin/main` and
 with this change. Both runs produced identical findings, 263 modules
 each. No module in either corpus imports `github.com/jmoiron/sqlx`, so

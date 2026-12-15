@@ -91,8 +91,8 @@ which panics are stopped.
 ## Frequency, Cost, And Dogfood
 
 The survey's prototype found no `recover` inside a non-deferred literal. A
-read-only run of the implemented rule over the private application
-monorepo's Go applications at `34d19cd7f0` and every module under the local
+read-only run of the implemented rule over the external application
+codebase's Go applications at `34d19cd7f0` and every module under the local
 `go-*` checkouts reported nothing. Eight local library checkouts had type
 errors from work in progress and were skipped. The rule is preventive.
 

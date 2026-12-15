@@ -97,8 +97,8 @@ only `ineffective-break`.
 
 ## Frequency, Cost, And Dogfood
 
-A read-only run of the three S1 rules over the 261 modules under the private
-application monorepo and the reusable `go-*` modules, with
+A read-only run of the three S1 rules over the 261 modules under the external
+application codebase and the reusable `go-*` modules, with
 packages that did not load skipped, reported one trailing return, in the
 `Reset` method of `go-barcode`'s PDF417 reader. It is a real instance that
 the author keeps on purpose so the empty method has a statement to cover,

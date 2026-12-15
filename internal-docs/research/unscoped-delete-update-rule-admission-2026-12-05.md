@@ -120,9 +120,9 @@ No fix is offered. The missing condition is program knowledge.
 
 ## Frequency, Cost, And Dogfood
 
-The read-only hit run covered the ten Go modules in the private application
-monorepo and the 138 `~/Developer/golib` go-* modules, including 172 sqlc query
-constants in the private application monorepo's applications A to E. Outside
+The read-only hit run covered the ten Go modules in the external application
+codebase and the 138 golib go-* modules, including 172 sqlc query
+constants in the external application codebase's applications A to E. Outside
 tests the helper finds 1,807 constant SQL texts. With test files excluded the
 rule reports nothing: every production DELETE and UPDATE in these trees has a
 WHERE clause. The 19 test hits above were classified as intended and led to the

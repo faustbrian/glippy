@@ -81,8 +81,8 @@ including nil and empty slices, printed the same output before and after
 ## Frequency, Cost, And Dogfood
 
 Staticcheck's S1003 fixtures produce the same 18 positives in Glippy. A
-read-only run over 105 modules, the 12 under the private application
-monorepo and the reusable `go-*` modules, reported nothing; 103 modules
+read-only run over 105 modules, the 12 under the external application
+codebase and the reusable `go-*` modules, reported nothing; 103 modules
 loaded, and 2 did not because their packages failed to load. Staticcheck
 already runs in seven application lint configurations and 40 reusable
 modules, which explains much of the zero. The rule is preventive.

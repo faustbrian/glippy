@@ -95,7 +95,7 @@ so deleting the statement would leave the comment behind.
 
 ## Frequency, Cost, And Dogfood
 
-A read-only run over the private application monorepo's Go applications at
+A read-only run over the external application codebase's Go applications at
 `34d19cd7f0` and every module under the local `go-*` checkouts reported 3
 application and 3 library production copies, as the survey estimated, plus 705
 application and 877 library test copies. The production hits are range copies in
@@ -157,7 +157,7 @@ label that a backward `goto` returns to, and before a redeclaration. The earlier
 first statement now uses an address taken before the copy.
 
 A read-only run of all seven new and changed rules together, one module at a
-time, over the Go modules of the private application monorepo, apart from two
+time, over the Go modules of the external application codebase, apart from two
 applications under rework, and all 256 golib modules reports 48 copies
 later in the body, all in tests: 7 in golib and 41 in the private
 applications, none in production code. Sampled reports are the second of

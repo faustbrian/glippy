@@ -110,7 +110,7 @@ gives the replacement built from the source, joined onto one line.
 ## Frequency, Cost, And Dogfood
 
 The catch-up prototype found 16 logical-and and 2 multi-result shapes over the
-private application monorepo and the reusable `go-*` modules. Running the
+external application codebase and the reusable `go-*` modules. Running the
 implemented rule on four modules (`go-openapi`, `go-cache`, and applications A
 and B) reported 5 diagnostics:
 

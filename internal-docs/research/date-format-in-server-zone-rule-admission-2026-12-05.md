@@ -86,14 +86,14 @@ None: the location to convert to is a business decision.
 ## Frequency, Cost, And Dogfood
 
 A read-only run with `--only` and an empty `packages` list, so every
-package counts as business-local, over every Go module in the private
-application monorepo (12 modules) and every module under
+package counts as business-local, over every Go module in the external
+application codebase (12 modules) and every module under
 the local `go-*` checkouts (253 modules) reported 102 calls: 78 in
 production code and 24 in tests. Eight `go-*` modules did not load because their local checkouts reference
 packages missing from sibling checkouts; that is checkout drift, not a rule
 failure.
 
-- 34 are in the monorepo's application A carrier adapters, which format
+- 34 are in the codebase's application A carrier adapters, which format
   `time.Now()` or a request time with `time.DateOnly` or `02.01.2006` as a
   shipping, pickup or manifest date. In UTC containers the date is the previous
   day between midnight and 02:00 or 03:00 Helsinki time. These are unconfirmed

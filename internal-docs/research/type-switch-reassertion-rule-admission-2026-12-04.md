@@ -112,8 +112,8 @@ source, and type-check it again.
 Staticcheck's S1034 testdata yields the same single positive in Glippy and
 in Staticcheck 0.8.1, and an added fixture with shadowing, closures,
 multi-type, nil and default cases and every withheld case matches
-Staticcheck's 8 reports. A read-only run over 266 modules, the 12 under the private application
-monorepo and the 254 reusable `go-*` and tool modules, reported
+Staticcheck's 8 reports. A read-only run over 266 modules, the 12 under the external application
+codebase and the 254 reusable `go-*` and tool modules, reported
 nothing for this rule.
 
 Each visited switch walks its case bodies once, and a switch whose fix is

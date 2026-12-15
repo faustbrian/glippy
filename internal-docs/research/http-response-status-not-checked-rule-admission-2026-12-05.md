@@ -91,7 +91,7 @@ not tracked for that reason, but a wrapper used through an interface named
 
 ## Frequency, Cost, And Dogfood
 
-A read-only run over all 12 modules in the application monorepo and all 256
+A read-only run over all 12 modules in the application codebase and all 256
 golib modules, at any depth, found no reports: our clients check the status,
 usually directly after the error check. The rule is preventive.
 

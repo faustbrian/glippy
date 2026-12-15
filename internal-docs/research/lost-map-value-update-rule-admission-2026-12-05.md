@@ -69,7 +69,7 @@ call may read any field of its receiver, so its path ends at the receiver:
 
 ## Frequency And Dogfood
 
-A read-only run over the 12 application monorepo modules, the 139 golib
+A read-only run over the 12 application codebase modules, the 139 golib
 modules and Glippy found one report, in `go-identity/status_test.go`. That
 test changes a copy on purpose to show that a command does not share the
 caller's value, so test files are now skipped, which leaves no reports. The

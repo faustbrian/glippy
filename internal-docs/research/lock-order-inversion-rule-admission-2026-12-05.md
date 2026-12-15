@@ -128,7 +128,7 @@ No fix is offered. Choosing the order to keep is a design decision.
 
 ## Frequency And Dogfood
 
-A read-only run over every module under the application monorepo's `apps`
+A read-only run over every module under the application codebase's `apps`
 and every local `go-*` checkout reported nothing, and neither does Glippy
 itself. A first draft reported `go-cache/load_internal_test.go:264`. It
 treated `go c.runLoad(...)`, started while `loadMu` is held, as a call made

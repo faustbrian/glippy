@@ -107,7 +107,7 @@ count is a design decision.
 ## Frequency, Cost, And Dogfood
 
 A read-only run over 248 Golib modules and the nine modules of the
-private application monorepo, apart from two applications under rework,
+external application codebase, apart from two applications under rework,
 reports 2 constants, both in go-router: two size limits declared in the
 group of an iota parameter-kind enum. Neither repeats into a following
 constant. Before values built from the group's own constants were exempt,

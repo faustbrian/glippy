@@ -117,7 +117,7 @@ unused, and whether to delete or wire it up is a program decision.
 Parity was measured against `golang.org/x/tools/cmd/deadcode` at the same
 `x/tools` version, filtering its output to exported functions and methods in
 non-test files of internal packages, on the ten applications under the
-monorepo's `apps` directory and all 139 `golib` modules.
+codebase's `apps` directory and all 139 `golib` modules.
 
 On the applications the two tools report exactly the same 453 positions:
 

@@ -57,7 +57,7 @@ literal of a different named type.
 ## Frequency And Classification
 
 A capped, read-only run over 92 golib modules and the eight application
-modules of the private application monorepo that the run covers reports no
+modules of the external application codebase that the run covers reports no
 finding. A text search found 32 single assignments of `make(map...)` to a
 plain variable outside the excluded applications; the sampled ones are
 first initializations of a nil map or a parameter, which the rule leaves

@@ -93,13 +93,13 @@ None, as above.
 ## Frequency, Cost, And Dogfood
 
 A read-only run with `--only=time-key-or-struct-equality` over the same
-modules as `time-equality` (the private application monorepo and every
+modules as `time-equality` (the external application codebase and every
 local `go-*` module) reported 1,207 expressions: 261 in production code
 and 946 in tests.
 
 - No map anywhere is keyed by a bare `time.Time`.
 - 10 map types are keyed by a struct that holds a `time.Time`, 7 of them in
-  production: the monorepo's application A legacy migration keys maps by
+  production: the codebase's application A legacy migration keys maps by
   `TrackingIdentifierQuery` and a local `identifierScope`, both of which hold a
   validity time read from the legacy database. They are correct while every key
   comes from the same reader with the same location; that is not proved here, so
@@ -108,7 +108,7 @@ and 946 in tests.
   `go-identity`, `go-sso`, `go-scim`, `go-organization` and `go-rate-limit`
   replay and idempotency checks that compare a decoded plan, proof or record
   with the stored one. Both sides are canonical by construction, so these are
-  correct uses; the monorepo's 29 are the same kind in application A and
+  correct uses; the codebase's 29 are the same kind in application A and
   application B migration code.
 - The 946 test reports are struct assertions such as `if got != want`.
 

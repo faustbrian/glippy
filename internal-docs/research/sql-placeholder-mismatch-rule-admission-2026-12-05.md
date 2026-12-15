@@ -60,7 +60,7 @@ underscore starts a name of ASCII letters, digits and underscores, even directly
 after an operator as in `id=@id` or `a<@b`. Names are compared case-sensitively,
 as pgx looks keys up exactly. A named call is skipped when any key is not a
 constant, the map is not a literal, the query also uses `$n`, or a dollar-quoted
-body contains `@`, because pgx before v5.13 (the private application monorepo
+body contains `@`, because pgx before v5.13 (the external application codebase
 pins v5.10 and v5.11) rewrites names inside dollar quotes. `database/sql` calls
 are counted as written but skipped when an argument is `sql.NamedArg` or a pgx
 type. Calls that spread an argument slice with `...` or pass a non-constant
@@ -122,7 +122,7 @@ Three questions were settled during review:
   for every driver, so a mismatch fails whatever the database. SQLite also
   accepts `$n`, but treats each as a name and counts distinct names, so a SQLite
   query that skips a number, such as `$1` and `$3` with two arguments, runs and
-  is reported. Neither the private application monorepo nor golib uses SQLite,
+  is reported. Neither the external application codebase nor golib uses SQLite,
   and the gap already fails on PostgreSQL, so the rule keeps reading `$n` on
   `database/sql` as PostgreSQL.
 - **Connections that default to the simple protocol.** This affects
@@ -131,8 +131,8 @@ Three questions were settled during review:
 
 ## Hit Run
 
-A read-only run covered all 10 modules under the private application monorepo
-and all 92 `~/Developer/golib` `go-*` modules on 2026-12-06. `go-passkey` did
+A read-only run covered all 10 modules under the external application codebase
+and all 92 golib `go-*` modules on 2026-12-06. `go-passkey` did
 not load because its tests still use `go-authentication/v2`; every other module
 loaded. The run reported no findings. These mismatches fail on every call, so
 code that has run once is already correct; the rule's value is catching them

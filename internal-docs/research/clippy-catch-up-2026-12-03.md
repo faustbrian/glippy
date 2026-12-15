@@ -46,7 +46,7 @@ group consolidation (ADR 0023), one rule per pull request, at the ordinary
 Coverage was checked against Glippy's catalog in
 [lint rules](../../docs/lint-rules.md), `go vet` with all analyzers except
 `fieldalignment` and `shadow`, Staticcheck, and the golangci-lint linters
-that the private application monorepo enables: `bodyclose`, `contextcheck`,
+that the external application codebase enables: `bodyclose`, `contextcheck`,
 `errcheck`, `errorlint`, `exhaustive`, `gochecksumtype`, `gosec`, `govet`,
 `ineffassign`, `noctx`, `nolintlint`, `staticcheck`, `unused`, and
 `wrapcheck`.
@@ -181,8 +181,8 @@ counted twice.
 
 ## Prototype Method
 
-Each candidate was estimated read-only over the private application
-monorepo's applications and the reusable `go-*` modules: 18,178 Go files with
+Each candidate was estimated read-only over the external application
+codebase's applications and the reusable `go-*` modules: 18,178 Go files with
 vendor, `testdata`, and generated files excluded. A throwaway `go/parser`
 walker matched the syntactic shapes, with `rg` for the remainder. Neither used
 type information, so counts are upper bounds for typed rules, and samples

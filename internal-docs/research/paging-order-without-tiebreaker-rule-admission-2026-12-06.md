@@ -114,13 +114,13 @@ No fix is offered: the unique column to add is program knowledge.
 
 ## Frequency, Cost, And Dogfood
 
-The read-only hit run covered the ten Go modules in the private application
-monorepo and the 92 `~/Developer/golib` go-* module roots, test files included,
+The read-only hit run covered the ten Go modules in the external application
+codebase and the 92 golib go-* module roots, test files included,
 with only the three paging rules enabled. go-passkey's test package did not
 type-check in the local checkout and was not analyzed.
 
-paging-order-without-tiebreaker reported 43 query positions: 35 in the private
-application monorepo, nine of them sqlc constants in applications A and B and
+paging-order-without-tiebreaker reported 43 query positions: 35 in the external
+application codebase, nine of them sqlc constants in applications A and B and
 one in an application C test, and eight in golib's go-queue-control-plane and
 go-sequencer. The reviewed reports end in columns that are unique within the
 query's filter: application A's `attempt_number` under `UNIQUE (operation_id,
