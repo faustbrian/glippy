@@ -20,14 +20,15 @@ contain `version = 1`. Unknown keys, duplicate semantic
 keys, unknown rule IDs, and invalid values MUST fail with a source-located
 diagnostic where the TOML decoder permits it.
 
-Through the first stable Glippy release, automatic discovery MUST accept
-`.gox.toml` only when no `.glippy.toml` exists in the searched project scope.
-Automatic discovery MUST fail when both names occur rather than choosing one.
-An explicit `--config=<path>` MUST select only that exact path and MUST bypass
-automatic-name ambiguity. Selecting the legacy filename does not itself emit a
-migration finding; configuration commands report the exact selected path.
-Legacy `//gox:` suppression migration findings remain governed by the
-[suppression contract](suppressions.md).
+Glippy was formerly named Gox. Until the next major release, automatic
+discovery MUST accept the legacy `.gox.toml` only when no `.glippy.toml`
+exists in the searched project scope. Automatic discovery MUST fail when both
+names occur rather than choosing one. An explicit `--config=<path>` MUST
+select only that exact path and MUST bypass automatic-name ambiguity.
+Selecting the legacy filename does not itself emit a migration finding;
+configuration commands report the exact selected path. Legacy `//gox:`
+suppression migration findings remain governed by the [suppression
+contract](suppressions.md).
 
 `glippy init [--profile=<profile>] [directory]` creates this canonical starter
 policy through exclusive atomic creation and refuses to replace any existing

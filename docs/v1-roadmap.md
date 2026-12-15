@@ -1,5 +1,9 @@
 # Roadmap To v1
 
+This page is historical. It records the plan that took Glippy to v1.0.0 and
+is no longer updated. For changes since then, see the
+[release notes](releases/README.md) and the [rule roadmap](rule-roadmap.md).
+
 Glippy is one opinionated Go CLI combining width-aware formatting, linting,
 safe fixes, repository checks, machine output, stdin/stdout, and the existing
 LSP. The v1 objective is stable tool behavior, not an integration ecosystem or
@@ -8,8 +12,7 @@ community-adoption program.
 ## v0.6: Real-World Rule Validation
 
 Status: complete. The exact evidence and accepted boundaries are recorded in
-the [v0.6 exit audit](../internal-docs/research/v0.6-exit-audit-2026-08-25.md). At v0.6 closure,
-stable-v1 roadmap progress advanced to 65% and v0.7 became active.
+the [v0.6 exit audit](../internal-docs/research/v0.6-exit-audit-2026-08-25.md).
 
 - Run the pinned public-repository corpus with `default`, `recommended`,
   `strict`, and `pedantic`.
@@ -26,8 +29,7 @@ them or seek upstream adoption.
 ## v0.7: Semantic Depth And Credible Fixes
 
 Status: complete. The exact evidence and conservative boundaries are recorded
-in the [v0.7 exit audit](../internal-docs/research/v0.7-exit-audit-2026-08-25.md). Stable-v1
-roadmap progress is 75%, with v0.8 now active.
+in the [v0.7 exit audit](../internal-docs/research/v0.7-exit-audit-2026-08-25.md).
 
 - Improve bounded interprocedural alias, interface, recursion, and ownership
   reasoning.
@@ -51,8 +53,7 @@ transactional safe-fix preview, source-fidelity, build-variant, upgrade,
 macOS/Linux resource-budget, and cross-runner reproducibility gates are proven.
 The accepted unsupported-source, generated-prerequisite, cgo-coverage, and
 nested-module boundaries remain explicitly dispositioned rather than being
-silently excluded. This milestone advanced stable-v1 roadmap progress to 85%
-and activated v0.9.
+silently excluded.
 
 - Repeat the complete corpus at exact revisions, account for every formatter
   execution and fidelity failure, and manually classify every default and
@@ -80,8 +81,7 @@ machine-schema contracts are frozen in executable v1 fixtures. Corpus run
 `33040254261` passed all 20 jobs with zero known default or recommended false
 positives and no changed finding fingerprint. CI `33056719958` and native
 release-budget/reproducibility run `33056742540` passed the final audit-bearing
-candidate, and independent review found no issues. Stable-v1 roadmap progress
-is 95%; tag publication and post-publication verification remain.
+candidate, and independent review found no issues.
 
 - Freeze formatter output, rule IDs, profiles, configuration, CLI behavior,
   exit codes, and machine schemas.
@@ -102,15 +102,13 @@ contains all six checksummed and attested assets. Post-publication verification
 proved the release identity, manifest, archives, native version metadata, and
 version-pinned `go install` channel. The exact evidence is recorded in the
 [v1.0.0 release evidence](../internal-docs/research/release-v1.0.0-evidence-2026-08-27.md).
-Stable-v1 roadmap progress is 100%.
 
-The exact candidate must prove deterministic and source-preserving formatting,
+The v1.0.0 candidate had to prove deterministic and source-preserving formatting,
 zero known default-correctness false positives over the audited corpus,
 credible strict and pedantic signal, deterministic diagnostics, transactional
 safe fixes, bounded macOS/Linux resource use, stable public contracts, and
 reproducible archives with checksums and GitHub provenance.
 
-Installation requires only GitHub Releases or `go install`. Documentation must
-include concise GitHub Actions, Woodpecker, generic editor, and migration
-examples. A tag and GitHub release may be created only after maintainer review
-and explicit authorization of the final candidate.
+Installation requires only GitHub Releases or `go install`. The documentation
+includes concise GitHub Actions, Woodpecker, generic editor, and migration
+examples.

@@ -47,8 +47,10 @@ glippy check ./...          # formatting and lint together, never writes
 ```
 
 `glippy check` exits 0 when everything is clean, 1 when there are formatting
-differences or findings, and 2 to 6 for tool, source, configuration or
-filesystem failures. Use it in CI and pre-commit hooks.
+differences or findings, 2 to 6 for tool, source, configuration or filesystem
+failures, and 130 when it is cancelled or exceeds its deadline. Use it in CI
+and pre-commit hooks. The [command reference](docs/command-reference.md)
+lists every exit code.
 
 Glippy replaces gofmt, gofumpt and golines; don't run another formatter after
 it. The [migration guide](docs/migration-from-go-formatters.md) covers the
@@ -113,15 +115,24 @@ pre-commit setups.
   step by step.
 - [Rule index](docs/rules.md): every rule by group, with its profiles, fixes
   and a one-line summary.
+- [Editor integration](docs/editor-integration.md): format on save and the
+  `glippy lsp` language server.
 - [Documentation index](docs/README.md): configuration, suppressions,
   baselines, editors, machine output and the command reference.
 
-## Contributing
+## Reporting Issues And Contributing
 
-Run `scripts/install-hooks.sh` once per clone. Each worktree then runs its own
-`.githooks/pre-push`, which runs CI's format check and self-lint before each push.
+Report bugs, false positives and feature requests as
+[GitHub issues](https://github.com/faustbrian/glippy/issues). Include the
+Glippy version, the command you ran, and the smallest source that shows the
+problem. Report security issues privately as described in
+[SECURITY.md](SECURITY.md).
+
+Pull requests are welcome. Run `scripts/install-hooks.sh` once per clone; each
+worktree then runs its own `.githooks/pre-push`, which runs CI's format check
+and self-lint before each push. The [contributor guide](docs/contributing.md)
+covers the architecture and how new rules are admitted.
 
 ## License
 
-Glippy is released under the [BSD Zero Clause License](LICENSE). Report
-security issues as described in [SECURITY.md](SECURITY.md).
+Glippy is released under the [BSD Zero Clause License](LICENSE).
