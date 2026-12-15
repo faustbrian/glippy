@@ -1705,6 +1705,40 @@ func loadNativeEffectFacts(
 			current = localEffectImports(typed, prefixes, seen)
 		}
 	}
+	// countLoad charges a load's packages and new sources to the budgets.
+	countLoad := func(loaded PackageLoadResult) error {
+		loadedCount += len(loaded.Packages)
+		if loadedCount > maximumPackages {
+			return fmt.Errorf(
+				"native effect graph exceeds %d-package limit",
+				maximumPackages,
+			)
+		}
+		for _, path := range loaded.Sources.Paths() {
+			if _, found := loadedSources[path]; found {
+				continue
+			}
+			file, found := loaded.Sources.Lookup(path)
+			if !found {
+				return fmt.Errorf("native effect source %q is missing", path)
+			}
+			loadedSources[path] = struct{}{}
+			loadedBytes += int64(len(file.Bytes()))
+			if len(loadedSources) > maximumSourceFiles {
+				return fmt.Errorf(
+					"native effect source set exceeds %d-file limit",
+					maximumSourceFiles,
+				)
+			}
+			if loadedBytes > maximumSourceBytes {
+				return fmt.Errorf(
+					"native effect source set exceeds %d-byte limit",
+					maximumSourceBytes,
+				)
+			}
+		}
+		return nil
+	}
 	for len(current) != 0 {
 		if err := ctx.Err(); err != nil {
 			return nil, err
@@ -1720,38 +1754,22 @@ func loadNativeEffectFacts(
 		if err != nil {
 			return nil, fmt.Errorf("load native effect inputs: %w", err)
 		}
-		loadedCount += len(loaded.Packages)
-		if loadedCount > maximumPackages {
-			return nil, fmt.Errorf(
-				"native effect graph exceeds %d-package limit",
-				maximumPackages,
-			)
-		}
-		for _, path := range loaded.Sources.Paths() {
-			if _, found := loadedSources[path]; found {
-				continue
-			}
-			file, found := loaded.Sources.Lookup(path)
-			if !found {
-				return nil, fmt.Errorf("native effect source %q is missing", path)
-			}
-			loadedSources[path] = struct{}{}
-			loadedBytes += int64(len(file.Bytes()))
-			if len(loadedSources) > maximumSourceFiles {
-				return nil, fmt.Errorf(
-					"native effect source set exceeds %d-file limit",
-					maximumSourceFiles,
-				)
-			}
-			if loadedBytes > maximumSourceBytes {
-				return nil, fmt.Errorf(
-					"native effect source set exceeds %d-byte limit",
-					maximumSourceBytes,
-				)
-			}
+		if err := countLoad(loaded); err != nil {
+			return nil, err
 		}
 		layers = append(layers, loaded.Packages)
 		current = localEffectImports(loaded.Packages, prefixes, seen)
+	}
+	var variants []*packages.Package
+	if options.LoadNilabilityFacts {
+		variantLoad, loadedVariants, err := loadImportedTestVariants(ctx, options, roots)
+		if err != nil {
+			return nil, err
+		}
+		if err := countLoad(variantLoad); err != nil {
+			return nil, err
+		}
+		variants = loadedVariants
 	}
 	if err := solveNativeEffectLayers(
 		ctx,
@@ -1766,6 +1784,11 @@ func loadNativeEffectFacts(
 	);
 		err != nil {
 		return nil, err
+	}
+	if options.LoadNilabilityFacts {
+		if err := solveImportedTestVariants(ctx, variants, facts); err != nil {
+			return nil, err
+		}
 	}
 	return facts, nil
 }
