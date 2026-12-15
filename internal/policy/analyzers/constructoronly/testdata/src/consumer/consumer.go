@@ -300,10 +300,355 @@ func indexed(errs []error) (money.Amount, error) {
 }
 
 func zeroVariableAssigned() (money.Amount, error) {
-	var zero money.Amount // want `zero money.Amount declaration`
+	var zero money.Amount
 	zero = mustAmount()
 	return zero, errors.New("fail")
 }
+
+func assignedBeforeRead(cents int64) (money.Amount, error) {
+	var added money.Amount
+	added, err := money.New(cents)
+	if err != nil {
+		return money.Amount{}, err
+	}
+	return added, nil
+}
+
+func assignedAfterUnrelatedStatements(cents int64) money.Amount {
+	var (
+		first money.Amount
+		second money.Amount
+	)
+	cents++
+	if cents > 10 {
+		cents = 10
+	}
+	first = mustAmount()
+	second, _ = money.New(cents)
+	return first.Add(second)
+}
+
+func assignedInCase(kind int) money.Amount {
+	switch kind {
+	case 1:
+		var picked money.Amount
+	labeled:
+		picked = mustAmount()
+		if kind > 1 {
+			goto labeled
+		}
+		return picked
+	}
+	return mustAmount()
+}
+
+func assignedOnlyInLoop(values []money.Amount) money.Amount {
+	var effective money.Amount // want `zero money.Amount declaration`
+	for _, value := range values {
+		effective = value
+	}
+	return effective
+}
+
+func assignedOnlyInBranch(set bool) money.Amount {
+	var chosen money.Amount // want `zero money.Amount declaration`
+	if set {
+		chosen = mustAmount()
+	}
+	return chosen
+}
+
+func readBeforeAssigned() money.Amount {
+	var total money.Amount // want `zero money.Amount declaration`
+	keep(total)
+	total = mustAmount()
+	return total
+}
+
+func assignedFromItself() money.Amount {
+	var total money.Amount // want `zero money.Amount declaration`
+	total = total.Add(mustAmount())
+	return total
+}
+
+func capturedBeforeAssigned() money.Amount {
+	var total money.Amount // want `zero money.Amount declaration`
+	read := func() money.Amount { return total }
+	total = mustAmount()
+	return read()
+}
+
+func addressTakenBeforeAssigned() money.Amount {
+	var total money.Amount // want `zero money.Amount declaration`
+	pointer := &total
+	total = mustAmount()
+	return *pointer
+}
+
+func readByLaterSpec() money.Amount {
+	var (
+		total money.Amount // want `zero money.Amount declaration`
+		copied = total
+	)
+	total = mustAmount()
+	return copied
+}
+
+func skippedByGoto(skip bool) money.Amount {
+	var total money.Amount // want `zero money.Amount declaration`
+	if skip {
+		goto done
+	}
+	total = mustAmount()
+done:
+	return total
+}
+
+func assignedIntoField() Order {
+	var total money.Amount // want `zero money.Amount declaration`
+	var order Order
+	order.Total = total
+	total = mustAmount()
+	return order
+}
+
+func assignedInBothBranches(set bool) money.Amount {
+	var chosen money.Amount
+	if set {
+		chosen = mustAmount()
+	} else {
+		chosen, _ = money.New(2)
+	}
+	return chosen
+}
+
+func assignedInElseIfChain(kind int) money.Amount {
+	var chosen money.Amount
+	if kind == 1 {
+		chosen = mustAmount()
+	} else if next := kind + 1; next == 3 {
+		keep(mustAmount())
+		chosen = mustAmount()
+	} else {
+		if kind > 5 {
+			chosen = mustAmount()
+		} else {
+			chosen, _ = money.New(int64(kind))
+		}
+	}
+	return chosen
+}
+
+func assignedInEveryCase(kind int) money.Amount {
+	var chosen money.Amount
+	switch kind {
+	case 1, 2:
+		chosen = mustAmount()
+	default:
+		chosen, _ = money.New(int64(kind))
+	}
+	return chosen
+}
+
+func assignedInEveryTypeCase(value any) money.Amount {
+	var chosen money.Amount
+	switch typed := value.(type) {
+	case int64:
+		chosen, _ = money.New(typed)
+	default:
+		chosen = mustAmount()
+	}
+	return chosen
+}
+
+func assignedWithoutFinalElse(kind int) money.Amount {
+	var chosen money.Amount // want `zero money.Amount declaration`
+	if kind == 1 {
+		chosen = mustAmount()
+	} else if kind == 2 {
+		chosen = mustAmount()
+	}
+	return chosen
+}
+
+func assignedWithoutDefault(kind int) money.Amount {
+	var chosen money.Amount // want `zero money.Amount declaration`
+	switch kind {
+	case 1:
+		chosen = mustAmount()
+	case 2:
+		chosen, _ = money.New(2)
+	}
+	return chosen
+}
+
+func assignedWithoutTypeDefault(value any) money.Amount {
+	var chosen money.Amount // want `zero money.Amount declaration`
+	switch value.(type) {
+	case int64:
+		chosen = mustAmount()
+	}
+	return chosen
+}
+
+func readInOneBranch(set bool) money.Amount {
+	var chosen money.Amount // want `zero money.Amount declaration`
+	if set {
+		keep(chosen)
+		chosen = mustAmount()
+	} else {
+		chosen = mustAmount()
+	}
+	return chosen
+}
+
+func readInOneCase(kind int) money.Amount {
+	var chosen money.Amount // want `zero money.Amount declaration`
+	switch kind {
+	case 1:
+		chosen = chosen.Add(mustAmount())
+	default:
+		chosen = mustAmount()
+	}
+	return chosen
+}
+
+func readInCondition(set bool) money.Amount {
+	var chosen money.Amount // want `zero money.Amount declaration`
+	if set && chosen.Add(mustAmount()) == mustAmount() {
+		chosen = mustAmount()
+	} else {
+		chosen = mustAmount()
+	}
+	return chosen
+}
+
+func readInCaseExpression(other money.Amount) money.Amount {
+	var chosen money.Amount // want `zero money.Amount declaration`
+	switch other {
+	case chosen:
+		chosen = mustAmount()
+	default:
+		chosen = mustAmount()
+	}
+	return chosen
+}
+
+func brokenOutOfCase(kind int, skip bool) money.Amount {
+	var chosen money.Amount // want `zero money.Amount declaration`
+	switch kind {
+	case 1:
+		if skip {
+			break
+		}
+		chosen = mustAmount()
+	default:
+		chosen = mustAmount()
+	}
+	return chosen
+}
+
+func gotoInBranch(set bool) money.Amount {
+	var chosen money.Amount // want `zero money.Amount declaration`
+	if set {
+		goto done
+	} else {
+		chosen = mustAmount()
+	}
+	chosen = mustAmount()
+done:
+	return chosen
+}
+
+func gotoAfterAssignmentInBranch(set bool) money.Amount {
+	var chosen money.Amount // want `zero money.Amount declaration`
+	if set {
+		chosen = mustAmount()
+		goto done
+	} else {
+		chosen = mustAmount()
+	}
+done:
+	return chosen
+}
+
+func gotoAfterAssignmentInCase(kind int) money.Amount {
+	var chosen money.Amount // want `zero money.Amount declaration`
+	switch kind {
+	case 1:
+		chosen = mustAmount()
+		goto done
+	default:
+		chosen = mustAmount()
+	}
+done:
+	return chosen
+}
+
+func swapped(other money.Amount) (money.Amount, money.Amount) {
+	var first money.Amount // want `zero money.Amount declaration`
+	second := mustAmount()
+	first, second = second, first
+	return first, second
+}
+
+func shadowedInBlock() money.Amount {
+	var total money.Amount // want `zero money.Amount declaration`
+	{
+		total := mustAmount()
+		keep(total)
+	}
+	return total
+}
+
+func assignedFromSibling() money.Amount {
+	var first, second money.Amount // want `zero money.Amount declaration`
+	first = second
+	return first
+}
+
+func keep(money.Amount) {}
+
+func lookupOptional(value *string) (money.Amount, bool, error) {
+	if value == nil || *value == "" {
+		return money.Amount{}, false, nil
+	}
+	amount, err := money.New(int64(len(*value)))
+	if err != nil {
+		return money.Amount{}, false, err
+	}
+	return amount, true, nil
+}
+
+func lookupFlagFirst(known bool) (bool, money.Amount) {
+	if !known {
+		return false, money.Amount{}
+	}
+	return true, mustAmount()
+}
+
+func lookupVariable(known bool) (money.Amount, bool, error) {
+	var zero money.Amount
+	if !known {
+		return zero, false, nil
+	}
+	return mustAmount(), true, nil
+}
+
+func lookupFound() (money.Amount, bool, error) {
+	return money.Amount{}, true, nil // want `money.Amount composite literal`
+}
+
+func lookupConflicting() (money.Amount, bool, bool) {
+	return money.Amount{}, false, true // want `money.Amount composite literal`
+}
+
+func lookupTypedFalse(known bool) (money.Amount, Missing, error) {
+	return money.Amount{}, Missing(known), nil // want `money.Amount composite literal`
+}
+
+// Missing is a named bool whose value is not a constant here.
+type Missing bool
 
 func zeroVariableUnused() {
 	var zero money.Amount // want `zero money.Amount declaration`
@@ -338,4 +683,16 @@ func zeroAfterError() (error, ids.Kind) {
 func mustAmount() money.Amount {
 	a, _ := money.New(1)
 	return a
+}
+
+func readByMethodCall() money.Amount {
+	var total money.Amount // want `zero money.Amount declaration`
+	total.Add(mustAmount())
+	return total
+}
+
+var assignedLater money.Amount // want `zero money.Amount declaration`
+
+func assignPackageLevel() {
+	assignedLater = mustAmount()
 }

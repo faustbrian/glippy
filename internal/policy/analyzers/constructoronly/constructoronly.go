@@ -11,7 +11,14 @@
 //     instantiations;
 //   - a conversion T(x) to a governed type from any other type, including
 //     another governed type;
-//   - a var declaration of a governed type without an initializer;
+//   - a var declaration of a governed type without an initializer, unless
+//     the variable is assigned before any read: the first statement after the
+//     declaration in its block that mentions the variable assigns it without
+//     reading it, or is an if with an else, also through else if, or a switch
+//     or type switch with a default, whose every branch assigns it first by
+//     the same rule, while its condition, tag and case expressions do not
+//     mention it, and no goto, or break out of the switch, can skip that
+//     assignment;
 //   - new(T) of a governed type;
 //   - an untyped constant, or the untyped nil, that becomes a governed value in
 //     a declaration, assignment, composite literal element, call argument,
@@ -20,10 +27,12 @@
 // The exact zero value returned on a failure path is not reported, because
 // callers discard it by convention: an empty literal T{}, or a local variable
 // declared without an initializer and read only in such returns. A return is
-// a failure path when its last result is the constant false, a call returning
-// an error, a package-level error variable such as a sentinel, a literal of
-// an error type or its address, or an error variable whose enclosing
-// if <variable> != nil holds the return. A zero constant such as "" or nil is still reported.
+// a failure path when another of its results is the constant false, in any
+// position, as in (T, bool, error), and none is the constant true, or when the zero value is not its last
+// result and that last result is a call returning an error, a package-level
+// error variable such as a sentinel, a literal of an error type or its
+// address, or an error variable whose enclosing if <variable> != nil holds
+// the return. A zero constant such as "" or nil is still reported.
 //
 // A listed type that its package does not declare as a non-alias,
 // non-interface type is reported at the import of that package, once per
@@ -336,7 +345,7 @@ func (check *checker) visit(node ast.Node, stack []ast.Node) {
 	case *ast.CallExpr:
 		check.call(node)
 	case *ast.ValueSpec:
-		check.valueSpec(node)
+		check.valueSpec(node, stack)
 	case ast.Expr:
 		check.constant(node, stack)
 	}
@@ -360,28 +369,37 @@ func (check *checker) discarded(expression ast.Expr, stack []ast.Node) bool {
 	return ok && check.failureResult(statement, expression, stack[:len(stack) - 1])
 }
 
-// failureResult reports whether expression is a result other than the last of
-// a return statement on a failure path: its last result is the constant false,
-// a call returning an error, a package-level error variable, a literal of an
-// error type or its address, or an error variable that an enclosing
-// if <variable> != nil has checked. Callers discard the other results on such
-// a path by convention. ancestors are the statement's enclosing nodes,
-// outermost first.
+// failureResult reports whether expression is a result of a return statement
+// on a failure path: another result is the constant false, as in (T, bool),
+// (T, bool, error) or (bool, T), and none is the constant true, or expression is not the last result and the
+// last is a call returning an error, a package-level error variable, a
+// literal of an error type or its address, or an error variable that an
+// enclosing if <variable> != nil has checked. Callers discard the other
+// results on such a path by convention. ancestors are the statement's
+// enclosing nodes, outermost first.
 func (check *checker) failureResult(
 	statement *ast.ReturnStmt,
 	expression ast.Expr,
 	ancestors []ast.Node,
 ) bool {
+	info := check.pass.TypesInfo
+	// A constant true beside the false leaves no flag that reports a miss.
+	flags := map[bool]bool{}
+	for _, other := range statement.Results {
+		value := info.Types[other].Value
+		if other != expression && value != nil && value.Kind() == constant.Bool {
+			flags[constant.BoolVal(value)] = true
+		}
+	}
+	if flags[false] && !flags[true] {
+		return true
+	}
 	last := statement.Results[len(statement.Results) - 1]
 	if last == expression {
 		return false
 	}
-	info := check.pass.TypesInfo
 	result := info.Types[last]
-	if result.Value != nil {
-		return result.Value.Kind() == constant.Bool && !constant.BoolVal(result.Value)
-	}
-	if !types.Implements(result.Type, errorInterface) {
+	if result.Value != nil || !types.Implements(result.Type, errorInterface) {
 		return false
 	}
 	switch last := ast.Unparen(last).(type) {
@@ -540,7 +558,7 @@ func (check *checker) call(call *ast.CallExpr) {
 	}
 }
 
-func (check *checker) valueSpec(spec *ast.ValueSpec) {
+func (check *checker) valueSpec(spec *ast.ValueSpec, stack []ast.Node) {
 	if spec.Type == nil || len(spec.Values) != 0 {
 		return
 	}
@@ -549,7 +567,9 @@ func (check *checker) valueSpec(spec *ast.ValueSpec) {
 		return
 	}
 	for _, name := range spec.Names {
-		if name.Name != "_" && !check.onlyDiscarded(name) {
+		if name.Name != "_" &&
+			!check.onlyDiscarded(name) &&
+			!check.assignedBeforeRead(spec, name, stack) {
 			check.report(
 				name.Pos(),
 				object,
@@ -557,6 +577,239 @@ func (check *checker) valueSpec(spec *ast.ValueSpec) {
 			)
 		}
 	}
+}
+
+// assignedBeforeRead reports whether the local variable that name declares in
+// spec is assigned before any read, so its zero value is never observed: the
+// statements after the declaration in its statement list assign it first, as
+// assignsFirst defines. A later spec of the same declaration could read the
+// zero value, so it keeps the declaration reported.
+func (check *checker) assignedBeforeRead(
+	spec *ast.ValueSpec,
+	name *ast.Ident,
+	stack []ast.Node,
+) bool {
+	// A package-level declaration sits directly in its file.
+	statement, ok := stack[len(stack) - 2].(*ast.DeclStmt)
+	if !ok {
+		return false
+	}
+	object := check.pass.TypesInfo.Defs[name]
+	declaration := statement.Decl.(*ast.GenDecl)
+	for _, later := range
+		declaration.Specs[slices.Index(declaration.Specs, ast.Spec(spec)) + 1:] {
+		if check.mentions(later, object) {
+			return false
+		}
+	}
+	var list []ast.Stmt
+	switch parent := stack[len(stack) - 3].(type) {
+	case *ast.BlockStmt:
+		list = parent.List
+	case *ast.CaseClause:
+		list = parent.Body
+	case *ast.CommClause:
+		list = parent.Body
+	default:
+		return false
+	}
+	return check.assignsFirst(list[slices.Index(list, ast.Stmt(statement)) + 1:], object)
+}
+
+// assignsFirst reports whether the first statement of list that mentions
+// object assigns it before any read, as assigns defines, and no goto ahead of
+// that statement can skip it. A list that never mentions object leaves its
+// zero value in place.
+func (check *checker) assignsFirst(list []ast.Stmt, object types.Object) bool {
+	for _, next := range list {
+		if labeled, ok := next.(*ast.LabeledStmt); ok {
+			next = labeled.Stmt
+		}
+		if check.mentions(next, object) {
+			return check.assigns(next, object)
+		}
+		if containsGoto(next) {
+			return false
+		}
+	}
+	return false
+}
+
+// assigns reports whether statement, which mentions object, assigns it before
+// any read on every path through it. That holds for an assignment x = f() or
+// x, err := f() that reads x nowhere, for a block whose statements assign it
+// first, for an if with an else, also through else if, and for a switch or
+// type switch with a default, when every branch assigns it first, nothing
+// evaluated before the branches mentions it and no goto, or break out of the
+// switch, can skip an assignment. Any goto in such an if or switch keeps it
+// reported, also one after the assignment. A loop, or a branch without else or
+// default, may not run, so its zero value can escape and it stays reported.
+func (check *checker) assigns(statement ast.Stmt, object types.Object) bool {
+	switch statement := statement.(type) {
+	case *ast.AssignStmt:
+		if statement.Tok != token.ASSIGN && statement.Tok != token.DEFINE {
+			return false
+		}
+		// The statement mentions the variable, so it is assigned unless a
+		// mention reads it: on the right, or inside a target such as x.f.
+		for _, target := range statement.Lhs {
+			if !check.isVariable(target, object) && check.mentions(target, object) {
+				return false
+			}
+		}
+		return !slices.ContainsFunc(
+			statement.Rhs,
+			func(value ast.Expr) bool {
+				return check.mentions(value, object)
+			},
+		)
+	case *ast.BlockStmt:
+		return check.assignsFirst(statement.List, object)
+	case *ast.IfStmt:
+		// Without an else, assigns(nil) is false.
+		return !containsGoto(statement) &&
+			!check.mentionsAny(object, statement.Init, statement.Cond) &&
+			check.assignsFirst(statement.Body.List, object) &&
+			check.assigns(statement.Else, object)
+	case *ast.SwitchStmt:
+		return check.everyClauseAssigns(
+			statement.Body,
+			object,
+			statement.Init,
+			statement.Tag,
+		)
+	case *ast.TypeSwitchStmt:
+		return check.everyClauseAssigns(
+			statement.Body,
+			object,
+			statement.Init,
+			statement.Assign,
+		)
+	}
+	return false
+}
+
+// everyClauseAssigns reports whether a switch with body, whose header nodes
+// are evaluated before its clauses, has a default and assigns object first in
+// every clause. The header and every case expression must not mention object,
+// and no clause may hold a goto or a break that can leave the switch.
+func (check *checker) everyClauseAssigns(
+	body *ast.BlockStmt,
+	object types.Object,
+	header ...ast.Node,
+) bool {
+	if containsGoto(body) || check.mentionsAny(object, header...) {
+		return false
+	}
+	hasDefault := false
+	for _, statement := range body.List {
+		clause := statement.(*ast.CaseClause)
+		hasDefault = hasDefault || clause.List == nil
+		for _, expression := range clause.List {
+			if check.mentions(expression, object) {
+				return false
+			}
+		}
+		if slices.ContainsFunc(clause.Body, breaksOut) ||
+			!check.assignsFirst(clause.Body, object) {
+			return false
+		}
+	}
+	return hasDefault
+}
+
+// mentionsAny reports whether any of nodes mentions object. An absent
+// optional node, such as an if without an init statement, is nil.
+func (check *checker) mentionsAny(object types.Object, nodes ...ast.Node) bool {
+	return slices.ContainsFunc(
+		nodes,
+		func(node ast.Node) bool {
+			return node != nil && check.mentions(node, object)
+		},
+	)
+}
+
+// breaksOut reports whether statement holds a break that can leave the switch
+// whose clause holds it: any labeled break, or an unlabeled break outside a
+// nested loop, switch, select or function literal.
+func breaksOut(statement ast.Stmt) bool {
+	found := false
+	ast.Inspect(
+		statement,
+		func(node ast.Node) bool {
+			switch node := node.(type) {
+			case *ast.FuncLit:
+				return false
+			case *ast.ForStmt,
+				*ast.RangeStmt,
+				*ast.SwitchStmt,
+				*ast.TypeSwitchStmt,
+				*ast.SelectStmt:
+				// Only a labeled break inside can leave the outer switch.
+				found = found || containsLabeledBreak(node)
+				return false
+			case *ast.BranchStmt:
+				found = found || node.Tok == token.BREAK
+			}
+			return !found
+		},
+	)
+	return found
+}
+
+// containsLabeledBreak reports whether node holds a labeled break outside
+// function literals.
+func containsLabeledBreak(node ast.Node) bool {
+	found := false
+	ast.Inspect(
+		node,
+		func(node ast.Node) bool {
+			switch node := node.(type) {
+			case *ast.FuncLit:
+				return false
+			case *ast.BranchStmt:
+				found = found || node.Tok == token.BREAK && node.Label != nil
+			}
+			return !found
+		},
+	)
+	return found
+}
+
+// mentions reports whether node refers to object anywhere, including inside
+// a function literal.
+func (check *checker) mentions(node ast.Node, object types.Object) bool {
+	found := false
+	ast.Inspect(
+		node,
+		func(node ast.Node) bool {
+			if identifier, ok := node.(*ast.Ident);
+				ok && check.pass.TypesInfo.Uses[identifier] == object {
+				found = true
+			}
+			return !found
+		},
+	)
+	return found
+}
+
+// containsGoto reports whether node holds a goto statement outside function
+// literals.
+func containsGoto(node ast.Node) bool {
+	found := false
+	ast.Inspect(
+		node,
+		func(node ast.Node) bool {
+			switch node := node.(type) {
+			case *ast.FuncLit:
+				return false
+			case *ast.BranchStmt:
+				found = found || node.Tok == token.GOTO
+			}
+			return !found
+		},
+	)
+	return found
 }
 
 // constant reports an untyped constant expression that becomes a governed
