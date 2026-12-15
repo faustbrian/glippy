@@ -6,17 +6,21 @@ import (
 	"slices"
 	"strings"
 
-	"github.com/faustbrian/glippy/internal/contracts"
 	"golang.org/x/tools/go/packages"
 )
 
 // loadImportedTestVariants loads, from source and in one load, each
 // in-package test variant that an external test root imports but the roots
-// leave out, as a file= query for the external test does. Nilability keys
-// a test variant's facts by the variant, and neither the effect layers,
-// which load without tests, nor the rule tier, which solves only roots,
-// would solve it, so the external test would read none of its summaries
-// (DEVELOP-7601). It returns the load, for the caller's budgets, and the
+// leave out, as a file= query for the external test does. Neither the
+// effect layers, which load without tests, nor the rule tier, which solves
+// only roots, would solve it, so the external test would read no facts of
+// the functions its in-package test files declare, such as an
+// export_test.go helper, and no nilability summary of any of its functions,
+// which are keyed by the variant (DEVELOP-7601, DEVELOP-7642). The layer
+// solve solves the variants it returns just before the roots' test
+// variants, so the facts of a root function that wraps such a helper are
+// solved from the helper's, as in a package run, whose roots include the
+// variants. It returns the load, for the caller's budgets, and the
 // well-typed variants in it.
 func loadImportedTestVariants(
 	ctx context.Context,
@@ -69,34 +73,6 @@ func loadImportedTestVariants(
 		}
 	}
 	return loaded, solvable, nil
-}
-
-// solveImportedTestVariants solves the nilability of the variants
-// loadImportedTestVariants returned, once the layers' facts are known, with
-// no-return answers built as the rule tier builds a root's. Only their
-// nilability is solved. For functions declared in a package's non-test
-// files, the other effect facts share the ordinary package's identity,
-// which the layers already solved; functions declared only in its test
-// files, such as an export_test.go helper, get no other effect facts here.
-func solveImportedTestVariants(
-	ctx context.Context,
-	variants []*packages.Package,
-	facts *nativeEffectFacts,
-) error {
-	if len(variants) == 0 {
-		return nil
-	}
-	noReturns := newNoReturnAnalysis(ctx, variants, facts)
-	if err := ctx.Err(); err != nil {
-		return err
-	}
-	return addNilabilityFacts(
-		ctx,
-		variants,
-		facts,
-		contracts.NewFieldOwners(),
-		noReturns.predicate(),
-	)
 }
 
 // importedTestVariants returns, sorted by ID, the in-package test variants

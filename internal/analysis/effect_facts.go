@@ -21,7 +21,7 @@ import (
 	"golang.org/x/tools/go/packages"
 )
 
-const nativeEffectFactSchemaVersion = 78
+const nativeEffectFactSchemaVersion = 79
 
 type returnStateKey struct {
 	value int
@@ -1760,16 +1760,12 @@ func loadNativeEffectFacts(
 		layers = append(layers, loaded.Packages)
 		current = localEffectImports(loaded.Packages, prefixes, seen)
 	}
-	var variants []*packages.Package
-	if options.LoadNilabilityFacts {
-		variantLoad, loadedVariants, err := loadImportedTestVariants(ctx, options, roots)
-		if err != nil {
-			return nil, err
-		}
-		if err := countLoad(variantLoad); err != nil {
-			return nil, err
-		}
-		variants = loadedVariants
+	variantLoad, variants, err := loadImportedTestVariants(ctx, options, roots)
+	if err != nil {
+		return nil, err
+	}
+	if err := countLoad(variantLoad); err != nil {
+		return nil, err
 	}
 	if err := solveNativeEffectLayers(
 		ctx,
@@ -1779,16 +1775,12 @@ func loadNativeEffectFacts(
 		rootSources,
 		prefixes,
 		layers,
+		variants,
 		facts,
 		false,
 	);
 		err != nil {
 		return nil, err
-	}
-	if options.LoadNilabilityFacts {
-		if err := solveImportedTestVariants(ctx, variants, facts); err != nil {
-			return nil, err
-		}
 	}
 	return facts, nil
 }
@@ -1800,7 +1792,10 @@ var newLayerFieldOwners = contracts.NewFieldOwners
 // solveNativeEffectLayers binds each layer's contracts and models, records
 // which layers the facts came from, and solves the layers' facts in height
 // order, as a cold load does; a package session's rebuild after a
-// dependency edit solves its fresh packages the same way.
+// dependency edit solves its fresh packages the same way. Variants are the
+// in-package test variants loadImportedTestVariants returned; they are
+// solved just before the roots' test variants, which a package run solves
+// with them.
 func solveNativeEffectLayers(
 	ctx context.Context,
 	options PackageLoadOptions,
@@ -1809,6 +1804,7 @@ func solveNativeEffectLayers(
 	rootSources PackageSourceSet,
 	prefixes []string,
 	layers [][]*packages.Package,
+	variants []*packages.Package,
 	facts *nativeEffectFacts,
 	rootsCoverLayers bool,
 ) error {
@@ -1867,13 +1863,16 @@ func solveNativeEffectLayers(
 	if options.rootEffectLayer {
 		groupRoots = roots
 	}
-	groups := effectHeightGroups(groupRoots, layers)
+	groups := effectHeightGroups(groupRoots, layers, variants)
 	var solveNilability map[*packages.Package]bool
 	if options.LoadNilabilityFacts {
 		var err error
 		solveNilability, err = nilabilityLayerPackages(groupRoots, rootSources, layers)
 		if err != nil {
 			return err
+		}
+		for _, variant := range variants {
+			solveNilability[variant] = true
 		}
 		facts.layerNilability = make(map[string]bool)
 	}
@@ -1882,7 +1881,7 @@ func solveNativeEffectLayers(
 	// (DEVELOP-7389). The facts outlive this solve; the index does not.
 	fieldOwners := newLayerFieldOwners()
 	if options.LoadNilabilityFacts {
-		var loaded []*packages.Package
+		loaded := slices.Clone(variants)
 		for _, layer := range layers {
 			loaded = append(loaded, layer...)
 		}
@@ -2089,12 +2088,17 @@ func addEffectLayer(
 
 // effectHeightGroups orders the roots and their loaded imports for effect
 // analysis by the length of the longest local import chain below each
-// package, with the roots' test variants last. Each package is analyzed
-// after everything it imports, whether or not the run lists it as a root,
-// so its facts depend only on what it imports.
+// package, then variants, then the roots' test variants. Each package is
+// analyzed after everything it imports, whether or not the run lists it as
+// a root, so its facts depend only on what it imports. Variants are type
+// checked by a load of their own, so a root's test variant that imports
+// one sees other objects, which it reads only through exported facts; a
+// group of their own exports those before the roots' test variants are
+// solved.
 func effectHeightGroups(
 	roots []*packages.Package,
 	layers [][]*packages.Package,
+	variants []*packages.Package,
 ) [][]*packages.Package {
 	byPath := make(map[string][]*packages.Package)
 	var tests []*packages.Package
@@ -2132,6 +2136,9 @@ func effectHeightGroups(
 			groups = append(groups, nil)
 		}
 		groups[level] = append(groups[level], byPath[path]...)
+	}
+	if len(variants) > 0 {
+		groups = append(groups, variants)
 	}
 	if len(tests) > 0 {
 		groups = append(groups, tests)

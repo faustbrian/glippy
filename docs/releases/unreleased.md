@@ -15,7 +15,7 @@ names the method through an embedding interface or a type defined from
 the declaring one, now fails with an error that names the declaring
 interface. `returns = true` still leaves the `testing` failure and skip
 methods never returning, also through `testing.TB`. The native effect
-cache component moves to `native-effects-v78`, so earlier cache entries
+cache component moves to `native-effects-v79`, so earlier cache entries
 miss once and are rebuilt.
 
 ## Idempotent Mutation Skips Reads And Dispatcher Mounts
@@ -50,3 +50,15 @@ reported, because its zero value can escape. A zero value returned beside the
 constant `false` in any position, as in `return money.Amount{}, false, nil`,
 now counts as a failure path like a trailing `false`, unless another result is
 the constant `true`.
+
+## Test-Only Helpers In A Single External Test File
+
+Linting one external test file, as an editor does, now reads what the
+package's in-package test files declare as a run over the whole package
+does. After a call to a helper declared only in `export_test.go` that
+never returns, `nilness` no longer reports a dereference, and
+`discarded-pure-result` now reports a discarded result of such a helper
+with no side effects, or of a function in the external test that only
+calls one. The native effect cache component moves to
+`native-effects-v79`, so earlier cache entries miss once and are
+rebuilt.
