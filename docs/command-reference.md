@@ -636,7 +636,7 @@ UTF-16 ranges are refused. See the [editor guide](editor-integration.md).
 Glippy discovers `.glippy.toml` at the selected project boundary unless `--config`
 names one exact file. Configuration requires `version = 1`; unknown fields,
 unknown rules, duplicate semantic keys, and invalid values fail rather than
-being ignored. See the [configuration contract](spec/configuration.md) for the
+being ignored. See the [configuration contract](configuration.md) for the
 current schema and discovery policy.
 
 Create a conservative starter policy in the current or selected directory:
@@ -716,15 +716,15 @@ nonzero result as the same outcome.
 
 ## Contract References
 
-- [CLI specification](spec/cli.md)
-- [Configuration specification](spec/configuration.md)
+- [CLI specification](../internal-docs/spec/cli.md)
+- [Configuration specification](configuration.md)
 - [Formatter rules](formatter-rules.md)
 - [Rule index](rules.md)
 - [Lint rule catalog](lint-rules.md)
 - [Suppression reference](suppressions.md)
-- [Fix safety](spec/fix-safety.md)
+- [Fix safety](../internal-docs/spec/fix-safety.md)
 - [Machine output reference](machine-output.md)
-- [Machine reporting decision](decisions/0011-machine-reporting-schema.md)
+- [Machine reporting decision](../internal-docs/decisions/0011-machine-reporting-schema.md)
 - [Supported Go versions](supported-go-versions.md)
 - [Editor integration](editor-integration.md)
 - [CI and pre-commit setup](ci-and-precommit.md)

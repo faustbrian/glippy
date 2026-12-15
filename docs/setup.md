@@ -171,7 +171,7 @@ reason = "every service reports through the shared telemetry module"
 A policy rule set to `error` needs a promotion record under
 `[lint.policy.promotions."<rule>"]` with a semantic `version` and non-empty
 `evidence`. Rules left at `warn` need none. The
-[configuration reference](spec/configuration.md#organization-policy) lists
+[configuration reference](configuration.md#organization-policy) lists
 every `[lint.policy]` key, and the [policy section of the rule
 index](rules.md#policy) lists the rules.
 

@@ -13,13 +13,13 @@ decided and released; you don't need them to use it.
 
 ## Configure
 
-- [Configuration reference](spec/configuration.md): every `.glippy.toml` key,
+- [Configuration reference](configuration.md): every `.glippy.toml` key,
   profiles, presets, rule options, path overrides and `[lint.policy]`.
 - [Suppressions](suppressions.md): `//glippy:ignore` directives, reasons and
   expiry dates.
 - [Baselines](baselines.md): record existing findings so CI fails only on new
   ones.
-- [Project semantic contracts](spec/project-contracts.md): describe your own
+- [Project semantic contracts](project-contracts.md): describe your own
   APIs' no-return, ownership and result behavior to the analysis.
 
 ## Rules
@@ -61,10 +61,8 @@ These pages are for contributors and maintainers.
 
 - [Contributing](contributing.md): architecture, design principles and the
   rule admission workflow.
-- [Architecture decisions](decisions/README.md): the ADRs behind the design.
-- [Specifications](spec/): the normative CLI, cache, formatter, lint engine,
-  fix safety and source model contracts.
-- [Research](research/): rule admission records, audits and release evidence.
+- [Internal docs](../internal-docs/README.md): design decisions,
+  specifications and research records, kept outside the user docs.
 - [Rule roadmap](rule-roadmap.md), [v1 roadmap](v1-roadmap.md) and
   [risk register](risk-register.md).
 - [Release artifacts](release-artifacts.md): how release archives are built

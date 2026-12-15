@@ -171,7 +171,7 @@ func f() int { return (*Outer).self(&Outer{}).f }`
 }
 
 // TestDivergences runs each divergence's testdata case, named after its ID
-// in docs/research/nilability-divergences.md. Functions named silent* must
+// in internal-docs/research/nilability-divergences.md. Functions named silent* must
 // produce no sink, and functions named reported* at least one.
 func TestDivergences(t *testing.T) {
 	entries, err := os.ReadDir("testdata")

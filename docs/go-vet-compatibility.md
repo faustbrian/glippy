@@ -9,7 +9,7 @@ This boundary was refreshed on 2026-12-03 against Go 1.27.2 and x/tools v0.53.0.
 It must be revisited when either dependency changes its analyzer catalog or
 behavior.
 
-The [toolchain refresh audit](research/go-frontend-audit.md#go-1272-toolchain-refresh)
+The [toolchain refresh audit](../internal-docs/research/go-frontend-audit.md#go-1272-toolchain-refresh)
 records the export-data V5 reader repair and adapted-analyzer changes. In
 particular, `printf-arguments` now rejects `%d` for pointer-address formatting
 in Go 1.27 source (use `%p`), while older source follows its previous semantics.
@@ -17,7 +17,7 @@ in Go 1.27 source (use `%p`), while older source follows its previous semantics.
 `unsafe-host-port` safely handles multi-valued call arguments. Rule IDs, presets,
 and fix-safety classifications are unchanged.
 
-The [x/tools v0.53.0 refresh](research/go-frontend-audit.md#xtools-v0530-refresh)
+The [x/tools v0.53.0 refresh](../internal-docs/research/go-frontend-audit.md#xtools-v0530-refresh)
 changes `suspicious-string-conversion` fixes. `convert-single-rune` is now
 offered only for types of at most 32 bits and constants in the int32 range.
 Wider integers instead get the new `format-code-point` suggestion, which
@@ -123,7 +123,7 @@ As in `go vet`, a package with type errors is skipped and exports no facts; its
 load errors are reported on their own.
 This is not a generic vettool, runtime plugin, or external-analyzer API. The
 decision and resource evidence are in
-[`research/v0.5-printf-fact-execution-2026-08-19.md`](research/v0.5-printf-fact-execution-2026-08-19.md).
+[`research/v0.5-printf-fact-execution-2026-08-19.md`](../internal-docs/research/v0.5-printf-fact-execution-2026-08-19.md).
 
 ## Behavioral Differences
 

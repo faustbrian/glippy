@@ -394,6 +394,6 @@ diagnostics are not selected for fixing. Formatting and reanalysis after an
 accepted fix must preserve the remaining suppression ownership before any file
 replacement succeeds.
 
-See the [lint engine specification](spec/lint-engine.md) for the normative
-ownership contract and the [configuration specification](spec/configuration.md)
+See the [lint engine specification](../internal-docs/spec/lint-engine.md) for the normative
+ownership contract and the [configuration specification](configuration.md)
 for discovery and precedence.

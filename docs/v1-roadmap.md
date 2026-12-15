@@ -8,7 +8,7 @@ community-adoption program.
 ## v0.6: Real-World Rule Validation
 
 Status: complete. The exact evidence and accepted boundaries are recorded in
-the [v0.6 exit audit](research/v0.6-exit-audit-2026-08-25.md). At v0.6 closure,
+the [v0.6 exit audit](../internal-docs/research/v0.6-exit-audit-2026-08-25.md). At v0.6 closure,
 stable-v1 roadmap progress advanced to 65% and v0.7 became active.
 
 - Run the pinned public-repository corpus with `default`, `recommended`,
@@ -26,7 +26,7 @@ them or seek upstream adoption.
 ## v0.7: Semantic Depth And Credible Fixes
 
 Status: complete. The exact evidence and conservative boundaries are recorded
-in the [v0.7 exit audit](research/v0.7-exit-audit-2026-08-25.md). Stable-v1
+in the [v0.7 exit audit](../internal-docs/research/v0.7-exit-audit-2026-08-25.md). Stable-v1
 roadmap progress is 75%, with v0.8 now active.
 
 - Improve bounded interprocedural alias, interface, recursion, and ownership
@@ -101,7 +101,7 @@ workflow `33060261742` passed, and the non-draft, non-prerelease GitHub Release
 contains all six checksummed and attested assets. Post-publication verification
 proved the release identity, manifest, archives, native version metadata, and
 version-pinned `go install` channel. The exact evidence is recorded in the
-[v1.0.0 release evidence](research/release-v1.0.0-evidence-2026-08-27.md).
+[v1.0.0 release evidence](../internal-docs/research/release-v1.0.0-evidence-2026-08-27.md).
 Stable-v1 roadmap progress is 100%.
 
 The exact candidate must prove deterministic and source-preserving formatting,

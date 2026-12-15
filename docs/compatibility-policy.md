@@ -254,7 +254,7 @@ transaction; their successful verification advances a candidate from the 95%
 pre-tag state to 100%.
 
 The normative architecture decision is
-[ADR 0008](decisions/0008-version-cache-and-compatibility-policy.md). The
+[ADR 0008](../internal-docs/decisions/0008-version-cache-and-compatibility-policy.md). The
 [formatter migration guide](migration-from-go-formatters.md) covers adoption
 from existing Go formatters, and the [command reference](command-reference.md)
 defines the current implemented CLI.

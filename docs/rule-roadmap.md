@@ -2,7 +2,7 @@
 
 Glippy expands lint coverage only after the shared syntax, types, CFG, SSA, fact,
 cache, and fix foundations have passed their evidence gates. The
-[Phase 4 exit audit](research/phase4-exit-gate-2026-08-13.md) closes that
+[Phase 4 exit audit](../internal-docs/research/phase4-exit-gate-2026-08-13.md) closes that
 foundation boundary. This roadmap therefore starts rule-growth planning; it
 does not reserve rule IDs, promise a rule count, or weaken the admission gate.
 
@@ -15,7 +15,7 @@ does not weaken ordinary compatibility guarantees.
 Restriction rules are enabled individually, and migration rules require an
 explicit target. The exact-ID `policy` group holds the 27 organization policy
 rules ported from go-analysis under
-[ADR 0023](decisions/0023-organization-policy-rules.md), which change only
+[ADR 0023](../internal-docs/decisions/0023-organization-policy-rules.md), which change only
 through that decision's provenance and equivalence requirements, and the native
 organization rules its Consequences section admits, each with its own
 admission record rather than a place in this queue.
@@ -211,7 +211,7 @@ is limited to two stale flows: breaking from a loop on an inner error before
 observing the unchanged outer error, and deferred assignment to an inner error
 that hides a named result. General lexical shadowing of a function's own
 variables, other than errors, is the opt-in restriction rule
-`shadowed-variable`, see [record](research/shadowed-variable-rule-admission-2026-12-07.md).
+`shadowed-variable`, see [record](../internal-docs/research/shadowed-variable-rule-admission-2026-12-07.md).
 
 The `nil-error-wrap` SSA rule now also consumes the shared return-state facts
 used by `nilness`. For one direct tuple call, a sibling result's exact nil or
@@ -452,7 +452,7 @@ preset change.
 Glippy tracks rust-clippy `main` at
 [`3de4326`](https://github.com/rust-lang/rust-clippy/commit/3de432653c83ad8aafdd320e2754d2d6f54e40cb)
 (2026-12-02): Rust 1.100 stable plus the unreleased 1.101 cycle. The
-[2026-12-03 catch-up review](research/clippy-catch-up-2026-12-03.md) gives
+[2026-12-03 catch-up review](../internal-docs/research/clippy-catch-up-2026-12-03.md) gives
 every clippy change since the previous reference a disposition and ranks the
 Go ports below. Names are working labels, not reserved rule IDs, and hit
 counts are syntactic estimates over the private application monorepo and the
@@ -460,28 +460,28 @@ reusable `go-*` modules.
 
 | Rank | Candidate | Clippy source | Group | Estimated hits |
 | ---: | --- | --- | --- | --- |
-| 1 | `regexp-compile-in-loop` exit-path precision | `regex_creation_in_loops` | performance | 0; done, see [record](research/regexp-compile-in-loop-exit-paths-2026-12-04.md) |
-| 2 | `case-folded-literal-mismatch` | `match_str_case_mismatch` | correctness | 0 of 86 case-folded comparisons; admitted to suspicious and promoted to correctness 2026-12-12, see [record](research/case-folded-literal-mismatch-rule-admission-2026-12-04.md) |
-| 3 | `mismatched-bit-width` | `mismatched_bit_width_type` | suspicious | 0; admitted, see [record](research/mismatched-bit-width-rule-admission-2026-12-04.md) |
-| 4 | `manual-hypot` | `imprecise_flops` | suspicious | 0; admitted, see [record](research/manual-hypot-rule-admission-2026-12-04.md) |
-| 5 | `test-failure-omits-value` | `assert_is_empty` | pedantic | 68; admitted, see [record](research/test-failure-omits-value-rule-admission-2026-12-04.md) |
-| 6 | `if-as-logical-operator` | `ifs_as_logical_ops`, `needless_bool` | pedantic | 18; admitted, see [record](research/if-as-logical-operator-rule-admission-2026-12-04.md) |
-| 7 | `manual-bit-length` | `manual_bit_width` | style | 0 once parsed; admitted to style, see [record](research/manual-bit-length-rule-admission-2026-12-04.md) |
-| 8 | `approximate-math-constant` | `approx_constant` | style | 1, a true positive in a test; admitted to style, see [record](research/approximate-math-constant-rule-admission-2026-12-04.md) |
-| 9 | `undocumented-must-call` | `undocumented_may_panic_call` | restriction | 48 runtime calls, 1 naming false positive; admitted to restriction, see [record](research/undocumented-must-call-rule-admission-2026-12-04.md) |
-| 10 | `redundant-full-slice` | `unnecessary_as_slice` | style | 0 with types; admitted to style, see [record](research/redundant-full-slice-rule-admission-2026-12-04.md) |
-| 11 | `empty-deprecation-notice` | `deprecated_attributes_without_note` | pedantic | 0 of 300 `Deprecated:` lines; admitted to pedantic, see [record](research/empty-deprecation-notice-rule-admission-2026-12-04.md) |
-| 12 | `identity-operation` | `identity_op` | restriction | 0; admitted, see [record](research/identity-operation-rule-admission-2026-12-07.md) |
-| 13 | `double-comparison` | `double_comparisons` | style | 2, both real simplifications; admitted, see [record](research/double-comparison-rule-admission-2026-12-07.md) |
-| 14 | `branches-sharing-code` | `branches_sharing_code` | restriction | 4, all correct by contract; admitted, see [record](research/branches-sharing-code-rule-admission-2026-12-07.md) |
-| 15 | `new-map-instead-of-clear` | `new_instead_of_clear` | performance | 0; admitted, see [record](research/new-map-instead-of-clear-rule-admission-2026-12-07.md) |
+| 1 | `regexp-compile-in-loop` exit-path precision | `regex_creation_in_loops` | performance | 0; done, see [record](../internal-docs/research/regexp-compile-in-loop-exit-paths-2026-12-04.md) |
+| 2 | `case-folded-literal-mismatch` | `match_str_case_mismatch` | correctness | 0 of 86 case-folded comparisons; admitted to suspicious and promoted to correctness 2026-12-12, see [record](../internal-docs/research/case-folded-literal-mismatch-rule-admission-2026-12-04.md) |
+| 3 | `mismatched-bit-width` | `mismatched_bit_width_type` | suspicious | 0; admitted, see [record](../internal-docs/research/mismatched-bit-width-rule-admission-2026-12-04.md) |
+| 4 | `manual-hypot` | `imprecise_flops` | suspicious | 0; admitted, see [record](../internal-docs/research/manual-hypot-rule-admission-2026-12-04.md) |
+| 5 | `test-failure-omits-value` | `assert_is_empty` | pedantic | 68; admitted, see [record](../internal-docs/research/test-failure-omits-value-rule-admission-2026-12-04.md) |
+| 6 | `if-as-logical-operator` | `ifs_as_logical_ops`, `needless_bool` | pedantic | 18; admitted, see [record](../internal-docs/research/if-as-logical-operator-rule-admission-2026-12-04.md) |
+| 7 | `manual-bit-length` | `manual_bit_width` | style | 0 once parsed; admitted to style, see [record](../internal-docs/research/manual-bit-length-rule-admission-2026-12-04.md) |
+| 8 | `approximate-math-constant` | `approx_constant` | style | 1, a true positive in a test; admitted to style, see [record](../internal-docs/research/approximate-math-constant-rule-admission-2026-12-04.md) |
+| 9 | `undocumented-must-call` | `undocumented_may_panic_call` | restriction | 48 runtime calls, 1 naming false positive; admitted to restriction, see [record](../internal-docs/research/undocumented-must-call-rule-admission-2026-12-04.md) |
+| 10 | `redundant-full-slice` | `unnecessary_as_slice` | style | 0 with types; admitted to style, see [record](../internal-docs/research/redundant-full-slice-rule-admission-2026-12-04.md) |
+| 11 | `empty-deprecation-notice` | `deprecated_attributes_without_note` | pedantic | 0 of 300 `Deprecated:` lines; admitted to pedantic, see [record](../internal-docs/research/empty-deprecation-notice-rule-admission-2026-12-04.md) |
+| 12 | `identity-operation` | `identity_op` | restriction | 0; admitted, see [record](../internal-docs/research/identity-operation-rule-admission-2026-12-07.md) |
+| 13 | `double-comparison` | `double_comparisons` | style | 2, both real simplifications; admitted, see [record](../internal-docs/research/double-comparison-rule-admission-2026-12-07.md) |
+| 14 | `branches-sharing-code` | `branches_sharing_code` | restriction | 4, all correct by contract; admitted, see [record](../internal-docs/research/branches-sharing-code-rule-admission-2026-12-07.md) |
+| 15 | `new-map-instead-of-clear` | `new_instead_of_clear` | performance | 0; admitted, see [record](../internal-docs/research/new-map-instead-of-clear-rule-admission-2026-12-07.md) |
 
 The top-ranked ports are implemented one rule per pull request after the
 policy group consolidation. Each still needs its own admission record.
 
 ## Strict Rule Queue
 
-The [strict rules survey](research/strict-rules-survey-2026-12-03.md) maps
+The [strict rules survey](../internal-docs/research/strict-rules-survey-2026-12-03.md) maps
 checks from rustc, clippy, Miri, Go analyzers, NilAway, golangci-lint,
 semgrep, GHC, HLint, and Liquid Haskell onto Go, records what Glippy and the
 application lint floor already cover, and ranks the rest by defects
@@ -491,27 +491,27 @@ application monorepo and the reusable `go-*` modules.
 
 | Rank | Candidate | Defect class | Estimated hits |
 | ---: | --- | --- | --- |
-| 1 | `pooled-value-escape` | Memory and aliasing | 1, confirmed; admitted to suspicious and promoted to correctness 2026-12-12, see [record](research/pooled-value-escape-rule-admission-2026-12-04.md) |
+| 1 | `pooled-value-escape` | Memory and aliasing | 1, confirmed; admitted to suspicious and promoted to correctness 2026-12-12, see [record](../internal-docs/research/pooled-value-escape-rule-admission-2026-12-04.md) |
 | 2 | `ineffective-omitempty` | API misuse | 10, lower bound |
-| 3 | `swallowed-error` | Error handling | 17 prod measured in the private application monorepo, none a defect; admitted to restriction, see [record](research/swallowed-error-rule-admission-2026-12-06.md) |
-| 4 | `read-before-finalize` | Resource lifetimes | 0; admitted to suspicious, see [record](research/read-before-finalize-rule-admission-2026-12-04.md) |
-| 5 | `mixed-atomic-access` | Concurrency | 0; admitted to suspicious, see [record](research/mixed-atomic-access-rule-admission-2026-12-04.md) |
-| 6 | `abandoned-unbuffered-send` | Concurrency | 0; admitted to suspicious, see [record](research/abandoned-unbuffered-send-rule-admission-2026-12-04.md) |
-| 7 | `non-strict-sort-comparator` | Closed sets and ordering | 0; admitted to suspicious, see [record](research/non-strict-sort-comparator-rule-admission-2026-12-04.md) |
-| 8 | `http-error-without-return` | API misuse | 0; admitted to suspicious, see [record](research/http-error-without-return-rule-admission-2026-12-04.md) |
-| 9 | `context-grows-in-loop` | Performance | 0 in the private application monorepo, 2 in golib; admitted to suspicious, see [record](research/context-grows-in-loop-rule-admission-2026-12-06.md) |
-| 10 | `unchecked-split-index` | Numeric safety | 12 prod measured on 2026-12-12, none unvalidated; admitted to nursery, see [record](research/unchecked-split-index-rule-admission-2026-12-04.md) |
-| 11 | `string-rune-truncation` | Numeric safety | 11 prod measured on 2026-12-12, 9 safe; admitted to nursery, see [record](research/string-rune-truncation-rule-admission-2026-12-04.md) |
-| 12 | `query-in-loop` | Resource lifetimes | 20 prod measured; admitted to nursery, see [record](research/query-in-loop-rule-admission-2026-12-04.md) |
-| 13 | `unchecked-type-assertion` on untrusted data | Closed sets | 365 prod measured, none unvalidated; admitted to restriction, see [record](research/unchecked-type-assertion-rule-admission-2026-12-06.md) |
-| 14 | `sleep-in-test` | Code smell | 30 tests measured; admitted to pedantic, see [record](research/sleep-in-test-rule-admission-2026-12-04.md) |
-| 15 | `goroutine-without-recover` | Concurrency | 143 prod measured; admitted to restriction, see [record](research/goroutine-without-recover-rule-admission-2026-12-04.md) |
+| 3 | `swallowed-error` | Error handling | 17 prod measured in the private application monorepo, none a defect; admitted to restriction, see [record](../internal-docs/research/swallowed-error-rule-admission-2026-12-06.md) |
+| 4 | `read-before-finalize` | Resource lifetimes | 0; admitted to suspicious, see [record](../internal-docs/research/read-before-finalize-rule-admission-2026-12-04.md) |
+| 5 | `mixed-atomic-access` | Concurrency | 0; admitted to suspicious, see [record](../internal-docs/research/mixed-atomic-access-rule-admission-2026-12-04.md) |
+| 6 | `abandoned-unbuffered-send` | Concurrency | 0; admitted to suspicious, see [record](../internal-docs/research/abandoned-unbuffered-send-rule-admission-2026-12-04.md) |
+| 7 | `non-strict-sort-comparator` | Closed sets and ordering | 0; admitted to suspicious, see [record](../internal-docs/research/non-strict-sort-comparator-rule-admission-2026-12-04.md) |
+| 8 | `http-error-without-return` | API misuse | 0; admitted to suspicious, see [record](../internal-docs/research/http-error-without-return-rule-admission-2026-12-04.md) |
+| 9 | `context-grows-in-loop` | Performance | 0 in the private application monorepo, 2 in golib; admitted to suspicious, see [record](../internal-docs/research/context-grows-in-loop-rule-admission-2026-12-06.md) |
+| 10 | `unchecked-split-index` | Numeric safety | 12 prod measured on 2026-12-12, none unvalidated; admitted to nursery, see [record](../internal-docs/research/unchecked-split-index-rule-admission-2026-12-04.md) |
+| 11 | `string-rune-truncation` | Numeric safety | 11 prod measured on 2026-12-12, 9 safe; admitted to nursery, see [record](../internal-docs/research/string-rune-truncation-rule-admission-2026-12-04.md) |
+| 12 | `query-in-loop` | Resource lifetimes | 20 prod measured; admitted to nursery, see [record](../internal-docs/research/query-in-loop-rule-admission-2026-12-04.md) |
+| 13 | `unchecked-type-assertion` on untrusted data | Closed sets | 365 prod measured, none unvalidated; admitted to restriction, see [record](../internal-docs/research/unchecked-type-assertion-rule-admission-2026-12-06.md) |
+| 14 | `sleep-in-test` | Code smell | 30 tests measured; admitted to pedantic, see [record](../internal-docs/research/sleep-in-test-rule-admission-2026-12-04.md) |
+| 15 | `goroutine-without-recover` | Concurrency | 143 prod measured; admitted to restriction, see [record](../internal-docs/research/goroutine-without-recover-rule-admission-2026-12-04.md) |
 
 Each candidate needs its own admission record before implementation.
 
 ## Test Quality Queue
 
-The [test-quality survey](research/test-quality-rules-survey-2026-12-07.md)
+The [test-quality survey](../internal-docs/research/test-quality-rules-survey-2026-12-07.md)
 lists rules for tests that pass without checking anything: tests with no
 failure path, expected values that are never compared, and assertions
 decided before the test runs. Hits are typed counts over the reusable
@@ -520,20 +520,20 @@ admitted, and the survey's syntax estimates before.
 
 | # | Candidate | Preset | Hits |
 | ---: | --- | --- | --- |
-| 1 | `never-failing-test` | restriction | 44, 3 real defects; admitted, see [record](research/never-failing-test-rule-admission-2026-12-09.md) |
-| 2 | `tautological-test-assertion` | suspicious | 1, a fixture guard that cannot fail; admitted, see [record](research/tautological-test-assertion-rule-admission-2026-12-12.md) |
-| 3 | `unread-test-case-field` | suspicious | 5, 2 real defects; admitted, see [record](research/unread-test-case-field-rule-admission-2026-12-09.md) |
-| 4 | `error-path-silent-pass` | restriction | 35, all deliberate; admitted, see [record](research/error-path-silent-pass-rule-admission-2026-12-12.md) |
-| 5 | `example-without-output` | restriction | 38, deliberate compile-only examples; admitted, see [record](research/example-without-output-rule-admission-2026-12-12.md) |
-| 6 | `non-failing-assertion-helper` | suspicious | 0; admitted, see [record](research/non-failing-assertion-helper-rule-admission-2026-12-09.md) |
-| 7 | `duplicate-subtest-name` | suspicious | 2, both real repeated names; admitted, see [record](research/duplicate-subtest-name-rule-admission-2026-12-12.md) |
-| 8 | `single-case-table` | restriction | 6, all correct one-case tables; admitted, see [record](research/single-case-table-rule-admission-2026-12-12.md) |
-| 9 | `test-never-reaches-package` | restriction | 273, 5 run the package as a process, the rest correct and mostly repository checks; admitted, see [record](research/test-never-reaches-package-rule-admission-2026-12-12.md) |
-| 10 | `unconditionally-skipped-test` | restriction | 0; admitted, see [record](research/unconditionally-skipped-test-rule-admission-2026-12-09.md) |
+| 1 | `never-failing-test` | restriction | 44, 3 real defects; admitted, see [record](../internal-docs/research/never-failing-test-rule-admission-2026-12-09.md) |
+| 2 | `tautological-test-assertion` | suspicious | 1, a fixture guard that cannot fail; admitted, see [record](../internal-docs/research/tautological-test-assertion-rule-admission-2026-12-12.md) |
+| 3 | `unread-test-case-field` | suspicious | 5, 2 real defects; admitted, see [record](../internal-docs/research/unread-test-case-field-rule-admission-2026-12-09.md) |
+| 4 | `error-path-silent-pass` | restriction | 35, all deliberate; admitted, see [record](../internal-docs/research/error-path-silent-pass-rule-admission-2026-12-12.md) |
+| 5 | `example-without-output` | restriction | 38, deliberate compile-only examples; admitted, see [record](../internal-docs/research/example-without-output-rule-admission-2026-12-12.md) |
+| 6 | `non-failing-assertion-helper` | suspicious | 0; admitted, see [record](../internal-docs/research/non-failing-assertion-helper-rule-admission-2026-12-09.md) |
+| 7 | `duplicate-subtest-name` | suspicious | 2, both real repeated names; admitted, see [record](../internal-docs/research/duplicate-subtest-name-rule-admission-2026-12-12.md) |
+| 8 | `single-case-table` | restriction | 6, all correct one-case tables; admitted, see [record](../internal-docs/research/single-case-table-rule-admission-2026-12-12.md) |
+| 9 | `test-never-reaches-package` | restriction | 273, 5 run the package as a process, the rest correct and mostly repository checks; admitted, see [record](../internal-docs/research/test-never-reaches-package-rule-admission-2026-12-12.md) |
+| 10 | `unconditionally-skipped-test` | restriction | 0; admitted, see [record](../internal-docs/research/unconditionally-skipped-test-rule-admission-2026-12-09.md) |
 
 ## Expert Guidance Queue
 
-The [expert guidance survey](research/go-expert-guidance-2026-12-04.md) maps
+The [expert guidance survey](../internal-docs/research/go-expert-guidance-2026-12-04.md) maps
 written Go guidance onto lint checks: the Go Proverbs, Effective Go, Code
 Review Comments, Common Mistakes, Go team blog posts, the Uber and Google
 style guides, Dave Cheney, Peter Bourgon, Mat Ryer, spf13's talks and
@@ -546,25 +546,25 @@ production code unless noted.
 
 | Rank | Candidate | Source | Group | Estimated hits |
 | ---: | --- | --- | --- | --- |
-| 1 | `numcpu-parallelism` | Effective Go, Go 1.25 GOMAXPROCS | suspicious | 2 of 5 calls; admitted to suspicious, see [record](research/numcpu-parallelism-rule-admission-2026-12-04.md) |
-| 2 | `log-and-return-error` | Uber, Google, Cheney | suspicious | 0; admitted to suspicious, see [record](research/log-and-return-error-rule-admission-2026-12-04.md) |
+| 1 | `numcpu-parallelism` | Effective Go, Go 1.25 GOMAXPROCS | suspicious | 2 of 5 calls; admitted to suspicious, see [record](../internal-docs/research/numcpu-parallelism-rule-admission-2026-12-04.md) |
+| 2 | `log-and-return-error` | Uber, Google, Cheney | suspicious | 0; admitted to suspicious, see [record](../internal-docs/research/log-and-return-error-rule-admission-2026-12-04.md) |
 | 3 | `ineffective-recover` | Effective Go | correctness | 0 |
-| 4 | `legacy-octal-literal` | 100 Go Mistakes | style | 21; admitted to style with a safe fix, see [record](research/legacy-octal-literal-rule-admission-2026-12-04.md) |
-| 3 | `ineffective-recover` | Effective Go | correctness | 0; admitted to suspicious and promoted to correctness 2026-12-12, see [record](research/ineffective-recover-rule-admission-2026-12-04.md) |
+| 4 | `legacy-octal-literal` | 100 Go Mistakes | style | 21; admitted to style with a safe fix, see [record](../internal-docs/research/legacy-octal-literal-rule-admission-2026-12-04.md) |
+| 3 | `ineffective-recover` | Effective Go | correctness | 0; admitted to suspicious and promoted to correctness 2026-12-12, see [record](../internal-docs/research/ineffective-recover-rule-admission-2026-12-04.md) |
 | 4 | `legacy-octal-literal` | 100 Go Mistakes | style | 21 |
-| 5 | `context-not-first-parameter` | Code Review Comments, Google | style | 77; admitted to style, see [record](research/context-not-first-parameter-rule-admission-2026-12-04.md) |
-| 6 | `pointer-to-reference-type` | Uber, Code Review Comments | pedantic | 11, lower bound; admitted to pedantic, see [record](research/pointer-to-reference-type-rule-admission-2026-12-04.md) |
-| 7 | `naked-return-in-long-function` | Code Review Comments, Google | style | 49; admitted to style, see [record](research/naked-return-in-long-function-rule-admission-2026-12-04.md) |
-| 8 | `redundant-loop-variable-copy` | Common Mistakes | style | 6, plus tests; admitted to style with a safe fix, see [record](research/redundant-loop-variable-copy-rule-admission-2026-12-04.md) |
+| 5 | `context-not-first-parameter` | Code Review Comments, Google | style | 77; admitted to style, see [record](../internal-docs/research/context-not-first-parameter-rule-admission-2026-12-04.md) |
+| 6 | `pointer-to-reference-type` | Uber, Code Review Comments | pedantic | 11, lower bound; admitted to pedantic, see [record](../internal-docs/research/pointer-to-reference-type-rule-admission-2026-12-04.md) |
+| 7 | `naked-return-in-long-function` | Code Review Comments, Google | style | 49; admitted to style, see [record](../internal-docs/research/naked-return-in-long-function-rule-admission-2026-12-04.md) |
+| 8 | `redundant-loop-variable-copy` | Common Mistakes | style | 6, plus tests; admitted to style with a safe fix, see [record](../internal-docs/research/redundant-loop-variable-copy-rule-admission-2026-12-04.md) |
 | 9 | `test-context-not-t-context` | Google | pedantic | about 45,000, tests only |
 | 8 | `redundant-loop-variable-copy` | Common Mistakes | style | 6, plus tests |
 | 9 | `test-context-not-t-context` | Google | pedantic | about 45,000, tests only |
-| 10 | `error-message-match` in tests | Google, Cheney | pedantic | 2,277, tests only; admitted to pedantic, see [record](research/error-message-match-rule-admission-2026-12-04.md) |
-| 9 | `test-context-not-t-context` | Google | pedantic | about 45,000, tests only; admitted to pedantic, see [record](research/test-context-not-t-context-rule-admission-2026-12-04.md) |
+| 10 | `error-message-match` in tests | Google, Cheney | pedantic | 2,277, tests only; admitted to pedantic, see [record](../internal-docs/research/error-message-match-rule-admission-2026-12-04.md) |
+| 9 | `test-context-not-t-context` | Google | pedantic | about 45,000, tests only; admitted to pedantic, see [record](../internal-docs/research/test-context-not-t-context-rule-admission-2026-12-04.md) |
 | 10 | `error-message-match` in tests | Google, Cheney | pedantic | 2,277, tests only |
-| 11 | `shadowed-predeclared` | Uber | pedantic | 221; admitted, see [record](research/shadowed-predeclared-rule-admission-2026-12-04.md) |
-| 12 | `embedded-mutex` | Uber, 100 Go Mistakes | pedantic | 8; admitted, see [record](research/embedded-mutex-rule-admission-2026-12-04.md) |
-| 13 | `blank-import-in-library` | Code Review Comments, Google | restriction | 16; admitted, see [record](research/blank-import-in-library-rule-admission-2026-12-04.md) |
+| 11 | `shadowed-predeclared` | Uber | pedantic | 221; admitted, see [record](../internal-docs/research/shadowed-predeclared-rule-admission-2026-12-04.md) |
+| 12 | `embedded-mutex` | Uber, 100 Go Mistakes | pedantic | 8; admitted, see [record](../internal-docs/research/embedded-mutex-rule-admission-2026-12-04.md) |
+| 13 | `blank-import-in-library` | Code Review Comments, Google | restriction | 16; admitted, see [record](../internal-docs/research/blank-import-in-library-rule-admission-2026-12-04.md) |
 
 The survey also mines spf13's
 [go-skills](https://github.com/spf13/go-skills) playbook, the source of the
@@ -573,12 +573,12 @@ adopts. These candidates rank after the shortlist above:
 
 | Rank | Candidate | go-skills source | Group | Estimated hits |
 | ---: | --- | --- | --- | --- |
-| 14 | `shutdown-with-done-context` | `go/references/http.md` | correctness | 0, lower bound; admitted to suspicious and promoted to correctness 2026-12-12, see [record](research/shutdown-with-done-context-rule-admission-2026-12-04.md) |
-| 15 | `timer-channel-len` | `go/references/concurrency.md` | correctness | 0; admitted to suspicious, see [record](research/timer-channel-len-rule-admission-2026-12-04.md) |
-| 16 | `exit-after-defer` | `cobra-viper/SKILL.md` | suspicious | 32, all in `main`; admitted, see [record](research/exit-after-defer-rule-admission-2026-12-04.md) |
-| 17 | `obsolete-timer-drain` | `go/references/concurrency.md` | style | 4, plus 2 test; admitted, see [record](research/obsolete-timer-drain-rule-admission-2026-12-04.md) |
-| 18 | `duplicated-sentinel-error` | `go/SKILL.md` | pedantic | 3; admitted, see [record](research/duplicated-sentinel-error-rule-admission-2026-12-04.md) |
-| 19 | `modernize` adapter | `go/SKILL.md`, `go/references/*.md` | migration | 1,368, upper bound; admitted as `modernize`, see [record](research/modernize-rule-admission-2026-12-04.md) |
+| 14 | `shutdown-with-done-context` | `go/references/http.md` | correctness | 0, lower bound; admitted to suspicious and promoted to correctness 2026-12-12, see [record](../internal-docs/research/shutdown-with-done-context-rule-admission-2026-12-04.md) |
+| 15 | `timer-channel-len` | `go/references/concurrency.md` | correctness | 0; admitted to suspicious, see [record](../internal-docs/research/timer-channel-len-rule-admission-2026-12-04.md) |
+| 16 | `exit-after-defer` | `cobra-viper/SKILL.md` | suspicious | 32, all in `main`; admitted, see [record](../internal-docs/research/exit-after-defer-rule-admission-2026-12-04.md) |
+| 17 | `obsolete-timer-drain` | `go/references/concurrency.md` | style | 4, plus 2 test; admitted, see [record](../internal-docs/research/obsolete-timer-drain-rule-admission-2026-12-04.md) |
+| 18 | `duplicated-sentinel-error` | `go/SKILL.md` | pedantic | 3; admitted, see [record](../internal-docs/research/duplicated-sentinel-error-rule-admission-2026-12-04.md) |
+| 19 | `modernize` adapter | `go/SKILL.md`, `go/references/*.md` | migration | 1,368, upper bound; admitted as `modernize`, see [record](../internal-docs/research/modernize-rule-admission-2026-12-04.md) |
 
 go-skills also rejects `internal/` in applications, layer-named packages,
 and `cmd/<name>/` for a single binary. Our applications use all three
@@ -588,71 +588,71 @@ The survey recommends that DEVELOP-6422's `static-worker-pool` stay a
 restriction rather than join a curated preset, because the Go team's own
 pipelines and Effective Go examples use fixed worker pools, and that its
 message suggest `errgroup` with `SetLimit` as go-skills does. It is admitted to the restriction preset with 17 production pools
-measured, see [record](research/static-worker-pool-rule-admission-2026-12-04.md). The
+measured, see [record](../internal-docs/research/static-worker-pool-rule-admission-2026-12-04.md). The
 `lifecycle/unbounded-goroutine-fanout` policy now recommends that bounded
-spawn too, see [record](research/goroutine-fanout-guidance-2026-12-04.md).
+spawn too, see [record](../internal-docs/research/goroutine-fanout-guidance-2026-12-04.md).
 DEVELOP-6422's `mutex-as-queue` is admitted to the nursery with no hits
-measured, see [record](research/mutex-as-queue-rule-admission-2026-12-04.md). Each candidate
+measured, see [record](../internal-docs/research/mutex-as-queue-rule-admission-2026-12-04.md). Each candidate
 needs its own admission record before implementation.
 
 ## Survey Candidate Decisions
 
 | Row | Rule | Preset | Record |
 | --- | --- | --- | --- |
-| B23 | `single-instantiation-generic` | restriction | [record](research/single-instantiation-generic-rule-admission-2026-12-07.md) |
-| B26 | `exported-function-panics` | restriction | [record](research/exported-function-panics-rule-admission-2026-12-07.md) |
-| B41 | `single-implementation-interface` | restriction | [record](research/single-implementation-interface-rule-admission-2026-12-07.md) |
-| B41 | `single-product-factory` | restriction | [record](research/single-product-factory-rule-admission-2026-12-07.md) |
-| B1 | `nil-nil-return` | restriction | [record](research/nil-nil-return-rule-admission-2026-12-07.md) |
-| B15 | `wrap-verb-position` | restriction | [record](research/wrap-verb-position-rule-admission-2026-12-07.md) |
-| B27 | `failure-prefix-in-wrap` | restriction | [record](research/failure-prefix-in-wrap-rule-admission-2026-12-07.md) |
-| B31 | `hand-quoted-string-verb` | restriction | [record](research/hand-quoted-string-verb-rule-admission-2026-12-07.md) |
-| B36 | `separator-joined-errors` | restriction | [record](research/separator-joined-errors-rule-admission-2026-12-07.md) |
-| B16 | `assertion-library-import` | restriction | [record](research/assertion-library-import-rule-admission-2026-12-07.md) |
-| B16 | `reflect-deep-equal-in-test` | restriction | [record](research/reflect-deep-equal-in-test-rule-admission-2026-12-07.md) |
-| B4 | `reslice-append-alias` | suspicious | [record](research/reslice-append-alias-rule-admission-2026-12-07.md) |
-| B13 | `preallocatable-slice` | performance | covered by the existing rule, see [record](research/preallocatable-slice-rule-admission-2026-12-07.md) |
-| B3 | `shadowed-variable` | restriction | [record](research/shadowed-variable-rule-admission-2026-12-07.md) |
-| B14 | `struct-allocation-form` | restriction | [record](research/struct-allocation-form-rule-admission-2026-12-07.md) |
-| B14 | `import-grouping` | restriction | [record](research/import-grouping-rule-admission-2026-12-07.md) |
-| B14 | `unprefixed-unexported-global` | restriction | [record](research/unprefixed-unexported-global-rule-admission-2026-12-07.md) |
-| B28 | `get-prefixed-getter` | restriction | [record](research/get-prefixed-getter-rule-admission-2026-12-07.md) |
-| B29 | `generic-package-name` | restriction | [record](research/generic-package-name-rule-admission-2026-12-07.md) |
-| B30 | `package-name-stutter`, covered; `constructors` option adds `widget.NewWidget` | restriction | [record](research/package-name-stutter-rule-admission-2026-12-07.md) |
-| B34 | `context-parameter-name` | restriction | [record](research/context-parameter-name-rule-admission-2026-12-07.md) |
-| B5 | `reentrant-lock` | suspicious | [record](research/reentrant-lock-rule-admission-2026-12-07.md) |
-| B12 | `channel-buffer-size` | restriction | [record](research/channel-buffer-size-rule-admission-2026-12-07.md) |
-| B17 | `channel-parameter-direction` | restriction | [record](research/channel-parameter-direction-rule-admission-2026-12-07.md) |
-| B6 | `stale-element-pointer` | suspicious | [record](research/stale-element-pointer-rule-admission-2026-12-07.md) |
-| B9 | `division-by-length` | restriction | [record](research/division-by-length-rule-admission-2026-12-07.md) |
-| B10 | `inclusive-length-loop` | suspicious | [record](research/inclusive-length-loop-rule-admission-2026-12-07.md) |
-| B28 | `flag-outside-main` | restriction | [record](research/flag-outside-main-rule-admission-2026-12-07.md) |
-| B28 | `global-logger-in-library` | restriction | [record](research/global-logger-in-library-rule-admission-2026-12-07.md) |
-| B28 | none: cgo build constraint covered by the implicit `cgo` constraint | covered | [note](research/test-tooling-survey-coverage-2026-12-07.md) |
-| B35 | `missing-test-helper-call` | restriction | [record](research/missing-test-helper-call-rule-admission-2026-12-07.md) |
-| B37 | `math-rand-v1-import` | restriction | [record](research/math-rand-v1-import-rule-admission-2026-12-07.md) |
-| B38 | `test-os-call-not-t-method` | restriction | [record](research/test-os-call-not-t-method-rule-admission-2026-12-07.md) |
-| B39 | `benchmark-n-in-loop` | suspicious | [record](research/benchmark-n-in-loop-rule-admission-2026-12-07.md) |
-| B40 | none: `tools.go` blank imports covered by `blank-import-in-library` | covered | [note](research/test-tooling-survey-coverage-2026-12-07.md) |
-| B40 | `os-filesystem-in-test` | restriction | [record](research/os-filesystem-in-test-rule-admission-2026-12-07.md) |
-| B40 | `package-level-cobra-command` | restriction | [record](research/package-level-cobra-command-rule-admission-2026-12-07.md) |
-| B40 | `viper-global-instance` | restriction | [record](research/viper-global-instance-rule-admission-2026-12-07.md) |
-| B2 | `exposed-internal-collection` | restriction | [record](research/exposed-internal-collection-rule-admission-2026-12-07.md) |
-| B19 | `string-pointer-parameter` | restriction | [record](research/string-pointer-parameter-rule-admission-2026-12-07.md) |
-| B20 | `pointer-receiver-on-reference-type` | restriction | [record](research/pointer-receiver-on-reference-type-rule-admission-2026-12-07.md) |
-| B22 | `method-only-type-parameter` | restriction | [record](research/method-only-type-parameter-rule-admission-2026-12-07.md) |
-| B24 | `embedded-field-in-exported-struct` | restriction | [record](research/embedded-field-in-exported-struct-rule-admission-2026-12-07.md) |
-| B7 | `shared-unsafe-value-in-goroutines` | restriction | [record](research/shared-unsafe-value-in-goroutines-rule-admission-2026-12-07.md) |
-| B11 | `unsynchronized-goroutine-read` | suspicious | [record](research/unsynchronized-goroutine-read-rule-admission-2026-12-07.md) |
-| B18 | `closed-channel-spin` | suspicious | [record](research/closed-channel-spin-rule-admission-2026-12-07.md) |
-| B18 | `value-signal-channel` | restriction | [record](research/value-signal-channel-rule-admission-2026-12-07.md) |
-| B21 | `pointer-to-reference-field-or-result` | restriction | [record](research/pointer-to-reference-field-or-result-rule-admission-2026-12-07.md) |
-| B25 | `partially-tagged-struct` | restriction | [record](research/partially-tagged-struct-rule-admission-2026-12-07.md) |
-| B43 | `broad-interface-parameter` | restriction | [record](research/broad-interface-parameter-rule-admission-2026-12-07.md) |
-| B44 | `unnamed-same-type-results` | restriction | [record](research/unnamed-same-type-results-rule-admission-2026-12-07.md) |
+| B23 | `single-instantiation-generic` | restriction | [record](../internal-docs/research/single-instantiation-generic-rule-admission-2026-12-07.md) |
+| B26 | `exported-function-panics` | restriction | [record](../internal-docs/research/exported-function-panics-rule-admission-2026-12-07.md) |
+| B41 | `single-implementation-interface` | restriction | [record](../internal-docs/research/single-implementation-interface-rule-admission-2026-12-07.md) |
+| B41 | `single-product-factory` | restriction | [record](../internal-docs/research/single-product-factory-rule-admission-2026-12-07.md) |
+| B1 | `nil-nil-return` | restriction | [record](../internal-docs/research/nil-nil-return-rule-admission-2026-12-07.md) |
+| B15 | `wrap-verb-position` | restriction | [record](../internal-docs/research/wrap-verb-position-rule-admission-2026-12-07.md) |
+| B27 | `failure-prefix-in-wrap` | restriction | [record](../internal-docs/research/failure-prefix-in-wrap-rule-admission-2026-12-07.md) |
+| B31 | `hand-quoted-string-verb` | restriction | [record](../internal-docs/research/hand-quoted-string-verb-rule-admission-2026-12-07.md) |
+| B36 | `separator-joined-errors` | restriction | [record](../internal-docs/research/separator-joined-errors-rule-admission-2026-12-07.md) |
+| B16 | `assertion-library-import` | restriction | [record](../internal-docs/research/assertion-library-import-rule-admission-2026-12-07.md) |
+| B16 | `reflect-deep-equal-in-test` | restriction | [record](../internal-docs/research/reflect-deep-equal-in-test-rule-admission-2026-12-07.md) |
+| B4 | `reslice-append-alias` | suspicious | [record](../internal-docs/research/reslice-append-alias-rule-admission-2026-12-07.md) |
+| B13 | `preallocatable-slice` | performance | covered by the existing rule, see [record](../internal-docs/research/preallocatable-slice-rule-admission-2026-12-07.md) |
+| B3 | `shadowed-variable` | restriction | [record](../internal-docs/research/shadowed-variable-rule-admission-2026-12-07.md) |
+| B14 | `struct-allocation-form` | restriction | [record](../internal-docs/research/struct-allocation-form-rule-admission-2026-12-07.md) |
+| B14 | `import-grouping` | restriction | [record](../internal-docs/research/import-grouping-rule-admission-2026-12-07.md) |
+| B14 | `unprefixed-unexported-global` | restriction | [record](../internal-docs/research/unprefixed-unexported-global-rule-admission-2026-12-07.md) |
+| B28 | `get-prefixed-getter` | restriction | [record](../internal-docs/research/get-prefixed-getter-rule-admission-2026-12-07.md) |
+| B29 | `generic-package-name` | restriction | [record](../internal-docs/research/generic-package-name-rule-admission-2026-12-07.md) |
+| B30 | `package-name-stutter`, covered; `constructors` option adds `widget.NewWidget` | restriction | [record](../internal-docs/research/package-name-stutter-rule-admission-2026-12-07.md) |
+| B34 | `context-parameter-name` | restriction | [record](../internal-docs/research/context-parameter-name-rule-admission-2026-12-07.md) |
+| B5 | `reentrant-lock` | suspicious | [record](../internal-docs/research/reentrant-lock-rule-admission-2026-12-07.md) |
+| B12 | `channel-buffer-size` | restriction | [record](../internal-docs/research/channel-buffer-size-rule-admission-2026-12-07.md) |
+| B17 | `channel-parameter-direction` | restriction | [record](../internal-docs/research/channel-parameter-direction-rule-admission-2026-12-07.md) |
+| B6 | `stale-element-pointer` | suspicious | [record](../internal-docs/research/stale-element-pointer-rule-admission-2026-12-07.md) |
+| B9 | `division-by-length` | restriction | [record](../internal-docs/research/division-by-length-rule-admission-2026-12-07.md) |
+| B10 | `inclusive-length-loop` | suspicious | [record](../internal-docs/research/inclusive-length-loop-rule-admission-2026-12-07.md) |
+| B28 | `flag-outside-main` | restriction | [record](../internal-docs/research/flag-outside-main-rule-admission-2026-12-07.md) |
+| B28 | `global-logger-in-library` | restriction | [record](../internal-docs/research/global-logger-in-library-rule-admission-2026-12-07.md) |
+| B28 | none: cgo build constraint covered by the implicit `cgo` constraint | covered | [note](../internal-docs/research/test-tooling-survey-coverage-2026-12-07.md) |
+| B35 | `missing-test-helper-call` | restriction | [record](../internal-docs/research/missing-test-helper-call-rule-admission-2026-12-07.md) |
+| B37 | `math-rand-v1-import` | restriction | [record](../internal-docs/research/math-rand-v1-import-rule-admission-2026-12-07.md) |
+| B38 | `test-os-call-not-t-method` | restriction | [record](../internal-docs/research/test-os-call-not-t-method-rule-admission-2026-12-07.md) |
+| B39 | `benchmark-n-in-loop` | suspicious | [record](../internal-docs/research/benchmark-n-in-loop-rule-admission-2026-12-07.md) |
+| B40 | none: `tools.go` blank imports covered by `blank-import-in-library` | covered | [note](../internal-docs/research/test-tooling-survey-coverage-2026-12-07.md) |
+| B40 | `os-filesystem-in-test` | restriction | [record](../internal-docs/research/os-filesystem-in-test-rule-admission-2026-12-07.md) |
+| B40 | `package-level-cobra-command` | restriction | [record](../internal-docs/research/package-level-cobra-command-rule-admission-2026-12-07.md) |
+| B40 | `viper-global-instance` | restriction | [record](../internal-docs/research/viper-global-instance-rule-admission-2026-12-07.md) |
+| B2 | `exposed-internal-collection` | restriction | [record](../internal-docs/research/exposed-internal-collection-rule-admission-2026-12-07.md) |
+| B19 | `string-pointer-parameter` | restriction | [record](../internal-docs/research/string-pointer-parameter-rule-admission-2026-12-07.md) |
+| B20 | `pointer-receiver-on-reference-type` | restriction | [record](../internal-docs/research/pointer-receiver-on-reference-type-rule-admission-2026-12-07.md) |
+| B22 | `method-only-type-parameter` | restriction | [record](../internal-docs/research/method-only-type-parameter-rule-admission-2026-12-07.md) |
+| B24 | `embedded-field-in-exported-struct` | restriction | [record](../internal-docs/research/embedded-field-in-exported-struct-rule-admission-2026-12-07.md) |
+| B7 | `shared-unsafe-value-in-goroutines` | restriction | [record](../internal-docs/research/shared-unsafe-value-in-goroutines-rule-admission-2026-12-07.md) |
+| B11 | `unsynchronized-goroutine-read` | suspicious | [record](../internal-docs/research/unsynchronized-goroutine-read-rule-admission-2026-12-07.md) |
+| B18 | `closed-channel-spin` | suspicious | [record](../internal-docs/research/closed-channel-spin-rule-admission-2026-12-07.md) |
+| B18 | `value-signal-channel` | restriction | [record](../internal-docs/research/value-signal-channel-rule-admission-2026-12-07.md) |
+| B21 | `pointer-to-reference-field-or-result` | restriction | [record](../internal-docs/research/pointer-to-reference-field-or-result-rule-admission-2026-12-07.md) |
+| B25 | `partially-tagged-struct` | restriction | [record](../internal-docs/research/partially-tagged-struct-rule-admission-2026-12-07.md) |
+| B43 | `broad-interface-parameter` | restriction | [record](../internal-docs/research/broad-interface-parameter-rule-admission-2026-12-07.md) |
+| B44 | `unnamed-same-type-results` | restriction | [record](../internal-docs/research/unnamed-same-type-results-rule-admission-2026-12-07.md) |
 The candidates both surveys and the pedantic catalog audit left without a
 decision, or rejected for noise, zero hits or cost, are decided in the
-[survey candidate decisions](research/survey-candidate-decisions-2026-12-07.md):
+[survey candidate decisions](../internal-docs/research/survey-candidate-decisions-2026-12-07.md):
 fourteen are admitted, mostly to restriction, and five are covered by
 existing rules or report correct code.
 
@@ -673,288 +673,288 @@ It also admits SA4019 and covers SA9009 in `invalid-directive`.
 
 | Check | Candidate | Group | Status |
 | --- | --- | --- | --- |
-| SA4000 | `identical-operands` | suspicious | admitted, see [record](research/identical-operands-rule-admission-2026-12-04.md) |
-| SA2002 | `goroutine-test-termination` | suspicious | admitted, see [record](research/goroutine-test-termination-rule-admission-2026-12-04.md) |
-| SA1001 | `invalid-template` | suspicious | admitted, see [record](research/invalid-template-rule-admission-2026-12-04.md) |
-| SA1002 | `invalid-time-parse-layout` | suspicious | admitted, see [record](research/invalid-time-parse-layout-rule-admission-2026-12-04.md) |
-| SA1005 | `exec-command-shell-string` | suspicious | admitted, see [record](research/exec-command-shell-string-rule-admission-2026-12-04.md) |
-| SA1007 | `invalid-url` | suspicious | admitted, see [record](research/invalid-url-rule-admission-2026-12-04.md) |
-| SA1013 | `swapped-seek-arguments` | suspicious | admitted, see [record](research/swapped-seek-arguments-rule-admission-2026-12-04.md) |
-| SA1020 | `invalid-listen-address` | suspicious | admitted, see [record](research/invalid-listen-address-rule-admission-2026-12-04.md) |
-| SA1011 | `invalid-utf8-cutset` | suspicious | admitted, see [record](research/invalid-utf8-cutset-rule-admission-2026-12-04.md) |
-| SA1023 | `writer-modifies-buffer` | suspicious | admitted, see [record](research/writer-modifies-buffer-rule-admission-2026-12-04.md) |
-| SA1025 | `timer-reset-result` | suspicious | admitted, see [record](research/timer-reset-result-rule-admission-2026-12-04.md) |
-| SA1026 | `unsupported-marshal` | suspicious | admitted, see [record](research/unsupported-marshal-rule-admission-2026-12-04.md) |
-| SA3001 | `benchmark-n-assignment` | suspicious | admitted, see [record](research/benchmark-n-assignment-rule-admission-2026-12-04.md) |
-| SA4001 | `ineffective-copy` | suspicious | admitted, see [record](research/ineffective-copy-rule-admission-2026-12-04.md) |
-| SA4013 | `double-negation` | suspicious | admitted, see [record](research/double-negation-rule-admission-2026-12-04.md) |
-| SA4015 | `pointless-integer-rounding` | suspicious | admitted, see [record](research/pointless-integer-rounding-rule-admission-2026-12-04.md) |
-| SA9004 | `partially-typed-const-group` | suspicious | admitted, see [record](research/partially-typed-const-group-rule-admission-2026-12-04.md) |
-| SA4008 | `loop-condition-unchanged` | suspicious | admitted, see [record](research/loop-condition-unchanged-rule-admission-2026-12-04.md) |
-| SA4032 | `impossible-platform-comparison` | suspicious | admitted, see [record](research/impossible-platform-comparison-rule-admission-2026-12-04.md) |
-| SA4024 | `tautological-comparison` | suspicious | covered, see [record](research/tautological-comparison-rule-admission-2026-12-04.md) |
-| SA4028 | `modulo-by-one` | suspicious | admitted, see [record](research/modulo-by-one-rule-admission-2026-12-06.md) |
-| SA1027 | `misaligned-atomic-field` | correctness | admitted, see [record](research/misaligned-atomic-field-rule-admission-2026-12-06.md) |
-| S1010 | `redundant-slice-length` | style | admitted, see [record](research/redundant-slice-length-rule-admission-2026-12-06.md) |
+| SA4000 | `identical-operands` | suspicious | admitted, see [record](../internal-docs/research/identical-operands-rule-admission-2026-12-04.md) |
+| SA2002 | `goroutine-test-termination` | suspicious | admitted, see [record](../internal-docs/research/goroutine-test-termination-rule-admission-2026-12-04.md) |
+| SA1001 | `invalid-template` | suspicious | admitted, see [record](../internal-docs/research/invalid-template-rule-admission-2026-12-04.md) |
+| SA1002 | `invalid-time-parse-layout` | suspicious | admitted, see [record](../internal-docs/research/invalid-time-parse-layout-rule-admission-2026-12-04.md) |
+| SA1005 | `exec-command-shell-string` | suspicious | admitted, see [record](../internal-docs/research/exec-command-shell-string-rule-admission-2026-12-04.md) |
+| SA1007 | `invalid-url` | suspicious | admitted, see [record](../internal-docs/research/invalid-url-rule-admission-2026-12-04.md) |
+| SA1013 | `swapped-seek-arguments` | suspicious | admitted, see [record](../internal-docs/research/swapped-seek-arguments-rule-admission-2026-12-04.md) |
+| SA1020 | `invalid-listen-address` | suspicious | admitted, see [record](../internal-docs/research/invalid-listen-address-rule-admission-2026-12-04.md) |
+| SA1011 | `invalid-utf8-cutset` | suspicious | admitted, see [record](../internal-docs/research/invalid-utf8-cutset-rule-admission-2026-12-04.md) |
+| SA1023 | `writer-modifies-buffer` | suspicious | admitted, see [record](../internal-docs/research/writer-modifies-buffer-rule-admission-2026-12-04.md) |
+| SA1025 | `timer-reset-result` | suspicious | admitted, see [record](../internal-docs/research/timer-reset-result-rule-admission-2026-12-04.md) |
+| SA1026 | `unsupported-marshal` | suspicious | admitted, see [record](../internal-docs/research/unsupported-marshal-rule-admission-2026-12-04.md) |
+| SA3001 | `benchmark-n-assignment` | suspicious | admitted, see [record](../internal-docs/research/benchmark-n-assignment-rule-admission-2026-12-04.md) |
+| SA4001 | `ineffective-copy` | suspicious | admitted, see [record](../internal-docs/research/ineffective-copy-rule-admission-2026-12-04.md) |
+| SA4013 | `double-negation` | suspicious | admitted, see [record](../internal-docs/research/double-negation-rule-admission-2026-12-04.md) |
+| SA4015 | `pointless-integer-rounding` | suspicious | admitted, see [record](../internal-docs/research/pointless-integer-rounding-rule-admission-2026-12-04.md) |
+| SA9004 | `partially-typed-const-group` | suspicious | admitted, see [record](../internal-docs/research/partially-typed-const-group-rule-admission-2026-12-04.md) |
+| SA4008 | `loop-condition-unchanged` | suspicious | admitted, see [record](../internal-docs/research/loop-condition-unchanged-rule-admission-2026-12-04.md) |
+| SA4032 | `impossible-platform-comparison` | suspicious | admitted, see [record](../internal-docs/research/impossible-platform-comparison-rule-admission-2026-12-04.md) |
+| SA4024 | `tautological-comparison` | suspicious | covered, see [record](../internal-docs/research/tautological-comparison-rule-admission-2026-12-04.md) |
+| SA4028 | `modulo-by-one` | suspicious | admitted, see [record](../internal-docs/research/modulo-by-one-rule-admission-2026-12-06.md) |
+| SA1027 | `misaligned-atomic-field` | correctness | admitted, see [record](../internal-docs/research/misaligned-atomic-field-rule-admission-2026-12-06.md) |
+| S1010 | `redundant-slice-length` | style | admitted, see [record](../internal-docs/research/redundant-slice-length-rule-admission-2026-12-06.md) |
 | SA4009, SA4017 | overwritten argument, discarded pure result | correctness | waits for purity facts |
-| ST1008 | `error-not-last-result` | style | admitted, see [record](research/error-not-last-result-rule-admission-2026-12-04.md) |
-| ST1011 | `duration-unit-suffix` | style | admitted, see [record](research/duration-unit-suffix-rule-admission-2026-12-04.md) |
-| ST1013 | `http-status-literal` | style | admitted, see [record](research/http-status-literal-rule-admission-2026-12-04.md) |
-| ST1018 | `invisible-character-literal` | style | admitted, see [record](research/invisible-character-literal-rule-admission-2026-12-04.md) |
-| ST1021 | `exported-api-documentation` with `require-documentation = false` | restriction | covered, see [record](research/exported-type-doc-prefix-st1021-2026-12-05.md) |
-| ST1023 | `redundant-type-declaration` | pedantic | covered, see [record](research/staticcheck-st1023-sa3000-coverage-2026-12-05.md) |
-| SA3000 | none | not applicable | Go 1.15 made `os.Exit` in `TestMain` unnecessary, see [record](research/staticcheck-st1023-sa3000-coverage-2026-12-05.md) |
-| ST1015 | `default-case-position` | style | admitted, see [record](research/default-case-position-rule-admission-2026-12-05.md) |
-| ST1017 | `yoda-condition` | style | admitted, see [record](research/yoda-condition-rule-admission-2026-12-05.md) |
-| ST1005 | `error-string-format` | restriction | admitted, see [record](research/error-string-format-rule-admission-2026-12-06.md) |
-| ST1006 | `generic-receiver-name` | restriction | admitted, see [record](research/generic-receiver-name-rule-admission-2026-12-06.md) |
-| ST1012 | `error-variable-prefix` | restriction | admitted, see [record](research/error-variable-prefix-rule-admission-2026-12-06.md) |
-| SA5012 | `odd-pair-argument` | restriction | admitted, see [record](research/odd-pair-argument-rule-admission-2026-12-05.md) |
-| SA9005 | `marshal-without-exported-fields` | suspicious | admitted, see [record](research/marshal-without-exported-fields-rule-admission-2026-12-05.md) |
-| SA1015 | none | not applicable | Go 1.23 collects unstopped tickers, see [record](research/staticcheck-sa1015-time-tick-2026-12-05.md); `time-after-in-loop` reports a `time.Tick` consumed on every loop iteration as an allocation |
-| SA1024 | `duplicate-cutset-character` | suspicious | admitted, see [record](research/duplicate-cutset-character-rule-admission-2026-12-05.md) |
-| SA6001 | `map-key-conversion-not-inlined` | performance | admitted, see [record](research/map-key-conversion-not-inlined-rule-admission-2026-12-05.md) |
-| SA4004 | `single-iteration-loop` | suspicious | admitted, see [record](research/single-iteration-loop-rule-admission-2026-12-05.md) |
-| SA4020 | `unreachable-type-case` | suspicious | admitted, see [record](research/unreachable-type-case-rule-admission-2026-12-05.md) |
-| SA2001 | `empty-critical-section` | suspicious | admitted, see [record](research/empty-critical-section-rule-admission-2026-12-05.md) |
-| SA5002 | `empty-spin-loop` | suspicious | admitted, see [record](research/empty-spin-loop-rule-admission-2026-12-05.md) |
-| SA5008 | `encoding-tag-option` | correctness | admitted, see [record](research/encoding-tag-option-rule-admission-2026-12-07.md) |
-| SA4029 | `ineffective-sort-conversion` | suspicious | admitted, see [record](research/ineffective-sort-conversion-rule-admission-2026-12-05.md) |
-| SA4016 | `ineffective-bitwise-operation` | suspicious | admitted, see [record](research/ineffective-bitwise-operation-rule-admission-2026-12-05.md) |
-| SA4025 | `literal-division-truncates-to-zero` | suspicious | admitted, see [record](research/literal-division-truncates-to-zero-rule-admission-2026-12-05.md) |
-| SA4026 | `constant-negative-zero` | suspicious | admitted, see [record](research/constant-negative-zero-rule-admission-2026-12-05.md) |
-| SA4019 | `duplicate-build-constraint` | suspicious | admitted, see [record](research/duplicate-build-constraint-rule-admission-2026-12-05.md) |
-| SA9009 | `invalid-directive`, key `ineffectual-directive` | correctness | covered, see [record](research/ineffectual-directive-admission-2026-12-05.md) |
-| ST1000 | `package-comment` | restriction | admitted, see [record](research/package-comment-rule-admission-2026-12-06.md) |
-| ST1019 | `duplicate-import` | restriction | admitted, see [record](research/duplicate-import-rule-admission-2026-12-06.md) |
-| ST1001 | `dot-import` | restriction | admitted, see [record](research/dot-import-rule-admission-2026-12-06.md) |
-| ST1003 | `identifier-naming` | restriction | admitted, see [record](research/identifier-naming-rule-admission-2026-12-06.md) |
+| ST1008 | `error-not-last-result` | style | admitted, see [record](../internal-docs/research/error-not-last-result-rule-admission-2026-12-04.md) |
+| ST1011 | `duration-unit-suffix` | style | admitted, see [record](../internal-docs/research/duration-unit-suffix-rule-admission-2026-12-04.md) |
+| ST1013 | `http-status-literal` | style | admitted, see [record](../internal-docs/research/http-status-literal-rule-admission-2026-12-04.md) |
+| ST1018 | `invisible-character-literal` | style | admitted, see [record](../internal-docs/research/invisible-character-literal-rule-admission-2026-12-04.md) |
+| ST1021 | `exported-api-documentation` with `require-documentation = false` | restriction | covered, see [record](../internal-docs/research/exported-type-doc-prefix-st1021-2026-12-05.md) |
+| ST1023 | `redundant-type-declaration` | pedantic | covered, see [record](../internal-docs/research/staticcheck-st1023-sa3000-coverage-2026-12-05.md) |
+| SA3000 | none | not applicable | Go 1.15 made `os.Exit` in `TestMain` unnecessary, see [record](../internal-docs/research/staticcheck-st1023-sa3000-coverage-2026-12-05.md) |
+| ST1015 | `default-case-position` | style | admitted, see [record](../internal-docs/research/default-case-position-rule-admission-2026-12-05.md) |
+| ST1017 | `yoda-condition` | style | admitted, see [record](../internal-docs/research/yoda-condition-rule-admission-2026-12-05.md) |
+| ST1005 | `error-string-format` | restriction | admitted, see [record](../internal-docs/research/error-string-format-rule-admission-2026-12-06.md) |
+| ST1006 | `generic-receiver-name` | restriction | admitted, see [record](../internal-docs/research/generic-receiver-name-rule-admission-2026-12-06.md) |
+| ST1012 | `error-variable-prefix` | restriction | admitted, see [record](../internal-docs/research/error-variable-prefix-rule-admission-2026-12-06.md) |
+| SA5012 | `odd-pair-argument` | restriction | admitted, see [record](../internal-docs/research/odd-pair-argument-rule-admission-2026-12-05.md) |
+| SA9005 | `marshal-without-exported-fields` | suspicious | admitted, see [record](../internal-docs/research/marshal-without-exported-fields-rule-admission-2026-12-05.md) |
+| SA1015 | none | not applicable | Go 1.23 collects unstopped tickers, see [record](../internal-docs/research/staticcheck-sa1015-time-tick-2026-12-05.md); `time-after-in-loop` reports a `time.Tick` consumed on every loop iteration as an allocation |
+| SA1024 | `duplicate-cutset-character` | suspicious | admitted, see [record](../internal-docs/research/duplicate-cutset-character-rule-admission-2026-12-05.md) |
+| SA6001 | `map-key-conversion-not-inlined` | performance | admitted, see [record](../internal-docs/research/map-key-conversion-not-inlined-rule-admission-2026-12-05.md) |
+| SA4004 | `single-iteration-loop` | suspicious | admitted, see [record](../internal-docs/research/single-iteration-loop-rule-admission-2026-12-05.md) |
+| SA4020 | `unreachable-type-case` | suspicious | admitted, see [record](../internal-docs/research/unreachable-type-case-rule-admission-2026-12-05.md) |
+| SA2001 | `empty-critical-section` | suspicious | admitted, see [record](../internal-docs/research/empty-critical-section-rule-admission-2026-12-05.md) |
+| SA5002 | `empty-spin-loop` | suspicious | admitted, see [record](../internal-docs/research/empty-spin-loop-rule-admission-2026-12-05.md) |
+| SA5008 | `encoding-tag-option` | correctness | admitted, see [record](../internal-docs/research/encoding-tag-option-rule-admission-2026-12-07.md) |
+| SA4029 | `ineffective-sort-conversion` | suspicious | admitted, see [record](../internal-docs/research/ineffective-sort-conversion-rule-admission-2026-12-05.md) |
+| SA4016 | `ineffective-bitwise-operation` | suspicious | admitted, see [record](../internal-docs/research/ineffective-bitwise-operation-rule-admission-2026-12-05.md) |
+| SA4025 | `literal-division-truncates-to-zero` | suspicious | admitted, see [record](../internal-docs/research/literal-division-truncates-to-zero-rule-admission-2026-12-05.md) |
+| SA4026 | `constant-negative-zero` | suspicious | admitted, see [record](../internal-docs/research/constant-negative-zero-rule-admission-2026-12-05.md) |
+| SA4019 | `duplicate-build-constraint` | suspicious | admitted, see [record](../internal-docs/research/duplicate-build-constraint-rule-admission-2026-12-05.md) |
+| SA9009 | `invalid-directive`, key `ineffectual-directive` | correctness | covered, see [record](../internal-docs/research/ineffectual-directive-admission-2026-12-05.md) |
+| ST1000 | `package-comment` | restriction | admitted, see [record](../internal-docs/research/package-comment-rule-admission-2026-12-06.md) |
+| ST1019 | `duplicate-import` | restriction | admitted, see [record](../internal-docs/research/duplicate-import-rule-admission-2026-12-06.md) |
+| ST1001 | `dot-import` | restriction | admitted, see [record](../internal-docs/research/dot-import-rule-admission-2026-12-06.md) |
+| ST1003 | `identifier-naming` | restriction | admitted, see [record](../internal-docs/research/identifier-naming-rule-admission-2026-12-06.md) |
 
 ## Scaling And Stability Queue
 
 | Ticket | Rule | Preset | State |
 | --- | --- | --- | --- |
-| DEVELOP-6622 | `check-then-insert-race` | restriction | admitted, see [record](research/check-then-insert-race-rule-admission-2026-12-05.md) |
-| DEVELOP-6616 | `byte-rune-index-mix` | suspicious | admitted, see [record](research/byte-rune-index-mix-rule-admission-2026-12-05.md) |
-| DEVELOP-6616 | `unchecked-last-index` | restriction | admitted, see [record](research/unchecked-last-index-rule-admission-2026-12-05.md) |
-| DEVELOP-6616 | `short-result-last-index` | suspicious | admitted, see [record](research/short-result-last-index-rule-admission-2026-12-05.md) |
-| DEVELOP-6616 | `unchecked-index-bound` | restriction | admitted, see [record](research/unchecked-index-bound-rule-admission-2026-12-05.md) |
-| DEVELOP-6616 | `negative-search-bound` | suspicious | admitted, see [record](research/negative-search-bound-rule-admission-2026-12-05.md) |
-| DEVELOP-6616 | `negative-modulo-index` | restriction | admitted, see [record](research/negative-modulo-index-rule-admission-2026-12-05.md) |
-| DEVELOP-6616 | `wrapped-unsigned-modulo-index` | suspicious | admitted, see [record](research/wrapped-unsigned-modulo-index-rule-admission-2026-12-05.md) |
-| DEVELOP-6614 | `duration-times-duration` | suspicious | admitted, see [record](research/duration-times-duration-rule-admission-2026-12-05.md) |
-| DEVELOP-6614 | `unix-time-unit-mismatch` | suspicious | admitted, see [record](research/unix-time-unit-mismatch-rule-admission-2026-12-05.md) |
-| DEVELOP-6614 | `missing-tzdata` | restriction | admitted, see [record](research/missing-tzdata-rule-admission-2026-12-05.md) |
-| DEVELOP-6628 | `unescaped-url-segment` | restriction | admitted, see [record](research/unescaped-url-segment-rule-admission-2026-12-05.md) |
-| DEVELOP-6602 | `network-call-in-transaction` | performance | admitted, see [record](research/network-call-in-transaction-rule-admission-2026-12-05.md) |
-| DEVELOP-6621 | `errgroup-parent-context` | suspicious | admitted, see [record](research/errgroup-parent-context-rule-admission-2026-12-05.md) |
-| DEVELOP-6621 | `copied-buffer` | suspicious | admitted, see [record](research/copied-buffer-rule-admission-2026-12-05.md) |
-| DEVELOP-6616 | `shared-append-base` | suspicious | admitted, see [record](research/shared-append-base-rule-admission-2026-12-05.md) |
-| DEVELOP-6616 | `copy-into-empty-slice` | suspicious | admitted, see [record](research/copy-into-empty-slice-rule-admission-2026-12-05.md) |
-| DEVELOP-6616 | `lost-map-value-update` | suspicious | admitted, see [record](research/lost-map-value-update-rule-admission-2026-12-05.md) |
-| DEVELOP-6611 | `uncancellable-loop` | suspicious | admitted, see [record](research/uncancellable-loop-rule-admission-2026-12-05.md) |
-| DEVELOP-6611 | `uncancellable-send` | none | rejected, see [record](research/uncancellable-send-rule-rejection-2026-12-05.md) |
-| DEVELOP-6621 | `panicking-sync-once` | restriction | admitted, see [record](research/panicking-sync-once-rule-admission-2026-12-05.md) |
-| DEVELOP-6621 | `once-cached-error` | restriction | admitted, see [record](research/once-cached-error-rule-admission-2026-12-05.md) |
-| DEVELOP-6621 | `once-cached-context-error` | suspicious | admitted, see [record](research/once-cached-context-error-rule-admission-2026-12-05.md) |
-| DEVELOP-6611 | `leaked-guarded-state` | restriction | admitted, see [record](research/leaked-guarded-state-rule-admission-2026-12-05.md) |
-| DEVELOP-6611 | `lock-order-inversion` | suspicious | admitted, see [record](research/lock-order-inversion-rule-admission-2026-12-05.md) |
-| DEVELOP-6628 | `http-response-status-not-checked` | suspicious | admitted, see [record](research/http-response-status-not-checked-rule-admission-2026-12-05.md) |
-| DEVELOP-6628 | `http-response-body-not-drained` | restriction | admitted for go before 1.27, see [record](research/http-response-body-not-drained-rule-admission-2026-12-06.md) |
-| DEVELOP-6614 | `parse-without-location` | restriction | admitted, see [record](research/parse-without-location-rule-admission-2026-12-05.md) |
-| DEVELOP-6614 | `date-format-in-server-zone` | restriction | admitted, see [record](research/date-format-in-server-zone-rule-admission-2026-12-05.md) |
-| DEVELOP-6614 | `add-date-month-overflow` | restriction | admitted, see [record](research/add-date-month-overflow-rule-admission-2026-12-05.md) |
-| DEVELOP-6603 | `database-call-without-context` | suspicious | admitted, see [record](research/database-call-without-context-rule-admission-2026-12-05.md) |
-| DEVELOP-6603 | `database-call-without-context-variant` | restriction | admitted, see [record](research/database-call-without-context-rule-admission-2026-12-05.md) |
-| DEVELOP-6601 | `http-server-timeout` | suspicious | admitted, see [record](research/http-server-timeout-rule-admission-2026-12-05.md) |
-| DEVELOP-6601 | `errgroup-without-limit` | restriction | admitted, see [record](research/errgroup-without-limit-rule-admission-2026-12-05.md) |
-| DEVELOP-6609 | tls-insecure-skip-verify | suspicious | admitted, see [record](research/tls-insecure-skip-verify-rule-admission-2026-12-05.md) |
-| DEVELOP-6609 | world-writable-chmod | suspicious | admitted, see [record](research/world-writable-chmod-rule-admission-2026-12-05.md) |
-| DEVELOP-6609 | permissive-file-mode | restriction | admitted, see [record](research/permissive-file-mode-rule-admission-2026-12-05.md) |
-| DEVELOP-6609 | sql-value-interpolation | suspicious | admitted, see [record](research/sql-value-interpolation-rule-admission-2026-12-05.md) |
-| DEVELOP-6609 | math-rand-token | suspicious | admitted, see [record](research/math-rand-token-rule-admission-2026-12-05.md) |
-| DEVELOP-6609 | path-traversal | suspicious | admitted, see [record](research/path-traversal-rule-admission-2026-12-05.md) |
-| DEVELOP-6609 | path-traversal-flow | restriction | admitted, see [record](research/path-traversal-rule-admission-2026-12-05.md) |
-| DEVELOP-6609 | math-rand-use | restriction | admitted, see [record](research/math-rand-use-rule-admission-2026-12-05.md) |
-| DEVELOP-6609 | sql-string-building | restriction | admitted, see [record](research/sql-string-building-rule-admission-2026-12-05.md) |
-| DEVELOP-6618 | timing-unsafe-mac-compare | suspicious | admitted, see [record](research/timing-unsafe-compare-rule-admission-2026-12-05.md) |
-| DEVELOP-6618 | timing-unsafe-secret-compare | restriction | admitted, see [record](research/timing-unsafe-compare-rule-admission-2026-12-05.md) |
-| DEVELOP-6618 | fixed-aead-nonce | suspicious | admitted, see [record](research/fixed-aead-nonce-rule-admission-2026-12-05.md) |
-| DEVELOP-6618 | fixed-aead-nonce-local | restriction | admitted, see [record](research/fixed-aead-nonce-rule-admission-2026-12-05.md) |
-| DEVELOP-6609 | weak-hash | restriction | admitted, see [record](research/weak-hash-rule-admission-2026-12-05.md) |
-| DEVELOP-6609 | weak-hmac | restriction | admitted, see [record](research/weak-hash-rule-admission-2026-12-05.md) |
-| DEVELOP-6609 | weak-signature-hash | suspicious | admitted, see [record](research/weak-hash-rule-admission-2026-12-05.md) |
-| DEVELOP-6618 | unsafe-template-conversion | restriction | admitted, see [record](research/unsafe-template-rule-admission-2026-12-05.md) |
-| DEVELOP-6618 | request-template-conversion | suspicious | admitted, see [record](research/unsafe-template-rule-admission-2026-12-05.md) |
-| DEVELOP-6618 | text-template-response | suspicious | admitted, see [record](research/unsafe-template-rule-admission-2026-12-05.md) |
-| DEVELOP-6618 | dynamic-regexp | suspicious | admitted, see [record](research/dynamic-regexp-rule-admission-2026-12-05.md) |
-| DEVELOP-6617 | request-context-in-goroutine | suspicious | admitted, see [record](research/request-context-in-goroutine-rule-admission-2026-12-05.md) |
-| DEVELOP-6617 | retried-request-body-reused | suspicious | admitted, see [record](research/retried-request-body-reused-rule-admission-2026-12-05.md) |
-| DEVELOP-6617 | debug-endpoint-import | restriction | admitted, see [record](research/debug-endpoint-import-rule-admission-2026-12-05.md) |
-| DEVELOP-6617 | debug-endpoint-exposed | suspicious | admitted, see [record](research/debug-endpoint-import-rule-admission-2026-12-05.md) |
-| DEVELOP-6617 | open-redirect | suspicious | admitted, see [record](research/open-redirect-rule-admission-2026-12-05.md) |
-| DEVELOP-6618 | forwarded-for-trusted | suspicious | admitted, see [record](research/proxy-header-trust-rule-admission-2026-12-06.md) |
-| DEVELOP-6618 | client-ip-header | restriction | admitted, see [record](research/proxy-header-trust-rule-admission-2026-12-06.md) |
-| DEVELOP-6618 | host-header-url | restriction | admitted, see [record](research/proxy-header-trust-rule-admission-2026-12-06.md) |
-| DEVELOP-6618 | unescaped-like-pattern | suspicious | admitted, see [record](research/unescaped-like-pattern-rule-admission-2026-12-06.md) |
-| DEVELOP-6618 | csv-formula-injection | restriction | admitted, see [record](research/csv-formula-injection-rule-admission-2026-12-06.md) |
-| DEVELOP-6618 | request-csv-formula-injection | suspicious | admitted, see [record](research/csv-formula-injection-rule-admission-2026-12-06.md) |
-| DEVELOP-6604 | `time-equality` | restriction | admitted, see [record](research/time-equality-rule-admission-2026-12-05.md) |
-| DEVELOP-6614 | `time-key-or-struct-equality` | restriction | admitted, see [record](research/time-key-or-struct-equality-rule-admission-2026-12-05.md) |
-| DEVELOP-6601 | `grow-only-package-state` | restriction | admitted, see [record](research/grow-only-package-state-rule-admission-2026-12-05.md) |
-| DEVELOP-6601 | `unbounded-body-read` | restriction | admitted, see [record](research/unbounded-body-read-rule-admission-2026-12-05.md) |
-| DEVELOP-6601 | `decompression-without-limit` | restriction | admitted, see [record](research/decompression-without-limit-rule-admission-2026-12-05.md) |
-| DEVELOP-6601 | `decompressed-request-body-without-limit` | suspicious | admitted, see [record](research/decompression-without-limit-rule-admission-2026-12-05.md) |
-| DEVELOP-6604 | wall-clock reads in domain code | policy | rejected, covered by an `api/forbidden-call` recipe, see [record](research/wall-clock-in-domain-rule-admission-2026-12-05.md) |
-| DEVELOP-6608 | `narrowing-integer-conversion` | restriction | admitted, see [record](research/narrowing-integer-conversion-rule-admission-2026-12-06.md) |
-| DEVELOP-6608 | `manual-half-rounding` | restriction | admitted, see [record](research/manual-half-rounding-rule-admission-2026-12-06.md) |
-| DEVELOP-6610 | environment reads outside configuration | policy | rejected, covered by an `api/forbidden-call` recipe, see [record](research/env-read-outside-config-rule-admission-2026-12-06.md) |
-| DEVELOP-6610 | undrained shutdown | none | rejected, see [record](research/undrained-shutdown-rule-admission-2026-12-06.md) |
-| DEVELOP-6610 | `server-ignores-sigterm` | suspicious | admitted, see [record](research/interrupt-without-sigterm-rule-admission-2026-12-06.md) |
-| DEVELOP-6610 | `interrupt-without-sigterm` | restriction | admitted, see [record](research/interrupt-without-sigterm-rule-admission-2026-12-06.md) |
-| DEVELOP-6622 | `unchecked-rows-error` (pgx v5 rows) | suspicious | admitted, see [record](research/unchecked-rows-error-pgx-rule-admission-2026-12-05.md) |
-| DEVELOP-6622 | `sql-transaction-not-completed` (pgx v5 transactions) | correctness | admitted, see [record](research/sql-transaction-not-completed-pgx-rule-admission-2026-12-05.md) |
-| DEVELOP-6622 | `database-pool-per-request` | suspicious | admitted, see [record](research/database-pool-per-request-rule-admission-2026-12-05.md) |
-| DEVELOP-6622 | `database-pool-per-call` | restriction | admitted, see [record](research/database-pool-per-call-rule-admission-2026-12-05.md) |
-| DEVELOP-6630 | `pgx-listen-on-pool` | correctness | admitted, see [record](research/pgx-listen-on-pool-rule-admission-2026-12-05.md) |
-| DEVELOP-6630 | `pgtype-null-unchecked` | restriction | admitted, see [record](research/pgtype-null-unchecked-rule-admission-2026-12-05.md) |
-| DEVELOP-6622 | `pgx-rows-not-closed` | correctness | admitted, see [record](research/pgx-rows-not-closed-rule-admission-2026-12-05.md) |
-| DEVELOP-6622 | `pgx-conn-not-released` | correctness | admitted, see [record](research/pgx-conn-not-released-rule-admission-2026-12-05.md) |
-| DEVELOP-6622 | `statement-outside-transaction` | suspicious | admitted, see [record](research/statement-outside-transaction-rule-admission-2026-12-05.md) |
-| DEVELOP-6622 | `database-pool-cap-unset` | restriction | admitted, see [record](research/database-pool-cap-unset-rule-admission-2026-12-05.md) |
-| DEVELOP-6615 | `json-number-precision-loss` | nursery | admitted, see [record](research/json-number-precision-loss-rule-admission-2026-12-05.md) |
-| DEVELOP-6615 | `promoted-json-marshaler` | suspicious | admitted, see [record](research/promoted-json-marshaler-rule-admission-2026-12-05.md) |
-| DEVELOP-6615 | `ineffective-array-omitempty` | suspicious | admitted, see [record](research/ineffective-array-omitempty-rule-admission-2026-12-05.md) |
-| DEVELOP-6629 | `distinct-on-without-order-by` | suspicious | admitted, see [record](research/distinct-on-without-order-by-rule-admission-2026-12-05.md) |
-| DEVELOP-6629 | `unordered-aggregate` | restriction | admitted, see [record](research/unordered-aggregate-rule-admission-2026-12-05.md) |
-| DEVELOP-6629 | `window-without-order` | suspicious | admitted, see [record](research/window-without-order-rule-admission-2026-12-05.md) |
-| DEVELOP-6629 | `unordered-row-numbering` | restriction | admitted, see [record](research/unordered-row-numbering-rule-admission-2026-12-06.md) |
-| DEVELOP-6629 | `unordered-paging` | suspicious | admitted, see [record](research/unordered-paging-rule-admission-2026-12-06.md) |
-| DEVELOP-6629 | `unordered-limit` | restriction | admitted, see [record](research/unordered-limit-rule-admission-2026-12-06.md) |
-| DEVELOP-6629 | `paging-order-without-tiebreaker` | restriction | admitted, see [record](research/paging-order-without-tiebreaker-rule-admission-2026-12-06.md) |
-| DEVELOP-6629 | `select-star-by-position` | suspicious | admitted, see [record](research/select-star-by-position-rule-admission-2026-12-05.md) |
-| DEVELOP-6629 | `offset-paging` | restriction | admitted, see [record](research/offset-paging-rule-admission-2026-12-05.md) |
-| DEVELOP-6629 | `unscoped-delete-update` | suspicious | admitted, see [record](research/unscoped-delete-update-rule-admission-2026-12-05.md) |
-| DEVELOP-6629 | `always-true-filter` | suspicious | admitted, see [record](research/always-true-filter-rule-admission-2026-12-05.md) |
-| DEVELOP-6606 | `unwrapped-error-format` | restriction | admitted, see [record](research/unwrapped-error-format-rule-admission-2026-12-05.md) |
-| DEVELOP-6606 | `unwrapped-error-cause` | restriction | admitted, see [record](research/unwrapped-error-cause-rule-admission-2026-12-05.md) |
-| DEVELOP-6606 | `dropped-context-cancellation` | restriction | admitted, see [record](research/dropped-context-cancellation-rule-admission-2026-12-05.md) |
-| DEVELOP-6620 | `sentinel-error-comparison` | restriction | admitted, see [record](research/sentinel-error-comparison-rule-admission-2026-12-05.md) |
-| DEVELOP-6607 | `persisted-iota-enum` | restriction | admitted, see [record](research/persisted-iota-enum-rule-admission-2026-12-06.md) |
-| DEVELOP-6607 | `map-order-hash` | suspicious | admitted, see [record](research/map-order-output-rule-admission-2026-12-06.md) |
-| DEVELOP-6607 | `map-order-output` | restriction | admitted, see [record](research/map-order-output-rule-admission-2026-12-06.md) |
-| DEVELOP-6607 | changed struct tags | none | split into DEVELOP-6655, see [design](research/changed-struct-tag-rule-admission-2026-12-06.md) |
-| DEVELOP-6655 | `changed-wire-tag` | correctness | admitted, see [record](research/changed-wire-tag-rule-admission-2026-12-06.md) |
-| DEVELOP-6655 | `changed-wire-type` | suspicious | admitted, see [record](research/changed-wire-tag-rule-admission-2026-12-06.md) |
-| DEVELOP-6655 | `wire-contract-out-of-date` | restriction | admitted, see [record](research/changed-wire-tag-rule-admission-2026-12-06.md) |
-| DEVELOP-6624 | `unconditional-message-ack` | restriction | admitted, see [record](research/unconditional-message-ack-rule-admission-2026-12-06.md) |
-| DEVELOP-6624 | `ack-before-effects` | restriction | admitted, see [record](research/ack-before-effects-rule-admission-2026-12-06.md) |
-| DEVELOP-6624 | `unbounded-message-requeue` | none | rejected, see [record](research/unbounded-message-requeue-rule-admission-2026-12-06.md) |
-| DEVELOP-6624 | `resilience/idempotent-consumer` | policy | admitted, see [record](research/idempotent-consumer-rule-admission-2026-12-06.md) |
-| DEVELOP-6367 | `resilience/classified-adapter-error` | policy | admitted, see [record](research/classified-adapter-error-rule-admission-2026-12-06.md) |
-| DEVELOP-6711 | `missing-enum-switch-case` options `explicit-exhaustive-switch`, `default-case-required` and `package-scope-only` | restriction | admitted, see [record](research/exhaustive-switch-modes-admission-2026-12-06.md) |
-| DEVELOP-6711 | `unused-identifier` option `report-type-parameters` | restriction | admitted, see [record](research/unused-type-parameters-option-admission-2026-12-06.md) |
-| DEVELOP-6365 | `domain/constructor-only` | policy | admitted, see [record](research/constructor-only-rule-admission-2026-12-06.md) |
-| DEVELOP-6620 | `error-type-assertion` | restriction | admitted, see [record](research/error-type-assertion-rule-admission-2026-12-05.md) |
-| DEVELOP-6605 | `unbounded-retry` | restriction | admitted, see [record](research/unbounded-retry-rule-admission-2026-12-06.md) |
-| DEVELOP-6605 | `retry-without-backoff` | restriction | admitted, see [record](research/retry-without-backoff-rule-admission-2026-12-06.md) |
-| DEVELOP-6605 | `non-idempotent-retry` | restriction | admitted, see [record](research/non-idempotent-retry-rule-admission-2026-12-06.md) |
-| DEVELOP-6605 | `idempotency-key-per-attempt` | suspicious | admitted, see [record](research/idempotency-key-per-attempt-rule-admission-2026-12-06.md) |
-| DEVELOP-6605 | `retry-on-client-error` | restriction | admitted, see [record](research/retry-on-client-error-rule-admission-2026-12-06.md) |
-| DEVELOP-6605 | retries of errors classified as permanent | restriction | deferred to DEVELOP-6367, see [record](research/retry-permanent-error-rule-admission-2026-12-06.md) |
-| DEVELOP-6630 | `pgx-batch-not-closed` | correctness | admitted, see [record](research/pgx-batch-not-closed-rule-admission-2026-12-05.md) |
-| DEVELOP-6630 | `pgx-batch-result-count` | correctness | admitted, see [record](research/pgx-batch-result-count-rule-admission-2026-12-05.md) |
-| DEVELOP-6630 | `sql-placeholder-mismatch` | correctness | admitted, see [record](research/sql-placeholder-mismatch-rule-admission-2026-12-05.md) |
-| DEVELOP-6630 | `sql-multi-statement-arguments` | correctness | admitted, see [record](research/sql-multi-statement-arguments-rule-admission-2026-12-05.md) |
-| DEVELOP-6626 | `partial-read` | suspicious | admitted, see [record](research/partial-read-rule-admission-2026-12-06.md) |
-| DEVELOP-6626 | `read-error-before-data` | suspicious | admitted, see [record](research/read-error-before-data-rule-admission-2026-12-06.md) |
-| DEVELOP-6626 | `bufio-reader-in-loop` | suspicious | admitted, see [record](research/bufio-reader-in-loop-rule-admission-2026-12-06.md) |
-| DEVELOP-6619 | `unchecked-file-close` | suspicious | admitted, see [record](research/unchecked-file-close-rule-admission-2026-12-06.md) |
-| DEVELOP-6619 | `in-place-file-rewrite` | restriction | admitted, see [record](research/in-place-file-rewrite-rule-admission-2026-12-06.md) |
-| DEVELOP-6627 | `missing-root-cas` | restriction | admitted, see [record](research/missing-root-cas-rule-admission-2026-12-06.md) |
-| DEVELOP-6623 | `exec-output-after-redirect` | correctness | admitted, see [record](research/exec-output-after-redirect-rule-admission-2026-12-06.md) |
-| DEVELOP-6623 | `exec-env-replaced` | restriction | admitted, see [record](research/exec-env-replaced-rule-admission-2026-12-06.md) |
-| DEVELOP-6627 | `loopback-listen-address` | restriction | admitted, see [record](research/loopback-listen-address-rule-admission-2026-12-06.md) |
-| DEVELOP-6627 | `relative-path-in-service` | restriction | admitted, see [record](research/relative-path-in-service-rule-admission-2026-12-06.md) |
-| DEVELOP-6623 | `exec-start-not-waited` | restriction | admitted, see [record](research/exec-start-not-waited-rule-admission-2026-12-06.md) |
-| DEVELOP-6623 | `exec-cmd-reused` | correctness | admitted, see [record](research/exec-cmd-reused-rule-admission-2026-12-06.md) |
-| DEVELOP-6625 | `subtest-stops-parent` | suspicious | admitted, see [record](research/subtest-stops-parent-rule-admission-2026-12-06.md) |
-| DEVELOP-6625 | `subtest-uses-parent-test` | restriction | admitted, see [record](research/subtest-stops-parent-rule-admission-2026-12-06.md) |
-| DEVELOP-6625 | `defer-before-parallel-subtests` | suspicious | admitted, see [record](research/defer-before-parallel-subtests-rule-admission-2026-12-06.md) |
-| DEVELOP-6625 | `parallel-test-mutates-process-state` | suspicious | admitted, see [record](research/parallel-test-mutates-process-state-rule-admission-2026-12-06.md) |
-| DEVELOP-6625 | `parallel-test-assigns-package-variable` | restriction | admitted, see [record](research/parallel-test-mutates-process-state-rule-admission-2026-12-06.md) |
-| DEVELOP-6627 | `embed-drops-dotfiles` | restriction | admitted, see [record](research/embed-drops-dotfiles-rule-admission-2026-12-06.md) |
-| DEVELOP-6627 | `local-module-replace` | restriction | admitted, see [record](research/local-module-replace-rule-admission-2026-12-06.md) |
-| DEVELOP-6710 | `errgroup-without-limit` (sync.WaitGroup.Go) | restriction | extended, see [record](research/errgroup-without-limit-rule-admission-2026-12-05.md#waitgroupgo-2026-12-06) |
-| DEVELOP-6710 | `fresh-error-comparison` | correctness | admitted, see [record](research/fresh-error-comparison-rule-admission-2026-12-06.md) |
-| DEVELOP-6710 | `month-as-minutes-layout` | suspicious | admitted, see [record](research/month-as-minutes-layout-rule-admission-2026-12-06.md) |
-| DEVELOP-6739 | `hardcoded-credential` | restriction | admitted, see [record](research/hardcoded-credential-rule-admission-2026-12-07.md) |
-| DEVELOP-6739 | `command-injection` | restriction | admitted, see [record](research/gosec-taint-rule-admission-2026-12-07.md) |
-| DEVELOP-6739 | `request-forgery` | restriction | admitted, see [record](research/gosec-taint-rule-admission-2026-12-07.md) |
-| DEVELOP-6739 | `conflicting-framing-headers` | restriction | admitted, see [record](research/gosec-http-rule-admission-2026-12-07.md) |
-| DEVELOP-6739 | `redirect-header-propagation` | suspicious | admitted, see [record](research/gosec-http-rule-admission-2026-12-07.md) |
-| DEVELOP-6739 | `cross-origin-bypass-pattern` | suspicious | admitted, see [record](research/gosec-http-rule-admission-2026-12-07.md) |
-| DEVELOP-6739 | `insecure-cookie` | restriction | admitted, see [record](research/gosec-http-rule-admission-2026-12-07.md) |
-| DEVELOP-6739 | `listen-all-interfaces` | restriction | admitted, see [record](research/gosec-filesystem-network-rule-admission-2026-12-07.md) |
-| DEVELOP-6739 | `http-dir-root` | restriction | admitted, see [record](research/gosec-filesystem-network-rule-admission-2026-12-07.md) |
-| DEVELOP-6739 | `predictable-temp-file` | restriction | admitted, see [record](research/gosec-filesystem-network-rule-admission-2026-12-07.md) |
-| DEVELOP-6739 | `walk-path-race` | restriction | admitted, see [record](research/gosec-filesystem-network-rule-admission-2026-12-07.md) |
-| DEVELOP-6739 | `ssh-insecure-host-key` | suspicious | admitted, see [record](research/gosec-ssh-tls-rule-admission-2026-12-07.md) |
-| DEVELOP-6739 | `ssh-stateful-public-key-callback` | suspicious | admitted, see [record](research/gosec-ssh-tls-rule-admission-2026-12-07.md) |
-| DEVELOP-6739 | `tls-verify-peer-resumption` | suspicious | admitted, see [record](research/gosec-ssh-tls-rule-admission-2026-12-07.md) |
-| DEVELOP-6739 | `weak-rsa-key` | suspicious | admitted, see [record](research/gosec-crypto-rule-admission-2026-12-07.md) |
-| DEVELOP-6739 | `weak-cipher` | suspicious | admitted, see [record](research/gosec-crypto-rule-admission-2026-12-07.md) |
-| DEVELOP-6739 | `weak-legacy-hash` | suspicious | admitted, see [record](research/gosec-crypto-rule-admission-2026-12-07.md) |
-| DEVELOP-6739 | `tls-weak-version` | suspicious | admitted, see [record](research/gosec-crypto-rule-admission-2026-12-07.md) |
-| DEVELOP-6739 | `tls-weak-cipher-suite` | suspicious | admitted, see [record](research/gosec-crypto-rule-admission-2026-12-07.md) |
-| DEVELOP-6739 | `weak-crypto-import` | restriction | admitted, see [record](research/gosec-crypto-rule-admission-2026-12-07.md) |
-| DEVELOP-6739 | gosec G402 `PreferServerCipherSuites` | none | rejected, see [record](research/gosec-crypto-rule-admission-2026-12-07.md) |
-| DEVELOP-6739 | gosec G504 `net/http/cgi` import | none | rejected, see [record](research/gosec-crypto-rule-admission-2026-12-07.md) |
-| DEVELOP-6740 | `callee-drops-context` | restriction | admitted, see [record](research/callee-drops-context-rule-admission-2026-12-07.md) |
-| DEVELOP-6748 | `block-padding` | restriction | admitted, see [record](research/block-padding-rule-admission-2026-12-07.md) |
-| DEVELOP-6748 | `comment-sentence-end` | pedantic | admitted, see [record](research/comment-sentence-end-rule-admission-2026-12-07.md) |
-| DEVELOP-6748 | `misspelled-word` | pedantic | admitted, see [record](research/misspelled-word-rule-admission-2026-12-07.md) |
-| DEVELOP-6748 | `preallocatable-slice` | performance | admitted, see [record](research/preallocatable-slice-rule-admission-2026-12-07.md) |
-| DEVELOP-6748 | `http-status-literal` (response status sites) | style | extended, see [record](research/http-status-literal-rule-admission-2026-12-04.md#response-status-sites-2026-12-07) |
-| DEVELOP-6748 | `http-method-literal` | style | admitted, see [record](research/http-method-literal-rule-admission-2026-12-07.md) |
-| DEVELOP-6748 | `sprintf-for-conversion` | performance | admitted, see [record](research/sprintf-for-conversion-rule-admission-2026-12-07.md) |
-| DEVELOP-6748 | `sprintf-concatenation` | restriction | admitted, see [record](research/sprintf-concatenation-rule-admission-2026-12-07.md) |
-| DEVELOP-6748 | `string-concat-in-loop` | performance | admitted, see [record](research/string-concat-in-loop-rule-admission-2026-12-07.md) |
-| DEVELOP-6746 | `temporary-variable-swap` | style | admitted, see [record](research/temporary-variable-swap-rule-admission-2026-12-07.md) |
-| DEVELOP-6746 | `regexp-compile-constant` | style | admitted, see [record](research/regexp-compile-constant-rule-admission-2026-12-07.md) |
-| DEVELOP-6746 | `wrapper-function` | style | admitted, see [record](research/wrapper-function-rule-admission-2026-12-07.md) |
-| DEVELOP-6746 | `capitalized-local-name` | style | admitted, see [record](research/capitalized-local-name-rule-admission-2026-12-07.md) |
-| DEVELOP-6746 | `comment-missing-space` | style | admitted, see [record](research/comment-missing-space-rule-admission-2026-12-07.md) |
-| DEVELOP-6746 | `flag-dereferenced-at-definition` | suspicious | admitted, see [record](research/flag-dereferenced-at-definition-rule-admission-2026-12-07.md) |
-| DEVELOP-6745 | `append-to-nonzero-length-make` | suspicious | admitted, see [record](research/append-to-nonzero-length-make-rule-admission-2026-12-07.md) |
-| DEVELOP-6745 | `variadic-any-slice-not-spread` | suspicious | admitted, see [record](research/variadic-any-slice-not-spread-rule-admission-2026-12-07.md) |
-| DEVELOP-6745 | `slog-mixed-arguments` | style | admitted, see [record](research/slog-mixed-arguments-rule-admission-2026-12-07.md) |
-| DEVELOP-6746 | `index-at-length` | suspicious | admitted, see [record](research/index-at-length-rule-admission-2026-12-07.md) |
-| DEVELOP-6746 | `duplicate-call-argument` | suspicious | admitted, see [record](research/duplicate-call-argument-rule-admission-2026-12-07.md) |
-| DEVELOP-6746 | `suspicious-map-literal-key` | suspicious | admitted, see [record](research/suspicious-map-literal-key-rule-admission-2026-12-07.md) |
-| DEVELOP-6746 | `invalid-flag-name` | suspicious | admitted, see [record](research/invalid-flag-name-rule-admission-2026-12-07.md) |
-| DEVELOP-6746 | `verbose-assignment` (gocritic assignOp) | style | admitted, see [record](research/verbose-assignment-rule-admission-2026-12-07.md) |
-| DEVELOP-6746 | `nested-else-if` (gocritic elseif) | style | admitted, see [record](research/nested-else-if-rule-admission-2026-12-07.md) |
-| DEVELOP-6746 | `if-else-chain` (gocritic ifElseChain) | pedantic | admitted, see [record](research/if-else-chain-rule-admission-2026-12-07.md) |
-| DEVELOP-6746 | `single-case-switch` (gocritic singleCaseSwitch) | style | admitted, see [record](research/single-case-switch-rule-admission-2026-12-07.md) |
-| DEVELOP-6746 | `switch-true` (gocritic switchTrue) | style | admitted, see [record](research/switch-true-rule-admission-2026-12-07.md) |
-| DEVELOP-6746 | `dereferenced-new` (gocritic newDeref) | style | admitted, see [record](research/dereferenced-new-rule-admission-2026-12-07.md) |
-| DEVELOP-6746 | `redundant-dereference` (gocritic underef) | style | admitted, see [record](research/redundant-dereference-rule-admission-2026-12-07.md) |
-| DEVELOP-6738 | `malformed-deprecation-notice` (gocritic deprecatedComment) | suspicious | admitted, see [record](research/malformed-deprecation-notice-rule-admission-2026-12-12.md) |
-| DEVELOP-6745 | `untagged-marshaled-field` | restriction | admitted, see [record](research/untagged-marshaled-field-rule-admission-2026-12-07.md) |
-| DEVELOP-6745 | `foreign-package-variable-assignment` | suspicious | admitted, see [record](research/foreign-package-variable-assignment-rule-admission-2026-12-07.md) |
-| DEVELOP-6746 | `reversed-search-arguments` | restriction | admitted, see [record](research/reversed-search-arguments-rule-admission-2026-12-07.md) |
-| DEVELOP-6746 | `append-result-to-other-slice` | restriction | admitted, see [record](research/append-result-to-other-slice-rule-admission-2026-12-07.md) |
-| DEVELOP-6746 | `single-argument-path-join` | suspicious | admitted, see [record](research/single-argument-path-join-rule-admission-2026-12-07.md) |
-| DEVELOP-6746 | `malformed-generated-header` | suspicious | admitted, see [record](research/malformed-generated-header-rule-admission-2026-12-07.md) |
-| DEVELOP-6738 | `duplicate-switch-case` (gocritic dupCase) | suspicious | admitted, see [record](research/duplicate-switch-case-rule-admission-2026-12-12.md) |
-| DEVELOP-7356 | `duplicate-select-case` (gocritic dupCase, select form) | suspicious | admitted, see [record](research/duplicate-select-case-rule-admission-2026-12-12.md) |
-| DEVELOP-6744 | `unused-struct-write` | suspicious | admitted, see [record](research/unused-struct-write-rule-admission-2026-12-07.md) |
-| DEVELOP-6744 | `go-fix-inline` | migration | admitted, see [record](research/go-fix-inline-rule-admission-2026-12-07.md) |
-| DEVELOP-6744 | `deep-equal-errors` | correctness | admitted, see [record](research/govet-extras-rule-admission-2026-12-07.md) |
-| DEVELOP-6744 | `reflect-value-compare` | correctness | admitted, see [record](research/govet-extras-rule-admission-2026-12-07.md) |
-| DEVELOP-6744 | `sentinel-error-comparison` option `report-non-sentinel-comparisons` | restriction | admitted, see [record](research/non-sentinel-error-comparison-option-admission-2026-12-07.md) |
-| DEVELOP-6970 | `unsynchronized-shared-state` | nursery | admitted, see [record](research/unsynchronized-shared-state-rule-admission-2026-12-09.md) |
+| DEVELOP-6622 | `check-then-insert-race` | restriction | admitted, see [record](../internal-docs/research/check-then-insert-race-rule-admission-2026-12-05.md) |
+| DEVELOP-6616 | `byte-rune-index-mix` | suspicious | admitted, see [record](../internal-docs/research/byte-rune-index-mix-rule-admission-2026-12-05.md) |
+| DEVELOP-6616 | `unchecked-last-index` | restriction | admitted, see [record](../internal-docs/research/unchecked-last-index-rule-admission-2026-12-05.md) |
+| DEVELOP-6616 | `short-result-last-index` | suspicious | admitted, see [record](../internal-docs/research/short-result-last-index-rule-admission-2026-12-05.md) |
+| DEVELOP-6616 | `unchecked-index-bound` | restriction | admitted, see [record](../internal-docs/research/unchecked-index-bound-rule-admission-2026-12-05.md) |
+| DEVELOP-6616 | `negative-search-bound` | suspicious | admitted, see [record](../internal-docs/research/negative-search-bound-rule-admission-2026-12-05.md) |
+| DEVELOP-6616 | `negative-modulo-index` | restriction | admitted, see [record](../internal-docs/research/negative-modulo-index-rule-admission-2026-12-05.md) |
+| DEVELOP-6616 | `wrapped-unsigned-modulo-index` | suspicious | admitted, see [record](../internal-docs/research/wrapped-unsigned-modulo-index-rule-admission-2026-12-05.md) |
+| DEVELOP-6614 | `duration-times-duration` | suspicious | admitted, see [record](../internal-docs/research/duration-times-duration-rule-admission-2026-12-05.md) |
+| DEVELOP-6614 | `unix-time-unit-mismatch` | suspicious | admitted, see [record](../internal-docs/research/unix-time-unit-mismatch-rule-admission-2026-12-05.md) |
+| DEVELOP-6614 | `missing-tzdata` | restriction | admitted, see [record](../internal-docs/research/missing-tzdata-rule-admission-2026-12-05.md) |
+| DEVELOP-6628 | `unescaped-url-segment` | restriction | admitted, see [record](../internal-docs/research/unescaped-url-segment-rule-admission-2026-12-05.md) |
+| DEVELOP-6602 | `network-call-in-transaction` | performance | admitted, see [record](../internal-docs/research/network-call-in-transaction-rule-admission-2026-12-05.md) |
+| DEVELOP-6621 | `errgroup-parent-context` | suspicious | admitted, see [record](../internal-docs/research/errgroup-parent-context-rule-admission-2026-12-05.md) |
+| DEVELOP-6621 | `copied-buffer` | suspicious | admitted, see [record](../internal-docs/research/copied-buffer-rule-admission-2026-12-05.md) |
+| DEVELOP-6616 | `shared-append-base` | suspicious | admitted, see [record](../internal-docs/research/shared-append-base-rule-admission-2026-12-05.md) |
+| DEVELOP-6616 | `copy-into-empty-slice` | suspicious | admitted, see [record](../internal-docs/research/copy-into-empty-slice-rule-admission-2026-12-05.md) |
+| DEVELOP-6616 | `lost-map-value-update` | suspicious | admitted, see [record](../internal-docs/research/lost-map-value-update-rule-admission-2026-12-05.md) |
+| DEVELOP-6611 | `uncancellable-loop` | suspicious | admitted, see [record](../internal-docs/research/uncancellable-loop-rule-admission-2026-12-05.md) |
+| DEVELOP-6611 | `uncancellable-send` | none | rejected, see [record](../internal-docs/research/uncancellable-send-rule-rejection-2026-12-05.md) |
+| DEVELOP-6621 | `panicking-sync-once` | restriction | admitted, see [record](../internal-docs/research/panicking-sync-once-rule-admission-2026-12-05.md) |
+| DEVELOP-6621 | `once-cached-error` | restriction | admitted, see [record](../internal-docs/research/once-cached-error-rule-admission-2026-12-05.md) |
+| DEVELOP-6621 | `once-cached-context-error` | suspicious | admitted, see [record](../internal-docs/research/once-cached-context-error-rule-admission-2026-12-05.md) |
+| DEVELOP-6611 | `leaked-guarded-state` | restriction | admitted, see [record](../internal-docs/research/leaked-guarded-state-rule-admission-2026-12-05.md) |
+| DEVELOP-6611 | `lock-order-inversion` | suspicious | admitted, see [record](../internal-docs/research/lock-order-inversion-rule-admission-2026-12-05.md) |
+| DEVELOP-6628 | `http-response-status-not-checked` | suspicious | admitted, see [record](../internal-docs/research/http-response-status-not-checked-rule-admission-2026-12-05.md) |
+| DEVELOP-6628 | `http-response-body-not-drained` | restriction | admitted for go before 1.27, see [record](../internal-docs/research/http-response-body-not-drained-rule-admission-2026-12-06.md) |
+| DEVELOP-6614 | `parse-without-location` | restriction | admitted, see [record](../internal-docs/research/parse-without-location-rule-admission-2026-12-05.md) |
+| DEVELOP-6614 | `date-format-in-server-zone` | restriction | admitted, see [record](../internal-docs/research/date-format-in-server-zone-rule-admission-2026-12-05.md) |
+| DEVELOP-6614 | `add-date-month-overflow` | restriction | admitted, see [record](../internal-docs/research/add-date-month-overflow-rule-admission-2026-12-05.md) |
+| DEVELOP-6603 | `database-call-without-context` | suspicious | admitted, see [record](../internal-docs/research/database-call-without-context-rule-admission-2026-12-05.md) |
+| DEVELOP-6603 | `database-call-without-context-variant` | restriction | admitted, see [record](../internal-docs/research/database-call-without-context-rule-admission-2026-12-05.md) |
+| DEVELOP-6601 | `http-server-timeout` | suspicious | admitted, see [record](../internal-docs/research/http-server-timeout-rule-admission-2026-12-05.md) |
+| DEVELOP-6601 | `errgroup-without-limit` | restriction | admitted, see [record](../internal-docs/research/errgroup-without-limit-rule-admission-2026-12-05.md) |
+| DEVELOP-6609 | tls-insecure-skip-verify | suspicious | admitted, see [record](../internal-docs/research/tls-insecure-skip-verify-rule-admission-2026-12-05.md) |
+| DEVELOP-6609 | world-writable-chmod | suspicious | admitted, see [record](../internal-docs/research/world-writable-chmod-rule-admission-2026-12-05.md) |
+| DEVELOP-6609 | permissive-file-mode | restriction | admitted, see [record](../internal-docs/research/permissive-file-mode-rule-admission-2026-12-05.md) |
+| DEVELOP-6609 | sql-value-interpolation | suspicious | admitted, see [record](../internal-docs/research/sql-value-interpolation-rule-admission-2026-12-05.md) |
+| DEVELOP-6609 | math-rand-token | suspicious | admitted, see [record](../internal-docs/research/math-rand-token-rule-admission-2026-12-05.md) |
+| DEVELOP-6609 | path-traversal | suspicious | admitted, see [record](../internal-docs/research/path-traversal-rule-admission-2026-12-05.md) |
+| DEVELOP-6609 | path-traversal-flow | restriction | admitted, see [record](../internal-docs/research/path-traversal-rule-admission-2026-12-05.md) |
+| DEVELOP-6609 | math-rand-use | restriction | admitted, see [record](../internal-docs/research/math-rand-use-rule-admission-2026-12-05.md) |
+| DEVELOP-6609 | sql-string-building | restriction | admitted, see [record](../internal-docs/research/sql-string-building-rule-admission-2026-12-05.md) |
+| DEVELOP-6618 | timing-unsafe-mac-compare | suspicious | admitted, see [record](../internal-docs/research/timing-unsafe-compare-rule-admission-2026-12-05.md) |
+| DEVELOP-6618 | timing-unsafe-secret-compare | restriction | admitted, see [record](../internal-docs/research/timing-unsafe-compare-rule-admission-2026-12-05.md) |
+| DEVELOP-6618 | fixed-aead-nonce | suspicious | admitted, see [record](../internal-docs/research/fixed-aead-nonce-rule-admission-2026-12-05.md) |
+| DEVELOP-6618 | fixed-aead-nonce-local | restriction | admitted, see [record](../internal-docs/research/fixed-aead-nonce-rule-admission-2026-12-05.md) |
+| DEVELOP-6609 | weak-hash | restriction | admitted, see [record](../internal-docs/research/weak-hash-rule-admission-2026-12-05.md) |
+| DEVELOP-6609 | weak-hmac | restriction | admitted, see [record](../internal-docs/research/weak-hash-rule-admission-2026-12-05.md) |
+| DEVELOP-6609 | weak-signature-hash | suspicious | admitted, see [record](../internal-docs/research/weak-hash-rule-admission-2026-12-05.md) |
+| DEVELOP-6618 | unsafe-template-conversion | restriction | admitted, see [record](../internal-docs/research/unsafe-template-rule-admission-2026-12-05.md) |
+| DEVELOP-6618 | request-template-conversion | suspicious | admitted, see [record](../internal-docs/research/unsafe-template-rule-admission-2026-12-05.md) |
+| DEVELOP-6618 | text-template-response | suspicious | admitted, see [record](../internal-docs/research/unsafe-template-rule-admission-2026-12-05.md) |
+| DEVELOP-6618 | dynamic-regexp | suspicious | admitted, see [record](../internal-docs/research/dynamic-regexp-rule-admission-2026-12-05.md) |
+| DEVELOP-6617 | request-context-in-goroutine | suspicious | admitted, see [record](../internal-docs/research/request-context-in-goroutine-rule-admission-2026-12-05.md) |
+| DEVELOP-6617 | retried-request-body-reused | suspicious | admitted, see [record](../internal-docs/research/retried-request-body-reused-rule-admission-2026-12-05.md) |
+| DEVELOP-6617 | debug-endpoint-import | restriction | admitted, see [record](../internal-docs/research/debug-endpoint-import-rule-admission-2026-12-05.md) |
+| DEVELOP-6617 | debug-endpoint-exposed | suspicious | admitted, see [record](../internal-docs/research/debug-endpoint-import-rule-admission-2026-12-05.md) |
+| DEVELOP-6617 | open-redirect | suspicious | admitted, see [record](../internal-docs/research/open-redirect-rule-admission-2026-12-05.md) |
+| DEVELOP-6618 | forwarded-for-trusted | suspicious | admitted, see [record](../internal-docs/research/proxy-header-trust-rule-admission-2026-12-06.md) |
+| DEVELOP-6618 | client-ip-header | restriction | admitted, see [record](../internal-docs/research/proxy-header-trust-rule-admission-2026-12-06.md) |
+| DEVELOP-6618 | host-header-url | restriction | admitted, see [record](../internal-docs/research/proxy-header-trust-rule-admission-2026-12-06.md) |
+| DEVELOP-6618 | unescaped-like-pattern | suspicious | admitted, see [record](../internal-docs/research/unescaped-like-pattern-rule-admission-2026-12-06.md) |
+| DEVELOP-6618 | csv-formula-injection | restriction | admitted, see [record](../internal-docs/research/csv-formula-injection-rule-admission-2026-12-06.md) |
+| DEVELOP-6618 | request-csv-formula-injection | suspicious | admitted, see [record](../internal-docs/research/csv-formula-injection-rule-admission-2026-12-06.md) |
+| DEVELOP-6604 | `time-equality` | restriction | admitted, see [record](../internal-docs/research/time-equality-rule-admission-2026-12-05.md) |
+| DEVELOP-6614 | `time-key-or-struct-equality` | restriction | admitted, see [record](../internal-docs/research/time-key-or-struct-equality-rule-admission-2026-12-05.md) |
+| DEVELOP-6601 | `grow-only-package-state` | restriction | admitted, see [record](../internal-docs/research/grow-only-package-state-rule-admission-2026-12-05.md) |
+| DEVELOP-6601 | `unbounded-body-read` | restriction | admitted, see [record](../internal-docs/research/unbounded-body-read-rule-admission-2026-12-05.md) |
+| DEVELOP-6601 | `decompression-without-limit` | restriction | admitted, see [record](../internal-docs/research/decompression-without-limit-rule-admission-2026-12-05.md) |
+| DEVELOP-6601 | `decompressed-request-body-without-limit` | suspicious | admitted, see [record](../internal-docs/research/decompression-without-limit-rule-admission-2026-12-05.md) |
+| DEVELOP-6604 | wall-clock reads in domain code | policy | rejected, covered by an `api/forbidden-call` recipe, see [record](../internal-docs/research/wall-clock-in-domain-rule-admission-2026-12-05.md) |
+| DEVELOP-6608 | `narrowing-integer-conversion` | restriction | admitted, see [record](../internal-docs/research/narrowing-integer-conversion-rule-admission-2026-12-06.md) |
+| DEVELOP-6608 | `manual-half-rounding` | restriction | admitted, see [record](../internal-docs/research/manual-half-rounding-rule-admission-2026-12-06.md) |
+| DEVELOP-6610 | environment reads outside configuration | policy | rejected, covered by an `api/forbidden-call` recipe, see [record](../internal-docs/research/env-read-outside-config-rule-admission-2026-12-06.md) |
+| DEVELOP-6610 | undrained shutdown | none | rejected, see [record](../internal-docs/research/undrained-shutdown-rule-admission-2026-12-06.md) |
+| DEVELOP-6610 | `server-ignores-sigterm` | suspicious | admitted, see [record](../internal-docs/research/interrupt-without-sigterm-rule-admission-2026-12-06.md) |
+| DEVELOP-6610 | `interrupt-without-sigterm` | restriction | admitted, see [record](../internal-docs/research/interrupt-without-sigterm-rule-admission-2026-12-06.md) |
+| DEVELOP-6622 | `unchecked-rows-error` (pgx v5 rows) | suspicious | admitted, see [record](../internal-docs/research/unchecked-rows-error-pgx-rule-admission-2026-12-05.md) |
+| DEVELOP-6622 | `sql-transaction-not-completed` (pgx v5 transactions) | correctness | admitted, see [record](../internal-docs/research/sql-transaction-not-completed-pgx-rule-admission-2026-12-05.md) |
+| DEVELOP-6622 | `database-pool-per-request` | suspicious | admitted, see [record](../internal-docs/research/database-pool-per-request-rule-admission-2026-12-05.md) |
+| DEVELOP-6622 | `database-pool-per-call` | restriction | admitted, see [record](../internal-docs/research/database-pool-per-call-rule-admission-2026-12-05.md) |
+| DEVELOP-6630 | `pgx-listen-on-pool` | correctness | admitted, see [record](../internal-docs/research/pgx-listen-on-pool-rule-admission-2026-12-05.md) |
+| DEVELOP-6630 | `pgtype-null-unchecked` | restriction | admitted, see [record](../internal-docs/research/pgtype-null-unchecked-rule-admission-2026-12-05.md) |
+| DEVELOP-6622 | `pgx-rows-not-closed` | correctness | admitted, see [record](../internal-docs/research/pgx-rows-not-closed-rule-admission-2026-12-05.md) |
+| DEVELOP-6622 | `pgx-conn-not-released` | correctness | admitted, see [record](../internal-docs/research/pgx-conn-not-released-rule-admission-2026-12-05.md) |
+| DEVELOP-6622 | `statement-outside-transaction` | suspicious | admitted, see [record](../internal-docs/research/statement-outside-transaction-rule-admission-2026-12-05.md) |
+| DEVELOP-6622 | `database-pool-cap-unset` | restriction | admitted, see [record](../internal-docs/research/database-pool-cap-unset-rule-admission-2026-12-05.md) |
+| DEVELOP-6615 | `json-number-precision-loss` | nursery | admitted, see [record](../internal-docs/research/json-number-precision-loss-rule-admission-2026-12-05.md) |
+| DEVELOP-6615 | `promoted-json-marshaler` | suspicious | admitted, see [record](../internal-docs/research/promoted-json-marshaler-rule-admission-2026-12-05.md) |
+| DEVELOP-6615 | `ineffective-array-omitempty` | suspicious | admitted, see [record](../internal-docs/research/ineffective-array-omitempty-rule-admission-2026-12-05.md) |
+| DEVELOP-6629 | `distinct-on-without-order-by` | suspicious | admitted, see [record](../internal-docs/research/distinct-on-without-order-by-rule-admission-2026-12-05.md) |
+| DEVELOP-6629 | `unordered-aggregate` | restriction | admitted, see [record](../internal-docs/research/unordered-aggregate-rule-admission-2026-12-05.md) |
+| DEVELOP-6629 | `window-without-order` | suspicious | admitted, see [record](../internal-docs/research/window-without-order-rule-admission-2026-12-05.md) |
+| DEVELOP-6629 | `unordered-row-numbering` | restriction | admitted, see [record](../internal-docs/research/unordered-row-numbering-rule-admission-2026-12-06.md) |
+| DEVELOP-6629 | `unordered-paging` | suspicious | admitted, see [record](../internal-docs/research/unordered-paging-rule-admission-2026-12-06.md) |
+| DEVELOP-6629 | `unordered-limit` | restriction | admitted, see [record](../internal-docs/research/unordered-limit-rule-admission-2026-12-06.md) |
+| DEVELOP-6629 | `paging-order-without-tiebreaker` | restriction | admitted, see [record](../internal-docs/research/paging-order-without-tiebreaker-rule-admission-2026-12-06.md) |
+| DEVELOP-6629 | `select-star-by-position` | suspicious | admitted, see [record](../internal-docs/research/select-star-by-position-rule-admission-2026-12-05.md) |
+| DEVELOP-6629 | `offset-paging` | restriction | admitted, see [record](../internal-docs/research/offset-paging-rule-admission-2026-12-05.md) |
+| DEVELOP-6629 | `unscoped-delete-update` | suspicious | admitted, see [record](../internal-docs/research/unscoped-delete-update-rule-admission-2026-12-05.md) |
+| DEVELOP-6629 | `always-true-filter` | suspicious | admitted, see [record](../internal-docs/research/always-true-filter-rule-admission-2026-12-05.md) |
+| DEVELOP-6606 | `unwrapped-error-format` | restriction | admitted, see [record](../internal-docs/research/unwrapped-error-format-rule-admission-2026-12-05.md) |
+| DEVELOP-6606 | `unwrapped-error-cause` | restriction | admitted, see [record](../internal-docs/research/unwrapped-error-cause-rule-admission-2026-12-05.md) |
+| DEVELOP-6606 | `dropped-context-cancellation` | restriction | admitted, see [record](../internal-docs/research/dropped-context-cancellation-rule-admission-2026-12-05.md) |
+| DEVELOP-6620 | `sentinel-error-comparison` | restriction | admitted, see [record](../internal-docs/research/sentinel-error-comparison-rule-admission-2026-12-05.md) |
+| DEVELOP-6607 | `persisted-iota-enum` | restriction | admitted, see [record](../internal-docs/research/persisted-iota-enum-rule-admission-2026-12-06.md) |
+| DEVELOP-6607 | `map-order-hash` | suspicious | admitted, see [record](../internal-docs/research/map-order-output-rule-admission-2026-12-06.md) |
+| DEVELOP-6607 | `map-order-output` | restriction | admitted, see [record](../internal-docs/research/map-order-output-rule-admission-2026-12-06.md) |
+| DEVELOP-6607 | changed struct tags | none | split into DEVELOP-6655, see [design](../internal-docs/research/changed-struct-tag-rule-admission-2026-12-06.md) |
+| DEVELOP-6655 | `changed-wire-tag` | correctness | admitted, see [record](../internal-docs/research/changed-wire-tag-rule-admission-2026-12-06.md) |
+| DEVELOP-6655 | `changed-wire-type` | suspicious | admitted, see [record](../internal-docs/research/changed-wire-tag-rule-admission-2026-12-06.md) |
+| DEVELOP-6655 | `wire-contract-out-of-date` | restriction | admitted, see [record](../internal-docs/research/changed-wire-tag-rule-admission-2026-12-06.md) |
+| DEVELOP-6624 | `unconditional-message-ack` | restriction | admitted, see [record](../internal-docs/research/unconditional-message-ack-rule-admission-2026-12-06.md) |
+| DEVELOP-6624 | `ack-before-effects` | restriction | admitted, see [record](../internal-docs/research/ack-before-effects-rule-admission-2026-12-06.md) |
+| DEVELOP-6624 | `unbounded-message-requeue` | none | rejected, see [record](../internal-docs/research/unbounded-message-requeue-rule-admission-2026-12-06.md) |
+| DEVELOP-6624 | `resilience/idempotent-consumer` | policy | admitted, see [record](../internal-docs/research/idempotent-consumer-rule-admission-2026-12-06.md) |
+| DEVELOP-6367 | `resilience/classified-adapter-error` | policy | admitted, see [record](../internal-docs/research/classified-adapter-error-rule-admission-2026-12-06.md) |
+| DEVELOP-6711 | `missing-enum-switch-case` options `explicit-exhaustive-switch`, `default-case-required` and `package-scope-only` | restriction | admitted, see [record](../internal-docs/research/exhaustive-switch-modes-admission-2026-12-06.md) |
+| DEVELOP-6711 | `unused-identifier` option `report-type-parameters` | restriction | admitted, see [record](../internal-docs/research/unused-type-parameters-option-admission-2026-12-06.md) |
+| DEVELOP-6365 | `domain/constructor-only` | policy | admitted, see [record](../internal-docs/research/constructor-only-rule-admission-2026-12-06.md) |
+| DEVELOP-6620 | `error-type-assertion` | restriction | admitted, see [record](../internal-docs/research/error-type-assertion-rule-admission-2026-12-05.md) |
+| DEVELOP-6605 | `unbounded-retry` | restriction | admitted, see [record](../internal-docs/research/unbounded-retry-rule-admission-2026-12-06.md) |
+| DEVELOP-6605 | `retry-without-backoff` | restriction | admitted, see [record](../internal-docs/research/retry-without-backoff-rule-admission-2026-12-06.md) |
+| DEVELOP-6605 | `non-idempotent-retry` | restriction | admitted, see [record](../internal-docs/research/non-idempotent-retry-rule-admission-2026-12-06.md) |
+| DEVELOP-6605 | `idempotency-key-per-attempt` | suspicious | admitted, see [record](../internal-docs/research/idempotency-key-per-attempt-rule-admission-2026-12-06.md) |
+| DEVELOP-6605 | `retry-on-client-error` | restriction | admitted, see [record](../internal-docs/research/retry-on-client-error-rule-admission-2026-12-06.md) |
+| DEVELOP-6605 | retries of errors classified as permanent | restriction | deferred to DEVELOP-6367, see [record](../internal-docs/research/retry-permanent-error-rule-admission-2026-12-06.md) |
+| DEVELOP-6630 | `pgx-batch-not-closed` | correctness | admitted, see [record](../internal-docs/research/pgx-batch-not-closed-rule-admission-2026-12-05.md) |
+| DEVELOP-6630 | `pgx-batch-result-count` | correctness | admitted, see [record](../internal-docs/research/pgx-batch-result-count-rule-admission-2026-12-05.md) |
+| DEVELOP-6630 | `sql-placeholder-mismatch` | correctness | admitted, see [record](../internal-docs/research/sql-placeholder-mismatch-rule-admission-2026-12-05.md) |
+| DEVELOP-6630 | `sql-multi-statement-arguments` | correctness | admitted, see [record](../internal-docs/research/sql-multi-statement-arguments-rule-admission-2026-12-05.md) |
+| DEVELOP-6626 | `partial-read` | suspicious | admitted, see [record](../internal-docs/research/partial-read-rule-admission-2026-12-06.md) |
+| DEVELOP-6626 | `read-error-before-data` | suspicious | admitted, see [record](../internal-docs/research/read-error-before-data-rule-admission-2026-12-06.md) |
+| DEVELOP-6626 | `bufio-reader-in-loop` | suspicious | admitted, see [record](../internal-docs/research/bufio-reader-in-loop-rule-admission-2026-12-06.md) |
+| DEVELOP-6619 | `unchecked-file-close` | suspicious | admitted, see [record](../internal-docs/research/unchecked-file-close-rule-admission-2026-12-06.md) |
+| DEVELOP-6619 | `in-place-file-rewrite` | restriction | admitted, see [record](../internal-docs/research/in-place-file-rewrite-rule-admission-2026-12-06.md) |
+| DEVELOP-6627 | `missing-root-cas` | restriction | admitted, see [record](../internal-docs/research/missing-root-cas-rule-admission-2026-12-06.md) |
+| DEVELOP-6623 | `exec-output-after-redirect` | correctness | admitted, see [record](../internal-docs/research/exec-output-after-redirect-rule-admission-2026-12-06.md) |
+| DEVELOP-6623 | `exec-env-replaced` | restriction | admitted, see [record](../internal-docs/research/exec-env-replaced-rule-admission-2026-12-06.md) |
+| DEVELOP-6627 | `loopback-listen-address` | restriction | admitted, see [record](../internal-docs/research/loopback-listen-address-rule-admission-2026-12-06.md) |
+| DEVELOP-6627 | `relative-path-in-service` | restriction | admitted, see [record](../internal-docs/research/relative-path-in-service-rule-admission-2026-12-06.md) |
+| DEVELOP-6623 | `exec-start-not-waited` | restriction | admitted, see [record](../internal-docs/research/exec-start-not-waited-rule-admission-2026-12-06.md) |
+| DEVELOP-6623 | `exec-cmd-reused` | correctness | admitted, see [record](../internal-docs/research/exec-cmd-reused-rule-admission-2026-12-06.md) |
+| DEVELOP-6625 | `subtest-stops-parent` | suspicious | admitted, see [record](../internal-docs/research/subtest-stops-parent-rule-admission-2026-12-06.md) |
+| DEVELOP-6625 | `subtest-uses-parent-test` | restriction | admitted, see [record](../internal-docs/research/subtest-stops-parent-rule-admission-2026-12-06.md) |
+| DEVELOP-6625 | `defer-before-parallel-subtests` | suspicious | admitted, see [record](../internal-docs/research/defer-before-parallel-subtests-rule-admission-2026-12-06.md) |
+| DEVELOP-6625 | `parallel-test-mutates-process-state` | suspicious | admitted, see [record](../internal-docs/research/parallel-test-mutates-process-state-rule-admission-2026-12-06.md) |
+| DEVELOP-6625 | `parallel-test-assigns-package-variable` | restriction | admitted, see [record](../internal-docs/research/parallel-test-mutates-process-state-rule-admission-2026-12-06.md) |
+| DEVELOP-6627 | `embed-drops-dotfiles` | restriction | admitted, see [record](../internal-docs/research/embed-drops-dotfiles-rule-admission-2026-12-06.md) |
+| DEVELOP-6627 | `local-module-replace` | restriction | admitted, see [record](../internal-docs/research/local-module-replace-rule-admission-2026-12-06.md) |
+| DEVELOP-6710 | `errgroup-without-limit` (sync.WaitGroup.Go) | restriction | extended, see [record](../internal-docs/research/errgroup-without-limit-rule-admission-2026-12-05.md#waitgroupgo-2026-12-06) |
+| DEVELOP-6710 | `fresh-error-comparison` | correctness | admitted, see [record](../internal-docs/research/fresh-error-comparison-rule-admission-2026-12-06.md) |
+| DEVELOP-6710 | `month-as-minutes-layout` | suspicious | admitted, see [record](../internal-docs/research/month-as-minutes-layout-rule-admission-2026-12-06.md) |
+| DEVELOP-6739 | `hardcoded-credential` | restriction | admitted, see [record](../internal-docs/research/hardcoded-credential-rule-admission-2026-12-07.md) |
+| DEVELOP-6739 | `command-injection` | restriction | admitted, see [record](../internal-docs/research/gosec-taint-rule-admission-2026-12-07.md) |
+| DEVELOP-6739 | `request-forgery` | restriction | admitted, see [record](../internal-docs/research/gosec-taint-rule-admission-2026-12-07.md) |
+| DEVELOP-6739 | `conflicting-framing-headers` | restriction | admitted, see [record](../internal-docs/research/gosec-http-rule-admission-2026-12-07.md) |
+| DEVELOP-6739 | `redirect-header-propagation` | suspicious | admitted, see [record](../internal-docs/research/gosec-http-rule-admission-2026-12-07.md) |
+| DEVELOP-6739 | `cross-origin-bypass-pattern` | suspicious | admitted, see [record](../internal-docs/research/gosec-http-rule-admission-2026-12-07.md) |
+| DEVELOP-6739 | `insecure-cookie` | restriction | admitted, see [record](../internal-docs/research/gosec-http-rule-admission-2026-12-07.md) |
+| DEVELOP-6739 | `listen-all-interfaces` | restriction | admitted, see [record](../internal-docs/research/gosec-filesystem-network-rule-admission-2026-12-07.md) |
+| DEVELOP-6739 | `http-dir-root` | restriction | admitted, see [record](../internal-docs/research/gosec-filesystem-network-rule-admission-2026-12-07.md) |
+| DEVELOP-6739 | `predictable-temp-file` | restriction | admitted, see [record](../internal-docs/research/gosec-filesystem-network-rule-admission-2026-12-07.md) |
+| DEVELOP-6739 | `walk-path-race` | restriction | admitted, see [record](../internal-docs/research/gosec-filesystem-network-rule-admission-2026-12-07.md) |
+| DEVELOP-6739 | `ssh-insecure-host-key` | suspicious | admitted, see [record](../internal-docs/research/gosec-ssh-tls-rule-admission-2026-12-07.md) |
+| DEVELOP-6739 | `ssh-stateful-public-key-callback` | suspicious | admitted, see [record](../internal-docs/research/gosec-ssh-tls-rule-admission-2026-12-07.md) |
+| DEVELOP-6739 | `tls-verify-peer-resumption` | suspicious | admitted, see [record](../internal-docs/research/gosec-ssh-tls-rule-admission-2026-12-07.md) |
+| DEVELOP-6739 | `weak-rsa-key` | suspicious | admitted, see [record](../internal-docs/research/gosec-crypto-rule-admission-2026-12-07.md) |
+| DEVELOP-6739 | `weak-cipher` | suspicious | admitted, see [record](../internal-docs/research/gosec-crypto-rule-admission-2026-12-07.md) |
+| DEVELOP-6739 | `weak-legacy-hash` | suspicious | admitted, see [record](../internal-docs/research/gosec-crypto-rule-admission-2026-12-07.md) |
+| DEVELOP-6739 | `tls-weak-version` | suspicious | admitted, see [record](../internal-docs/research/gosec-crypto-rule-admission-2026-12-07.md) |
+| DEVELOP-6739 | `tls-weak-cipher-suite` | suspicious | admitted, see [record](../internal-docs/research/gosec-crypto-rule-admission-2026-12-07.md) |
+| DEVELOP-6739 | `weak-crypto-import` | restriction | admitted, see [record](../internal-docs/research/gosec-crypto-rule-admission-2026-12-07.md) |
+| DEVELOP-6739 | gosec G402 `PreferServerCipherSuites` | none | rejected, see [record](../internal-docs/research/gosec-crypto-rule-admission-2026-12-07.md) |
+| DEVELOP-6739 | gosec G504 `net/http/cgi` import | none | rejected, see [record](../internal-docs/research/gosec-crypto-rule-admission-2026-12-07.md) |
+| DEVELOP-6740 | `callee-drops-context` | restriction | admitted, see [record](../internal-docs/research/callee-drops-context-rule-admission-2026-12-07.md) |
+| DEVELOP-6748 | `block-padding` | restriction | admitted, see [record](../internal-docs/research/block-padding-rule-admission-2026-12-07.md) |
+| DEVELOP-6748 | `comment-sentence-end` | pedantic | admitted, see [record](../internal-docs/research/comment-sentence-end-rule-admission-2026-12-07.md) |
+| DEVELOP-6748 | `misspelled-word` | pedantic | admitted, see [record](../internal-docs/research/misspelled-word-rule-admission-2026-12-07.md) |
+| DEVELOP-6748 | `preallocatable-slice` | performance | admitted, see [record](../internal-docs/research/preallocatable-slice-rule-admission-2026-12-07.md) |
+| DEVELOP-6748 | `http-status-literal` (response status sites) | style | extended, see [record](../internal-docs/research/http-status-literal-rule-admission-2026-12-04.md#response-status-sites-2026-12-07) |
+| DEVELOP-6748 | `http-method-literal` | style | admitted, see [record](../internal-docs/research/http-method-literal-rule-admission-2026-12-07.md) |
+| DEVELOP-6748 | `sprintf-for-conversion` | performance | admitted, see [record](../internal-docs/research/sprintf-for-conversion-rule-admission-2026-12-07.md) |
+| DEVELOP-6748 | `sprintf-concatenation` | restriction | admitted, see [record](../internal-docs/research/sprintf-concatenation-rule-admission-2026-12-07.md) |
+| DEVELOP-6748 | `string-concat-in-loop` | performance | admitted, see [record](../internal-docs/research/string-concat-in-loop-rule-admission-2026-12-07.md) |
+| DEVELOP-6746 | `temporary-variable-swap` | style | admitted, see [record](../internal-docs/research/temporary-variable-swap-rule-admission-2026-12-07.md) |
+| DEVELOP-6746 | `regexp-compile-constant` | style | admitted, see [record](../internal-docs/research/regexp-compile-constant-rule-admission-2026-12-07.md) |
+| DEVELOP-6746 | `wrapper-function` | style | admitted, see [record](../internal-docs/research/wrapper-function-rule-admission-2026-12-07.md) |
+| DEVELOP-6746 | `capitalized-local-name` | style | admitted, see [record](../internal-docs/research/capitalized-local-name-rule-admission-2026-12-07.md) |
+| DEVELOP-6746 | `comment-missing-space` | style | admitted, see [record](../internal-docs/research/comment-missing-space-rule-admission-2026-12-07.md) |
+| DEVELOP-6746 | `flag-dereferenced-at-definition` | suspicious | admitted, see [record](../internal-docs/research/flag-dereferenced-at-definition-rule-admission-2026-12-07.md) |
+| DEVELOP-6745 | `append-to-nonzero-length-make` | suspicious | admitted, see [record](../internal-docs/research/append-to-nonzero-length-make-rule-admission-2026-12-07.md) |
+| DEVELOP-6745 | `variadic-any-slice-not-spread` | suspicious | admitted, see [record](../internal-docs/research/variadic-any-slice-not-spread-rule-admission-2026-12-07.md) |
+| DEVELOP-6745 | `slog-mixed-arguments` | style | admitted, see [record](../internal-docs/research/slog-mixed-arguments-rule-admission-2026-12-07.md) |
+| DEVELOP-6746 | `index-at-length` | suspicious | admitted, see [record](../internal-docs/research/index-at-length-rule-admission-2026-12-07.md) |
+| DEVELOP-6746 | `duplicate-call-argument` | suspicious | admitted, see [record](../internal-docs/research/duplicate-call-argument-rule-admission-2026-12-07.md) |
+| DEVELOP-6746 | `suspicious-map-literal-key` | suspicious | admitted, see [record](../internal-docs/research/suspicious-map-literal-key-rule-admission-2026-12-07.md) |
+| DEVELOP-6746 | `invalid-flag-name` | suspicious | admitted, see [record](../internal-docs/research/invalid-flag-name-rule-admission-2026-12-07.md) |
+| DEVELOP-6746 | `verbose-assignment` (gocritic assignOp) | style | admitted, see [record](../internal-docs/research/verbose-assignment-rule-admission-2026-12-07.md) |
+| DEVELOP-6746 | `nested-else-if` (gocritic elseif) | style | admitted, see [record](../internal-docs/research/nested-else-if-rule-admission-2026-12-07.md) |
+| DEVELOP-6746 | `if-else-chain` (gocritic ifElseChain) | pedantic | admitted, see [record](../internal-docs/research/if-else-chain-rule-admission-2026-12-07.md) |
+| DEVELOP-6746 | `single-case-switch` (gocritic singleCaseSwitch) | style | admitted, see [record](../internal-docs/research/single-case-switch-rule-admission-2026-12-07.md) |
+| DEVELOP-6746 | `switch-true` (gocritic switchTrue) | style | admitted, see [record](../internal-docs/research/switch-true-rule-admission-2026-12-07.md) |
+| DEVELOP-6746 | `dereferenced-new` (gocritic newDeref) | style | admitted, see [record](../internal-docs/research/dereferenced-new-rule-admission-2026-12-07.md) |
+| DEVELOP-6746 | `redundant-dereference` (gocritic underef) | style | admitted, see [record](../internal-docs/research/redundant-dereference-rule-admission-2026-12-07.md) |
+| DEVELOP-6738 | `malformed-deprecation-notice` (gocritic deprecatedComment) | suspicious | admitted, see [record](../internal-docs/research/malformed-deprecation-notice-rule-admission-2026-12-12.md) |
+| DEVELOP-6745 | `untagged-marshaled-field` | restriction | admitted, see [record](../internal-docs/research/untagged-marshaled-field-rule-admission-2026-12-07.md) |
+| DEVELOP-6745 | `foreign-package-variable-assignment` | suspicious | admitted, see [record](../internal-docs/research/foreign-package-variable-assignment-rule-admission-2026-12-07.md) |
+| DEVELOP-6746 | `reversed-search-arguments` | restriction | admitted, see [record](../internal-docs/research/reversed-search-arguments-rule-admission-2026-12-07.md) |
+| DEVELOP-6746 | `append-result-to-other-slice` | restriction | admitted, see [record](../internal-docs/research/append-result-to-other-slice-rule-admission-2026-12-07.md) |
+| DEVELOP-6746 | `single-argument-path-join` | suspicious | admitted, see [record](../internal-docs/research/single-argument-path-join-rule-admission-2026-12-07.md) |
+| DEVELOP-6746 | `malformed-generated-header` | suspicious | admitted, see [record](../internal-docs/research/malformed-generated-header-rule-admission-2026-12-07.md) |
+| DEVELOP-6738 | `duplicate-switch-case` (gocritic dupCase) | suspicious | admitted, see [record](../internal-docs/research/duplicate-switch-case-rule-admission-2026-12-12.md) |
+| DEVELOP-7356 | `duplicate-select-case` (gocritic dupCase, select form) | suspicious | admitted, see [record](../internal-docs/research/duplicate-select-case-rule-admission-2026-12-12.md) |
+| DEVELOP-6744 | `unused-struct-write` | suspicious | admitted, see [record](../internal-docs/research/unused-struct-write-rule-admission-2026-12-07.md) |
+| DEVELOP-6744 | `go-fix-inline` | migration | admitted, see [record](../internal-docs/research/go-fix-inline-rule-admission-2026-12-07.md) |
+| DEVELOP-6744 | `deep-equal-errors` | correctness | admitted, see [record](../internal-docs/research/govet-extras-rule-admission-2026-12-07.md) |
+| DEVELOP-6744 | `reflect-value-compare` | correctness | admitted, see [record](../internal-docs/research/govet-extras-rule-admission-2026-12-07.md) |
+| DEVELOP-6744 | `sentinel-error-comparison` option `report-non-sentinel-comparisons` | restriction | admitted, see [record](../internal-docs/research/non-sentinel-error-comparison-option-admission-2026-12-07.md) |
+| DEVELOP-6970 | `unsynchronized-shared-state` | nursery | admitted, see [record](../internal-docs/research/unsynchronized-shared-state-rule-admission-2026-12-09.md) |
 
 ## Linter Overlay Catch-Up Queue
 
@@ -964,13 +964,13 @@ gap between those linters and Glippy.
 
 | Ticket | Linter check | Rule | Preset | State |
 | --- | --- | --- | --- | --- |
-| DEVELOP-6747 | revive `increment-decrement` | `increment-decrement` | style | admitted, see [record](research/increment-decrement-rule-admission-2026-12-07.md) |
-| DEVELOP-6747 | revive `unexported-return` | `unexported-return` | restriction | admitted, see [record](research/unexported-return-rule-admission-2026-12-07.md) |
-| DEVELOP-6747 | revive `exported` stutter check | `package-name-stutter` | restriction | admitted, see [record](research/package-name-stutter-rule-admission-2026-12-07.md) |
-| DEVELOP-6747 | revive `empty-block` | `empty-branch` | pedantic | extended, see [record](research/pedantic-control-rule-admission-2026-08-15.md#empty-loop-switch-and-plain-blocks-2026-12-07) |
-| DEVELOP-6747 | unparam methods, revive `unused-parameter` | `constant-or-unread-parameter` | restriction | extended, see [record](research/constant-or-unread-parameter-rule-admission-2026-12-04.md#methods-and-exported-functions-2026-12-07) |
-| DEVELOP-6747 | revive `var-declaration` zero value | `redundant-type-declaration` | pedantic | extended, see [record](research/pedantic-control-rule-admission-2026-08-15.md#zero-value-initializers-2026-12-07) |
-| DEVELOP-6747 | copyloopvar | `redundant-loop-variable-copy` | style | extended, see [record](research/redundant-loop-variable-copy-rule-admission-2026-12-04.md#copies-later-in-the-body-2026-12-07) |
+| DEVELOP-6747 | revive `increment-decrement` | `increment-decrement` | style | admitted, see [record](../internal-docs/research/increment-decrement-rule-admission-2026-12-07.md) |
+| DEVELOP-6747 | revive `unexported-return` | `unexported-return` | restriction | admitted, see [record](../internal-docs/research/unexported-return-rule-admission-2026-12-07.md) |
+| DEVELOP-6747 | revive `exported` stutter check | `package-name-stutter` | restriction | admitted, see [record](../internal-docs/research/package-name-stutter-rule-admission-2026-12-07.md) |
+| DEVELOP-6747 | revive `empty-block` | `empty-branch` | pedantic | extended, see [record](../internal-docs/research/pedantic-control-rule-admission-2026-08-15.md#empty-loop-switch-and-plain-blocks-2026-12-07) |
+| DEVELOP-6747 | unparam methods, revive `unused-parameter` | `constant-or-unread-parameter` | restriction | extended, see [record](../internal-docs/research/constant-or-unread-parameter-rule-admission-2026-12-04.md#methods-and-exported-functions-2026-12-07) |
+| DEVELOP-6747 | revive `var-declaration` zero value | `redundant-type-declaration` | pedantic | extended, see [record](../internal-docs/research/pedantic-control-rule-admission-2026-08-15.md#zero-value-initializers-2026-12-07) |
+| DEVELOP-6747 | copyloopvar | `redundant-loop-variable-copy` | style | extended, see [record](../internal-docs/research/redundant-loop-variable-copy-rule-admission-2026-12-04.md#copies-later-in-the-body-2026-12-07) |
 
 ## Pending Adoption-Affecting Changes
 
@@ -989,7 +989,7 @@ migration guidance in its release notes, under the
 | DEVELOP-6723 | `persisted-iota-enum` also reports iota enums used as JSON map keys whose type has no method that writes them as text | Configurations that select `persisted-iota-enum` may gain findings; give the key type `MarshalText`, or keep the map keyed by a string type, see the record's 2026-12-13 section |
 | DEVELOP-6723 | `map-order-hash` also reports a digest after a map loop that resets its buffer for each entry | Configurations that enable `suspicious` may gain findings; sort the keys before the loop, see the record's 2026-12-13 section |
 | DEVELOP-6723 | `dropped-context-cancellation` follows aliases of the operation context, such as `c := ctx` and `ctx := r.Context()`, and drops reports on parameters reassigned to a `WithTimeout` or `WithDeadline` budget | Opt-in `restriction` users may see new reports on aliased contexts and lose reports on budget timeouts; fix or suppress the new ones, see the record's aliases and budget timeouts section |
-| DEVELOP-7412 | `missing-enum-switch-case` and `missing-enum-map-key` derive the members of an enum reached only through export data from its package's compiled source, so they report the same missing members whichever packages a run selects | Configurations that enable these rules may gain findings for enums of packages reached only through dependencies; add the missing cases or keys, or mark the switch `//exhaustive:ignore`; see the [record's 2026-12-13 section](research/exhaustive-sum-type-feasibility-2026-12-03.md#members-through-export-data-2026-12-13) |
+| DEVELOP-7412 | `missing-enum-switch-case` and `missing-enum-map-key` derive the members of an enum reached only through export data from its package's compiled source, so they report the same missing members whichever packages a run selects | Configurations that enable these rules may gain findings for enums of packages reached only through dependencies; add the missing cases or keys, or mark the switch `//exhaustive:ignore`; see the [record's 2026-12-13 section](../internal-docs/research/exhaustive-sum-type-feasibility-2026-12-03.md#members-through-export-data-2026-12-13) |
 | DEVELOP-7407 | `dropped-context-cancellation` counts a comparison with `context.Canceled` or `context.DeadlineExceeded`, or `errors.Is` with one as the target, only on the operation context's own `Err()` or `context.Cause`, so a budget timeout mapped to a package error is no longer reported; it may also gain findings on `context.Cause(ctx) != nil` and on a local declared once from `ctx.Err()` or `context.Cause(ctx)` | Opt-in `restriction` users may lose findings; add `ctx.Err() != nil` to the condition to keep a report. For a new finding, return `ctx.Err()` or wrap it with `%w`. See the record's 2026-12-13 section |
 | DEVELOP-6723 | `unchecked-writer-error` also reports an interface `Close` or `Flush` whose local receiver is bound only to checked writers, including through same-package helpers and reassignment, and stops reporting package variables bound to a streaming encoder | Configurations that enable `correctness` may gain findings; check the finalizer error, see the interface encoder record's 2026-12-13 section |
 | DEVELOP-6723 | `writer-not-finalized` also follows writers returned by same-package helpers that always return a fresh exact constructor result | Configurations that enable `correctness` may gain findings; close the writer on every successful path, see the record's 2026-12-13 section |
@@ -1004,34 +1004,34 @@ Glippy rule that already covers it.
 
 | Ticket | Linter check | Rule | Preset | State |
 | --- | --- | --- | --- | --- |
-| DEVELOP-6751 | spancheck (End) | `span-not-ended` | suspicious | admitted, see [record](research/span-not-ended-rule-admission-2026-12-12.md) |
-| DEVELOP-6751 | sqlclosecheck | `resource-not-closed` | suspicious | already covered: it reports `database/sql` Rows and Stmt not closed on every path, see [record](research/iota-mixed-const-group-rule-admission-2026-12-12.md#sqlclosecheck) |
-| DEVELOP-6751 | iotamixing | `iota-mixed-const-group` | suspicious | admitted, see [record](research/iota-mixed-const-group-rule-admission-2026-12-12.md) |
-| DEVELOP-6751 | testifylint expected-actual | `testify-expected-actual` | suspicious | admitted, see [record](research/testify-expected-actual-rule-admission-2026-12-12.md) |
-| DEVELOP-6751 | testifylint go-require, apart from HTTP handlers | `goroutine-test-termination` | suspicious | extended, see [record](research/goroutine-test-termination-rule-admission-2026-12-04.md#testify-require-in-goroutines-2026-12-12) |
-| DEVELOP-6751 | testifylint error-is-as and error-nil, equality form | `testify-error-equality` | suspicious | admitted, see [record](research/testify-error-equality-rule-admission-2026-12-12.md) |
-| DEVELOP-6751 | nilnil | `nil-nil-return` | restriction | already covered: DEVELOP-6714 ported it, see [record](research/nil-nil-return-rule-admission-2026-12-07.md) |
-| DEVELOP-6751 | err113 dynamic errors, returns of exported functions | `dynamic-error-return` | restriction | admitted, see [record](research/dynamic-error-return-rule-admission-2026-12-12.md) |
-| DEVELOP-6751 | paralleltest | `missing-parallel-test` | restriction | admitted, see [record](research/missing-parallel-test-rule-admission-2026-12-12.md) |
-| DEVELOP-6751 | errname, types | `error-type-name` | restriction | admitted, see [record](research/error-type-name-rule-admission-2026-12-12.md) |
-| DEVELOP-6751 | tparallel | `parallel-subtests-without-parallel-parent` | restriction | admitted, see [record](research/parallel-subtests-without-parallel-parent-rule-admission-2026-12-12.md) |
-| DEVELOP-6751 | gocyclo, cyclop | `cyclomatic-complexity` | complexity | admitted, see [record](research/complexity-metrics-rules-admission-2026-12-12.md) |
-| DEVELOP-6751 | gocognit | `cognitive-complexity` | complexity | admitted, see [record](research/complexity-metrics-rules-admission-2026-12-12.md) |
-| DEVELOP-6751 | dupword | `duplicate-word` | restriction | admitted, see [record](research/duplicate-word-rule-admission-2026-12-12.md) |
-| DEVELOP-6751 | maintidx | `maintainability-index` | complexity | admitted, see [record](research/maintainability-index-rule-admission-2026-12-12.md) |
-| DEVELOP-6751 | interfacebloat | `interface-method-count` | complexity | admitted, see [record](research/interface-method-count-rule-admission-2026-12-12.md) |
-| DEVELOP-6751 | goconst | `repeated-string-literal` | restriction | admitted, see [record](research/repeated-string-literal-rule-admission-2026-12-12.md) |
-| DEVELOP-6751 | ireturn | `returns-interface` | restriction | admitted, see [record](research/returns-interface-rule-admission-2026-12-12.md) |
-| DEVELOP-6751 | errchkjson check-error-free-encoding | `json-error-check-unneeded` | restriction | admitted, see [record](research/json-error-check-unneeded-rule-admission-2026-12-12.md) |
-| DEVELOP-6751 | dupl | `duplicate-code-block` | restriction | admitted, see [record](research/duplicate-code-block-rule-admission-2026-12-12.md) |
-| DEVELOP-6751 | loggercheck for logr | `invalid-logr-arguments` | restriction | admitted, see [record](research/invalid-logr-arguments-rule-admission-2026-12-12.md) |
-| DEVELOP-6751 | thelper | `missing-test-helper-call`, `test-helper-shape` | restriction | covered: helpers of any name that never call `Helper`, see [record](research/missing-test-helper-call-rule-admission-2026-12-07.md), and a late `Helper` call or a misplaced or misnamed testing parameter, see [record](research/test-helper-shape-rule-admission-2026-12-12.md) |
-| DEVELOP-6751 | usetesting | `test-os-call-not-t-method`, `test-context-not-t-context` | restriction, pedantic | covered: Setenv, Chdir, MkdirTemp, CreateTemp and TempDir, see [record](research/test-os-call-not-t-method-rule-admission-2026-12-07.md), and context.Background and TODO, see [record](research/test-context-not-t-context-rule-admission-2026-12-04.md) |
+| DEVELOP-6751 | spancheck (End) | `span-not-ended` | suspicious | admitted, see [record](../internal-docs/research/span-not-ended-rule-admission-2026-12-12.md) |
+| DEVELOP-6751 | sqlclosecheck | `resource-not-closed` | suspicious | already covered: it reports `database/sql` Rows and Stmt not closed on every path, see [record](../internal-docs/research/iota-mixed-const-group-rule-admission-2026-12-12.md#sqlclosecheck) |
+| DEVELOP-6751 | iotamixing | `iota-mixed-const-group` | suspicious | admitted, see [record](../internal-docs/research/iota-mixed-const-group-rule-admission-2026-12-12.md) |
+| DEVELOP-6751 | testifylint expected-actual | `testify-expected-actual` | suspicious | admitted, see [record](../internal-docs/research/testify-expected-actual-rule-admission-2026-12-12.md) |
+| DEVELOP-6751 | testifylint go-require, apart from HTTP handlers | `goroutine-test-termination` | suspicious | extended, see [record](../internal-docs/research/goroutine-test-termination-rule-admission-2026-12-04.md#testify-require-in-goroutines-2026-12-12) |
+| DEVELOP-6751 | testifylint error-is-as and error-nil, equality form | `testify-error-equality` | suspicious | admitted, see [record](../internal-docs/research/testify-error-equality-rule-admission-2026-12-12.md) |
+| DEVELOP-6751 | nilnil | `nil-nil-return` | restriction | already covered: DEVELOP-6714 ported it, see [record](../internal-docs/research/nil-nil-return-rule-admission-2026-12-07.md) |
+| DEVELOP-6751 | err113 dynamic errors, returns of exported functions | `dynamic-error-return` | restriction | admitted, see [record](../internal-docs/research/dynamic-error-return-rule-admission-2026-12-12.md) |
+| DEVELOP-6751 | paralleltest | `missing-parallel-test` | restriction | admitted, see [record](../internal-docs/research/missing-parallel-test-rule-admission-2026-12-12.md) |
+| DEVELOP-6751 | errname, types | `error-type-name` | restriction | admitted, see [record](../internal-docs/research/error-type-name-rule-admission-2026-12-12.md) |
+| DEVELOP-6751 | tparallel | `parallel-subtests-without-parallel-parent` | restriction | admitted, see [record](../internal-docs/research/parallel-subtests-without-parallel-parent-rule-admission-2026-12-12.md) |
+| DEVELOP-6751 | gocyclo, cyclop | `cyclomatic-complexity` | complexity | admitted, see [record](../internal-docs/research/complexity-metrics-rules-admission-2026-12-12.md) |
+| DEVELOP-6751 | gocognit | `cognitive-complexity` | complexity | admitted, see [record](../internal-docs/research/complexity-metrics-rules-admission-2026-12-12.md) |
+| DEVELOP-6751 | dupword | `duplicate-word` | restriction | admitted, see [record](../internal-docs/research/duplicate-word-rule-admission-2026-12-12.md) |
+| DEVELOP-6751 | maintidx | `maintainability-index` | complexity | admitted, see [record](../internal-docs/research/maintainability-index-rule-admission-2026-12-12.md) |
+| DEVELOP-6751 | interfacebloat | `interface-method-count` | complexity | admitted, see [record](../internal-docs/research/interface-method-count-rule-admission-2026-12-12.md) |
+| DEVELOP-6751 | goconst | `repeated-string-literal` | restriction | admitted, see [record](../internal-docs/research/repeated-string-literal-rule-admission-2026-12-12.md) |
+| DEVELOP-6751 | ireturn | `returns-interface` | restriction | admitted, see [record](../internal-docs/research/returns-interface-rule-admission-2026-12-12.md) |
+| DEVELOP-6751 | errchkjson check-error-free-encoding | `json-error-check-unneeded` | restriction | admitted, see [record](../internal-docs/research/json-error-check-unneeded-rule-admission-2026-12-12.md) |
+| DEVELOP-6751 | dupl | `duplicate-code-block` | restriction | admitted, see [record](../internal-docs/research/duplicate-code-block-rule-admission-2026-12-12.md) |
+| DEVELOP-6751 | loggercheck for logr | `invalid-logr-arguments` | restriction | admitted, see [record](../internal-docs/research/invalid-logr-arguments-rule-admission-2026-12-12.md) |
+| DEVELOP-6751 | thelper | `missing-test-helper-call`, `test-helper-shape` | restriction | covered: helpers of any name that never call `Helper`, see [record](../internal-docs/research/missing-test-helper-call-rule-admission-2026-12-07.md), and a late `Helper` call or a misplaced or misnamed testing parameter, see [record](../internal-docs/research/test-helper-shape-rule-admission-2026-12-12.md) |
+| DEVELOP-6751 | usetesting | `test-os-call-not-t-method`, `test-context-not-t-context` | restriction, pedantic | covered: Setenv, Chdir, MkdirTemp, CreateTemp and TempDir, see [record](../internal-docs/research/test-os-call-not-t-method-rule-admission-2026-12-07.md), and context.Background and TODO, see [record](../internal-docs/research/test-context-not-t-context-rule-admission-2026-12-04.md) |
 
 ## Admission Evidence
 
 Before implementation, each candidate receives its own record under
-`docs/research`. That record identifies:
+`internal-docs/research`. That record identifies:
 
 - an observable defect and at least one reviewed real occurrence;
 - the compiler and default `go vet` boundary for every supported Go version;

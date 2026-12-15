@@ -47,8 +47,8 @@ are limited to the documented local-filesystem evidence. Network, distributed,
 and userspace filesystems and forced-power-loss durability are outside the
 supported write/fix contract unless a later release explicitly admits them.
 The exact filesystem and atomic-replacement boundaries are defined in
-[`spec/cli.md`](spec/cli.md) and
-[`decisions/0007-cli-configuration-and-filesystem.md`](decisions/0007-cli-configuration-and-filesystem.md).
+[`spec/cli.md`](../internal-docs/spec/cli.md) and
+[`decisions/0007-cli-configuration-and-filesystem.md`](../internal-docs/decisions/0007-cli-configuration-and-filesystem.md).
 
 ## Supported Go Source And Toolchains
 

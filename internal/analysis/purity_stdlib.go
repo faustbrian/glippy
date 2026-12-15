@@ -4,7 +4,7 @@ package analysis
 // functions and methods that staticcheck v0.8.1's purity fact marks as pure
 // under Go 1.27.4. Glippy does not analyze standard-library source, so this
 // table stands in for the facts staticcheck derives from it. Keys are
-// types.Func.FullName values. docs/research/purity-facts-2026-12-04.md
+// types.Func.FullName values. internal-docs/research/purity-facts-2026-12-04.md
 // records how the table was produced.
 var pureStandardLibraryFunctions = map[string]struct{}{
 	"(*net/http.Request).WithContext": {},
