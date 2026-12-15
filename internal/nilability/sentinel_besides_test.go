@@ -176,6 +176,33 @@ func silentNamedResultComparedWithSentinel() (n int, err error) {
 	return next.f, nil
 }
 
+func fail() error
+
+func poke(func())
+
+// A sentinel check on an error reassigned after the call says nothing
+// about the call's result.
+func reportedNamedResultReassigned() (n int, err error) {
+	defer cleanup()
+	next, err := mutate()
+	err = fail()
+	if err != nil && !errors.Is(err, ErrRejected) {
+		return 0, err
+	}
+	return next.f, nil
+}
+
+// A closure that captures err may reassign it in any call between the
+// store and the check.
+func reportedCapturedReassigned() int {
+	next, err := mutate()
+	poke(func() { err = fail() })
+	if err != nil && !errors.Is(err, ErrRejected) {
+		return 0
+	}
+	return next.f
+}
+
 func reportedNamedResultOtherSentinel() (n int, err error) {
 	defer cleanup()
 	next, err := mutate()
@@ -227,8 +254,8 @@ func reportedNamedResultOtherSentinel() (n int, err error) {
 			}
 		}
 	}
-	if checked != 15 {
-		t.Errorf("checked %d probes, want 15", checked)
+	if checked != 17 {
+		t.Errorf("checked %d probes, want 17", checked)
 	}
 }
 
