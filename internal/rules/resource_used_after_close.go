@@ -80,6 +80,9 @@ type resourceCallKind uint8
 
 const (
 	resourceCallClose resourceCallKind = iota
+	// resourceCallMaybeClose is a close on the right of && or ||, which
+	// runs only on some paths.
+	resourceCallMaybeClose
 	resourceCallOperation
 	resourceCallUnknown
 )
@@ -147,6 +150,7 @@ func (resourceUsedAfterCloseRule) Metadata() Metadata {
 			"A CFG node containing multiple tracked calls becomes unknown because AST preorder does not by itself prove Go evaluation order for every nested call shape.",
 			"A statically resolved helper parameter or direct method receiver with a proven close effect establishes closed state; every other helper use becomes unknown because ownership borrowing does not prove resource state preservation.",
 			"Receiver effects require a direct method selection; dynamic dispatch and promoted methods on an outer receiver remain unknown.",
+			"A Close, or a call whose parameter or receiver summary closes the resource, on the right of && or || in any expression, including an if or for condition, as in _ = flag && f.Close() == nil, runs only on some paths, so it makes an open resource unknown and a later operation is not reported, even in an if body that runs only after the Close, unless the left operand is the resource's own nil guard, value == nil || or value != nil &&. A resource already closed stays closed, and such a Close is never named as the related close.",
 			"Deferred close calls do not close the resource at registration time and therefore do not affect later statements in the same function. A deferred call likewise runs a method value passed straight to it only at return, so passing a reopening method value to it leaves the value closed until then, while a call nested in the deferred call's arguments runs at the defer statement and may reopen it. Such a nested call, or an immediately invoked function literal there, is judged at the defer statement as an immediate call is, so one given the address of the resource, a literal that refers to it, or a helper given the resource with no proven effect becomes unknown.",
 			"The rule remains in nursery because a conventional Close method does not standardize every concrete resource's post-close behavior, and intentional closed-state contract tests are indistinguishable from defective uses without stronger semantic evidence.",
 		},
@@ -582,6 +586,10 @@ func (b *resourceUseBuilder) transferObject(
 					},
 				)
 			}
+		case resourceCallMaybeClose:
+			if value != resourceUseClosed {
+				value = resourceUseUnknown
+			}
 		case resourceCallUnknown:
 			value = resourceUseUnknown
 		}
@@ -700,20 +708,14 @@ func (b *resourceUseBuilder) callEffects(node ast.Node, object types.Object) []r
 		}
 		if b.consume != nil && b.consume.consumes(call, object) ||
 			b.consume == nil && closeCallUsesObject(b.ctx.Info(), call, object) {
-			result = append(
-				result,
-				resourceCallEffect{kind: resourceCallClose, call: call},
-			)
+			result = append(result, b.closeEffect(node, call, object))
 			continue
 		}
 		if receiver, _ := staticReceiverArgument(b.ctx.Info(), call); receiver == object {
 			summary := b.ctx.ReceiverEffect(call)
 			switch {
 			case summary.GuaranteesAny(ParameterEffectClose):
-				result = append(
-					result,
-					resourceCallEffect{kind: resourceCallClose, call: call},
-				)
+				result = append(result, b.closeEffect(node, call, object))
 				continue
 			case summary.GuaranteesAny(ParameterEffectTransfer):
 				// A method that hands its receiver to an opaque helper,
@@ -766,10 +768,7 @@ func (b *resourceUseBuilder) callEffects(node ast.Node, object types.Object) []r
 			}
 			summary := b.ctx.ParameterEffect(call, index)
 			if summary.GuaranteesAny(ParameterEffectClose) {
-				result = append(
-					result,
-					resourceCallEffect{kind: resourceCallClose, call: call},
-				)
+				result = append(result, b.closeEffect(node, call, object))
 			} else {
 				result = append(
 					result,
@@ -779,6 +778,19 @@ func (b *resourceUseBuilder) callEffects(node ast.Node, object types.Object) []r
 		}
 	}
 	return result
+}
+
+// closeEffect returns the effect of a call in node that closes object; a
+// close on the right of && or || may not run.
+func (b *resourceUseBuilder) closeEffect(
+	node ast.Node,
+	call *ast.CallExpr,
+	object types.Object,
+) resourceCallEffect {
+	if shortCircuitCall(b.ctx.Info(), node, call, object) {
+		return resourceCallEffect{kind: resourceCallMaybeClose, call: call}
+	}
+	return resourceCallEffect{kind: resourceCallClose, call: call}
 }
 
 func statefulResourceMethod(method string) bool {
@@ -830,9 +842,12 @@ func collectResourceCloseCalls(
 				if consume != nil {
 					closes = consume.consumes(call, object)
 				}
-				if closes ||
+				// A close on the right of && or || may not run, so
+				// it is never the close a use follows.
+				if (closes ||
 					receiverGuaranteesResourceClose(ctx, call, object) ||
-					helperGuaranteesResourceClose(ctx, call, object) {
+					helperGuaranteesResourceClose(ctx, call, object)) &&
+					!ShortCircuitOperand(ctx.Info(), call, stack, object) {
 					result[object] = append(result[object], call)
 				}
 			}

@@ -444,3 +444,144 @@ func use(db *sql.DB) error {
 		t.Fatalf("initialized declaration diagnostic = %#v", diagnostic)
 	}
 }
+
+// TestSQLTransactionUsedAfterCompletionReadsShortCircuitCompletions
+// covers a Commit or Rollback on the right of && or || in one
+// control-flow node, which runs only when the left operand does not
+// decide the result, so a later statement may meet an open transaction
+// and is not reported. A completion on the left, or one behind the
+// transaction's own nil guard, still completes it, and a conditional
+// completion of a completed transaction is itself a use and leaves it
+// completed. Only unconditional completions are named as related.
+func TestSQLTransactionUsedAfterCompletionReadsShortCircuitCompletions(t *testing.T) {
+	t.Parallel()
+
+	input := `package sample
+
+import "database/sql"
+
+func commit(tx *sql.Tx) bool { return tx.Commit() == nil }
+func use(bool) {}
+
+func andCommit(db *sql.DB, flag bool) error {
+	andTx, err := db.Begin()
+	if err != nil { return err }
+	_ = flag && andTx.Commit() == nil
+	_, err = andTx.Exec("and")
+	return err
+}
+
+func orRollback(db *sql.DB, flag bool) error {
+	orTx, err := db.Begin()
+	if err != nil { return err }
+	_ = flag || orTx.Rollback() == nil
+	_, err = orTx.Exec("or")
+	return err
+}
+
+func argumentCommit(db *sql.DB, flag bool) error {
+	argumentTx, err := db.Begin()
+	if err != nil { return err }
+	use(flag && argumentTx.Commit() == nil)
+	_, err = argumentTx.Exec("argument")
+	return err
+}
+
+func conditionCommit(db *sql.DB, flag bool) error {
+	conditionTx, err := db.Begin()
+	if err != nil { return err }
+	if flag && conditionTx.Commit() == nil {
+		_, err = conditionTx.Exec("condition")
+	}
+	return err
+}
+
+func helperCommit(db *sql.DB, flag bool) error {
+	helperTx, err := db.Begin()
+	if err != nil { return err }
+	_ = flag && commit(helperTx)
+	_, err = helperTx.Exec("helper")
+	return err
+}
+
+func otherGuard(db *sql.DB, other *sql.Tx) error {
+	otherTx, err := db.Begin()
+	if err != nil { return err }
+	_ = other == nil || otherTx.Commit() == nil
+	_, err = otherTx.Exec("other")
+	return err
+}
+
+func leftCommit(db *sql.DB, flag bool) error {
+	leftTx, err := db.Begin()
+	if err != nil { return err }
+	_ = leftTx.Commit() == nil && flag
+	_, err = leftTx.Exec("left")
+	return err
+}
+
+func nilGuardOr(db *sql.DB) error {
+	orGuard, err := db.Begin()
+	if err != nil { return err }
+	_ = orGuard == nil || orGuard.Commit() == nil
+	_, err = orGuard.Exec("or guard")
+	return err
+}
+
+func nilGuardAnd(db *sql.DB) error {
+	andGuard, err := db.Begin()
+	if err != nil { return err }
+	_ = andGuard != nil && andGuard.Rollback() == nil
+	_, err = andGuard.Exec("and guard")
+	return err
+}
+
+func committedThenConditional(db *sql.DB, flag bool) error {
+	completedTx, err := db.Begin()
+	if err != nil { return err }
+	_ = completedTx.Commit()
+	_ = flag && completedTx.Rollback() == nil
+	_, err = completedTx.Exec("completed")
+	return err
+}
+
+func conditionalThenCommitted(db *sql.DB, flag bool) error {
+	laterTx, err := db.Begin()
+	if err != nil { return err }
+	_ = flag && laterTx.Rollback() == nil
+	_ = laterTx.Commit()
+	_, err = laterTx.Exec("later")
+	return err
+}
+`
+	result := runSQLTransactionUsedAfterCompletion(t, input, "go1.25")
+	want := []struct {
+		operation string
+		completion string
+	}{
+		{operation: `leftTx.Exec("left")`, completion: "leftTx.Commit()"},
+		{operation: `orGuard.Exec("or guard")`, completion: "orGuard.Commit()"},
+		{operation: `andGuard.Exec("and guard")`, completion: "andGuard.Rollback()"},
+		// The conditional completion is a use of the completed
+		// transaction, and it is never the related completion.
+		{operation: "completedTx.Rollback()", completion: "completedTx.Commit()"},
+		{operation: `completedTx.Exec("completed")`, completion: "completedTx.Commit()"},
+		{operation: `laterTx.Exec("later")`, completion: "laterTx.Commit()"},
+	}
+	if len(result.Files) != 1 || len(result.Files[0].Diagnostics) != len(want) {
+		t.Fatalf("sql transaction short-circuit result = %#v", result)
+	}
+	for index, expected := range want {
+		diagnostic := result.Files[0].Diagnostics[index]
+		start := strings.Index(input, expected.operation)
+		completion := strings.Index(input, expected.completion)
+		if diagnostic.RuleID != "sql-transaction-used-after-completion" ||
+			diagnostic.Range.Start != start ||
+			diagnostic.Range.End != start + len(expected.operation) ||
+			len(diagnostic.Related) != 1 ||
+			diagnostic.Related[0].Range.Start != completion ||
+			diagnostic.Related[0].Range.End != completion + len(expected.completion) {
+			t.Fatalf("diagnostic[%d] = %#v", index, diagnostic)
+		}
+	}
+}

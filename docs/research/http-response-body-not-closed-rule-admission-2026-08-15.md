@@ -203,3 +203,22 @@ all count, while `flag && resp != nil &&` does not. A first version
 that accepted only one plain comparison reported those three shapes
 in review. The change only adds reports, each on a path where the
 body stays open.
+
+## 2026-12-13 Body Nil Guard Before A Closing Helper
+
+The shared obligation walk accepted a short-circuit nil guard only on
+the tracked value itself, so `resp.Body != nil && closeBody(resp)` and
+`resp.Body == nil || closeBody(resp)` read the helper's close as
+conditional and reported a body that is closed whenever it exists
+(DEVELOP-7586). The walk now takes the guards it accepts from the rule
+that runs it. This rule passes `rules.HTTPResponseShortCircuitGuard`,
+so a closing helper counts behind the same chained, reversed and
+negated guards of the response or its net/http `Body` field as a direct
+Close, such as `resp != nil && resp.Body != nil &&`,
+`nil != resp.Body &&` and `!(resp.Body == nil) &&`. Every other
+obligation keeps the value's own nil guard alone, so a `Body` field on
+any other type changes nothing. A guard behind another operand, as in
+`flag && resp.Body != nil &&`, one negated the wrong way, a guard on
+another response's body, one that lets only a nil body through, or a
+comparison with something other than nil still leaves the close
+conditional. The change only removes reports.

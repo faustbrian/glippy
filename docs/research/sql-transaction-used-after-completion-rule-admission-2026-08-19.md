@@ -84,3 +84,18 @@ operations only when reviewed defects justify the added representation. Reuse
 one transaction-state result with missing-completion analysis when that avoids
 measurable duplicate work without weakening either rule's contract. Do not add
 an automatic fix without one canonical semantics-preserving repair.
+
+## 2026-12-13 Short-Circuit Completions
+
+go/cfg keeps `&&` and `||` in one node, even in an if or for
+condition, so a Commit or Rollback on the right of either operator, as
+in `_ = flag && tx.Commit() == nil`, completed the transaction on every
+path and a later statement was reported, although the completion may
+not have run (DEVELOP-7584). Such a call, or a helper whose parameter
+summary completes the transaction there, now makes an open transaction
+unknown, using the shared `rules.ShortCircuitOperand`. A left operand
+that is the transaction's own nil guard, `tx == nil ||` or
+`tx != nil &&`, still completes it. On a transaction already completed
+the call is still reported and leaves it completed. The change only
+removes reports, and the related completion never names a conditional
+call.

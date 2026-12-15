@@ -141,6 +141,36 @@ func objectObligationEffect(
 	acceptedEffects ParameterEffectKind,
 	returnsAlias func(*ast.CallExpr, int, int) bool,
 ) obligationEffect {
+	return guardedObjectObligationEffect(
+		info,
+		node,
+		object,
+		func(binary *ast.BinaryExpr) bool {
+			return ShortCircuitNilGuard(info, binary, object)
+		},
+		complete,
+		receiverEffect,
+		parameterEffect,
+		acceptedEffects,
+		returnsAlias,
+	)
+}
+
+// guardedObjectObligationEffect is objectObligationEffect with the nil
+// guards that let a short-circuit right operand run whenever the
+// obligation is live: guarded reports whether an && or || operator's left
+// operand is one.
+func guardedObjectObligationEffect(
+	info *types.Info,
+	node ast.Node,
+	object types.Object,
+	guarded func(*ast.BinaryExpr) bool,
+	complete func(*ast.CallExpr) bool,
+	receiverEffect func(*ast.CallExpr) ParameterEffectSummary,
+	parameterEffect func(*ast.CallExpr, int) ParameterEffectSummary,
+	acceptedEffects ParameterEffectKind,
+	returnsAlias func(*ast.CallExpr, int, int) bool,
+) obligationEffect {
 	effect := obligationOpen
 	assignment, _ := node.(*ast.AssignStmt)
 	ast.PreorderStack(
@@ -158,7 +188,7 @@ func objectObligationEffect(
 			}
 			switch current := current.(type) {
 			case *ast.CallExpr:
-				conditional := ShortCircuitOperand(info, current, stack, object)
+				conditional := shortCircuitOperandUnless(current, stack, guarded)
 				if complete != nil && !conditional && complete(current) {
 					effect = obligationCompleted
 					return false
@@ -374,6 +404,28 @@ func shortCircuitOperandUnless(
 		}
 	}
 	return false
+}
+
+// shortCircuitCall reports whether call, found within root, lies in a
+// short-circuit right operand for object, as ShortCircuitOperand decides.
+func shortCircuitCall(
+	info *types.Info,
+	root ast.Node,
+	call *ast.CallExpr,
+	object types.Object,
+) bool {
+	conditional := false
+	ast.PreorderStack(
+		root,
+		nil,
+		func(current ast.Node, stack []ast.Node) bool {
+			if current == call {
+				conditional = ShortCircuitOperand(info, call, stack, object)
+			}
+			return current.Pos() <= call.Pos() && call.End() <= current.End()
+		},
+	)
+	return conditional
 }
 
 // ShortCircuitNilGuard reports whether the operator's left operand is
