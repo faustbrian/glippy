@@ -220,10 +220,10 @@ func httpBodyShortCircuit(
 // innermost call on the stack is the ending call itself. Only an
 // assignment to blank identifiers whose value reaches that call through
 // parentheses, ! and binary operators alone, with no call after it,
-// discards whether the body closed, so the helper reports nothing about
-// it and the caller keeps the body as after a borrow. A caller that
-// recomputes the helper's condition can still know, and is then reported
-// where it skips the close. An expression statement always holds a call, which receives the
+// discards whether the body closed there, so the caller keeps the body as
+// after a borrow. A caller that can learn the helper's condition anyway,
+// by recomputing it or from a result, pointer or variable the helper sets
+// from it, is reported where it skips the close. An expression statement always holds a call, which receives the
 // value, as closed.Store(flag && r.Body.Close() == nil) does, and a call
 // between, a return, a condition or any other statement may pass it on
 // too, as in return bad && r.Body.Close() == nil with a caller that

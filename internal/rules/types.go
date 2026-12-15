@@ -1780,8 +1780,10 @@ func (c *ControlFlowContext) OwnedHTTPResponseResult(call *ast.CallExpr, result 
 // at all, only on the right of && or || in an assignment to blank
 // identifiers whose value reaches the ending call through parentheses, !
 // and binary operators alone, with no later call, so it may close the
-// body on some paths without reporting which. A caller that recomputes
-// the condition can still know and is reported where it skips the close.
+// body on some paths without passing on which through that statement. A
+// caller that can learn the condition anyway, by recomputing it or from a
+// result, pointer or variable the function sets from it, is reported
+// where it skips the close.
 // A function with two such ends, which may cover each other, and every
 // other function is HTTPBodyUnknown.
 type HTTPBodyEffect uint8

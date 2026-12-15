@@ -1057,8 +1057,10 @@ does, and a return or a condition hands it on directly, as in
 `if discard(resp) { return }`. So the summary is unknown there and the
 caller treats the call as a hand-off, as it does for a call after the
 end in the same assignment and for a second such end, which may cover
-the first. A possible hand-off there still hands the body off. No fact
-field changes, but summaries do, so the
+the first. A caller that can learn the helper's condition anyway, by
+recomputing it or from a value the helper sets from it, is reported
+where it skips the close. A possible hand-off there still hands the body
+off. No fact field changes, but summaries do, so the
 active schema becomes 77 and the cache component `native-effects-v77`.
 
 ## Alternatives

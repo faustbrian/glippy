@@ -232,9 +232,11 @@ hand-off. So does a call after the end in the same blank assignment, as
 in `_ = flag && r.Body.Close() == nil && mark(closed)`, which runs only
 when the close did, and a second such end in the helper, because two
 ends such as `_ = (flag && r.Body.Close() == nil) || r.Body.Close() ==
-nil` may cover each other. A caller that recomputes the helper's
-condition, as in `if r.StatusCode != http.StatusOK { return }` after a
-helper that closes only then, is still reported where it skips the
+nil` may cover each other. A caller that can learn the helper's
+condition anyway, by recomputing it, as in
+`if r.StatusCode != http.StatusOK { return }` after a helper that
+closes only then, or from a result, pointer or variable the helper sets
+from it in another statement, is still reported where it skips the
 close; the rule help states this limitation. The result is asymmetric: `_ = flag && r.Body.Close() == nil`
 borrows the body, so callers report, while `if flag { r.Body.Close() }`,
 a close on some paths in separate control-flow steps, still makes the
