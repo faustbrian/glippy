@@ -12773,12 +12773,16 @@ None.
   reads, fields, Cookies, Location or ProtoAtLeast on every path. A close or ending call on the
   right of && or || in one control-flow step runs only on some paths, unless the left operand proves
   the parameter or its Body nil whenever it skips the right one, as for a direct body Close, such as
-  value != nil && value.Body != nil &&, nil != value && or !(value == nil) &&. In an expression
-  statement or an assignment to blank identifiers the helper counts as borrowing the body there, so
-  its caller keeps the obligation; in a return, an if or for condition or any other statement the
-  operator's value may tell the caller whether the body closed, so the helper takes over the
-  response. Any other destination, including a helper that closes on some paths only, a parameter of
-  another type, a function value or a dynamic call, takes over the response.
+  value != nil && value.Body != nil &&, nil != value && or !(value == nil) &&. Only in an assignment
+  to blank identifiers whose value reaches the ending call through parentheses, ! and binary
+  operators alone, as in _ = flag && resp.Body.Close() == nil, does the helper count as borrowing
+  the body, so its caller keeps the obligation; in an expression statement, which always passes the
+  value to a call, behind any other call, or in a return, an if or for condition or any other
+  statement, the value may tell the caller whether the body closed, so the helper takes over the
+  response. This is stricter than the summary of a close under a separate if statement, as in if
+  flag { resp.Body.Close() }, which closes on some paths only and so still takes over the response.
+  Any other destination, including a helper that closes on some paths only, a parameter of another
+  type, a function value or a dynamic call, takes over the response.
 - A statically resolved helper in a selected local-source module that provably borrows Body leaves
   the obligation open; guaranteed closure or transfer must cover every normally returning helper
   path. For a *http.Response or io.ReadCloser parameter the rule uses its own strict body summary,

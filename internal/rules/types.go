@@ -1777,9 +1777,11 @@ func (c *ControlFlowContext) OwnedHTTPResponseResult(call *ast.CallExpr, result 
 // strict allowlist that only http-response-body-not-closed reads.
 // HTTPBodyEnded ends the body on every such path. HTTPBodyBorrowed leaves
 // it with the caller: the function never hands it on, and it ends it, if
-// at all, only on the right of && or || in a statement that discards the
-// operator's value, so it may close the body on some paths without the
-// caller learning which. Every other function is HTTPBodyUnknown.
+// at all, only on the right of && or || in an assignment to blank
+// identifiers whose value reaches the ending call through parentheses, !
+// and binary operators alone, so it may close the body on some paths
+// without the caller learning which. Every other function is
+// HTTPBodyUnknown.
 type HTTPBodyEffect uint8
 
 const (

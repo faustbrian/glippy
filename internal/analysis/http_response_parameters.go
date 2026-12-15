@@ -199,41 +199,67 @@ func httpBodyShortCircuit(
 	stack []ast.Node,
 	parameter *types.Var,
 ) bool {
-	for _, ancestor := range stack {
-		binary, ok := ancestor.(*ast.BinaryExpr)
-		if ok &&
-			(binary.Op == token.LAND || binary.Op == token.LOR) &&
-			use.Pos() >= binary.Y.Pos() &&
-			!rules.HTTPResponseShortCircuitGuard(info, binary, parameter) {
-			return true
-		}
-	}
-	return false
+	return slices.ContainsFunc(
+		stack,
+		func(ancestor ast.Node) bool {
+			binary, ok := ancestor.(*ast.BinaryExpr)
+			return ok &&
+				(binary.Op == token.LAND || binary.Op == token.LOR) &&
+				use.Pos() >= binary.Y.Pos() &&
+				!rules.HTTPResponseShortCircuitGuard(info, binary, parameter)
+		},
+	)
 }
 
-// conditionalBodyEnd classifies an end that runs only on some paths. When
-// its statement discards the operator's value, as an expression statement
-// or an assignment to blank identifiers does, the caller cannot learn
-// whether the body closed, so it keeps the body as after a borrow.
-// Otherwise the value may reach the result, as in
-// return bad && r.Body.Close() == nil with a caller that returns when it
-// is true, so the effect is unknown and the caller treats it as a
-// hand-off.
+// conditionalBodyEnd classifies an end that runs only on some paths. The
+// innermost call on the stack is the ending call itself. Only an
+// assignment to blank identifiers whose value reaches that call through
+// parentheses, ! and binary operators alone discards whether the body
+// closed, so the caller cannot learn it and keeps the body as after a
+// borrow. An expression statement always holds a call, which receives the
+// value, as closed.Store(flag && r.Body.Close() == nil) does, and a call
+// between, a return, a condition or any other statement may pass it on
+// too, as in return bad && r.Body.Close() == nil with a caller that
+// returns when it is true, so every other end is unknown and the caller
+// treats it as a hand-off.
 func conditionalBodyEnd(stack []ast.Node) rules.HTTPBodyEffect {
-	// The function body encloses every use, so a statement is found.
+	// An ending use is always inside its call, and the function body
+	// encloses every use, so both are found.
 	index := len(stack) - 1
-	for !statementNode(stack[index]) {
+	for !callNode(stack[index]) {
 		index--
 	}
-	switch statement := stack[index].(type) {
-	case *ast.ExprStmt:
-		return rules.HTTPBodyBorrowed
-	case *ast.AssignStmt:
-		if !slices.ContainsFunc(statement.Lhs, notBlank) {
-			return rules.HTTPBodyBorrowed
+	index--
+	for !statementNode(stack[index]) {
+		if !discardingExpression(stack[index]) {
+			return rules.HTTPBodyUnknown
 		}
+		index--
+	}
+	assignment, _ := stack[index].(*ast.AssignStmt)
+	if assignment != nil && !slices.ContainsFunc(assignment.Lhs, notBlank) {
+		return rules.HTTPBodyBorrowed
 	}
 	return rules.HTTPBodyUnknown
+}
+
+// callNode reports whether a node is a call.
+func callNode(node ast.Node) bool {
+	_, call := node.(*ast.CallExpr)
+	return call
+}
+
+// discardingExpression reports whether an expression between a discarded
+// value and an ending call only combines values, so whether the body
+// closed reaches no callee.
+func discardingExpression(node ast.Node) bool {
+	switch node := node.(type) {
+	case *ast.ParenExpr, *ast.BinaryExpr:
+		return true
+	case *ast.UnaryExpr:
+		return node.Op == token.NOT
+	}
+	return false
 }
 
 // statementNode reports whether a node is a statement.

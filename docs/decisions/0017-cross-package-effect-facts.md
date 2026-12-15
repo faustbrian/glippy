@@ -1047,15 +1047,17 @@ every path and callers missed the leak where `flag` is false. Unless
 the left operand proves the parameter or its body nil whenever it skips
 the end, as `rules.HTTPResponseShortCircuitGuard` decides for chained,
 reversed and negated guards such as `r != nil && r.Body != nil &&`,
-such an end in an expression statement or an assignment to blank
-identifiers now counts as a borrow, so the caller keeps the obligation.
-Anywhere else, such as a return or a condition, the operator's value
-may tell the caller whether the body closed, as in
-`if discard(resp) { return }`, so the summary is unknown and the caller
-treats the call as a hand-off. A possible hand-off there still hands
-the body off. No fact field
-changes, but summaries do, so the active schema becomes 78 and the
-cache component `native-effects-v78`.
+such an end now counts as a borrow, so the caller keeps the obligation,
+only in an assignment to blank identifiers whose value reaches the
+ending call through parentheses, `!` and binary operators alone, as in
+`_ = flag && r.Body.Close() == nil`. Anywhere else the value may tell
+the caller whether the body closed: an expression statement always
+passes it to a call, as `closed.Store(flag && r.Body.Close() == nil)`
+does, and a return or a condition hands it on directly, as in
+`if discard(resp) { return }`. So the summary is unknown there and the
+caller treats the call as a hand-off. A possible hand-off there still
+hands the body off. No fact field changes, but summaries do, so the
+active schema becomes 78 and the cache component `native-effects-v78`.
 
 ## Alternatives
 

@@ -8,10 +8,11 @@ import (
 // TestHTTPResponseBodyNotClosedReadsHelperShortCircuitClosesAsConditional
 // covers a helper whose body Close, or closing call, sits on the right
 // of && or || in one control-flow node: it runs only when the left
-// operand does not decide the result. When the helper discards the
-// operator's value, its summary borrows the body, so its caller keeps
-// the obligation and a factory that calls it still owns the response.
-// When the value may reach the helper's result, through a return, a
+// operand does not decide the result. When a blank assignment discards
+// the value through parentheses, ! and binary operators alone, the
+// summary borrows the body, so its caller keeps the obligation and a
+// factory that calls it still owns the response. When the value may
+// reach a callee or the helper's result, through a call, a return, a
 // condition or an assignment to a variable or field, the caller may
 // learn whether the body closed, so the summary is unknown and the
 // caller stays silent. A Close on the left, or one behind a nil guard
@@ -31,6 +32,10 @@ var kept *http.Response
 
 func use(bool) {}
 
+func check(value bool) bool { return value }
+
+func set(target *bool, value bool) { *target = value }
+
 func closeAll(response *http.Response) bool { return response.Body.Close() == nil }
 
 func keep(response *http.Response) bool { kept = response; return true }
@@ -38,6 +43,30 @@ func keep(response *http.Response) bool { kept = response; return true }
 func andHelper(response *http.Response, flag bool) { _ = flag && response.Body.Close() == nil }
 
 func orHelper(response *http.Response, flag bool) { _ = flag || response.Body.Close() == nil }
+
+func negatedHelper(response *http.Response, flag bool) {
+	_ = !(flag && response.Body.Close() == nil)
+}
+
+func comparedHelper(response *http.Response, flag, other bool) {
+	_ = (flag && response.Body.Close() == nil) == other
+}
+
+func blankCallHelper(response *http.Response, flag bool) {
+	_ = check(flag && response.Body.Close() == nil)
+}
+
+func recordHelper(response *http.Response, flag bool) {
+	_ = flag && check(response.Body.Close() == nil)
+}
+
+func closeCount(response *http.Response) int { response.Body.Close(); return 1 }
+
+func negativeHelper(response *http.Response, flag bool) { _ = flag && -closeCount(response) < 0 }
+
+func storeHelper(response *http.Response, flag bool, loaded *bool) {
+	set(loaded, flag && response.Body.Close() == nil)
+}
 
 func returnHelper(response *http.Response, flag bool) bool {
 	return flag && response.Body.Close() == nil
@@ -172,6 +201,45 @@ func callOr(flag bool) {
 	response, err := http.Get("https://example.com/or")
 	if err != nil { return }
 	orHelper(response, flag)
+}
+
+func callNegated(flag bool) {
+	response, err := http.Get("https://example.com/negated")
+	if err != nil { return }
+	negatedHelper(response, flag)
+}
+
+func callCompared(flag, other bool) {
+	response, err := http.Get("https://example.com/compared")
+	if err != nil { return }
+	comparedHelper(response, flag, other)
+}
+
+func callBlankCall(flag bool) {
+	response, err := http.Get("https://example.com/blank-call")
+	if err != nil { return }
+	blankCallHelper(response, flag)
+}
+
+func callRecord(flag bool) {
+	response, err := http.Get("https://example.com/record")
+	if err != nil { return }
+	recordHelper(response, flag)
+}
+
+func callNegative(flag bool) {
+	response, err := http.Get("https://example.com/negative")
+	if err != nil { return }
+	negativeHelper(response, flag)
+}
+
+func callStore(flag bool) {
+	response, err := http.Get("https://example.com/store")
+	if err != nil { return }
+	var loaded bool
+	storeHelper(response, flag, &loaded)
+	if loaded { return }
+	response.Body.Close()
 }
 
 func callReturn(flag bool) {
@@ -387,7 +455,8 @@ func callHandOff(flag bool) {
 	want := []string{
 		"callAnd",
 		"callOr",
-		"callArgument",
+		"callNegated",
+		"callCompared",
 		"callBody",
 		"callVia",
 		"callOtherGuard",
