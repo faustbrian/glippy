@@ -31,12 +31,11 @@ The module retains `go 1.27.0` as its minimum and recommends Go 1.27.4 through
 user's toolchain policy; `GOTOOLCHAIN=local` disables automatic selection.
 Windows and other operating systems are unsupported.
 
-The [Go 1.27.4 formatting audit](../internal-docs/research/go-frontend-audit.md#go-1274-toolchain-refresh)
-records upstream gofmt changes and their impact on Glippy's independent printer.
-The patch refresh does not change the supported source-language range. The
-corpus audit it records corrected formatter layouts that gofmt rewrote; the
-[v1.1.0 formatter delta](releases/v1.1.0-formatter-delta.md) lists
-each change.
+Go 1.27.4 does not change the supported source-language range. Formatter
+layouts corrected for it are listed in the
+[v1.1.0 formatter delta](releases/v1.1.0-formatter-delta.md). Maintainer
+detail: the [Go 1.27.4 formatting audit](../internal-docs/research/go-frontend-audit.md#go-1274-toolchain-refresh)
+records the upstream gofmt changes behind it.
 
 Newer Go source is rejected until Glippy is rebuilt with a frontend that
 understands it and the formatter, lint, corpus, and compatibility gates for

@@ -598,5 +598,6 @@ version-1 status set so incomplete checks can retain exact per-file progress;
 formatter, lint, rule, and statistics reports remain at version 1. The
 [compatibility policy](compatibility-policy.md#machine-output-and-exit-codes)
 defines which additions can retain a schema version and which changes require a
-new one. The [machine-reporting decision](../internal-docs/decisions/0011-machine-reporting-schema.md)
-records the architectural boundary behind this public reference.
+new one. Maintainer detail: the
+[machine-reporting decision](../internal-docs/decisions/0011-machine-reporting-schema.md)
+records the design behind this reference.

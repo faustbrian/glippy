@@ -259,7 +259,8 @@ fragments. Check, diff, and stdout modes do not write. Write mode additionally
 refuses generated files and unsafe symlink selections and validates the entire
 selected result before replacement.
 
-The normative contracts and implementation evidence remain in the
+This page is the user contract for formatter output. Maintainer detail: the
+design and implementation records are the
 [formatter specification](../internal-docs/spec/formatter.md),
 [width decision](../internal-docs/decisions/0003-width-and-indentation.md), and
 [comment/directive decision](../internal-docs/decisions/0009-comment-attachment-and-directives.md).

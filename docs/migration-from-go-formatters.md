@@ -1,13 +1,13 @@
-# Migrating From gofmt, gofumpt, Or golines
+# Migrating From gofmt, gofumpt, goimports, Or golines
 
 Glippy is not a post-processing step for another Go formatter. A repository that
 adopts Glippy must make it the sole formatting authority for the selected files.
-Running gofmt, gofumpt, or golines after Glippy can create permanent formatting
+Running gofmt, gofumpt, goimports, or golines after Glippy can create permanent formatting
 churn.
 
-Glippy v1 is the stable binary and module identity selected by the completed
-collision review. Adopt the versioned release through GitHub Releases or
-`go install`; untagged command paths remain unsupported development artifacts.
+Install a tagged release from GitHub Releases or with `go install`, as the
+[setup guide](setup.md#1-install-a-pinned-version) describes. Untagged
+commits are not supported.
 
 ## Why The Outputs Differ
 
@@ -23,15 +23,40 @@ currently recorded divergence classes are:
    normalizes.
 
 Gofumpt adds policy beyond gofmt, and golines rewrites long lines around a
-gofmt-compatible pipeline. They therefore cannot remain authoritative after a
-Glippy migration either. The exact Glippy compatibility decision and evidence are in
-[ADR 0004](../internal-docs/decisions/0004-gofmt-compatibility.md). The current canonical output
-is documented in the [formatter rules](formatter-rules.md).
+gofmt-compatible pipeline. They therefore cannot stay in place after a
+Glippy migration either. The [formatter rules](formatter-rules.md) document
+Glippy's output. Maintainer detail: the compatibility decision is recorded in
+[ADR 0004](../internal-docs/decisions/0004-gofmt-compatibility.md).
+
+## Replacing goimports
+
+Glippy does not manage imports. `glippy fmt` keeps import groups, their order,
+aliases, and comments exactly as written. It does not add missing imports,
+remove unused ones, or sort imports within a group, all of which goimports
+does.
+
+What Glippy does offer:
+
+- The opt-in [`import-grouping`](lint-rules.md#import-grouping) rule reports
+  imports that mix the standard library with other packages in one group, or
+  put the standard-library group after others. Its `local-prefixes` option adds
+  a last group for your own module, like `goimports -local`. It reports only;
+  it does not move imports.
+- When `glippy lint --fix` or an editor quick fix needs a new import, the fix
+  adds it, and it removes an import the fix leaves unused. This covers only
+  the imports a fix touches.
+
+goimports also rewrites the whole file with gofmt layout, so it cannot run as
+a formatter or CI check beside Glippy. To keep goimports-style import
+management, use your editor's organize-imports action, such as gopls
+`source.organizeImports`, which edits only the import block, and let Glippy
+format the file. A missing or unused import is a compile error that
+`go build` and `go vet` already report.
 
 ## Rehearse Without Mutation
 
-Build and pin the intended Glippy revision, then inspect the repository from its
-root:
+Install the Glippy release you will adopt, then inspect the repository from
+its root:
 
 ```sh
 glippy fmt --check .
@@ -79,7 +104,7 @@ placement, readable wrapping, and repository-specific source conventions.
 
 Apply these changes together so the repository has one formatter authority:
 
-1. replace gofmt, gofumpt, and golines checks in continuous integration and
+1. replace gofmt, gofumpt, goimports, and golines checks in continuous integration and
    pre-commit hooks with the pinned Glippy command;
 2. configure editors to use Glippy's stdin/stdout interface;
 3. disable secondary LSP or editor formatting passes; and
@@ -97,12 +122,3 @@ Keep the migration as one formatter-only mechanical change so it can be
 reverted coherently. A rollback must restore the previous formatter's CI,
 hooks, and editor authority together with the previous source layout. Do not
 leave Glippy-formatted source under a gofmt, gofumpt, or golines gate.
-
-## Adoption Evidence
-
-The external `pkg/prompts` module was migrated to Glippy as its sole formatter.
-The [external dogfood record](../internal-docs/research/external-dogfood-2026-08-11.md),
-[adoption review](../internal-docs/research/prompts-adoption-review-2026-08-12.md) and
-[delivery record](../internal-docs/research/prompts-adoption-delivery-evidence-2026-08-22.md)
-show representative before and after layouts and the gates the migration
-passed.

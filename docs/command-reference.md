@@ -604,17 +604,9 @@ its diagnostics. Typed, CFG, and SSA selections also participate in the
 configured persistent cache. Rule diagnostics include a canonical documentation
 link matching `glippy explain`.
 
-The retained typed session reparses and re-typechecks compatible changes in the
-selected package without a complete package load. A changed active dependency
-in the main module, an active workspace module, or a local filesystem
-replacement also rechecks its retained reverse dependency closure and refreshes
-selected-module effect facts. Imports added by a changed local dependency reuse
-a compatible retained package or use a bounded exact types load before that
-recheck. Newly loaded mutable local layers preserve compatible retained
-transitive type identities. Source or build-selection changes, project-control
-changes, cgo-generated inputs, unresolved dependency imports, parse or type
-failure, and ambiguous or immutable dependency state fall back to the complete
-loader.
+The server keeps recently analyzed packages in memory, so an edit rechecks
+only the edited package and the open packages that depend on it. Changes to
+build selection, `go.mod`, `go.work`, or cgo inputs trigger a complete reload.
 
 Individual safe actions and `source.fixAll.glippy` are available by default.
 Suggestion actions require `--fix-suggestions`; unsafe actions require
@@ -716,16 +708,25 @@ nonzero result as the same outcome.
 
 ## Contract References
 
-- [CLI specification](../internal-docs/spec/cli.md)
 - [Configuration specification](configuration.md)
 - [Formatter rules](formatter-rules.md)
 - [Rule index](rules.md)
 - [Lint rule catalog](lint-rules.md)
 - [Suppression reference](suppressions.md)
-- [Fix safety](../internal-docs/spec/fix-safety.md)
 - [Machine output reference](machine-output.md)
-- [Machine reporting decision](../internal-docs/decisions/0011-machine-reporting-schema.md)
 - [Supported Go versions](supported-go-versions.md)
 - [Editor integration](editor-integration.md)
 - [CI and pre-commit setup](ci-and-precommit.md)
 - [Contributor architecture and rule authoring](contributing.md)
+
+This page is the user contract for commands, flags, and exit codes. A safe
+fix preserves behavior and is applied by `--fix`. A suggestion fix needs
+review and an unsafe fix can change behavior or a public API; each needs its
+own flag (see [fix classes](#fix-classes)).
+Machine output carries a versioned schema that consumers can rely on (see
+[machine output](machine-output.md)).
+
+Maintainer detail: the design records behind these contracts are the
+[CLI specification](../internal-docs/spec/cli.md), the
+[fix-safety specification](../internal-docs/spec/fix-safety.md), and the
+[machine-reporting decision](../internal-docs/decisions/0011-machine-reporting-schema.md).
