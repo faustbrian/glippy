@@ -103,7 +103,7 @@ call sites beyond the reported expression.
 
 ## Frequency And Dogfood
 
-A read-only run over every module under the application monorepo's `apps`
+A read-only run over every module under the application codebase's `apps`
 and every local `go-*` checkout reported nothing, and neither does Glippy
 itself, although those modules use `strings.Builder` and `bytes.Buffer` in
 727 files. The rule is preventive.

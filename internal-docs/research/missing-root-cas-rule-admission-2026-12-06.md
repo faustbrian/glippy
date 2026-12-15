@@ -122,7 +122,7 @@ in-progress cross-module changes; in five only the test package failed.
 analyzed.
 
 Each main package that imports `crypto/tls` is converted to SSA with its
-dependencies, which costs a few seconds per program on the monorepo's
+dependencies, which costs a few seconds per program on the codebase's
 largest applications.
 
 ## Compatibility

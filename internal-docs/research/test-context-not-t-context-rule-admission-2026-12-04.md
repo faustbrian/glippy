@@ -88,7 +88,7 @@ which changes behavior for work that must outlive it.
 
 ## Frequency, Cost, And Dogfood
 
-A read-only run over the private application monorepo's Go applications at
+A read-only run over the external application codebase's Go applications at
 `34d19cd7f0` and every module under the local `go-*` checkouts reported
 15,308 application and 25,005 library test calls; the survey's `rg` count
 was 17,173 and 27,795 before excluding helpers without a testing parameter,

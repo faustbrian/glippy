@@ -104,7 +104,7 @@ key would be lost.
 
 ## Frequency, Cost, And Dogfood
 
-A read-only run over the private application monorepo's modules and the
+A read-only run over the external application codebase's modules and the
 reusable `go-*` modules reported nothing in the 266 modules (12 in the
 monorepo, 254 reusable); 201 loaded with full type information, and 65 were
 skipped because their packages did not load, mostly through missing sibling

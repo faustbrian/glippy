@@ -53,7 +53,7 @@ and slice literals with elements.
 ## Frequency And Classification
 
 A capped, read-only run over 92 golib modules and the eight application
-modules of the private application monorepo that the run covers reported 32
+modules of the external application codebase that the run covers reported 32
 findings with the first version of the rule. Twenty divided by a local
 composite literal with elements, mostly in fuzz tests choosing among
 fixed options, and the literal exemption above was added for them.

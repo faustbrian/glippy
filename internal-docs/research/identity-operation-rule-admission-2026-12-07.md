@@ -47,7 +47,7 @@ operation (reported, fix withheld). Near misses with fixtures: `x | 0`,
 ## Frequency And Classification
 
 A capped, read-only run over 92 golib modules and the eight application
-modules of the private application monorepo that the run covers reports no
+modules of the external application codebase that the run covers reports no
 finding. A text search of the same trees for the literal shapes found none
 outside fixtures either. One golib module did not load because of a type
 error in its tests.

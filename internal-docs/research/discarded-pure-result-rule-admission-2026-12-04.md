@@ -84,7 +84,7 @@ No fix is offered; the call may be meant to be assigned or removed.
 
 ## Frequency, Cost, And Dogfood
 
-A read-only run over the 12 modules in the application monorepo and the 139
+A read-only run over the 12 modules in the application codebase and the 139
 golib modules found no reports, so the rule is preventive. An earlier draft
 that also reported values assigned only to blank found four hits, all
 deliberate `_ =` assignments in tests that exercise API surfaces, which is

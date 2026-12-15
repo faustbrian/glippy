@@ -106,7 +106,7 @@ against `Eprintln`, `Fprintf` and `Printf`, literal bodies, and empty or
 invalid patterns.
 
 A read-only run with the default options covered 92 public `go-*` modules
-and eight applications in a private application monorepo. It found 31
+and eight applications in an external application codebase. It found 31
 findings, all of them bare call statements that the rule already reported
 before this change: 21 in four `go-*` modules and 10 in two applications.
 No call in a `defer` or `go` statement was reported, because every deferred

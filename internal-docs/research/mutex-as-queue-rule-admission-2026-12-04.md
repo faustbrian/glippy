@@ -130,7 +130,7 @@ API and its blocking behavior.
 
 ## Frequency, Cost, And Dogfood
 
-A read-only run over the private application monorepo's applications and
+A read-only run over the external application codebase's applications and
 the reusable `go-*` modules reports nothing. A first version without the
 repeated-drain condition reported one site: go-lease's service adapter
 manager appends acquired leases under its mutex and a shutdown goroutine

@@ -109,7 +109,7 @@ goroutine restarts are program decisions.
 
 ## Frequency, Cost, And Dogfood
 
-Over the private application monorepo's applications and the reusable `go-*`
+Over the external application codebase's applications and the reusable `go-*`
 modules, the rule reports 143 production goroutines: 35 in the applications and
 108 in the modules, led by `go-rabbitmq-queues`, `go-service`, `go-filesystem`,
 and an application. The survey's estimate of 58 counted function literals in a

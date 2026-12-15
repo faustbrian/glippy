@@ -58,7 +58,7 @@ type.
 ## Frequency And Classification
 
 A capped, read-only run over 92 golib modules and the eight application
-modules of the private application monorepo that the run covers reports
+modules of the external application codebase that the run covers reports
 608 findings, 48 of them in the applications and 574 in test files; 557
 are leading blank lines. 485 are in one golib module whose tests start
 every function body with a blank line, and 45 in another. All are correct

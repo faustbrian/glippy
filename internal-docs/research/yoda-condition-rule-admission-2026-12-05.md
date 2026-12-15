@@ -70,7 +70,7 @@ whole fixed file, which compiles.
 
 ## Frequency, Cost, And Dogfood
 
-A read-only run over the 12 modules in the application monorepo, the 139
+A read-only run over the 12 modules in the application codebase, the 139
 golib modules and Glippy itself found no reports, so the rule is preventive.
 Six golib modules did not load in that checkout because of in-progress
 cross-module changes: `go-identity/oauth`, `go-identity/reference`,

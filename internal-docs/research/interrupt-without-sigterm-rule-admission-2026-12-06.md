@@ -80,7 +80,7 @@ such as a bootstrap or platform library, moves the call from
 
 ## Frequency And Classification
 
-A read-only run over the 10 application modules under the monorepo's
+A read-only run over the 10 application modules under the codebase's
 `apps` and the 92 golib `go-*` modules found 39 production
 `signal.Notify` and `signal.NotifyContext` calls. Every service entrypoint
 already asks for SIGTERM, and `go-service` passes its default signals as a

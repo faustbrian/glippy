@@ -146,9 +146,9 @@ it is a test decision.
 ## Frequency, Cost, And Dogfood
 
 A read-only run over 248 Golib modules and the nine modules of the
-private application monorepo, apart from two applications under rework,
+external application codebase, apart from two applications under rework,
 reports 273 tests: 233 in Golib, 92 of them in go-library-tools, and 40
-in the private application monorepo. Seven go-identity and go-passkey
+in the external application codebase. Seven go-identity and go-passkey
 modules did not load because of in-progress work and were not analyzed.
 
 All 273 were classified by the operations in each test body, and about

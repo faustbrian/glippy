@@ -78,8 +78,8 @@ helper, rather than a method on the type, are also reported.
 
 ## Frequency And Classification
 
-A read-only run over the Go modules under the application monorepo's
-`apps` and `~/Developer/golib` (263 modules):
+A read-only run over the Go modules under the application codebase's
+`apps` and golib (263 modules):
 
 ```sh
 glippy lint --only=persisted-iota-enum --reporter=short ./...   # in each module directory

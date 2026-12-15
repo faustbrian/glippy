@@ -103,9 +103,9 @@ No fix is offered. The replacement or the reason is a maintainer decision.
 ## Frequency, Cost, And Dogfood
 
 The catch-up prototype found 0 empty notices among 300 `Deprecated:` lines
-over the private application monorepo and the reusable `go-*` modules. A
+over the external application codebase and the reusable `go-*` modules. A
 read-only run of the implemented rule over all 149 modules under the
-monorepo's applications and the reusable modules reported nothing. The rule
+codebase's applications and the reusable modules reported nothing. The rule
 is preventive.
 
 Each file costs one walk over its declarations plus one pass over each doc

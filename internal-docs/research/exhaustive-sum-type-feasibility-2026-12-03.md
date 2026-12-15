@@ -13,7 +13,7 @@ from upstream:
 | `missing-sum-type-case` | `gochecksumtype` | Glippy-owned `go/analysis` analyzer with a package fact, run through the typed adapter |
 
 Parity is measured against the versions the monorepo runs today, with the
-monorepo's settings, before the monorepo drops either linter from its
+codebase's settings, before the monorepo drops either linter from its
 golangci-lint floor. That switch is a separate monorepo change after Glippy
 runs in monorepo CI.
 
@@ -263,7 +263,7 @@ parity run measures that difference.
   `missing default case in switch of type pkg.T` without one, as upstream
   does regardless of flags.
 - `//exhaustive:enforce` and `//exhaustive:ignore-default-case-required` are
-  accepted and have no effect, exactly as upstream with the monorepo's flags.
+  accepted and have no effect, exactly as upstream with the codebase's flags.
 - An unknown or conflicting `//exhaustive:` directive on a switch or map
   literal is reported by the rule that reads it, with upstream's message.
   Upstream reports a bad directive on a type or const declaration once per

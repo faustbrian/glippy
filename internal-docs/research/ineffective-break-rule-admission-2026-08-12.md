@@ -86,7 +86,7 @@ files:
 | go-libraries | `24d1976e87ec27ce4944e40b483f45a8543898bf` | 5,133 | 0 |
 | ack | `912ca202d24b25fce9e71f067c9f2e396539bc9b` | 54 | 0 |
 | ics | `73f4702657113e1e9a06ef2425fbf45cd4b5a05c` | 15 | 0 |
-| tarvero | `3ceb6ae16952b49ba114ddb2c63abd23290cec08` | 1,733 | 0 |
+| external application | `3ceb6ae16952b49ba114ddb2c63abd23290cec08` | 1,733 | 0 |
 | vuja | `870bc063adfe94fd23abbc6061c73f9c737935fe` | 694 | 0 |
 
 External runs used task-owned immutable `git archive` snapshots and completed

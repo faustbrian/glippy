@@ -57,7 +57,7 @@ in godot.
 ## Frequency And Classification
 
 A capped, read-only run over 92 golib modules and the eight application
-modules of the private application monorepo that the run covers reports
+modules of the external application codebase that the run covers reports
 74 findings, none of them in the applications and one in a test file. 71
 are in one golib module whose option and worker doc comments are short
 phrases such as "WithAddr setup the addr of redis", and 3 in another. All

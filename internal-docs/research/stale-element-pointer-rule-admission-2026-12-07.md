@@ -52,7 +52,7 @@ reassigned by a `range` clause.
 ## Frequency And Classification
 
 A capped, read-only run over 92 golib modules and the eight application
-modules of the private application monorepo that the run covers reports
+modules of the external application codebase that the run covers reports
 no findings, before and after the rule was narrowed from every use to
 writes only; narrowing can only remove findings. One golib module did
 not load because of a type error in its tests.

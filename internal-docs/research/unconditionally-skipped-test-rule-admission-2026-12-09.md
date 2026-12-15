@@ -67,7 +67,7 @@ decision.
 ## Frequency, Cost, And Dogfood
 
 The survey's syntax prototype found no hits. The read-only typed run over
-the Golib modules and the private application monorepo that measured
+the Golib modules and the external application codebase that measured
 `never-failing-test` reports none either.
 
 The rule reads only the first statements of each test.

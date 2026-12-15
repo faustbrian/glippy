@@ -80,7 +80,7 @@ different constraint.
 ## Frequency, Cost, And Dogfood
 
 A read-only run of the rule and of Staticcheck SA4019 over the applications
-under the monorepo's `apps` directory and every `golib` module found no hits.
+under the codebase's `apps` directory and every `golib` module found no hits.
 A text scan of all 18,238 Go files there, including files outside the host
 build, found one `// +build` line in total, in Glippy's own directive corpus,
 so the rule is preventive.

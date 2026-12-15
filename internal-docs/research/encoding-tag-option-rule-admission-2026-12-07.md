@@ -111,8 +111,8 @@ literal, and `string` on a pointer to an interface.
 
 ## Hit Run
 
-A read-only run over the 12 Go modules of the private application
-monorepo and the 253 golib modules under `go-*` reported nothing, and
+A read-only run over the 12 Go modules of the external application
+codebase and the 253 golib modules under `go-*` reported nothing, and
 every module loaded. A probe module with `json:"a,omitEmpty"` is reported
 by the same command, so the empty result is not a configuration error.
 The checked tags are already valid, which is consistent with Staticcheck

@@ -69,8 +69,8 @@ is outside this rule by construction.
 
 ## Frequency And Classification
 
-A read-only run over the 266 modules under the application monorepo's
-`apps` and `~/Developer/golib` found 35 reports in production code and 7 in
+A read-only run over the 266 modules under the application codebase's
+`apps` and golib found 35 reports in production code and 7 in
 tests:
 
 - 29 are in application E's normalizers for four carriers, where small decode

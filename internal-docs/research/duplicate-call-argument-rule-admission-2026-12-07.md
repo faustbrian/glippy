@@ -59,8 +59,8 @@ and the function forms are reported.
 
 ## Hit Run
 
-One capped, sequential run over the applications of the private application
-monorepo and 253 golib module directories found 30 reports, all in test
+One capped, sequential run over the applications of the external application
+codebase and 253 golib module directories found 30 reports, all in test
 files. 27 are deliberate reflexivity checks in the receiver form, no longer
 reported. One compared two different composite literals whose shortened
 printed forms matched, a false positive fixed by comparing the full

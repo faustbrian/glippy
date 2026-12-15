@@ -118,7 +118,7 @@ does not.
 
 ## Frequency, Cost, And Dogfood
 
-A read-only run over every Go module in the private application monorepo,
+A read-only run over every Go module in the external application codebase,
 every module under the local `go-*` checkouts, and Glippy itself reported
 nothing. Eight `go-*` modules did not load because their local dependencies
 are out of step (`go-identity/apikey/postgres`, `go-identity/http/scim`,

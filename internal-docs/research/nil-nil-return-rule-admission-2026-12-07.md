@@ -44,7 +44,7 @@ value, a method expression, and an instantiated generic function value.
 ## Frequency And Classification
 
 A capped, read-only run over 92 golib modules and the eight application
-modules of the private application monorepo that the run covers reports
+modules of the external application codebase that the run covers reports
 199 findings: 109 in applications A–D (80 production) and 90 in golib (64
 production). An earlier run that also checked function literals and
 functions used as values reported 466, mostly analyzer `Run` functions and

@@ -145,8 +145,8 @@ No fix is offered. Which case to rename, and to what, is a test decision.
 ## Frequency, Cost, And Dogfood
 
 The survey's prototype found no repeated names. A read-only typed run over
-248 Golib modules and the nine modules of the private application
-monorepo, apart from two applications under rework, reports 2 cases, both
+248 Golib modules and the nine modules of the external application
+codebase, apart from two applications under rework, reports 2 cases, both
 in go-identity, and both real repeated names:
 
 - the device-flow poll response test maps two errors to
@@ -156,7 +156,7 @@ in go-identity, and both real repeated names:
 
 In both, a failure of one case cannot be told from the other by name.
 Seven go-identity and go-passkey modules did not load because of
-in-progress work and were not analyzed. The private application monorepo
+in-progress work and were not analyzed. The external application codebase
 reports none.
 
 ## Compatibility

@@ -97,7 +97,7 @@ API, and wrapping each access is a program decision.
 
 ## Frequency, Cost, And Dogfood
 
-Over the private application monorepo's applications and the reusable `go-*`
+Over the external application codebase's applications and the reusable `go-*`
 modules, the rule reports nothing in production code and four sites in
 `go-queue` tests, matching the survey's estimate. Three read `stopFlag` in a
 failure message after the queue stopped, and one sets it in a single-goroutine

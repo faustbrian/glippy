@@ -73,8 +73,8 @@ coordinator removes it. It does not remove dot imports, so a call through
 
 ## Frequency, Cost, And Dogfood
 
-A read-only run of the rule over the 151 Go modules of the private
-application monorepo and the reusable `go-*` modules reported nothing.
+A read-only run of the rule over the 151 Go modules of the external
+application codebase and the reusable `go-*` modules reported nothing.
 Packages in go-identity, go-passkey and go-scim did not type-check against
 the local sibling checkouts and were skipped. A text search found one
 `fmt.Sprint` of a literal, in a go-identity test behind the `integration`

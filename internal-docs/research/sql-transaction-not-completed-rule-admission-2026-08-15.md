@@ -85,7 +85,7 @@ Non-mutating exact-rule dogfood produced no findings over Glippy at
 `go-libraries/pkg/capability` at
 `5ead3d540eb6109a6bc8cfc2a2449640cb847108`. Additional focused runs were
 clean over `vuja/internal/scoring` at
-`870bc063adfe94fd23abbc6061c73f9c737935fe` and Tarvero at
+`870bc063adfe94fd23abbc6061c73f9c737935fe` and an external application at
 `730045493a324211843e603d9edc37a492c0fb1c`. A whole-repository Vuja run was
 not evidence because an unrelated pre-existing integration-package type error
 prevented complete loading.

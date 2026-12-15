@@ -93,7 +93,7 @@ comparable struct error type.
 ## Frequency, Cost, And Dogfood
 
 A read-only run over 248 Golib modules and the nine modules of the
-private application monorepo, apart from two applications under rework,
+external application codebase, apart from two applications under rework,
 reports 10 error equalities, all in go-queue: nine compare a sentinel or
 a returned error, such as `context.DeadlineExceeded`, by value, and one
 compares an error with a fresh `errors.New`. Each would break if the

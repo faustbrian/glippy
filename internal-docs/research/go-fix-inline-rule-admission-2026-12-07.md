@@ -41,7 +41,7 @@ functions are not reported, and nothing is reported in the marking package.
 ## Frequency And Classification
 
 A read-only run of `glippy check -W go-fix-inline --reporter=short ./...`
-over the private application monorepo's applications and the reusable
+over the external application codebase's applications and the reusable
 `go-*` modules (258 modules; 7 did not load because their local
 dependencies are out of step) found 8 reports, all in two modules and all
 the same migration: `reflect.Ptr`, which Go 1.18 replaced with

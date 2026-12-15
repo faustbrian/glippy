@@ -108,8 +108,8 @@ maintainer decision.
 
 ## Frequency, Cost, And Dogfood
 
-A read-only run over 248 Golib modules and the nine modules of the private
-application monorepo, apart from two applications under rework, reports
+A read-only run over 248 Golib modules and the nine modules of the external
+application codebase, apart from two applications under rework, reports
 nothing.
 
 ## Compatibility

@@ -87,7 +87,7 @@ A read-only run over the 10 application modules in the monorepo and all 253
 golib modules, without `tool-packages`, found 23 reports before `.` was
 exempted and 7 after:
 
-- 16 were `os.DirFS(".")` in the monorepo's application A, B, C, D and E
+- 16 were `os.DirFS(".")` in the codebase's application A, B, C, D and E
   programs, which look up a `.env` file in the working directory on purpose.
   They led to the `.` exemption.
 - 1 is `go-library-tools/internal/securitydocs/cmd/genschemas`, a

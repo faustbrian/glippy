@@ -90,7 +90,7 @@ removing the parameter.
 
 ## Frequency, Cost, And Dogfood
 
-A read-only run over the 12 modules in the application monorepo and the 139
+A read-only run over the 12 modules in the application codebase and the 139
 golib modules found one report.
 `(*CreationUnitOfWork).applyStatus` in `go-identity/postgres` takes a `now`
 argument and replaces it with `w.DatabaseTime(ctx)` before reading it, so the

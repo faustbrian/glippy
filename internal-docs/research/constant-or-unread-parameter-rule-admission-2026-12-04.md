@@ -92,7 +92,7 @@ No fix is offered; changing a signature changes every call site.
 ## Frequency, Cost, And Dogfood
 
 A read-only run compared the rule with `unparam -tests` at its current version
-on the ten applications under the monorepo's `apps` directory and all 139
+on the ten applications under the codebase's `apps` directory and all 139
 `golib` modules. The rule reports 203 positions and `unparam` 239; 188 are
 shared. Of the 51 `unparam`-only reports, most concern methods, exported
 functions, and results that always return the same value, such as an error that
@@ -117,7 +117,7 @@ rule.
 ## Methods And Exported Functions, 2026-12-07
 
 DEVELOP-6747 closes the remaining unparam and revive `unused-parameter`
-gaps that the golangci-lint overlays of the private application monorepo
+gaps that the golangci-lint overlays of the external application codebase
 leave open.
 
 unparam, at the version the overlays use, checks methods too, and skips a
@@ -167,7 +167,7 @@ exported function in full. The earlier negative fixture now gives its
 exported function a value use and its method an interface.
 
 A read-only run of all seven new and changed rules together, one module at a
-time, over the Go modules of the private application monorepo, apart from two
+time, over the Go modules of the external application codebase, apart from two
 applications under rework, and all 256 golib modules reports 37
 new findings, all correct for the loaded configuration:
 

@@ -60,7 +60,7 @@ the value: `0644` becomes `0o644` and `0_600` becomes `0o_600`, both valid Go.
 
 ## Frequency, Cost, And Dogfood
 
-A read-only run over the private application monorepo's Go applications at
+A read-only run over the external application codebase's Go applications at
 `34d19cd7f0` and every module under the local `go-*` checkouts reported, as the
 survey estimated, 21 production and 17 test literals in the libraries and 40
 test literals in the applications. The production hits are file modes in the

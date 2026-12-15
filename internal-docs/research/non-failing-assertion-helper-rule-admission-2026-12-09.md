@@ -91,8 +91,8 @@ No fix is offered. The missing check is a test decision.
 ## Frequency, Cost, And Dogfood
 
 The survey's syntax prototype found no hits among 1,972 assertion-named
-helpers. The read-only typed run over the Golib modules and the private
-application monorepo that measured `never-failing-test` reports none
+helpers. The read-only typed run over the Golib modules and the external
+application codebase that measured `never-failing-test` reports none
 either.
 
 The rule analyzes only assertion-named helpers.

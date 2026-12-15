@@ -108,7 +108,7 @@ uses.
 ## Frequency And Classification
 
 A read-only run over 93 golib modules and ten application modules of the
-private application monorepo found no typestate APIs and no findings. In
+external application codebase found no typestate APIs and no findings. In
 the same run the findings of `resource-used-after-close`,
 `channel-used-after-close`, `http-response-body-used-after-close`,
 `sql-transaction-used-after-completion`, `must-use-result` and

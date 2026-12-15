@@ -136,7 +136,7 @@ bodies to `bodyclose`.
 ### Hit Run
 
 One read-only capped run of the widened rule (`nice -n 10`, `GOMAXPROCS=4`)
-covered 10 modules of the private application monorepo and 256 golib
+covered 10 modules of the external application codebase and 256 golib
 modules, one module at a time. Seven golib modules did not type-check at
 their current heads and were skipped by the rule's type-error policy. The
 run reported two findings, both in one HTTP client adapter of an

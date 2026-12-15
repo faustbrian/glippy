@@ -19,7 +19,7 @@ context was checked against its own parameters, which kept it apart from
 
 ## Evidence
 
-A read-only run over every module under the application monorepo's `apps`
+A read-only run over every module under the application codebase's `apps`
 and every local `go-*` checkout reported 258 sends: 234 in tests and 24 in
 production code. Each production finding is a send that cannot block:
 

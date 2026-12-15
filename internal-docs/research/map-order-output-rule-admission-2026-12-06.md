@@ -113,7 +113,7 @@ reachable digests describes.
 ## Frequency And Classification
 
 Read-only runs of each rule at the final head over the 263 Go modules
-under the application monorepo's `apps` and `~/Developer/golib`, one rule
+under the application codebase's `apps` and golib, one rule
 at a time:
 
 ```sh

@@ -48,7 +48,7 @@ is a simplification.
 ## Hit Run
 
 A read-only run on 2026-12-06 over the 10 application modules of the
-private application monorepo and 253 local golib module directories,
+external application codebase and 253 local golib module directories,
 including nested modules, reported nothing. Eight golib module directories
 had packages that failed to load from their local checkouts, such as
 go-passkey and some go-identity submodules on stale branches;

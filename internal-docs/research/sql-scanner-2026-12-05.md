@@ -128,8 +128,8 @@ so they supply none; their SQL is the `Prepare` call's.
 
 ## Wrapper Sources
 
-Most code in these trees does not call pgx directly. The private application
-monorepo's repositories declare their own interfaces that copy pgx's methods so
+Most code in these trees does not call pgx directly. The external application
+codebase's repositories declare their own interfaces that copy pgx's methods so
 tests can fake them, and golib's postgres packages pass concrete work types
 whose `Exec` and `Query` methods run the statement in the caller's transaction.
 The helper therefore also recognizes a method of any interface or concrete type,
@@ -198,8 +198,8 @@ so rules offer no fix on sqlc constants.
 
 ## Measured Corpus
 
-The helper and scanner ran read-only over the ten Go modules in the private
-application monorepo and the 138 `~/Developer/golib` go-* modules through a
+The helper and scanner ran read-only over the ten Go modules in the external
+application codebase and the 138 golib go-* modules through a
 throwaway census rule that was not committed. Counts exclude `_test.go` files
 unless stated.
 

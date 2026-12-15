@@ -118,8 +118,8 @@ its values, so the fix is available in both cases.
 ## Hit Run
 
 A read-only run on 2026-12-07 covered the 92 `go-*` modules of the
-library workspace and eight applications of a private application
-monorepo, one module at a time with test files included in the load.
+library workspace and eight applications of an external application
+codebase, one module at a time with test files included in the load.
 One library module's tests do not type-check and were not analyzed, as
 in earlier runs. The run found 107 calls:
 

@@ -91,7 +91,7 @@ rewording.
 
 ## Frequency, Cost, And Dogfood
 
-A read-only run over the ten applications under the monorepo's `apps` directory
+A read-only run over the ten applications under the codebase's `apps` directory
 and all 139 `golib` modules found two reports, both in `go-queue`'s
 `benchmark_test.go`: a whole benchmark function kept in line comments, split
 into two blocks by a blank line. It is dead code, not a defect, and was left in

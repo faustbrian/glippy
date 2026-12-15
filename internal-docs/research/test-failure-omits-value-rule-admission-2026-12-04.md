@@ -94,7 +94,7 @@ sensitive value.
 
 ## Frequency, Cost, And Dogfood
 
-A syntactic prototype over the private application monorepo and the reusable
+A syntactic prototype over the external application codebase and the reusable
 `go-*` modules found 68 matches in 60 files. Running the implemented rule on two
 modules with complete type information reported 8 diagnostics: 5 in an
 application and 3 in `go-cache`. All 8 are failures for unexpected leftover

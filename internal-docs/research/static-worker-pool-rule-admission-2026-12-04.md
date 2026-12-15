@@ -120,7 +120,7 @@ errors, cancellation, and results flow.
 
 ## Frequency, Cost, And Dogfood
 
-A read-only run over the private application monorepo's applications and
+A read-only run over the external application codebase's applications and
 the reusable `go-*` modules reports 18 pools: 17 in production code and 1 in
 a test, 8 in the applications and 10 in the modules, including the known
 `go-validation` `async.go` pool and one in Glippy's own CLI runner. All 18

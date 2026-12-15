@@ -98,7 +98,7 @@ No fix is offered. What the test should wait for is a test decision.
 ## Frequency, Cost, And Dogfood
 
 The survey counted 258 `time.Sleep` sites in test files with `rg`. A read-only
-run over the private application monorepo's applications and the reusable `go-*`
+run over the external application codebase's applications and the reusable `go-*`
 modules first reported 82 test sites, 18 in the applications and 64 in the
 modules. A sample of 12 found six polling loops with a deadline, so the rule now
 skips sleeps inside polling loops, those with a condition or an early exit. The

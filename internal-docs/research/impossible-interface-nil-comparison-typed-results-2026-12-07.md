@@ -85,8 +85,8 @@ files may return nil.
 
 ## Hit Run
 
-A read-only run over the 10 application modules of the private application
-monorepo and the 248 local golib module directories, one module at a time,
+A read-only run over the 10 application modules of the external application
+codebase and the 248 local golib module directories, one module at a time,
 reports nothing. 257 modules loaded; go-identity's `apikey/postgres` did not
 load from its local checkout because of a missing `go.sum` entry.
 

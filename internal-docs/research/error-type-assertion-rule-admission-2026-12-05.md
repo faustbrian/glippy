@@ -54,8 +54,8 @@ exact type fail loudly when it changes, so test files are skipped; they held
 
 ## Frequency And Classification
 
-A read-only run over the 266 modules under the application monorepo's
-`apps` and `~/Developer/golib` found 89 reports, all in production code:
+A read-only run over the 266 modules under the application codebase's
+`apps` and golib found 89 reports, all in production code:
 
 - 30 are annotated `//nolint:errorlint` with a reason, on the line or on the
   type switch: go-rate-limit's strict services and stores, go-queue's facade and

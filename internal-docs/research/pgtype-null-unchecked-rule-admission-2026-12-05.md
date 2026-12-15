@@ -58,8 +58,8 @@ a closure does not cover a read inside it.
 
 ## Hit Run
 
-A read-only run covered every module in the private application monorepo and
-every `~/Developer/golib` `go-*` module, with six modules unloadable as in
+A read-only run covered every module in the external application codebase and
+every golib `go-*` module, with six modules unloadable as in
 earlier runs. The first run reported 54 findings. Eleven of them read a value
 only after passing it to a validation helper such as `validTerminalTimestamp`,
 `validBackfillLifecycleTimestamp` or `validConvergenceTimestamp`, which checks

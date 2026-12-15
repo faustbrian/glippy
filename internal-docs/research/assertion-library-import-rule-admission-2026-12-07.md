@@ -45,7 +45,7 @@ option replaces it, and an empty configured path.
 ## Frequency And Classification
 
 A capped, read-only run over 92 golib modules and the eight application
-modules of the private application monorepo that the run covers, with test
+modules of the external application codebase that the run covers, with test
 files loaded, reports 70 findings, all in one golib module's test files:
 34 imports of testify `assert` and 36 of testify `require`. The applications
 import no assertion library. Every finding is an import the contract names,

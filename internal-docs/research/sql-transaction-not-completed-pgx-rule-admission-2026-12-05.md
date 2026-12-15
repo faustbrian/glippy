@@ -10,7 +10,7 @@ and that returns `(pgx.Tx, error)` as a transaction the caller owns. That covers
 `BeginTx`, savepoints from `pgx.Tx.Begin` and `pgxpool.Tx.Begin`, methods
 promoted from an embedded pool, and the application interfaces and wrappers that
 real code puts in front of the pool, such as the `BeginTx` methods in the
-monorepo's application A bootstrap. As for `database/sql`, the acquisition must
+codebase's application A bootstrap. As for `database/sql`, the acquisition must
 be followed by a conventional returning `err != nil` guard, and every normally
 returning path must reach `Commit(ctx)` or `Rollback(ctx)`, a deferred call to
 either, a helper whose effect summary guarantees completion, or a conservative
@@ -47,7 +47,7 @@ released only when the outer transaction ends.
 `pgx.BeginFunc` and `pgx.BeginTxFunc` complete the transaction around a
 callback and are not candidates.
 
-The private application monorepo already enforces a deferred rollback for the
+The external application codebase already enforces a deferred rollback for the
 concrete pgx and `database/sql` entry points through the configurable
 `lifecycle/transaction-rollback` policy analyzer. The built-in rule gives every
 other consumer the same protection without configuration, reaches wrappers that
@@ -92,8 +92,8 @@ negative, not a report.
 
 ## Hit Run
 
-A read-only run with only this rule enabled covered every module in the private
-application monorepo and every `~/Developer/golib` `go-*`
+A read-only run with only this rule enabled covered every module in the external
+application codebase and every golib `go-*`
 module. Six modules in `go-scim`, `go-passkey` and `go-identity` fail to load
 for unrelated dependency reasons and were not analyzed. The run before the
 change produced no findings for this rule. After the change one finding

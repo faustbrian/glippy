@@ -72,7 +72,7 @@ seen. The rule does not report a single append repeated by a loop.
 
 ## Frequency And Dogfood
 
-A read-only run over the 12 application monorepo modules, the 139 golib
+A read-only run over the 12 application codebase modules, the 139 golib
 modules and Glippy found no reports, so the rule is preventive.
 `go-identity/oauth`, `go-identity/reference` and `go-passkey` did not load in
 that checkout because of in-progress cross-module changes.

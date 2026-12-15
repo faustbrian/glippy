@@ -47,7 +47,7 @@ the tag stay in place.
 ## Frequency, Cost, And Dogfood
 
 A read-only run on 2026-12-07 covered 264 module directories: the Go
-modules of the private application monorepo and every golib `go-*` module,
+modules of the external application codebase and every golib `go-*` module,
 at any depth, as checked out locally. One golib module, `go-identity`'s
 `apikey/postgres`, did not load from its local checkout.
 

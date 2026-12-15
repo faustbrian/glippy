@@ -84,7 +84,7 @@ configured endpoints, which is why the rule is opt-in.
 
 ## Frequency, Cost, And Dogfood
 
-A read-only run over all 12 modules in the application monorepo and all 256
+A read-only run over all 12 modules in the application codebase and all 256
 golib modules, at any depth, found no reports: production code there barely uses errgroup,
 and where it does it sets a limit. The rule is preventive.
 
@@ -152,8 +152,8 @@ parameter, one declared per item, `Go` in a function literal, the classic
 `Add` and `go` pattern, and worker pools over a constant-capped count and
 over `min(len(ids), 4)` directly.
 
-A read-only run on 2026-12-06 over every module in the private application
-monorepo and golib, 268 modules including Glippy, first reported five
+A read-only run on 2026-12-06 over every module in the external application
+codebase and golib, 268 modules including Glippy, first reported five
 `WaitGroup.Go` sites in one application, all fixed worker pools: a loop
 `for range workers` where `workers := min(limit, len(items))` and each
 worker takes items from a shared counter. Four cap the count with a

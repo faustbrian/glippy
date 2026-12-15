@@ -94,7 +94,7 @@ right tie-breaker is a program decision.
 ## Frequency, Cost, And Dogfood
 
 The survey prototype found no instance. Running the implemented rule over
-every module of the private application monorepo's applications and the
+every module of the external application codebase's applications and the
 reusable `go-*` modules reported nothing. The rule is preventive.
 
 Each `sort` call or `Less` method costs one walk over the less function's

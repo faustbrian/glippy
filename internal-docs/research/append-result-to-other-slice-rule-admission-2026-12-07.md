@@ -31,8 +31,8 @@ element read first, a call base, tuple assignments and an op-assign.
 
 ## Hit Run
 
-One capped, sequential run over the applications of the private application
-monorepo and 253 golib module directories found 44 reports, 20 in tests. All
+One capped, sequential run over the applications of the external application
+codebase and 253 golib module directories found 44 reports, 20 in tests. All
 build a new slice from another on purpose, such as joining two lists of
 validation errors or extending a fixed argument list. None is a defect. 26 of
 them were declarations with `:=`, which the rule no longer reports, leaving 18

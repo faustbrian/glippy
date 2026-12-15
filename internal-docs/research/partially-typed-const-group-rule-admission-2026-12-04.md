@@ -66,7 +66,7 @@ offered only when every later value fits the type, such as no `-1` for a
 
 ## Frequency, Cost, And Dogfood
 
-A read-only run over the private application monorepo's Go modules, every
+A read-only run over the external application codebase's Go modules, every
 module under the local `go-*` checkouts, and Glippy itself reported nothing.
 An earlier draft that skipped the checks on the first constant reported seven
 groups whose first value was an expression such as `4 << 20`, all deliberate

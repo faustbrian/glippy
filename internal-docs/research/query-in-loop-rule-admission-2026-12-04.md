@@ -84,7 +84,7 @@ handling.
 
 ## Frequency, Cost, And Dogfood
 
-Over the private application monorepo's applications and the reusable `go-*`
+Over the external application codebase's applications and the reusable `go-*`
 modules, the rule reports 20 production and 41 test sites. The survey's estimate
 of 100 matched any query call by name; most application queries go through
 wrappers the rule does not follow. Of the production sites, 15 are in legacy

@@ -107,8 +107,8 @@ the order of teardown.
 
 ## Frequency, Cost, And Dogfood
 
-A read-only run over the ten Go modules in the private application monorepo and
-the 92 `~/Developer/golib` go-* module roots, test files included, reported two
+A read-only run over the ten Go modules in the external application codebase and
+the 92 golib go-* module roots, test files included, reported two
 defers, both real defects, filed under the area defect parents:
 
 - `internal/.../application/planner_test.go:125` in application A defers

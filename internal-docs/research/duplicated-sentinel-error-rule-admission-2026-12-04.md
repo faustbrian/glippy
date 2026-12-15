@@ -63,7 +63,7 @@ every caller.
 
 ## Frequency, Cost, And Dogfood
 
-A read-only run over every module under the application monorepo's `apps`
+A read-only run over every module under the application codebase's `apps`
 and the local `go-*` checkouts reported 0 production calls in the monorepo
 and 3 in golib, matching the survey's 0 / 3, plus 10 in golib tests. The
 production calls are in go-authentication's `oidc/remote.go`, beside the

@@ -88,9 +88,9 @@ a test decision.
 ## Frequency, Cost, And Dogfood
 
 A read-only run over 248 Golib modules and the nine modules of the
-private application monorepo, apart from two applications under rework,
+external application codebase, apart from two applications under rework,
 reports 35 checks: 31 in Golib, 15 of them in go-identity, and 4 in the
-private application monorepo. Seven go-identity and go-passkey modules
+external application codebase. Seven go-identity and go-passkey modules
 did not load because of in-progress work and were not analyzed.
 
 All 35 are deliberate:

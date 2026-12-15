@@ -83,7 +83,7 @@ matched method names, not settlement. This command:
 
 ```sh
 rg -l --type go '\.(Ack|Nack|NackFailure|Reject|CommitRecords|CommitOffsets)\(' \
-  ~/Developer/golib -g '!glippy/**' -g '!*_test.go'
+  <golib checkout> -g '!glippy/**' -g '!*_test.go'
 ```
 
 finds 58 golib files with tests and 15 without. Six of the 15 are HTTP or
@@ -92,12 +92,12 @@ files hold 11 queue settlement call sites: go-queue's own `queue.go`,
 `job/job.go`, `valkeystream` and its conformance helper,
 go-rabbitmq-queues' `applySettlement`, go-kafka's `CommitRecords`,
 go-sequencer's queue adapter and go-service's reference durability
-recovery. In the application monorepo the same command matches 4 non-test
+recovery. In the application codebase the same command matches 4 non-test
 files, none of which settles a delivery: three are domain `Reject` methods
 and one returns go-rabbitmq-queues settlement values from its handler.
 
 A read-only run of this rule and `ack-before-effects` over the 263 Go
-modules under the monorepo's `apps` and `~/Developer/golib`:
+modules under the codebase's `apps` and golib:
 
 ```sh
 glippy lint --only=unconditional-message-ack,ack-before-effects \

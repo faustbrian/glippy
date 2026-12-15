@@ -73,8 +73,8 @@ chosen from the two squares.
 
 ## Frequency, Cost, And Dogfood
 
-The catch-up prototype found no square root of two squares over the private
-application monorepo and the reusable `go-*` modules. Only two packages call
+The catch-up prototype found no square root of two squares over the external
+application codebase and the reusable `go-*` modules. Only two packages call
 `math.Sqrt` at all, `go-geo` and `go-adaptive-throttle`, and the implemented
 rule reports nothing in either. The rule is preventive.
 

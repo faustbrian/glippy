@@ -53,7 +53,7 @@ calls in the handler and nothing in `cmd/app` or `internal/config`. It did
 not report `lookup := os.Getenv` or `os.Expand("$Y", os.Getenv)`.
 
 A read-only search for the direct calls the recipe reports, over the 10
-application modules under the monorepo's `apps` and the 92 golib `go-*`
+application modules under the codebase's `apps` and the 92 golib `go-*`
 modules, outside tests, found:
 
 - in the applications, 19 entrypoints under `cmd/`, all reading configuration at

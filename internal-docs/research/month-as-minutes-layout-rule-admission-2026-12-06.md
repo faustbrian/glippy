@@ -63,7 +63,7 @@ function value, is not checked.
 
 ## Frequency And Dogfood
 
-A read-only run on 2026-12-06 over every module in the private application monorepo and golib
+A read-only run on 2026-12-06 over every module in the external application codebase and golib
 at any depth, 268 modules including Glippy, reported one site:
 a `Format("15:01:05")` call in an application that sends a ready time to
 a carrier. It is a real defect in an application, already filed: the

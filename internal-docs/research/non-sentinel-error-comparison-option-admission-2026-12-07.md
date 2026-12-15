@@ -83,8 +83,8 @@ switch on a non-error tag, and `err == fmt.Errorf("wrap: %w", ErrA)` and
 
 ## Frequency And Classification
 
-A read-only run with the option on, over the private application
-monorepo's applications and the reusable `go-*` modules (256 modules; 7 did
+A read-only run with the option on, over the external application
+codebase's applications and the reusable `go-*` modules (256 modules; 7 did
 not load because their local dependencies are out of step), using `glippy
 lint --config=<file> --only=sentinel-error-comparison --reporter=short
 ./...` with:

@@ -16,7 +16,7 @@ func NewClient() *client { return &client{} }
 Go Code Review Comments and revive's `unexported-return` rule ask
 exported functions to return exported types, often an exported
 interface that the unexported type implements. The golangci-lint
-overlays of the private application monorepo enable revive's default
+overlays of the external application codebase enable revive's default
 rule set, which includes `unexported-return`. This is part of closing
 the revive gaps for DEVELOP-6747.
 
@@ -78,7 +78,7 @@ Go 1.25 and later, and honours ordinary suppressions.
 ## Frequency, Cost, And Dogfood
 
 A read-only run of all seven new and changed rules together, one module at a
-time, over the Go modules of the private application monorepo, apart from two
+time, over the Go modules of the external application codebase, apart from two
 applications under rework, and all 256 golib modules reports one
 finding, in a private application: an exported method of an exported
 resolver type returns an unexported client type. The report is correct;

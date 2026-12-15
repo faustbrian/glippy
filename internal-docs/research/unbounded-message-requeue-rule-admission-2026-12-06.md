@@ -35,12 +35,12 @@ code that is not wrong.
 
 ## Evidence
 
-Every requeue request in the application monorepo's `apps` and golib,
+Every requeue request in the application codebase's `apps` and golib,
 outside tests, was found with:
 
 ```sh
 rg -n --type go 'NegativeAcknowledge\(true\)|Reject\(true\)|Requeue: *true' \
-  '<private application monorepo checkout>/apps' ~/Developer/golib -g '!glippy/**' -g '!*_test.go'
+  '<external application codebase checkout>/apps' <golib checkout> -g '!glippy/**' -g '!*_test.go'
 ```
 
 It matches 8 lines: 5 in go-queue's RabbitMQ adapter, whose `resolveFailure`

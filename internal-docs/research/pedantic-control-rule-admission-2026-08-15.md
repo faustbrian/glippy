@@ -78,7 +78,7 @@ neither repository was modified.
 ## Empty Loop, Switch, And Plain Blocks, 2026-12-07
 
 DEVELOP-6747 extends `empty-branch` to cover revive's `empty-block` rule,
-which the golangci-lint overlays of the private application monorepo
+which the golangci-lint overlays of the external application codebase
 enable. revive v1.17.0 reports every empty block except function bodies,
 function literal bodies, select bodies, a `for` loop whose only clause is
 a call condition, and a range loop without variables. The rule now also
@@ -115,10 +115,10 @@ fixtures gave their `for _, _ = range values {}` loops a comment, since
 those loops exist to exercise `needless-blank-identifier`.
 
 A read-only run of all seven new and changed rules together, one module at a
-time, over the Go modules of the private application monorepo, apart from two
+time, over the Go modules of the external application codebase, apart from two
 applications under rework, and all 256 golib modules reports
-three new empty blocks, all loop bodies, and none in the private application
-monorepo. One is in production: `go-search` takes the only key of a
+three new empty blocks, all loop bodies, and none in the external application
+codebase. One is in production: `go-search` takes the only key of a
 one-entry map with `for index = range payload {}`. Two are test loops that
 raise a shared maximum with compare-and-swap, with all the work in the loop
 header. Each is an empty body under the contract and a deliberate idiom, the
@@ -172,7 +172,7 @@ identifier, two names, and a type parameter. The earlier fixture's
 zero-value report and moved to the new fixture.
 
 A read-only run of all seven new and changed rules together, one module at a
-time, over the Go modules of the private application monorepo, apart from two
+time, over the Go modules of the external application codebase, apart from two
 applications under rework, and all 256 golib modules found no
 zero-value initializers, so the extension is preventive. The rule stays in
 `pedantic`. Seven golib modules, six in go-identity and go-passkey, reported load errors

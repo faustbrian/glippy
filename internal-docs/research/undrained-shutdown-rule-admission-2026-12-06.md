@@ -57,7 +57,7 @@ does not have.
 
 The syntactic fallback, a function that both starts goroutines with `go`
 and calls `Shutdown` without any `Wait` in it, reports correct code. A
-read-only search of the 10 application modules under the monorepo's `apps`
+read-only search of the 10 application modules under the codebase's `apps`
 and the 92 golib `go-*` modules finds four such functions, and each one
 joins its goroutines through a result channel instead of a `Wait`:
 

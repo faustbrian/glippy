@@ -4,7 +4,7 @@
 
 The DEVELOP-6381 consolidation mapped golangci-lint's errorlint, noctx and
 wrapcheck to no Glippy rule, and the rule docs left contextless HTTP calls
-and wrapping syntax to golangci-lint. The private application monorepo now
+and wrapping syntax to golangci-lint. The external application codebase now
 runs Glippy, so DEVELOP-6712 maps each upstream check to a Glippy rule and
 adds the missing ones.
 
@@ -164,7 +164,7 @@ have, and a wrapping message needs words only the author has.
 
 ## Frequency, Cost, And Dogfood
 
-A first read-only run over the private application monorepo and the
+A first read-only run over the external application codebase and the
 reusable `go-*` modules, test files included, found 507 `http.Get` calls
 against `httptest` servers and 2,269 unwrapped returns in tests, which is
 why both rules now skip test files by default. A second run, with test

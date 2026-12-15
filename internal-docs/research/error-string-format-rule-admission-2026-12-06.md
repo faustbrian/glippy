@@ -95,8 +95,8 @@ the right wording is the author's choice.
 
 ## Frequency And Dogfood
 
-A read-only run over the ten applications of the private application
-monorepo and the 138 golib modules found 343 reports, all in three of
+A read-only run over the ten applications of the external application
+codebase and the 138 golib modules found 343 reports, all in three of
 those applications and none in golib. Every one is an error string
 starting with a proper noun, a carrier, provider, product or application
 name, so all are correct messages that the convention allows. They show

@@ -85,7 +85,7 @@ analyzers, and honors ordinary suppressions.
 
 ## Frequency, Cost, And Dogfood
 
-A read-only run over every module under the application monorepo's `apps`
+A read-only run over every module under the application codebase's `apps`
 and the local `go-*` checkouts reported 301 production diagnostics in the
 monorepo and 750 in golib, plus 2,108 and 1,951 in tests, with no module
 failing to analyze. The survey's 257 / 1,111 upper bound counted only the

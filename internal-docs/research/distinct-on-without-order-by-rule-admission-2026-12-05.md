@@ -111,8 +111,8 @@ No fix is offered: which row each group keeps is program knowledge.
 
 ## Frequency, Cost, And Dogfood
 
-The read-only hit run covered the ten Go modules in the private application
-monorepo and the 138 `~/Developer/golib` go-* modules, test files included. A
+The read-only hit run covered the ten Go modules in the external application
+codebase and the 138 golib go-* modules, test files included. A
 second run after the shell, set-operation, and projection changes covered the
 ten monorepo modules and the 92 golib go-* module roots, and also reported
 nothing. Outside tests the query source helper finds 1,807 constant SQL texts

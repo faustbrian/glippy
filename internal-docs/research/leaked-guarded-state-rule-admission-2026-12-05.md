@@ -122,7 +122,7 @@ callers may rely on.
 
 ## Frequency And Dogfood
 
-A read-only run over every module under the application monorepo's `apps`
+A read-only run over every module under the application codebase's `apps`
 and every local `go-*` checkout reported nothing, and neither does Glippy
 itself. A first draft with no guard requirement reported two test fakes
 that return a configured response; requiring a guard write removed both,

@@ -172,13 +172,13 @@ apart from cancellation.
 
 ## Frequency, Cost, And Dogfood
 
-An external corpus is not required for these rules; the application monorepo
+An external corpus is not required for these rules; the application codebase
 and the golib modules are the evidence base, as for the other DEVELOP-6600
 rules. The review's findings on deferred cleanup, goroutine boundaries and
 context-free calls without a context are fixed by construction of the
 contract above, not by corpus evidence.
 
-A read-only run over all 12 modules in the application monorepo and all 256
+A read-only run over all 12 modules in the application codebase and all 256
 golib modules, at any depth, found no reports for either rule. It analyzed
 3,901 calls into the database packages outside tests: 2,929 into `pgx`, 641
 into `pgxpool`, 130 into `pgconn`, 13 into `pgtype`, 8 into `pgx/stdlib` and

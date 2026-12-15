@@ -21,7 +21,7 @@ expressions, or conditions such as `case x > y` in a switch without a
 tag.
 
 gocritic reports this as `dupCase`, one of its default checks, which the
-private application monorepo ran through golangci-lint before it switched
+external application codebase ran through golangci-lint before it switched
 to Glippy. That switch documented the check as dropped. Part of
 DEVELOP-6738.
 
@@ -102,8 +102,8 @@ or should be removed is a maintainer decision.
 
 ## Frequency, Cost, And Dogfood
 
-A read-only run over 248 Golib modules and the nine modules of the private
-application monorepo, apart from two applications under rework, reports
+A read-only run over 248 Golib modules and the nine modules of the external
+application codebase, apart from two applications under rework, reports
 nothing.
 
 ## Compatibility

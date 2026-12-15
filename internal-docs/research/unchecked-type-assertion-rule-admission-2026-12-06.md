@@ -16,7 +16,7 @@ says, so a malformed request crashes the handler instead of being rejected.
 ## Existing Coverage
 
 This is golangci-lint's forcetypeassert, which four applications in the
-private application monorepo run (strict-rules survey, DEVELOP-6416, rank
+external application codebase run (strict-rules survey, DEVELOP-6416, rank
 13). The survey found it too
 noisy unless limited to untrusted data. Glippy's `failed-type-assertion-value`
 reports reading the zero value after a failed comma-ok assertion,
@@ -66,9 +66,9 @@ the other type.
 
 ## Frequency, Cost, And Dogfood
 
-A read-only run over the private application monorepo and the reusable
+A read-only run over the external application codebase and the reusable
 `go-*` modules reported 365 production and 2116 test assertions. The 90
-in the private application monorepo assert on canonical snapshots, on event
+in the external application codebase assert on canonical snapshots, on event
 payloads after a JSON schema validation, and on a carrier request document
 built a few lines earlier. golib's are almost all go-identity's HTTP wire
 decoders, which validate the document first. None was found reachable with an unvalidated type, so no defect is
@@ -92,7 +92,7 @@ element, an assertion whose result is a call's receiver, and the comma-ok,
 type-switch, `any` and `interface{}` near misses, with the option on and
 off.
 
-A read-only run with `strict = true` over the private application monorepo
+A read-only run with `strict = true` over the external application codebase
 and the reusable `go-*` modules reported 597 production assertions, 144 of
 them in the monorepo, and 2843 in tests: the 365 data assertions found
 before, and 232 others, mostly on values whose type the code fixed itself,

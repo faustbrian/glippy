@@ -72,7 +72,7 @@ suppressions.
 
 ## Frequency, Cost, And Dogfood
 
-A read-only run over every module under the application monorepo's `apps`
+A read-only run over every module under the application codebase's `apps`
 and the local `go-*` checkouts reported 2 production drains, both
 non-blocking selects in golib: go-feature-flags' `systemFleetSleeper` and
 go-rabbitmq-streams' consumer. The survey's 2 / 2 also counted bare drains in

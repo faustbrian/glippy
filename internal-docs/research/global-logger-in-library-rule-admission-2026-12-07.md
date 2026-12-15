@@ -34,7 +34,7 @@ file, and package `main` are not.
 ## Frequency And Classification
 
 A capped, read-only run over 92 golib modules and the eight application
-modules of the private application monorepo that the run covers, test
+modules of the external application codebase that the run covers, test
 files included, in which one golib module did not load because of a type
 error in its own tests, reports 4 findings: 3 `slog.Default` calls in one
 application's bootstrap package, which assembles the program's runtime and

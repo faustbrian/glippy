@@ -133,8 +133,8 @@ name-based mapper changes the struct's tags.
 
 ## Frequency, Cost, And Dogfood
 
-The read-only hit run covered the ten Go modules in the private application
-monorepo and the 138 `~/Developer/golib` go-* modules, test files included. It
+The read-only hit run covered the ten Go modules in the external application
+codebase and the 138 golib go-* modules, test files included. It
 reported nothing. Every constant query outside tests that contains `*` as a
 select item uses it inside a common table expression, a LATERAL subquery, or the
 source of an INSERT, with an explicit outer column list: go-sequencer's claim

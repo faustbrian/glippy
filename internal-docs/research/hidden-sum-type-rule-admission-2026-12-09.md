@@ -97,7 +97,7 @@ a package whose field writes do not type-check, which reports nothing.
 ## Frequency And Classification
 
 A read-only run over Glippy itself, 92 golib modules and the ten
-application modules of the private application monorepo reports 93
+application modules of the external application codebase reports 93
 findings, 65 in Glippy and golib and 28 in the applications. Every module
 loaded completely. Each finding was read:
 

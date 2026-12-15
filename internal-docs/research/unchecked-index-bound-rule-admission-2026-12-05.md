@@ -53,7 +53,7 @@ slice bound. A guard on other arguments does not count.
 
 ## Noise
 
-A read-only run over the 12 application monorepo modules, the 139 golib
+A read-only run over the 12 application codebase modules, the 139 golib
 modules and Glippy reported 39 sites, 30 of them in tests, which slice known
 fixture text. Accepting `Count`, `Cut` and comparisons of the same call
 as checks, and skipping searches for `""` and `nil`, left the same 39

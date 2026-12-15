@@ -54,7 +54,7 @@ parameters, and a variable assigned on two paths.
 ## Frequency And Classification
 
 A read-only run of `glippy check -W unused-struct-write --reporter=short
-./...` over the private application monorepo's applications and the
+./...` over the external application codebase's applications and the
 reusable `go-*` modules (258 modules; 7 did not load because their local
 dependencies are out of step) found 19 reports, all in `_test.go` files
 and none in other code. 18 change a value returned by an accessor and then

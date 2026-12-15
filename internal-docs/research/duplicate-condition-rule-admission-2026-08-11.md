@@ -85,7 +85,7 @@ The default rule was then run without mutation over 7,466 files:
 | go-libraries | `cc7d2f9b7ba692ddea4b86aadaf8d28621a1fc26` | 5,075 | 0 |
 | ack | `912ca202d24b25fce9e71f067c9f2e396539bc9b` | 54 | 0 |
 | ics | `73f4702657113e1e9a06ef2425fbf45cd4b5a05c` | 15 | 0 |
-| tarvero | `f14bfeae85cbd84df5f94c69a8e72a79acc493d1` | 1,567 | 0 |
+| external application | `f14bfeae85cbd84df5f94c69a8e72a79acc493d1` | 1,567 | 0 |
 | vuja | `870bc063adfe94fd23abbc6061c73f9c737935fe` | 694 | 0 |
 
 External runs used immutable `git archive` snapshots and completed without

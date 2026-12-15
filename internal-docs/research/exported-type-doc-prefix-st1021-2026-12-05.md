@@ -86,7 +86,7 @@ None, as before.
 ## Frequency, Cost, And Dogfood
 
 A read-only run with the configuration above over the 12 modules in the
-application monorepo, the 139 golib modules and Glippy itself found no
+application codebase, the 139 golib modules and Glippy itself found no
 exported type whose documentation misses its name, so ST1021 itself is
 preventive here. The same run reported 83 distinct functions, methods,
 constants and variables in golib, such as `(Limits).Valid` in `go-knapsack`,

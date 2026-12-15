@@ -105,7 +105,7 @@ decision.
 ## Frequency, Cost, And Dogfood
 
 The survey prototype found one hit. Running the implemented rule over every
-module of the private application monorepo's applications and the reusable
+module of the external application codebase's applications and the reusable
 `go-*` modules reported exactly that hit, `go-queue`'s `stack` in
 `recovery.go`, a true positive tracked as DEVELOP-6420, and nothing else. One
 module did not type-check in the local workspace and was skipped, as the rule

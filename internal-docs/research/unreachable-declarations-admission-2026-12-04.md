@@ -76,7 +76,7 @@ documentation under the [compatibility policy](../../docs/compatibility-policy.m
 
 ## Frequency, Cost, And Dogfood
 
-A read-only run over the ten applications under the monorepo's `apps` directory
+A read-only run over the ten applications under the codebase's `apps` directory
 and the ten `golib` modules with a main package found 330 declaration reports:
 154 types, 124 variables, 45 constants, and 7 fields. The applications hold 324
 of them: application A 130, B 72, C 50, D 30, E 29, F 11, and G 2. In `golib`,

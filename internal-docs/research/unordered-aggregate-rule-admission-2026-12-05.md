@@ -107,8 +107,8 @@ No fix is offered: the ORDER BY expression is program knowledge.
 
 ## Frequency, Cost, And Dogfood
 
-The read-only hit run covered the ten Go modules in the private application
-monorepo and the 138 `~/Developer/golib` go-* modules, test files included.
+The read-only hit run covered the ten Go modules in the external application
+codebase and the 138 golib go-* modules, test files included.
 Outside tests the query source helper finds 1,807 constant SQL texts there, 172
 of them sqlc query constants. It reported nine calls, all in an application's
 integration tests, and none in golib or in production code. A second run after

@@ -94,7 +94,7 @@ guard nor a redaction mixin is rare enough to suppress with a reason.
 
 ## Frequency And Dogfood
 
-A read-only run over the 12 application monorepo modules, the 139 golib modules
+A read-only run over the 12 application codebase modules, the 139 golib modules
 and Glippy found three reports with the first contract, all the `go-passkey`
 guards, and four with the second, all the application A redactions above. With
 the final contract, which exempts both through the guard and mixin rules, it

@@ -65,7 +65,7 @@ where they belong is a judgment call.
 
 ## Frequency, Cost, And Dogfood
 
-A read-only run over the 12 modules in the application monorepo, the 139
+A read-only run over the 12 modules in the application codebase, the 139
 golib modules and Glippy itself found no reports, so the rule is preventive. Each switch costs
 one pass over its clauses.
 

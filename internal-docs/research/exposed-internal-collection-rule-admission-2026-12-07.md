@@ -45,7 +45,7 @@ method in a test file.
 ## Frequency And Classification
 
 A capped, read-only run over 92 golib modules and the eight modules of
-applications A–D in the private application monorepo that the run covers reports
+applications A–D in the external application codebase that the run covers reports
 no findings for the final rule. The first run reported four, all in
 golib: three `Unwrap() []error` methods that return their error slice the
 way `errors.Join` does, and one getter that returns an exported field,

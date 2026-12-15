@@ -107,7 +107,7 @@ loop case.
 ## Hit Run
 
 One capped, sequential run on 2026-12-07 covered the 10 Go modules of the
-private application monorepo and the 253 golib module directories, and
+external application codebase and the 253 golib module directories, and
 every module loaded. The first build reported one site, a golib test that
 passes a slice of 128 nil entries to check a limit and then appends one
 more to check that 129 are rejected. The zero values were intended, so it

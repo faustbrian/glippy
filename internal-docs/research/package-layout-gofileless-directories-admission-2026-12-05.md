@@ -144,8 +144,8 @@ rather than widening a released boundary.
 
 The descent first took the first subdirectory in name order and reached no
 package when that subdirectory held no Go file the go command would build and
-had no subdirectories, such as an empty or test-only directory. In the private
-application monorepo, application D's `internal/architecture` held only a test
+had no subdirectories, such as an empty or test-only directory. In the external
+application codebase, application D's `internal/architecture` held only a test
 file, which switched off the application D layout's `closed` and
 `required-subpackages` checks until a `doc.go` was added.
 

@@ -33,7 +33,7 @@ exported struct in package main, and one in a test file.
 ## Frequency And Classification
 
 A capped, read-only run over 92 golib modules and the eight modules of
-applications A–D in the private application monorepo that the run covers reports
+applications A–D in the external application codebase that the run covers reports
 104 findings, 19 in the applications and 85 in golib, none in tests.
 Most compose request and document types: 31 embed one extensibility
 struct in a WSDL model, 12 embed shared object fields in an OpenRPC model,

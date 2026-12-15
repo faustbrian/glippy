@@ -58,7 +58,7 @@ that matches none of gocritic's directive exemptions. Prose written as
 ## Hit Run
 
 A read-only, capped run on 2026-12-07 over the 12 Go modules of the
-private application monorepo and 253 local golib module directories,
+external application codebase and 253 local golib module directories,
 including nested modules, ran the six rules ported for DEVELOP-6746
 together. Seven golib module directories had packages that failed to
 load from their local checkouts, all go-identity submodules and

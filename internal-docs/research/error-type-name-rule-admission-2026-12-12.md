@@ -95,8 +95,8 @@ No fix is offered, because renaming an exported type breaks callers.
 ## Frequency, Cost, And Dogfood
 
 A read-only run over 248 Golib modules and the nine modules of the
-private application monorepo, apart from two applications under rework,
-reports 120 types, 24 of them in the private application monorepo, and
+external application codebase, apart from two applications under rework,
+reports 120 types, 24 of them in the external application codebase, and
 62 in `_test.go` files, 11 of those in the private monorepo, where test doubles such as `panicErrorOnly` are named
 for what they do. The rest are error types named for the condition, such
 as `Violations`, `Failure` or `discoveryRateDenial`. errname reports test

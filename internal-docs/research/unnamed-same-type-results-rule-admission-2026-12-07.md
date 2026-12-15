@@ -38,7 +38,7 @@ single result, and no results.
 ## Frequency And Classification
 
 A capped, read-only run over the golib `go-*` modules and applications A–D
-of the private application monorepo reports 390 findings, 183 in golib and
+of the external application codebase reports 390 findings, 183 in golib and
 207 in the applications, 112 of them in tests. The repeated types are
 mostly `string` (107), `bool` (59), `int` (37) and `any` (25). A read
 sample, such as `(int, int, bool, error)` from a parser and

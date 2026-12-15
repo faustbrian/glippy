@@ -101,8 +101,8 @@ No fix is offered: the order to number by is program knowledge.
 
 ## Frequency, Cost, And Dogfood
 
-The read-only hit run covered the ten Go modules in the private application
-monorepo and the 138 `~/Developer/golib` go-* modules, test files included.
+The read-only hit run covered the ten Go modules in the external application
+codebase and the 138 golib go-* modules, test files included.
 Outside tests the query source helper finds 1,807 constant SQL texts there, 172
 of them sqlc query constants. It reported nothing: no positional or ranking
 window function in these texts runs over an unordered window. The rule is
@@ -152,8 +152,8 @@ uppercase `LAST_VALUE`. Near misses: an explicit unbounded frame,
 window, a frame in the named window, a frame added to a copied named
 window, and a frame that ends at the current row on purpose.
 
-A read-only run on 2026-12-06 over every module in the private application
-monorepo and golib, 268 modules including Glippy, finds no reports, so the
+A read-only run on 2026-12-06 over every module in the external application
+codebase and golib, 268 modules including Glippy, finds no reports, so the
 extension is preventive. It stays in the rule's `suspicious` preset: a
 report always returns rows the query did not mean, and a frame that ends at
 the current row by design is written out.

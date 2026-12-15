@@ -80,7 +80,7 @@ fixes overlap; the next run reports what remains.
 
 The catch-up prototype counted 5,808 syntactic `x[:]` expressions, and 24 of
 24 sampled were arrays. A read-only run of the implemented rule over the 149
-modules under the private application monorepo's applications and the
+modules under the external application codebase's applications and the
 reusable `go-*` modules reported nothing; 146 modules loaded with full type
 information, and 3 were skipped because their packages did not type-check.
 Part of that zero is existing enforcement: gocritic `unslice` already runs in

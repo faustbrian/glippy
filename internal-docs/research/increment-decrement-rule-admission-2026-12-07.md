@@ -10,7 +10,7 @@ and revive's `increment-decrement` rule ask for the shorter form:
 count += 1 // should be count++
 ```
 
-The golangci-lint overlays of the private application monorepo enable
+The golangci-lint overlays of the external application codebase enable
 revive's default rule set, which includes `increment-decrement`. This is
 part of closing the revive gaps for DEVELOP-6747.
 
@@ -58,7 +58,7 @@ supports Go 1.25 and later, and honours ordinary suppressions.
 ## Frequency, Cost, And Dogfood
 
 A read-only run of all seven new and changed rules together, one module at a
-time, over the Go modules of the private application monorepo, apart from two
+time, over the Go modules of the external application codebase, apart from two
 applications under rework, and all 256 golib modules found no
 `x += 1` or `x -= 1` statements, so the rule is preventive. Seven golib modules, six in go-identity and go-passkey, reported load errors
 from in-progress work and were not fully analyzed.

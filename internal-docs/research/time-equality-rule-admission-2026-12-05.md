@@ -109,7 +109,7 @@ comment. No fix is offered for an interface operand.
 ## Frequency, Cost, And Dogfood
 
 A read-only run with `--only=time-equality` over every Go module in the
-private application monorepo (12 modules) and every module
+external application codebase (12 modules) and every module
 under the local `go-*` checkouts (253 modules) reported 516 comparisons:
 65 in production code and 451 in tests. Eight `go-*` modules did not load
 because their local checkouts reference packages missing from sibling
@@ -124,7 +124,7 @@ checkouts; that is checkout drift, not a rule failure.
   replay and idempotency checks in `go-identity`, `go-sso` and `go-oauth-server`
   that compare a decoded record with the stored one, `go-workflow` histories
   that compare a stored due time with a recomputed canonical one, and the
-  monorepo's applications A, B and C comparing values read back from Postgres.
+  codebase's applications A, B and C comparing values read back from Postgres.
   They are correct while both sides keep the same location. The four application
   A reports compare `created_at` returned by an update with the value read
   earlier; that holds only while both reads use the same session time zone. No

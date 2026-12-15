@@ -1,7 +1,7 @@
 # Manual cross-repository checks. CI runs the Go tests and does not use
 # this file.
 
-# APP_ROOT is a checkout of the private application monorepo. The glippy
+# APP_ROOT is a checkout of an external application codebase. The glippy
 # checkout normally sits in the golib directory.
 APP_ROOT ?=
 GOLIB_ROOT ?= $(abspath ..)

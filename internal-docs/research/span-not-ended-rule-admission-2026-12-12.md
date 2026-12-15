@@ -106,7 +106,7 @@ the span should end is a program decision.
 ## Frequency, Cost, And Dogfood
 
 A read-only run over 248 Golib modules and the nine modules of the
-private application monorepo, apart from two applications under rework,
+external application codebase, apart from two applications under rework,
 reports 1 span, in a go-transactional-outbox test fake whose `Start`
 deliberately replaces the span it started with nil on one path. About 65
 files in the corpus start spans, and the rule finds every other started

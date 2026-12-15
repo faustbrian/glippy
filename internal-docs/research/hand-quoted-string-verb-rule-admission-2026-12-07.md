@@ -44,7 +44,7 @@ printf wrapper, and a call through a function literal.
 ## Frequency And Classification
 
 A capped, read-only run over 92 golib modules and the eight application
-modules of the private application monorepo that the run covers reports
+modules of the external application codebase that the run covers reports
 no findings. A first run that also read `fmt.Sprintf`, `Printf`, `Fprintf`
 and `Appendf` reported 14, 4 in applications A–D and 10 in golib, 10 of
 them in tests. Eleven built text in another language: JSON documents, a

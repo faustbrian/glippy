@@ -77,7 +77,7 @@ errors, supports Go 1.25 and later, and honors ordinary suppressions.
 ## Frequency, Cost, And Dogfood
 
 A read-only run of the implemented rule over the 10 application modules in
-the private application monorepo and the 254 reusable `go-*` modules, 3,332
+the external application codebase and the 254 reusable `go-*` modules, 3,332
 packages and 16,017 files, reported nothing. Packages that failed to load in
 62 modules were skipped, as the rule skips any package with type errors. The
 catch-up prototype's one syntactic hit,

@@ -76,8 +76,8 @@ users.
 
 ## Hit Run
 
-A read-only run with only this rule enabled covered every module in the private
-application monorepo and every `~/Developer/golib` `go-*`
+A read-only run with only this rule enabled covered every module in the external
+application codebase and every golib `go-*`
 module, with six modules unloadable as in earlier runs. Before test files were
 excluded the run reported 124 findings, 116 of them in tests that open a
 short-lived pool per test. Excluding test files left eight, and adding pgx's
