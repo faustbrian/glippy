@@ -2477,7 +2477,17 @@ func (f *flow) refineCondition(cond ssa.Value, truth bool, current *facts, pos t
 			holds = !truth
 		}
 		if holds {
-			current.isSentinel(err, sentinel)
+			// The error may be a load of a stored call result, as a named
+			// result in a function with a deferred call, which the guard
+			// names by the stored value.
+			for range maxForwarding {
+				current.isSentinel(err, sentinel)
+				source, forwarded := f.forwardedSource(err)
+				if !forwarded {
+					break
+				}
+				err = stripConversions(source)
+			}
 		}
 	}
 	switch cond := cond.(type) {
