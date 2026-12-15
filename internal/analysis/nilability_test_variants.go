@@ -12,12 +12,13 @@ import (
 
 // loadImportedTestVariants loads, from source and in one load, each
 // in-package test variant that an external test root imports but the roots
-// leave out, as a file= query for the external test does. Nilability keys
-// a test variant's facts by the variant, and neither the effect layers,
-// which load without tests, nor the rule tier, which solves only roots,
-// would solve it, so the external test would read none of its summaries
-// (DEVELOP-7601). It returns the load, for the caller's budgets, and the
-// well-typed variants in it.
+// leave out, as a file= query for the external test does. Neither the
+// effect layers, which load without tests, nor the rule tier, which solves
+// only roots, would solve it, so the external test would read no facts of
+// the functions its in-package test files declare, such as an
+// export_test.go helper, and no nilability summary of any of its functions,
+// which are keyed by the variant (DEVELOP-7601, DEVELOP-7642). It returns
+// the load, for the caller's budgets, and the well-typed variants in it.
 func loadImportedTestVariants(
 	ctx context.Context,
 	options PackageLoadOptions,
@@ -71,31 +72,33 @@ func loadImportedTestVariants(
 	return loaded, solvable, nil
 }
 
-// solveImportedTestVariants solves the nilability of the variants
-// loadImportedTestVariants returned, once the layers' facts are known, with
-// no-return answers built as the rule tier builds a root's. Only their
-// nilability is solved. For functions declared in a package's non-test
-// files, the other effect facts share the ordinary package's identity,
-// which the layers already solved; functions declared only in its test
-// files, such as an export_test.go helper, get no other effect facts here.
+// solveImportedTestVariants solves the variants loadImportedTestVariants
+// returned, once the layers' facts are known, as an effect layer: the
+// effect layers of a package run hold those variants as roots, so a file=
+// run on the external test reads the same no-return, return-state, purity
+// and nilability facts. Functions declared in the package's non-test files
+// share the ordinary package's identities, which the layers already
+// solved from the same source; their nilability is keyed by the variant.
 func solveImportedTestVariants(
 	ctx context.Context,
+	options PackageLoadOptions,
 	variants []*packages.Package,
 	facts *nativeEffectFacts,
 ) error {
 	if len(variants) == 0 {
 		return nil
 	}
-	noReturns := newNoReturnAnalysis(ctx, variants, facts)
-	if err := ctx.Err(); err != nil {
-		return err
+	var nilabilityPackages []*packages.Package
+	if options.LoadNilabilityFacts {
+		nilabilityPackages = variants
 	}
-	return addNilabilityFacts(
+	return addEffectLayer(
 		ctx,
 		variants,
 		facts,
+		options.LoadPurityFacts,
+		nilabilityPackages,
 		contracts.NewFieldOwners(),
-		noReturns.predicate(),
 	)
 }
 

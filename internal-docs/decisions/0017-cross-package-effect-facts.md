@@ -1069,6 +1069,15 @@ function they previously left deferred or unresolved, and change the
 no-return and other facts built from them. The active schema becomes 78 and
 the cache component `native-effects-v78`.
 
+DEVELOP-7642 solves the in-package test variant that an external test
+imports, when a `file=` run leaves it out of the roots, as one more
+effect layer after the others, as a package run's root layer solves it.
+Functions declared only in the package's test files, such as an
+`export_test.go` helper, now get no-return, return-state, purity and the
+other effect facts in such a run, not only nilability, whichever rules
+are selected. No fact field changes, but a file run's facts do, so the
+active schema becomes 79 and the cache component `native-effects-v79`.
+
 ## Alternatives
 
 - Load the complete dependency syntax closure with `packages.NeedDeps`:

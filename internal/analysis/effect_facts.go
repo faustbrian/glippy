@@ -21,7 +21,7 @@ import (
 	"golang.org/x/tools/go/packages"
 )
 
-const nativeEffectFactSchemaVersion = 78
+const nativeEffectFactSchemaVersion = 79
 
 type returnStateKey struct {
 	value int
@@ -1760,16 +1760,12 @@ func loadNativeEffectFacts(
 		layers = append(layers, loaded.Packages)
 		current = localEffectImports(loaded.Packages, prefixes, seen)
 	}
-	var variants []*packages.Package
-	if options.LoadNilabilityFacts {
-		variantLoad, loadedVariants, err := loadImportedTestVariants(ctx, options, roots)
-		if err != nil {
-			return nil, err
-		}
-		if err := countLoad(variantLoad); err != nil {
-			return nil, err
-		}
-		variants = loadedVariants
+	variantLoad, variants, err := loadImportedTestVariants(ctx, options, roots)
+	if err != nil {
+		return nil, err
+	}
+	if err := countLoad(variantLoad); err != nil {
+		return nil, err
 	}
 	if err := solveNativeEffectLayers(
 		ctx,
@@ -1785,10 +1781,8 @@ func loadNativeEffectFacts(
 		err != nil {
 		return nil, err
 	}
-	if options.LoadNilabilityFacts {
-		if err := solveImportedTestVariants(ctx, variants, facts); err != nil {
-			return nil, err
-		}
+	if err := solveImportedTestVariants(ctx, options, variants, facts); err != nil {
+		return nil, err
 	}
 	return facts, nil
 }
