@@ -1600,12 +1600,18 @@ func Resolve(set Set, packages []*types.Package) (Resolved, error) {
 					// type is defined from, as type Again TB, declares
 					// keeps that interface as its receiver in source.
 					if receiver.Obj() != object {
-						declarers[symbol] = qualifiedTypeName(receiver.Obj())
+						declarers[symbol] = qualifiedTypeName(
+							receiver.Obj(),
+						)
 						continue
 					}
 					sharedMethods[method.Pos()] = append(
 						sharedMethods[method.Pos()],
-						interfaceMethod{object: object, method: method, symbol: symbol},
+						interfaceMethod{
+							object: object,
+							method: method,
+							symbol: symbol,
+						},
 					)
 				}
 			}
@@ -1625,7 +1631,10 @@ func Resolve(set Set, packages []*types.Package) (Resolved, error) {
 					declarers[entry.symbol] = qualifiedTypeName(owner)
 					continue
 				}
-				bySymbol[entry.symbol] = append(bySymbol[entry.symbol], entry.method)
+				bySymbol[entry.symbol] = append(
+					bySymbol[entry.symbol],
+					entry.method,
+				)
 			}
 		}
 	}
@@ -1694,7 +1703,8 @@ func Resolve(set Set, packages []*types.Package) (Resolved, error) {
 				"function symbol %q names a method that interface %q declares; name it through %q",
 				contract.Symbol,
 				declarer,
-				declarer + contract.Symbol[strings.LastIndex(contract.Symbol, "."):],
+				declarer +
+					contract.Symbol[strings.LastIndex(contract.Symbol, "."):],
 			)
 		}
 		candidates := bySymbol[contract.Symbol]
@@ -1922,7 +1932,8 @@ func qualifiedTypeName(object *types.TypeName) string {
 // validateInterfaceMethod rejects the effects that rules read only from a
 // statically resolved callee, which a call through an interface never has,
 // on a method an interface declares. Calls through the interface still
-// honor noreturn, returns and the nilability fields other than nil-error.
+// honor noreturn, returns and the nilability fields other than nil-error
+// and writes-nothing.
 func validateInterfaceMethod(contract Function, function *types.Func) error {
 	recv := function.Signature().Recv()
 	if recv == nil || !types.IsInterface(recv.Type()) {
@@ -1937,10 +1948,14 @@ func validateInterfaceMethod(contract Function, function *types.Func) error {
 			{name: "must-use", set: len(contract.MustUse) != 0},
 			{name: "closes", set: len(contract.Closes) != 0},
 			{name: "takes-ownership", set: len(contract.TakesOwnership) != 0},
-			{name: "completes-transaction", set: len(contract.CompletesTransaction) != 0},
+			{
+				name: "completes-transaction",
+				set: len(contract.CompletesTransaction) != 0,
+			},
 			{name: "invokes-cancellation", set: len(contract.InvokesCancellation) != 0},
 			{name: "returns-alias", set: len(contract.ReturnsAlias) != 0},
 			{name: "nil-error", set: len(contract.NilError) != 0},
+			{name: "writes-nothing", set: contract.WritesNothing},
 		} {
 		if field.set {
 			return sourceError(

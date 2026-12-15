@@ -73,16 +73,20 @@ type name. A method an interface declares uses the same spelling with the
 interface's name, such as `example.com/project/store.Store.Get`. Glippy MUST
 reject a method spelled through an interface that embeds it, or through a
 type defined from the declaring interface, as `type Again Store`, and name
-the declaring interface in the error. Glippy MUST resolve identities through
-loaded `go/types` packages and objects. It MUST NOT match import aliases,
+the declaring interface in the error. A package loaded from export data
+that defines a type from another package's interface is the one exception:
+export data does not record where such a copied method came from, so it
+resolves there and fails strict loading from source. Glippy MUST
+resolve identities through loaded `go/types` packages and objects. It MUST NOT match import aliases,
 suffixes, bare names, promoted method names, or naming conventions such as
 `Fatal`, `Must`, or `Close`.
 
 A call through an interface has no static callee, so a declaration on an
 interface method covers calls through that interface only for `noreturn`,
-`returns` and the nilability fields other than `nil-error`. Glippy MUST reject
-`must-use`, `closes`, `takes-ownership`, `completes-transaction`,
-`invokes-cancellation`, `blocking`, `nil-error` and `returns-alias` on an
+`returns` and the nilability fields other than `nil-error` and
+`writes-nothing`. Glippy MUST reject `must-use`, `closes`,
+`takes-ownership`, `completes-transaction`, `invokes-cancellation`,
+`blocking`, `nil-error`, `writes-nothing` and `returns-alias` on an
 interface method.
 
 A declaration takes precedence over the embedded library nilability model

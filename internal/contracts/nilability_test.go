@@ -1948,17 +1948,18 @@ func TestResolveBindsInterfaceMethods(t *testing.T) {
 		[]struct {
 			name string
 			package_ *types.Package
-		}{
-			{name: "source", package_: source},
-			{name: "export data", package_: imported},
-		} {
+		}{{name: "source", package_: source}, {name: "export data", package_: imported}} {
 		t.Run(
 			loaded.name,
 			func(t *testing.T) {
 				t.Parallel()
 
 				resolved, err := Resolve(
-					interfaceContract(t, "example.com/p.TB.FailNow", "returns = true"),
+					interfaceContract(
+						t,
+						"example.com/p.TB.FailNow",
+						"returns = true",
+					),
 					[]*types.Package{loaded.package_},
 				)
 				if err != nil {
@@ -1967,12 +1968,18 @@ func TestResolveBindsInterfaceMethods(t *testing.T) {
 				declared := loaded.package_.Scope().Lookup("TB").Type().Underlying().(*types.Interface)
 				var failNow *types.Func
 				for index := range declared.NumExplicitMethods() {
-					if method := declared.ExplicitMethod(index); method.Name() == "FailNow" {
+					if method := declared.ExplicitMethod(index);
+						method.Name() == "FailNow" {
 						failNow = method
 					}
 				}
-				if contract, found := resolved.Lookup(failNow); !found || !contract.Returns {
-					t.Fatalf("Lookup(TB.FailNow) = %+v, %t, want the returns contract", contract, found)
+				if contract, found := resolved.Lookup(failNow);
+					!found || !contract.Returns {
+					t.Fatalf(
+						"Lookup(TB.FailNow) = %+v, %t, want the returns contract",
+						contract,
+						found,
+					)
 				}
 				for _, symbol := range
 					[]string{
@@ -1989,13 +1996,22 @@ func TestResolveBindsInterfaceMethods(t *testing.T) {
 							err.Error(),
 							`interface "example.com/p.TB" declares; name it through "example.com/p.TB.FailNow"`,
 						) {
-						t.Errorf("Resolve(%s) error = %v, want the declaring interface", symbol, err)
+						t.Errorf(
+							"Resolve(%s) error = %v, want the declaring interface",
+							symbol,
+							err,
+						)
 					}
 				}
 				if _, err := Resolve(
-					interfaceContract(t, "example.com/p.Wide.Other", "returns = true"),
+					interfaceContract(
+						t,
+						"example.com/p.Wide.Other",
+						"returns = true",
+					),
 					[]*types.Package{loaded.package_},
-				); err != nil {
+				);
+					err != nil {
 					t.Errorf("Resolve(Wide.Other) error = %v", err)
 				}
 			},
@@ -2031,10 +2047,14 @@ func TestResolveRejectsStaticEffectsOnInterfaceMethods(t *testing.T) {
 			"invokes-cancellation": "invokes-cancellation = [0]",
 			"returns-alias": "returns-alias = [{ result = 0, argument = 0 }]",
 			"nil-error": `nil-error = [{ value = 0, error = 1, when-error-nil = "non-nil" }]`,
+			"writes-nothing": "writes-nothing = true",
 		} {
 		_, err := Resolve(interfaceContract(t, symbol, effect), []*types.Package{package_})
 		if err == nil ||
-			!strings.Contains(err.Error(), "is an interface method, which " + field + " does not apply to") {
+			!strings.Contains(
+				err.Error(),
+				"is an interface method, which " + field + " does not apply to",
+			) {
 			t.Errorf("Resolve(%s) error = %v, want %s rejected", effect, err, field)
 		}
 	}
@@ -2045,7 +2065,11 @@ func TestResolveRejectsStaticEffectsOnInterfaceMethods(t *testing.T) {
 			`nil-results = [{ result = 0, state = "may-nil" }]`,
 			"requires-non-nil = [0]",
 		} {
-		if _, err := Resolve(interfaceContract(t, symbol, effect), []*types.Package{package_}); err != nil {
+		if _, err := Resolve(
+			interfaceContract(t, symbol, effect),
+			[]*types.Package{package_},
+		);
+			err != nil {
 			t.Errorf("Resolve(%s) error = %v", effect, err)
 		}
 	}
@@ -2058,7 +2082,11 @@ func interfaceContract(t *testing.T, symbol string, effect string) Set {
 			{
 				Path: "c.toml",
 				Bytes: []byte(
-					"version = 1\n[[functions]]\nsymbol = \"" + symbol + "\"\n" + effect + "\n",
+					"version = 1\n[[functions]]\nsymbol = \"" +
+						symbol +
+						"\"\n" +
+						effect +
+						"\n",
 				),
 			},
 		},

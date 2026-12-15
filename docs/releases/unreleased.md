@@ -7,9 +7,10 @@ Status: draft notes for the next release
 A project contract can now name a method an interface declares, such as
 `example.com/project/store.Store.Get`, and calls through that interface
 honor its `noreturn`, `returns` and nilability fields other than
-`nil-error`. A contract that states `must-use`, `closes`,
-`takes-ownership`, `completes-transaction`, `invokes-cancellation`,
-`blocking`, `nil-error` or `returns-alias` on an interface method, or
+`nil-error` and `writes-nothing`. A contract that states `must-use`,
+`closes`, `takes-ownership`, `completes-transaction`,
+`invokes-cancellation`, `blocking`, `nil-error`, `writes-nothing` or
+`returns-alias` on an interface method, or
 names the method through an embedding interface or a type defined from
 the declaring one, now fails with an error that names the declaring
 interface. `returns = true` still leaves the `testing` failure and skip
