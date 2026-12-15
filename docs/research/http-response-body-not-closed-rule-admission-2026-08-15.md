@@ -222,3 +222,63 @@ any other type changes nothing. A guard behind another operand, as in
 another response's body, one that lets only a nil body through, or a
 comparison with something other than nil still leaves the close
 conditional. The change only removes reports.
+## 2026-12-13 Short-Circuit Closes In Body Helpers
+
+The strict body summary read a helper's own body `Close` as ending the
+body on every path even on the right of `&&` or `||`, as in
+`_ = flag && r.Body.Close() == nil`. go/cfg keeps a whole condition,
+return, assignment or call argument in one node, so the summary said
+the helper ends the body and its callers missed the leak where `flag`
+is false. Such an end, including a closing helper call, now counts as
+a borrow, so the caller keeps the obligation, only in an assignment to
+blank identifiers whose value reaches the ending call through
+parentheses, `!` and binary operators alone. A factory that passes its
+response to such a helper still owns the response, so its callers must
+close it.
+
+Anywhere else the value may tell the caller whether the body closed, and
+a borrow would report a caller that closes only on the other path. An
+expression statement holding `&&` or `||` is always a call, so
+`set(loaded, flag && r.Body.Close() == nil)` with a caller that returns
+when `loaded` is true would be such a report; so would
+`return r.StatusCode != 200 && r.Body.Close() == nil` with a caller that
+returns when the helper reports true, and a call between the end and the
+blank assignment, as in `_ = flag && check(r.Body.Close() == nil)`.
+These ends, and those in an `if` or `for` condition or any other
+statement, make the summary unknown, and the caller treats the call as a
+hand-off. So does a call after the end in the same blank assignment, as
+in `_ = flag && r.Body.Close() == nil && mark(closed)`, which runs only
+when the close did, and a second such end in the helper, because two
+ends such as `_ = (flag && r.Body.Close() == nil) || r.Body.Close() ==
+nil` may cover each other. A caller that can learn the helper's
+condition anyway, by recomputing it, as in
+`if r.StatusCode != http.StatusOK { return }` after a helper that
+closes only then, or from a result, pointer or variable the helper sets
+from it in another statement, is still reported where it skips the
+close; the rule help states this limitation. The result is asymmetric: `_ = flag && r.Body.Close() == nil`
+borrows the body, so callers report, while `if flag { r.Body.Close() }`,
+a close on some paths in separate control-flow steps, still makes the
+summary unknown and keeps callers silent.
+
+A left operand that proves the parameter or its body nil whenever it
+skips the end, as `rules.HTTPResponseShortCircuitGuard` decides above,
+still lets the end count, including chained, `||`, reversed and
+negated guards, while `flag && r != nil &&` does not. A `Close` on the
+left still ends the body, and a possible hand-off there still hands it
+off. The earlier note that a close inside an `if` condition counts on
+every path no longer holds.
+
+`TestHTTPResponseBodyNotClosedReadsHelperShortCircuitClosesAsConditional`
+pins reporting callers for each operator, a negated and a compared
+operator value, an `io.ReadCloser` helper, a closing helper call,
+guards on another response and its body, a nil guard of another field,
+a body compared with something other than nil, an inverted guard, a
+guard nested inside a conditional operand, a guard behind a flag and an
+owned-response factory, and silent callers for call arguments in
+expression statements and blank assignments, a stored result read back
+by the caller, a call or a negation between the end and the operator,
+returns, `if` and `for` conditions, assignments to a variable and a
+field, a discard-style helper, left-hand closes, a close compared with
+nil on the right, each nil guard, including chained, `||`, reversed and
+negated ones, a later unconditional close and a hand-off. Summaries
+change, so the schema becomes 77.

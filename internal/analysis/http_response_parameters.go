@@ -3,6 +3,7 @@ package analysis
 import (
 	"context"
 	"go/ast"
+	"go/token"
 	"go/types"
 	"slices"
 
@@ -116,6 +117,7 @@ func (a *httpBodyAnalysis) summarize(
 	info := definition.info
 	ends := make(httpBodyEnds)
 	known := true
+	conditional := 0
 	ast.PreorderStack(
 		definition.declaration.Body,
 		nil,
@@ -125,6 +127,11 @@ func (a *httpBodyAnalysis) summarize(
 				return known
 			}
 			effect := a.useEffect(info, identifier, stack)
+			if effect == rules.HTTPBodyEnded &&
+				httpBodyShortCircuit(info, identifier, stack, parameter) {
+				effect = conditionalBodyEnd(stack)
+				conditional++
+			}
 			if slices.ContainsFunc(stack, asynchronousNode) {
 				effect = rules.HTTPBodyUnknown
 			}
@@ -133,7 +140,10 @@ func (a *httpBodyAnalysis) summarize(
 			return false
 		},
 	)
-	if !known {
+	// Two conditional ends may cover each other, as in
+	// _ = flag && r.Body.Close() == nil || r.Body.Close() == nil, so
+	// only a single one can leave the body open on some path.
+	if !known || conditional > 1 {
 		return rules.HTTPBodyUnknown
 	}
 	graph := a.noReturns.graphFor(definition.declaration, definition.declaration.Body, info)
@@ -179,6 +189,119 @@ func (ends httpBodyEnds) reaches(node ast.Node) bool {
 		},
 	)
 	return found
+}
+
+// httpBodyShortCircuit reports whether a use of the parameter lies on the
+// right of && or || in one control-flow node, so it runs only when the
+// left operand does not decide the result. go/cfg keeps a whole condition,
+// return, assignment or call argument in one node. A left operand that
+// proves the parameter or a response parameter's body nil whenever it
+// skips the right one, as rules.HTTPResponseShortCircuitGuard decides,
+// lets the right operand run whenever there is a body to end.
+func httpBodyShortCircuit(
+	info *types.Info,
+	use ast.Node,
+	stack []ast.Node,
+	parameter *types.Var,
+) bool {
+	return slices.ContainsFunc(
+		stack,
+		func(ancestor ast.Node) bool {
+			binary, ok := ancestor.(*ast.BinaryExpr)
+			return ok &&
+				(binary.Op == token.LAND || binary.Op == token.LOR) &&
+				use.Pos() >= binary.Y.Pos() &&
+				!rules.HTTPResponseShortCircuitGuard(info, binary, parameter)
+		},
+	)
+}
+
+// conditionalBodyEnd classifies an end that runs only on some paths. The
+// innermost call on the stack is the ending call itself. Only an
+// assignment to blank identifiers whose value reaches that call through
+// parentheses, ! and binary operators alone, with no call after it,
+// discards whether the body closed there, so the caller keeps the body as
+// after a borrow. A caller that can learn the helper's condition anyway,
+// by recomputing it or from a result, pointer or variable the helper sets
+// from it, is reported where it skips the close. An expression statement always holds a call, which receives the
+// value, as closed.Store(flag && r.Body.Close() == nil) does, and a call
+// between, a return, a condition or any other statement may pass it on
+// too, as in return bad && r.Body.Close() == nil with a caller that
+// returns when it is true, so every other end is unknown and the caller
+// treats it as a hand-off.
+func conditionalBodyEnd(stack []ast.Node) rules.HTTPBodyEffect {
+	// An ending use is always inside its call, and the function body
+	// encloses every use, so both are found.
+	index := len(stack) - 1
+	for !callNode(stack[index]) {
+		index--
+	}
+	ending := stack[index]
+	index--
+	for !statementNode(stack[index]) {
+		if !discardingExpression(stack[index]) {
+			return rules.HTTPBodyUnknown
+		}
+		index--
+	}
+	assignment, _ := stack[index].(*ast.AssignStmt)
+	if assignment != nil &&
+		!slices.ContainsFunc(assignment.Lhs, notBlank) &&
+		!slices.ContainsFunc(assignment.Rhs, callAfter(ending.End())) {
+		return rules.HTTPBodyBorrowed
+	}
+	return rules.HTTPBodyUnknown
+}
+
+// callAfter returns a predicate that reports whether an expression holds
+// a call starting after position, which runs only after the ending call
+// and so may record whether it ran, as mark in
+// _ = flag && r.Body.Close() == nil && mark(closed) does.
+func callAfter(position token.Pos) func(ast.Expr) bool {
+	return func(expression ast.Expr) bool {
+		found := false
+		ast.Inspect(
+			expression,
+			func(node ast.Node) bool {
+				call, ok := node.(*ast.CallExpr)
+				found = found || ok && call.Pos() > position
+				return !found
+			},
+		)
+		return found
+	}
+}
+
+// callNode reports whether a node is a call.
+func callNode(node ast.Node) bool {
+	_, call := node.(*ast.CallExpr)
+	return call
+}
+
+// discardingExpression reports whether an expression between a discarded
+// value and an ending call only combines values, so whether the body
+// closed reaches no callee.
+func discardingExpression(node ast.Node) bool {
+	switch node := node.(type) {
+	case *ast.ParenExpr, *ast.BinaryExpr:
+		return true
+	case *ast.UnaryExpr:
+		return node.Op == token.NOT
+	}
+	return false
+}
+
+// statementNode reports whether a node is a statement.
+func statementNode(node ast.Node) bool {
+	_, statement := node.(ast.Stmt)
+	return statement
+}
+
+// notBlank reports whether an assignment target is not the blank
+// identifier.
+func notBlank(target ast.Expr) bool {
+	identifier, _ := target.(*ast.Ident)
+	return identifier == nil || identifier.Name != "_"
 }
 
 // useEffect classifies one use of the parameter. A *http.Response may be
