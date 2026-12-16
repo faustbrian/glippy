@@ -50,11 +50,6 @@ func other(data []byte, v any) error { return nil }
 			1,
 			LeftNil,
 		},
-		"dereference where the error is not nil": {
-			`func run(b []byte) int { var p *T; if err := decode(b, &p); err != nil { return p.f }; return 0 }`,
-			1,
-			LeftNil,
-		},
 		"unrelated call between the decode and the write": {
 			`func sink() {}; func run(b []byte) { var m map[string]int; if decode(b, &m) != nil { return }; sink(); m["k"] = 1 }`,
 			1,

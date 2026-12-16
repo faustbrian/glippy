@@ -935,6 +935,22 @@ func TestValidateNilabilityChecksMethodsVariadicsAndGuards(t *testing.T) {
 			false,
 		),
 	)
+	// func Probe(target **int) bool
+	probe := types.NewFunc(
+		token.NoPos,
+		package_,
+		"Probe",
+		types.NewSignatureType(
+			nil,
+			nil,
+			nil,
+			types.NewTuple(
+				variable(types.NewPointer(types.NewPointer(types.Typ[types.Int]))),
+			),
+			types.NewTuple(variable(types.Typ[types.Bool])),
+			false,
+		),
+	)
 	pointerName := types.NewTypeName(token.NoPos, package_, "P", nil)
 	pointerParam := types.NewTypeParam(
 		pointerName,
@@ -1080,6 +1096,17 @@ func TestValidateNilabilityChecksMethodsVariadicsAndGuards(t *testing.T) {
 				NilabilityDeclaration{
 					MayLeaveNil: []int{0},
 					NilErrorOnlyIf: []ConditionDeclaration{
+						{Param: 0, State: "pointee-non-nil"},
+					},
+				},
+				"may-leave-nil parameter 0 also has a pointee-non-nil condition",
+			},
+			{
+				"may-leave-nil beside a true-only-if pointee-non-nil",
+				probe,
+				NilabilityDeclaration{
+					MayLeaveNil: []int{0},
+					TrueOnlyIf: []ConditionDeclaration{
 						{Param: 0, State: "pointee-non-nil"},
 					},
 				},
