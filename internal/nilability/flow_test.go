@@ -419,6 +419,75 @@ func TestFlowUntrackedValues(t *testing.T) {
 	}
 }
 
+// TestFlowLocalsCapturedByReadingLiterals covers an address-taken local
+// that only literals reading it capture: a goroutine, deferred call or call
+// of such a literal cannot change it, so a later load still reads the
+// value stored before, while a literal that writes it leaves it unknown.
+func TestFlowLocalsCapturedByReadingLiterals(t *testing.T) {
+	cases := map[string]struct {
+		body string
+		want []string
+	}{
+		"goroutine reads it": {
+			`func f(done chan int) int { var p *T; go func() { done <- p.f }(); <-done; return p.f }`,
+			[]string{field + ":may-nil"},
+		},
+		"deferred literal reads it": {
+			`func f() int { var p *T; defer func() { _ = p }(); return p.f }`,
+			[]string{field + ":may-nil"},
+		},
+		"called literal reads it": {
+			`func f() int { var p *T; read := func() *T { return p }; _ = read(); return p.f }`,
+			[]string{field + ":may-nil"},
+		},
+		"goroutine writes it": {
+			`func f(done chan int) int { var p *T; go func() { p = &T{}; done <- 1 }(); <-done; return p.f }`,
+			nil,
+		},
+		"nested literal captures it": {
+			`func f(done chan int) int { var p *T; go func() { func() { p = &T{} }(); done <- 1 }(); <-done; return p.f }`,
+			nil,
+		},
+		"address passed on": {
+			`func fill(p **T) {}; func f() int { var p *T; go func() { _ = p }(); fill(&p); return p.f }`,
+			nil,
+		},
+		"stored after the goroutine": {
+			`func f() int { var p *T; go func() { _ = p }(); p = &T{}; return p.f }`,
+			nil,
+		},
+		"stored on one path after the goroutine": {
+			`func f(c bool) int { var p *T; go func() { _ = p }(); if c { p = &T{} }; return p.f }`,
+			nil,
+		},
+		"missed map read the goroutine reads": {
+			`func f(m map[string]*T, done chan int) int { p, _ := m["k"]; go func() { done <- p.f }(); <-done; return p.f }`,
+			[]string{field + ":may-nil"},
+		},
+		"range-over-func body reads it": {
+			`func f() int { seq := func(yield func() bool) { yield() }; var p *T; for range seq { _ = p }; return p.f }`,
+			[]string{field + ":may-nil"},
+		},
+		"nested literal only reads it": {
+			`func f(done chan int) int { var p *T; go func() { func() { _ = p }() }(); return p.f }`,
+			nil,
+		},
+		"bound method value of it": {
+			`type M map[string]int; func (m *M) Set() { *m = M{} }; func f() int { var m M; set := m.Set; go set(); return m["k"] }`,
+			nil,
+		},
+	}
+	for name, test := range cases {
+		t.Run(
+			name,
+			func(t *testing.T) {
+				sinks, _ := analyzeTest(t, test.body)
+				expectSinks(t, sinks, test.want...)
+			},
+		)
+	}
+}
+
 func TestFlowGuardPhis(t *testing.T) {
 	cases := []struct {
 		name, body string

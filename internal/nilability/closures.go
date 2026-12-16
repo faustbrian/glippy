@@ -399,6 +399,38 @@ func spilledParameter(cell *ssa.Alloc) *ssa.Parameter {
 	return parameter
 }
 
+// readOnlyCaptured reports whether a local's address goes nowhere but to
+// loads of it, stores straight to it and literals that only read it, so
+// only those stores change it, whatever runs between, a goroutine or
+// deferred call of such a literal included.
+func readOnlyCaptured(cell *ssa.Alloc) bool {
+	if cell.Referrers() == nil {
+		return false
+	}
+	captured := false
+	for _, user := range *cell.Referrers() {
+		switch user := user.(type) {
+		case *ssa.Store:
+			if user.Addr != cell || user.Val == cell {
+				return false
+			}
+		case *ssa.UnOp:
+			if user.Op != token.MUL {
+				return false
+			}
+		case *ssa.MakeClosure:
+			if !literalOnlyReads(user, cell) {
+				return false
+			}
+			captured = true
+		case *ssa.DebugRef:
+		default:
+			return false
+		}
+	}
+	return captured
+}
+
 // literalOnlyReads reports whether the literal a closure makes only loads
 // the variables cell is bound to.
 func literalOnlyReads(closure *ssa.MakeClosure, cell ssa.Value) bool {

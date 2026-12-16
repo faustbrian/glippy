@@ -31,7 +31,8 @@ type localSource struct {
 // when its error is nil or its bool result is true, when nothing that could
 // change it runs between. A store to it, and, once its address escapes, a
 // store through another pointer or a call, goroutine, defer or channel
-// operation can change it.
+// operation can change it, unless only function literals that read it
+// capture it.
 func (f *flow) localSources() map[*ssa.UnOp]localSource {
 	sources := make(map[*ssa.UnOp]localSource)
 	escaped := newEscapeMemo(false)
@@ -77,6 +78,9 @@ func (f *flow) localSource(
 	// A cell that only ever holds a parameter's own value, which literals
 	// only read, keeps it whatever runs.
 	spilled := spilledParameter(local) != nil
+	// A local that only literals reading it capture changes only where
+	// this function stores to it.
+	readOnly := readOnlyCaptured(local)
 	// A local whose address only fill calls take changes at those calls
 	// alone.
 	onlyFilled := f.onlyFilled(local)
@@ -127,7 +131,7 @@ func (f *flow) localSource(
 			if !mayWrite(instruction) {
 				return false
 			}
-			if spilled {
+			if spilled || readOnly {
 				return false
 			}
 			if onlyFilled {
