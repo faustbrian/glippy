@@ -36,3 +36,16 @@ the call keeps the use silent, and so, for a field, does any call
 between that could change it. Where the call's error is known not to be
 nil, the field's earlier value is not followed, so it is not reported
 there.
+
+## Decode Wrappers Pass On May-Leave-Nil
+
+A function that passes one of its parameters straight to a
+`may-leave-nil` parameter, as `func decode(b []byte, v any) error {
+return json.Unmarshal(b, v) }` does, now has that parameter inferred as
+`may-leave-nil`, also across packages. `nil-flow` reports a caller's
+write into a map such a wrapper decoded, as it does for a direct
+`json.Unmarshal`. A wrapper may fail after a decode that succeeded, as
+one that validates the result does, so its error path does not keep
+the target's earlier value the way a failed `json.Unmarshal` does. The nilability fact schema moves to 25 and the native
+effect cache component to `native-effects-v81`, so earlier cache
+entries miss once and are rebuilt.

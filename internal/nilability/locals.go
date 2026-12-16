@@ -2,6 +2,7 @@ package nilability
 
 import (
 	"go/token"
+	"slices"
 	"go/types"
 
 	"golang.org/x/tools/go/ssa"
@@ -25,6 +26,9 @@ type localSource struct {
 	// leavesNil marks a call whose library model or contract says it may
 	// leave the local nil even when it succeeds (may-leave-nil).
 	leavesNil bool
+	// leavesNilOnError marks a leavesNil call that may leave the local nil
+	// when it fails too, as a wrapper that validates after decoding may.
+	leavesNilOnError bool
 	// prior is what the local held just before a leavesNil call, which it
 	// still holds where the call's final error is known not to be nil: a
 	// failed decode leaves its target alone (DEVELOP-7795). It is nil when
@@ -143,11 +147,16 @@ func (f *flow) localSource(
 			source = localSource{value: access}
 		case *ssa.Call:
 			guarded, fills := f.outParameters(access)[local]
-			_, leaves := f.leftNil(access)[local]
+			onError, leaves := f.leftNil(access)[local]
 			if !fills && !leaves {
 				continue
 			}
-			source = localSource{call: access, guarded: guarded, leavesNil: leaves}
+			source = localSource{
+				call: access,
+				guarded: guarded,
+				leavesNil: leaves,
+				leavesNilOnError: onError,
+			}
 			if prior, found := priors[leftLocal{call: access, local: local}];
 				leaves && found {
 				source.prior = &prior
@@ -246,12 +255,12 @@ func (f *flow) outParameters(call *ssa.Call) map[*ssa.Alloc]int {
 // leftNil lists the local allocations a call may leave nil by its callee's
 // may-leave-nil parameters. An argument may reach the parameter through a
 // conversion to an empty interface, as json.Unmarshal's does.
-func (f *flow) leftNil(call *ssa.Call) map[*ssa.Alloc]struct{} {
+func (f *flow) leftNil(call *ssa.Call) map[*ssa.Alloc]bool {
 	callee, known := f.resolver.Resolve(&call.Call)
 	if !known || len(callee.Summary.MayLeaveNil) == 0 {
 		return nil
 	}
-	left := make(map[*ssa.Alloc]struct{})
+	left := make(map[*ssa.Alloc]bool)
 	for _, param := range callee.Summary.MayLeaveNil {
 		argument := argumentFor(&call.Call, param)
 		for {
@@ -262,7 +271,8 @@ func (f *flow) leftNil(call *ssa.Call) map[*ssa.Alloc]struct{} {
 			argument = converted.X
 		}
 		if local, isAlloc := argument.(*ssa.Alloc); isAlloc {
-			left[local] = struct{}{}
+			left[local] = left[local] ||
+				slices.Contains(callee.Summary.MayLeaveNilOnError, param)
 		}
 	}
 	return left
@@ -294,6 +304,57 @@ func (f *flow) leftNilFields(call *ssa.Call) []*ssa.FieldAddr {
 	return fields
 }
 
+// forwardedMayLeaveNil lists, sorted, the parameters of the analyzed
+// function that it passes straight to a may-leave-nil parameter of a call,
+// through conversions to interfaces, as `func decode(b []byte, v any)
+// error { return json.Unmarshal(b, v) }` passes v (DEVELOP-7796). A call
+// on any path counts, since the property is a may-property.
+func (f *flow) forwardedMayLeaveNil() []int {
+	var forwarded []int
+	for _, block := range f.function.Blocks {
+		for _, instruction := range block.Instrs {
+			call, isCall := instruction.(*ssa.Call)
+			if !isCall {
+				continue
+			}
+			callee, known := f.resolver.Resolve(&call.Call)
+			if !known {
+				continue
+			}
+			for _, param := range callee.Summary.MayLeaveNil {
+				argument := argumentFor(&call.Call, param)
+				for {
+					converted, isInterface := argument.(*ssa.MakeInterface)
+					if !isInterface {
+						break
+					}
+					argument = converted.X
+				}
+				parameter, isParameter := argument.(*ssa.Parameter)
+				if !isParameter {
+					continue
+				}
+				// A fact's parameter bits stop at index 62; the
+				// may-property is dropped past them.
+				if index, own := f.params[parameter];
+					own &&
+						fitsParamBit(index) &&
+						!slices.Contains(forwarded, index) {
+					forwarded = append(forwarded, index)
+				}
+			}
+		}
+	}
+	slices.Sort(forwarded)
+	return forwarded
+}
+
+// fitsParamBit reports whether a parameter index has a Result.Params bit.
+func fitsParamBit(index int) bool {
+	_, fits := paramBit(index)
+	return fits
+}
+
 // localState returns the state a local's load reads from its source.
 func (f *flow) localState(load *ssa.UnOp, source localSource, current *facts) Value {
 	switch {
@@ -308,7 +369,7 @@ func (f *flow) localState(load *ssa.UnOp, source localSource, current *facts) Va
 	if source.leavesNil {
 		// Where the call's final error is known not to be nil, the decode
 		// failed and left the local as it was.
-		if source.prior != nil {
+		if source.prior != nil && !source.leavesNilOnError {
 			if guard := finalError(call); guard != nil {
 				if _, failed := current.failed[guard]; failed {
 					return f.localState(load, *source.prior, current)

@@ -38,6 +38,21 @@ type Declared struct {
 
 // apply replaces the entries the declaration names in base.
 func (d Declared) apply(base Summary) Summary {
+	// A declared fill outranks an inferred may-leave-nil, which the
+	// on-error list marks, as a wrapper whose contract says it never stores
+	// null does; a declared may-leave-nil stays (DEVELOP-7796).
+	inferred := base.MayLeaveNilOnError
+	filled := func(param int) bool {
+		if !slices.Contains(inferred, param) {
+			return false
+		}
+		for _, condition := range slices.Concat(d.NilErrorOnlyIf, d.TrueOnlyIf) {
+			if condition.Param == param && condition.Holds == ConditionPointeeNonNil {
+				return true
+			}
+		}
+		return false
+	}
 	summary := Summary{
 		Results: append([]Result(nil), base.Results...),
 		Receiver: base.Receiver,
@@ -50,7 +65,18 @@ func (d Declared) apply(base Summary) Summary {
 		NilErrorOnlyIf: append(base.NilErrorOnlyIf, d.NilErrorOnlyIf...),
 		AssumesOnlyIf: append(base.AssumesOnlyIf, d.AssumesOnlyIf...),
 		Besides: mergeBesides(d.Besides, base.Besides),
-		MayLeaveNil: mergeIndices(base.MayLeaveNil, d.MayLeaveNil),
+		MayLeaveNil: mergeIndices(
+			slices.DeleteFunc(slices.Clone(base.MayLeaveNil), filled),
+			d.MayLeaveNil,
+		),
+		// A declared entry is never on-error, so a later declaration does not
+		// take it for an inferred one.
+		MayLeaveNilOnError: slices.DeleteFunc(
+			slices.Clone(base.MayLeaveNilOnError),
+			func(param int) bool {
+				return filled(param) || slices.Contains(d.MayLeaveNil, param)
+			},
+		),
 	}
 	if base.Shapes != nil {
 		summary.Shapes = append([]Shape(nil), base.Shapes...)
@@ -350,6 +376,14 @@ func withoutReceiver(summary Summary) Summary {
 		func(alias ResultAlias) bool {
 			return alias.Param == -1
 		},
+	)
+	notReceiver := func(param int) bool {
+		return param == -1
+	}
+	summary.MayLeaveNil = slices.DeleteFunc(slices.Clone(summary.MayLeaveNil), notReceiver)
+	summary.MayLeaveNilOnError = slices.DeleteFunc(
+		slices.Clone(summary.MayLeaveNilOnError),
+		notReceiver,
 	)
 	receiverBit, _ := paramBit(-1)
 	summary.CompleteEffects &^= receiverBit

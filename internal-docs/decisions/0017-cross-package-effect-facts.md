@@ -1089,6 +1089,12 @@ of their calls, and the contract identity moves to `nilability-v7`. No
 fact field changes, so the active schema becomes 80 and the cache
 component `native-effects-v80`.
 
+DEVELOP-7796 infers `may-leave-nil` for a parameter a function passes
+straight to a `may-leave-nil` parameter and carries it in the nilability
+fact, whose schema moves to 25, so a decode wrapper's callers in other
+packages see it. The active schema becomes 81 and the cache component
+`native-effects-v81`.
+
 ## Alternatives
 
 - Load the complete dependency syntax closure with `packages.NeedDeps`:
