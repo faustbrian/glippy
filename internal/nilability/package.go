@@ -351,6 +351,12 @@ func withoutReceiver(summary Summary) Summary {
 			return alias.Param == -1
 		},
 	)
+	summary.MayLeaveNil = slices.DeleteFunc(
+		slices.Clone(summary.MayLeaveNil),
+		func(param int) bool {
+			return param == -1
+		},
+	)
 	receiverBit, _ := paramBit(-1)
 	summary.CompleteEffects &^= receiverBit
 	results := make([]Result, len(summary.Results))

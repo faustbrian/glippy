@@ -84,3 +84,33 @@ func structTarget(data []byte) int {
 		t.Fatalf("diagnostics = %q, want %q", got, want)
 	}
 }
+
+// TestNilFlowFollowsADecodeWrapper checks, with the standard library model,
+// that a wrapper passing its target to json.Unmarshal makes its callers
+// report what the decode may leave nil (DEVELOP-7796).
+func TestNilFlowFollowsADecodeWrapper(t *testing.T) {
+	t.Parallel()
+
+	got := runNilFlowFile(
+		t,
+		"sample.go",
+		`package sample
+
+import "encoding/json"
+
+func decode(data []byte, v any) error { return json.Unmarshal(data, v) }
+
+func run(data []byte) {
+	var fields map[string]int
+	if decode(data, &fields) != nil {
+		return
+	}
+	fields["k"] = 1
+}
+`,
+		nil,
+	)
+	if want := []string{"nil-flow nil-map-write:["}; !slices.Equal(got, want) {
+		t.Fatalf("diagnostics = %q, want %q", got, want)
+	}
+}

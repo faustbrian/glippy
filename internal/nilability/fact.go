@@ -15,8 +15,9 @@ import (
 // as well as pointers to structs, schema 21 adds result aliases, schema 22
 // adds inferred conditions on bool parameters, schema 23 adds the
 // declared-field sink, and schema 24 adds results not nil beside a
-// sentinel error.
-const FactSchema = 24
+// sentinel error. Schema 25 adds the parameters the function may leave
+// nil, as a decode wrapper that passes its target to json.Unmarshal does.
+const FactSchema = 25
 
 // maxFactBesides bounds a fact's sentinel relations, as the contract form
 // bounds its list.
@@ -124,6 +125,9 @@ type FunctionNilability struct {
 	// Besides are the results not nil beside a sentinel error, sorted by
 	// result, error and sentinel.
 	Besides []BesideSummary
+	// MayLeaveNil holds, in Result.Params bits, the parameters whose
+	// pointee the function may leave nil even when it succeeds.
+	MayLeaveNil uint64
 }
 
 // BesideSummary is the fact form of one Beside.
@@ -172,6 +176,16 @@ func NewFact(summary Summary) (FunctionNilability, error) {
 		Receiver: paramFact(summary.Receiver),
 		Params: make([]ParamSummary, len(summary.Params)),
 		CompleteEffects: summary.CompleteEffects,
+	}
+	for _, param := range summary.MayLeaveNil {
+		bit, fits := paramBit(param)
+		if !fits {
+			return FunctionNilability{}, fmt.Errorf(
+				"nilability may-leave-nil parameter %d cannot be a fact",
+				param,
+			)
+		}
+		fact.MayLeaveNil |= bit
 	}
 	for index, result := range summary.Results {
 		fact.Results[index] = resultFact(result)
@@ -351,6 +365,9 @@ func (f FunctionNilability) Summary() Summary {
 		},
 		Params: make([]Param, len(f.Params)),
 		CompleteEffects: f.CompleteEffects,
+	}
+	if f.MayLeaveNil != 0 {
+		summary.MayLeaveNil = paramIndexes(f.MayLeaveNil)
 	}
 	for index, result := range f.Results {
 		summary.Results[index] = resultFromFact(result)
@@ -690,6 +707,9 @@ func (f FunctionNilability) validateRest() error {
 	if len(f.Params) < 63 && f.CompleteEffects >> (len(f.Params) + 1) != 0 {
 		return errors.New("nilability complete effects name a parameter the function lacks")
 	}
+	if len(f.Params) < 63 && f.MayLeaveNil >> (len(f.Params) + 1) != 0 {
+		return errors.New("nilability may-leave-nil names a parameter the function lacks")
+	}
 	for index, effect := range f.FieldEffects {
 		if int(effect.Param) < -1 || int(effect.Param) >= len(f.Params) {
 			return fmt.Errorf(
@@ -828,6 +848,7 @@ func (f *FunctionNilability) MarshalBinary() ([]byte, error) {
 		encoded = binary.AppendUvarint(encoded, uint64(len(beside.Sentinel)))
 		encoded = append(encoded, beside.Sentinel...)
 	}
+	encoded = binary.AppendUvarint(encoded, f.MayLeaveNil)
 	return encoded, nil
 }
 
@@ -962,6 +983,7 @@ func (f *FunctionNilability) UnmarshalBinary(data []byte) error {
 		}
 		decoded.Besides = append(decoded.Besides, entry)
 	}
+	decoded.MayLeaveNil = reader.uvarint()
 	if reader.err != nil {
 		return reader.err
 	}

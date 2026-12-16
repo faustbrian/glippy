@@ -2,6 +2,7 @@ package nilability
 
 import (
 	"go/token"
+	"slices"
 	"go/types"
 
 	"golang.org/x/tools/go/ssa"
@@ -228,6 +229,47 @@ func (f *flow) leftNil(call *ssa.Call) map[*ssa.Alloc]struct{} {
 		}
 	}
 	return left
+}
+
+// forwardedMayLeaveNil lists, sorted, the parameters of the analyzed
+// function that it passes straight to a may-leave-nil parameter of a call,
+// through conversions to interfaces, as `func decode(b []byte, v any)
+// error { return json.Unmarshal(b, v) }` passes v (DEVELOP-7796). A call
+// on any path counts, since the property is a may-property.
+func (f *flow) forwardedMayLeaveNil() []int {
+	var forwarded []int
+	for _, block := range f.function.Blocks {
+		for _, instruction := range block.Instrs {
+			call, isCall := instruction.(*ssa.Call)
+			if !isCall {
+				continue
+			}
+			callee, known := f.resolver.Resolve(&call.Call)
+			if !known {
+				continue
+			}
+			for _, param := range callee.Summary.MayLeaveNil {
+				argument := argumentFor(&call.Call, param)
+				for {
+					converted, isInterface := argument.(*ssa.MakeInterface)
+					if !isInterface {
+						break
+					}
+					argument = converted.X
+				}
+				parameter, isParameter := argument.(*ssa.Parameter)
+				if !isParameter {
+					continue
+				}
+				if index, own := f.params[parameter];
+					own && !slices.Contains(forwarded, index) {
+					forwarded = append(forwarded, index)
+				}
+			}
+		}
+	}
+	slices.Sort(forwarded)
+	return forwarded
 }
 
 // localState returns the state a local's load reads from its source.
