@@ -65,6 +65,16 @@ func other(data []byte, v any) error { return nil }
 			1,
 			Unassigned,
 		},
+		"second decode on the error path after a first": {
+			`func run(b, c []byte) { m := map[string]int{}; _ = decode(b, &m); if decode(c, &m) != nil { m["x"] = 1 } }`,
+			1,
+			LeftNil,
+		},
+		"decode in a loop on the error path": {
+			`func run(bs [][]byte) { m := map[string]int{}; for _, b := range bs { if decode(b, &m) != nil { m["e"] = 1 } } }`,
+			1,
+			LeftNil,
+		},
 		"made map where the error is unchecked": {
 			`func run(b []byte) { m := map[string]int{}; _ = decode(b, &m); m["k"] = 1 }`,
 			1,
