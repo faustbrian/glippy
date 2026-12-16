@@ -268,6 +268,32 @@ func (f *flow) leftNil(call *ssa.Call) map[*ssa.Alloc]struct{} {
 	return left
 }
 
+// leftNilFields lists the struct field addresses a call may leave nil by
+// its callee's may-leave-nil parameters, seen through a conversion to an
+// empty interface, for fields that can hold nil.
+func (f *flow) leftNilFields(call *ssa.Call) []*ssa.FieldAddr {
+	callee, known := f.resolver.Resolve(&call.Call)
+	if !known || len(callee.Summary.MayLeaveNil) == 0 {
+		return nil
+	}
+	var fields []*ssa.FieldAddr
+	for _, param := range callee.Summary.MayLeaveNil {
+		argument := argumentFor(&call.Call, param)
+		for {
+			converted, isInterface := argument.(*ssa.MakeInterface)
+			if !isInterface {
+				break
+			}
+			argument = converted.X
+		}
+		if field, isField := argument.(*ssa.FieldAddr);
+			isField && nilCapable(derefType(field.Type())) {
+			fields = append(fields, field)
+		}
+	}
+	return fields
+}
+
 // localState returns the state a local's load reads from its source.
 func (f *flow) localState(load *ssa.UnOp, source localSource, current *facts) Value {
 	switch {

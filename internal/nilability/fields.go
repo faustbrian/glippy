@@ -23,6 +23,7 @@ import (
 func (f *flow) localFieldSources() map[*ssa.UnOp]ssa.Value {
 	sources := make(map[*ssa.UnOp]ssa.Value)
 	f.zeroFields = make(map[*ssa.UnOp]*ssa.Alloc)
+	f.fieldLeftNil = make(map[*ssa.UnOp]*ssa.Call)
 	f.fieldReassigned = make(map[*ssa.UnOp][]reachingValue)
 	escaped := f.fieldEscapes()
 	f.globalReassigned = make(map[*ssa.UnOp][]reachingValue)
@@ -51,6 +52,10 @@ func (f *flow) localFieldSources() map[*ssa.UnOp]ssa.Value {
 				case *ssa.Global:
 					globalAccesses = append(globalAccesses, access)
 				}
+			case *ssa.Call:
+				if len(f.leftNilFields(access)) > 0 {
+					accesses = append(accesses, access)
+				}
 			case *ssa.UnOp:
 				if global, isGlobal := access.X.(*ssa.Global);
 					isGlobal && access.Op == token.MUL {
@@ -74,6 +79,32 @@ func (f *flow) localFieldSources() map[*ssa.UnOp]ssa.Value {
 				found := false
 				for index := len(accesses) - 1; index >= 0; index-- {
 					earlier := accesses[index]
+					// A may-leave-nil call that takes this field's address
+					// leaves it possibly nil, whatever it held.
+					if call, isCall := earlier.(*ssa.Call); isCall {
+						if !slices.ContainsFunc(
+							f.leftNilFields(call),
+							func(target *ssa.FieldAddr) bool {
+								return sameField(target, address) &&
+									resolve(target.X) == base
+							},
+						) ||
+							!f.dominates(
+								earlier.Block(),
+								access.Block(),
+							) {
+							continue
+						}
+						found = true
+						if !f.writesBetweenBy(
+							earlier,
+							access,
+							f.fieldWrites(address, base, resolve),
+						) {
+							f.fieldLeftNil[access] = call
+						}
+						break
+					}
 					earlierAddress := fieldAddress(earlier)
 					if !sameField(earlierAddress, address) ||
 						resolve(earlierAddress.X) != base ||
@@ -153,7 +184,14 @@ func (f *flow) localFieldSources() map[*ssa.UnOp]ssa.Value {
 			}
 		}
 	}
-	f.fieldAccesses = accesses
+	// Other analyses read fieldAccesses as stores and loads alone.
+	f.fieldAccesses = slices.DeleteFunc(
+		accesses,
+		func(access ssa.Instruction) bool {
+			_, isCall := access.(*ssa.Call)
+			return isCall
+		},
+	)
 	return sources
 }
 
