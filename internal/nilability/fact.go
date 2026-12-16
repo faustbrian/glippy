@@ -179,25 +179,18 @@ func NewFact(summary Summary) (FunctionNilability, error) {
 		Params: make([]ParamSummary, len(summary.Params)),
 		CompleteEffects: summary.CompleteEffects,
 	}
+	// A parameter past the last bit is left out, as a declared one past it
+	// may be: the may-property only adds reports, and a declaration
+	// applies again at each call site.
 	for _, param := range summary.MayLeaveNil {
-		bit, fits := paramBit(param)
-		if !fits {
-			return FunctionNilability{}, fmt.Errorf(
-				"nilability may-leave-nil parameter %d cannot be a fact",
-				param,
-			)
+		if bit, fits := paramBit(param); fits {
+			fact.MayLeaveNil |= bit
 		}
-		fact.MayLeaveNil |= bit
 	}
 	for _, param := range summary.MayLeaveNilOnError {
-		bit, fits := paramBit(param)
-		if !fits {
-			return FunctionNilability{}, fmt.Errorf(
-				"nilability may-leave-nil parameter %d cannot be a fact",
-				param,
-			)
+		if bit, fits := paramBit(param); fits {
+			fact.MayLeaveNilOnError |= bit
 		}
-		fact.MayLeaveNilOnError |= bit
 	}
 	for index, result := range summary.Results {
 		fact.Results[index] = resultFact(result)

@@ -323,4 +323,16 @@ func wide(data []byte, ` +
 	if _, err := NewFact(summary); err != nil {
 		t.Errorf("NewFact() error = %v", err)
 	}
+	declared := summary
+	declared.MayLeaveNil = []int{62, 63}
+	fact, err := NewFact(declared)
+	if err != nil ||
+		fact.Summary().MayLeaveNil[0] != 62 ||
+		len(fact.Summary().MayLeaveNil) != 1 {
+		t.Errorf(
+			"NewFact(declared past the bits) = %+v, %v; want only 62 kept",
+			fact.MayLeaveNil,
+			err,
+		)
+	}
 }
