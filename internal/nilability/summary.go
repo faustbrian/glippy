@@ -481,6 +481,10 @@ type Summary struct {
 	// AssumesOnlyIf lists conditions assumed after the call when its result
 	// is discarded.
 	AssumesOnlyIf []Condition
+	// MayLeaveNil lists the parameters whose pointee the call may leave nil
+	// even when it succeeds, as json.Unmarshal does for a JSON null. Only
+	// library models and project contracts declare it.
+	MayLeaveNil []int
 	// Shapes holds, by result, the field paths of a pointer-to-struct or
 	// struct result that may be nil after the call. It is inferred, and nil when
 	// no result has one.

@@ -125,6 +125,10 @@ func normalizeNilability(function *Function, raw NilabilityDeclaration, source S
 		return err
 	}
 	function.ReceiverRequiresNonNil = raw.ReceiverRequiresNonNil
+	function.MayLeaveNil, err = normalizeIndices("may-leave-nil", raw.MayLeaveNil, source)
+	if err != nil {
+		return err
+	}
 	for _, conditions := range
 		[]struct {
 			name string
@@ -498,6 +502,23 @@ func validateNilabilitySignature(contract Function, signature *types.Signature) 
 			)
 		}
 	}
+	for _, index := range contract.MayLeaveNil {
+		type_, err := parameter("may-leave-nil", index)
+		if err != nil {
+			return err
+		}
+		// The call stores through the argument, so it is a pointer to a
+		// nil-capable value, or any holding one, as json.Unmarshal's is.
+		pointer, isPointer := type_.Underlying().(*types.Pointer)
+		if !pointerOrAny(type_) || isPointer && !nilabilityCapable(pointer.Elem()) {
+			return sourceError(
+				contract.Source,
+				"function symbol %q may-leave-nil parameter %d does not point to a nil-capable value",
+				contract.Symbol,
+				index,
+			)
+		}
+	}
 	if contract.ReceiverRequiresNonNil && signature.Recv() == nil {
 		return sourceError(
 			contract.Source,
@@ -687,6 +708,7 @@ func appendNilability(encoded []byte, functions []Function) []byte {
 		if len(function.NilResults) != 0 ||
 			len(function.RequiresNonNil) != 0 ||
 			function.ReceiverRequiresNonNil ||
+			len(function.MayLeaveNil) != 0 ||
 			len(function.ReturnsOnlyIf) != 0 ||
 			len(function.TrueOnlyIf) != 0 ||
 			len(function.NilErrorOnlyIf) != 0 ||
@@ -702,12 +724,19 @@ func appendNilability(encoded []byte, functions []Function) []byte {
 	// A snapshot without nil-error-only-if or when-non-nil keeps its
 	// version 1 identity, and one without a compared condition its version
 	// 2 identity.
-	version6 := slices.ContainsFunc(
+	version7 := slices.ContainsFunc(
 		declaring,
 		func(function Function) bool {
-			return function.Returns
+			return len(function.MayLeaveNil) != 0
 		},
 	)
+	version6 := version7 ||
+		slices.ContainsFunc(
+			declaring,
+			func(function Function) bool {
+				return function.Returns
+			},
+		)
 	version5 := version6 || slices.ContainsFunc(declaring, usesVersion5)
 	version4 := version5 ||
 		slices.ContainsFunc(
@@ -719,6 +748,8 @@ func appendNilability(encoded []byte, functions []Function) []byte {
 	version3 := version4 || slices.ContainsFunc(declaring, usesVersion3)
 	version2 := version3 || slices.ContainsFunc(declaring, usesVersion2)
 	switch {
+	case version7:
+		encoded = append(encoded, "nilability-v7"...)
 	case version6:
 		encoded = append(encoded, "nilability-v6"...)
 	case version5:
@@ -748,6 +779,9 @@ func appendNilability(encoded []byte, functions []Function) []byte {
 		}
 		if version6 {
 			encoded = appendBool(encoded, function.Returns)
+		}
+		if version7 {
+			encoded = appendIndices(encoded, function.MayLeaveNil)
 		}
 		lists := [][]ParamCondition{
 			function.ReturnsOnlyIf,
@@ -901,6 +935,7 @@ func cloneNilability(function *Function) {
 		function.NilResults[index].Params = slices.Clone(function.NilResults[index].Params)
 	}
 	function.RequiresNonNil = slices.Clone(function.RequiresNonNil)
+	function.MayLeaveNil = slices.Clone(function.MayLeaveNil)
 	function.ReturnsOnlyIf = slices.Clone(function.ReturnsOnlyIf)
 	function.TrueOnlyIf = slices.Clone(function.TrueOnlyIf)
 	function.NilErrorOnlyIf = slices.Clone(function.NilErrorOnlyIf)

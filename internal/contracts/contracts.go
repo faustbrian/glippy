@@ -203,6 +203,9 @@ type Function struct {
 	RequiresNonNil []int
 	// ReceiverRequiresNonNil demands a non-nil receiver.
 	ReceiverRequiresNonNil bool
+	// MayLeaveNil lists parameters whose pointee the call may leave nil
+	// even when it succeeds, as json.Unmarshal does for a JSON null.
+	MayLeaveNil []int
 	// ReturnsOnlyIf lists conditions that hold whenever the call returns.
 	ReturnsOnlyIf []ParamCondition
 	// TrueOnlyIf lists conditions that hold whenever the bool result is true.
@@ -233,6 +236,7 @@ func (f Function) HasNilability() bool {
 		len(f.NilResults) != 0 ||
 		len(f.RequiresNonNil) != 0 ||
 		f.ReceiverRequiresNonNil ||
+		len(f.MayLeaveNil) != 0 ||
 		len(f.ReturnsOnlyIf) != 0 ||
 		len(f.TrueOnlyIf) != 0 ||
 		len(f.NilErrorOnlyIf) != 0 ||
@@ -369,6 +373,7 @@ type functionDocument struct {
 	NilResults []NilResultDeclaration `toml:"nil-results"`
 	RequiresNonNil []int `toml:"requires-non-nil"`
 	ReceiverRequiresNonNil bool `toml:"receiver-requires-non-nil"`
+	MayLeaveNil []int `toml:"may-leave-nil"`
 	ReturnsOnlyIf []ConditionDeclaration `toml:"returns-only-if"`
 	TrueOnlyIf []ConditionDeclaration `toml:"true-only-if"`
 	NilErrorOnlyIf []ConditionDeclaration `toml:"nil-error-only-if"`
@@ -387,6 +392,7 @@ type NilabilityDeclaration struct {
 	NonNilBeside []NonNilBesideDeclaration `toml:"non-nil-beside"`
 	RequiresNonNil []int `toml:"requires-non-nil"`
 	ReceiverRequiresNonNil bool `toml:"receiver-requires-non-nil"`
+	MayLeaveNil []int `toml:"may-leave-nil"`
 	ReturnsOnlyIf []ConditionDeclaration `toml:"returns-only-if"`
 	TrueOnlyIf []ConditionDeclaration `toml:"true-only-if"`
 	NilErrorOnlyIf []ConditionDeclaration `toml:"nil-error-only-if"`
@@ -863,6 +869,7 @@ func normalizeFunction(raw functionDocument, source Source) (Function, error) {
 			NonNilBeside: raw.NonNilBeside,
 			RequiresNonNil: raw.RequiresNonNil,
 			ReceiverRequiresNonNil: raw.ReceiverRequiresNonNil,
+			MayLeaveNil: raw.MayLeaveNil,
 			ReturnsOnlyIf: raw.ReturnsOnlyIf,
 			TrueOnlyIf: raw.TrueOnlyIf,
 			NilErrorOnlyIf: raw.NilErrorOnlyIf,

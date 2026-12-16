@@ -319,6 +319,21 @@ requires-non-nil = [0]
 symbol = "io.Copy"
 requires-non-nil = [0, 1]
 
+# Values a call may leave nil.
+
+# Documented: "unmarshals the JSON null value into an interface, map,
+# pointer, or slice by setting that Go value to nil", and returns no error,
+# so the value v points to may be nil after a successful call.
+[[functions]]
+symbol = "encoding/json.Unmarshal"
+may-leave-nil = [1]
+
+# Documented: Decode "stores it in the value pointed to by v. See the
+# documentation for Unmarshal for details", so a JSON null leaves it nil.
+[[functions]]
+symbol = "encoding/json.Decoder.Decode"
+may-leave-nil = [0]
+
 # Calls that never return.
 
 # Documented: "The program terminates immediately; deferred functions are not

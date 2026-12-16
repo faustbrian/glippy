@@ -723,6 +723,29 @@ var stdProbes = map[string]stdProbe{
 			)
 		},
 	},
+	"encoding/json.Unmarshal": {
+		"may-leave-nil=1",
+		func(t *testing.T) {
+			fields := map[string]int{"kept": 1}
+			if err := json.Unmarshal([]byte("null"), &fields); err != nil || fields != nil {
+				t.Errorf("null left %v, error %v; want a nil map and no error", fields, err)
+			}
+			value := new(int)
+			if err := json.Unmarshal([]byte("null"), &value); err != nil || value != nil {
+				t.Errorf("null left %v, error %v; want a nil pointer and no error", value, err)
+			}
+		},
+	},
+	"encoding/json.Decoder.Decode": {
+		"may-leave-nil=0",
+		func(t *testing.T) {
+			fields := map[string]int{"kept": 1}
+			err := json.NewDecoder(strings.NewReader("null")).Decode(&fields)
+			if err != nil || fields != nil {
+				t.Errorf("null left %v, error %v; want a nil map and no error", fields, err)
+			}
+		},
+	},
 	"io.Copy": {
 		"requires=0,1",
 		func(t *testing.T) {
@@ -1040,6 +1063,9 @@ func describe(function contracts.Function) string {
 	}
 	if function.ReceiverRequiresNonNil {
 		parts = append(parts, "receiver-requires")
+	}
+	if len(function.MayLeaveNil) != 0 {
+		parts = append(parts, "may-leave-nil=" + joinInts(function.MayLeaveNil))
 	}
 	if function.NoReturn {
 		parts = append(parts, "noreturn")

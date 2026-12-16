@@ -28,6 +28,9 @@ type Result struct {
 // index -1.
 type Param struct {
 	RequiresNonNil bool
+	// MayLeaveNil states that the call may leave the value the argument
+	// points to nil, even when it succeeds.
+	MayLeaveNil bool
 	// ReturnsOnlyIf, TrueOnlyIf, NilErrorOnlyIf and AssumesOnlyIf hold
 	// the parameter's conditions in each list. A parameter has more than
 	// one only when each names the argument it depends on (when).
@@ -134,6 +137,11 @@ func (d *Declared) add(function contracts.Function, origin Origin) {
 	for _, index := range function.RequiresNonNil {
 		entry := param(index)
 		entry.RequiresNonNil = true
+		params[index] = entry
+	}
+	for _, index := range function.MayLeaveNil {
+		entry := param(index)
+		entry.MayLeaveNil = true
 		params[index] = entry
 	}
 	if function.ReceiverRequiresNonNil {
