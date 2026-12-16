@@ -4,8 +4,8 @@
 // something that could change it runs between; once its address escapes,
 // a call, a defer or a deferred-call run can. Here as, decode and load are
 // modeled as filling their first parameter when they return true or a nil
-// error. json.Unmarshal is not modeled, since decoding null stores a nil
-// pointer, so its target is Unknown after the call.
+// error. json.Unmarshal is modeled with may-leave-nil instead, since
+// decoding null stores a nil pointer with a nil error (N57).
 package p
 
 type T struct{ f int }

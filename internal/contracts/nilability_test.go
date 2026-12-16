@@ -1075,6 +1075,17 @@ func TestValidateNilabilityChecksMethodsVariadicsAndGuards(t *testing.T) {
 				"may-leave-nil parameter 1 does not point to a nil-capable value",
 			},
 			{
+				"may-leave-nil beside pointee-non-nil",
+				fill,
+				NilabilityDeclaration{
+					MayLeaveNil: []int{0},
+					NilErrorOnlyIf: []ConditionDeclaration{
+						{Param: 0, State: "pointee-non-nil"},
+					},
+				},
+				"may-leave-nil parameter 0 also has a pointee-non-nil condition",
+			},
+			{
 				"may-leave-nil past the parameters",
 				fill,
 				NilabilityDeclaration{MayLeaveNil: []int{2}},

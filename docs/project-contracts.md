@@ -235,7 +235,11 @@ A `pointee-non-nil` condition also states that the callee keeps no
 pointer to its target: nilability analysis treats a local whose address
 only such calls receive as written only at those calls, as for
 `errors.As`, so a contract on a function that stores the pointer would
-hide later writes through it.
+hide later writes through it. `may-leave-nil` states the same: a
+local whose address only such calls, or `pointee-non-nil` calls,
+receive is taken as written only at those calls. A parameter MUST NOT
+be listed in `may-leave-nil` and also have a `pointee-non-nil`
+condition.
 `pointee-non-nil` MAY appear only in `true-only-if` and `nil-error-only-if`,
 and `nil-error-only-if` MUST contain only `pointee-non-nil` and `non-nil`
 conditions.

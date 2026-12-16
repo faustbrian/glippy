@@ -688,3 +688,62 @@ nil-error = [{ value = 0, error = 1, when-error-nil = "non-nil" }]
 		t.Fatalf("merged StandardNilErrorFunctions() = %v, want lib/sub.Parse once", got)
 	}
 }
+
+// TestLookupContractReplacesModelMayLeaveNil checks that a contract naming
+// a parameter replaces the model's may-leave-nil on it, the way a project
+// opts out, and leaves the model's other parameters alone (DEVELOP-7742).
+func TestLookupContractReplacesModelMayLeaveNil(t *testing.T) {
+	t.Parallel()
+
+	sub := check(
+		t,
+		"lib/codec",
+		"package codec\n\nfunc Decode(data []byte, v any, w any) error { return nil }\n",
+	)
+	function := sub.Scope().Lookup("Decode").(*types.Func)
+	modelSet := parse(
+		t,
+		`schema = 1
+module = "std"
+go = ">=1.22"
+
+[[functions]]
+symbol = "lib/codec.Decode"
+may-leave-nil = [1, 2]
+`,
+	).Resolve(
+		Environment{
+			GoVersion: "go1.27.4",
+			Packages: []Package{{Types: sub, Standard: true}},
+		},
+	)
+	contractFiles, err := contracts.ParseFiles(
+		[]contracts.File{
+			{
+				Path: "c.toml",
+				Bytes: []byte(
+					`version = 1
+[[functions]]
+symbol = "lib/codec.Decode"
+nil-error-only-if = [{ param = 1, state = "pointee-non-nil" }]
+`,
+				),
+			},
+		},
+	)
+	if err != nil {
+		t.Fatal(err)
+	}
+	contractSet, err := contracts.Resolve(contractFiles, []*types.Package{sub})
+	if err != nil {
+		t.Fatal(err)
+	}
+	declared := Lookup(contractSet, modelSet, function)
+	if param, _ := declared.Param(1);
+		param.Origin != FromContract || param.MayLeaveNil || len(param.NilErrorOnlyIf) != 1 {
+		t.Errorf("Param(1) = %+v, want only the contract's pointee-non-nil", param)
+	}
+	if param, _ := declared.Param(2); param.Origin != FromModel || !param.MayLeaveNil {
+		t.Errorf("Param(2) = %+v, want the model's may-leave-nil", param)
+	}
+}

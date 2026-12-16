@@ -518,6 +518,19 @@ func validateNilabilitySignature(contract Function, signature *types.Signature) 
 				index,
 			)
 		}
+		for _, conditions := range
+			[][]ParamCondition{contract.TrueOnlyIf, contract.NilErrorOnlyIf} {
+			for _, condition := range conditions {
+				if condition.Param == index && condition.State == ConditionPointeeNonNil {
+					return sourceError(
+						contract.Source,
+						"function symbol %q may-leave-nil parameter %d also has a pointee-non-nil condition",
+						contract.Symbol,
+						index,
+					)
+				}
+			}
+		}
 	}
 	if contract.ReceiverRequiresNonNil && signature.Recv() == nil {
 		return sourceError(
