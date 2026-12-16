@@ -1702,7 +1702,7 @@ func (f *flow) define(value ssa.Value, current *facts) Value {
 		return f.extract(value, current)
 	case *ssa.UnOp:
 		if call, left := f.fieldLeftNil[value]; left {
-			origin := Origin{Kind: LeftNil, Pos: call.Pos()}
+			origin := Origin{Kind: LeftNil, Pos: call.Pos(), Index: leftNilField}
 			if callee, known := f.resolver.Resolve(&call.Call); known {
 				origin.Callee = callee.Object
 			}

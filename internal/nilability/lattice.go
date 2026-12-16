@@ -96,13 +96,17 @@ const (
 	// DeclaredField is a read of a struct field a project contract declares
 	// nilable (DEVELOP-7093).
 	DeclaredField
-	// LeftNil is what a call left in a local whose pointee a library model
-	// or contract says it may leave nil even when it succeeds, as
-	// json.Unmarshal does for a JSON null. Unlike OutParameter no guard
+	// LeftNil is what a call left in a local or struct field whose address
+	// it takes and whose pointee a library model or contract says it may
+	// leave nil even when it succeeds, as json.Unmarshal does for a JSON
+	// null. Index is leftNilField for a field. Unlike OutParameter no guard
 	// covers it, so a discarded error does not explain it.
 	LeftNil
 	maxOriginKind
 )
+
+// leftNilField is a LeftNil origin's Index for a struct field target.
+const leftNilField = 1
 
 // The conditions a CalleeCondition origin's Index names.
 const (
