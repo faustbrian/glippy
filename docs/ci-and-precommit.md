@@ -7,7 +7,7 @@ not finish (source, configuration, filesystem, conflict, internal, or
 cancellation errors), so they must fail the job too.
 
 Pin one Glippy release everywhere: formatting and findings can change between
-releases. The examples below use `v1.13.1`. Prebuilt archives exist for macOS
+releases. The examples below use `v1.14.0`. Prebuilt archives exist for macOS
 and Linux on amd64 and arm64.
 
 ## GitHub Actions
@@ -27,7 +27,7 @@ permissions:
   contents: read
 
 env:
-  GLIPPY_VERSION: v1.13.1
+  GLIPPY_VERSION: v1.14.0
 
 jobs:
   glippy:
@@ -82,7 +82,7 @@ jobs:
 If you would rather build from source, replace the install step with:
 
 ```yaml
-      - run: go install github.com/faustbrian/glippy/cmd/glippy@v1.13.1
+      - run: go install github.com/faustbrian/glippy/cmd/glippy@v1.14.0
 ```
 
 Building Glippy needs Go 1.27, so set `go-version: "1.27"` in the
@@ -175,7 +175,7 @@ steps:
   - name: glippy
     image: golang:1.27.4-bookworm@sha256:ce59b41415e2524ae99926fe1f37ce48ba8c194dcbd2a56a65436cdcefa2bd34
     environment:
-      GLIPPY_VERSION: v1.13.1
+      GLIPPY_VERSION: v1.14.0
     commands:
       - |
         set -eu
@@ -206,7 +206,7 @@ the check, so an ambient or upgraded binary cannot change the result:
 
 ```sh
 set -eu
-test "$(glippy version)" = "glippy v1.13.1"
+test "$(glippy version)" = "glippy v1.14.0"
 exec glippy check ./...
 ```
 
