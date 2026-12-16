@@ -727,12 +727,22 @@ var stdProbes = map[string]stdProbe{
 		"may-leave-nil=1",
 		func(t *testing.T) {
 			fields := map[string]int{"kept": 1}
-			if err := json.Unmarshal([]byte("null"), &fields); err != nil || fields != nil {
-				t.Errorf("null left %v, error %v; want a nil map and no error", fields, err)
+			if err := json.Unmarshal([]byte("null"), &fields);
+				err != nil || fields != nil {
+				t.Errorf(
+					"null left %v, error %v; want a nil map and no error",
+					fields,
+					err,
+				)
 			}
 			value := new(int)
-			if err := json.Unmarshal([]byte("null"), &value); err != nil || value != nil {
-				t.Errorf("null left %v, error %v; want a nil pointer and no error", value, err)
+			if err := json.Unmarshal([]byte("null"), &value);
+				err != nil || value != nil {
+				t.Errorf(
+					"null left %v, error %v; want a nil pointer and no error",
+					value,
+					err,
+				)
 			}
 		},
 	},
@@ -742,7 +752,11 @@ var stdProbes = map[string]stdProbe{
 			fields := map[string]int{"kept": 1}
 			err := json.NewDecoder(strings.NewReader("null")).Decode(&fields)
 			if err != nil || fields != nil {
-				t.Errorf("null left %v, error %v; want a nil map and no error", fields, err)
+				t.Errorf(
+					"null left %v, error %v; want a nil map and no error",
+					fields,
+					err,
+				)
 			}
 		},
 	},

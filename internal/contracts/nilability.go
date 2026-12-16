@@ -521,7 +521,8 @@ func validateNilabilitySignature(contract Function, signature *types.Signature) 
 		for _, conditions := range
 			[][]ParamCondition{contract.TrueOnlyIf, contract.NilErrorOnlyIf} {
 			for _, condition := range conditions {
-				if condition.Param == index && condition.State == ConditionPointeeNonNil {
+				if condition.Param == index &&
+					condition.State == ConditionPointeeNonNil {
 					return sourceError(
 						contract.Source,
 						"function symbol %q may-leave-nil parameter %d also has a pointee-non-nil condition",

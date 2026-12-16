@@ -740,7 +740,9 @@ nil-error-only-if = [{ param = 1, state = "pointee-non-nil" }]
 	}
 	declared := Lookup(contractSet, modelSet, function)
 	if param, _ := declared.Param(1);
-		param.Origin != FromContract || param.MayLeaveNil || len(param.NilErrorOnlyIf) != 1 {
+		param.Origin != FromContract ||
+			param.MayLeaveNil ||
+			len(param.NilErrorOnlyIf) != 1 {
 		t.Errorf("Param(1) = %+v, want only the contract's pointee-non-nil", param)
 	}
 	if param, _ := declared.Param(2); param.Origin != FromModel || !param.MayLeaveNil {

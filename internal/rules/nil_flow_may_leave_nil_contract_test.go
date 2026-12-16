@@ -35,10 +35,7 @@ func TestNilFlowHonorsMayLeaveNilContract(t *testing.T) {
 		[]struct {
 			contract string
 			want int
-		}{
-			{"", 0},
-			{contract, 1},
-		} {
+		}{{"", 0}, {contract, 1}} {
 		root := t.TempDir()
 		writeN16Files(
 			t,
@@ -55,7 +52,9 @@ func TestNilFlowHonorsMayLeaveNilContract(t *testing.T) {
 		var contractSet contracts.Set
 		if test.contract != "" {
 			contractSet, err = contracts.ParseFiles(
-				[]contracts.File{{Path: "contracts.toml", Bytes: []byte(test.contract)}},
+				[]contracts.File{
+					{Path: "contracts.toml", Bytes: []byte(test.contract)},
+				},
 			)
 			if err != nil {
 				t.Fatal(err)
@@ -79,7 +78,12 @@ func TestNilFlowHonorsMayLeaveNilContract(t *testing.T) {
 			count += len(file.Diagnostics)
 		}
 		if count != test.want {
-			t.Errorf("contract %q: diagnostics = %d, want %d", test.contract, count, test.want)
+			t.Errorf(
+				"contract %q: diagnostics = %d, want %d",
+				test.contract,
+				count,
+				test.want,
+			)
 		}
 	}
 }

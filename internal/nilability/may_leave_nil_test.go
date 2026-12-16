@@ -109,10 +109,14 @@ func other(data []byte, v any) error { return nil }
 					t,
 					decoders + test.body,
 					Config{
-						Declared: func(function *types.Func) (Declared, bool) {
+						Declared: func(
+							function *types.Func,
+						) (Declared, bool) {
 							switch function.Name() {
 							case "decode", "decodeTyped":
-								return Declared{MayLeaveNil: []int{1}}, true
+								return Declared{
+									MayLeaveNil: []int{1},
+								}, true
 							}
 							return Declared{}, false
 						},
@@ -121,18 +125,31 @@ func other(data []byte, v any) error { return nil }
 				analyzed := solved.Function(pkg.Func("run"))
 				sinks := analyzed.Sinks()
 				if len(sinks) != test.want {
-					t.Fatalf("sinks = %d, want %d: %+v", len(sinks), test.want, sinks)
+					t.Fatalf(
+						"sinks = %d, want %d: %+v",
+						len(sinks),
+						test.want,
+						sinks,
+					)
 				}
 				kind := test.kind
 				for _, sink := range sinks {
 					found := slices.ContainsFunc(
 						sink.Value.Origins,
 						func(origin Origin) bool {
-							return origin.Kind == kind && (kind != LeftNil || origin.Callee != nil)
+							return origin.Kind == kind &&
+								(kind != LeftNil ||
+									origin.Callee != nil)
 						},
 					)
-					if sink.Value.State != MayNil || !found || sink.Value.DiscardedGuard() {
-						t.Errorf("sink value = %+v, want a %d origin", sink.Value, kind)
+					if sink.Value.State != MayNil ||
+						!found ||
+						sink.Value.DiscardedGuard() {
+						t.Errorf(
+							"sink value = %+v, want a %d origin",
+							sink.Value,
+							kind,
+						)
 					}
 					if kind != LeftNil {
 						continue

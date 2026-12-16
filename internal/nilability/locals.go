@@ -242,9 +242,9 @@ func (f *flow) localState(load *ssa.UnOp, source localSource, current *facts) Va
 	}
 	call := source.call
 	if source.leavesNil {
-		return Value{State: MayNil}.withOrigin(
-			Origin{Kind: LeftNil, Pos: call.Pos(), Callee: source.callee},
-		)
+		return Value{
+			State: MayNil,
+		}.withOrigin(Origin{Kind: LeftNil, Pos: call.Pos(), Callee: source.callee})
 	}
 	guard := source.guard()
 	// The resolver's object names the method of a call devirtualized
