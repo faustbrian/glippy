@@ -84,3 +84,38 @@ func structTarget(data []byte) int {
 		t.Fatalf("diagnostics = %q, want %q", got, want)
 	}
 }
+
+// TestNilFlowAcceptsALengthGuardAfterJSONDecode checks that a positive
+// length proves a decoded map is not nil, since a nil map has length zero
+// (DEVELOP-7794).
+func TestNilFlowAcceptsALengthGuardAfterJSONDecode(t *testing.T) {
+	t.Parallel()
+
+	got := runNilFlowFile(
+		t,
+		"sample.go",
+		`package sample
+
+import "encoding/json"
+
+func guarded(data []byte) {
+	var fields map[string]int
+	if json.Unmarshal(data, &fields) != nil || len(fields) == 0 {
+		return
+	}
+	fields["guarded"] = 1
+}
+
+func emptyBranch(data []byte) {
+	var fields map[string]int
+	if json.Unmarshal(data, &fields) == nil && len(fields) == 0 {
+		fields["empty"] = 1
+	}
+}
+`,
+		nil,
+	)
+	if want := []string{"nil-flow nil-map-write:["}; !slices.Equal(got, want) {
+		t.Fatalf("diagnostics = %q, want %q", got, want)
+	}
+}
