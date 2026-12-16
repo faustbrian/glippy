@@ -123,6 +123,9 @@ type flow struct {
 	// fieldLeftNil maps a load of a struct field to the may-leave-nil call
 	// that last wrote it, as `json.Unmarshal(b, &c.f)` does (DEVELOP-7796).
 	fieldLeftNil map[*ssa.UnOp]*ssa.Call
+	// leftNilFieldCalls lists, in order, the may-leave-nil calls that take
+	// a struct field's address (DEVELOP-7808).
+	leftNilFieldCalls []*ssa.Call
 	// fieldAccesses lists the field stores and loads in reverse postorder,
 	// and returnEscapes remembers which allocations escape other than by
 	// being returned, for the shapes of returned results.

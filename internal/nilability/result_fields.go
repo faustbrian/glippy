@@ -217,6 +217,21 @@ func (f *flow) pathValue(base ssa.Value, path FieldPath, at ssa.Instruction, cur
 		return value
 	}
 	value, zero, found, accessed := f.fieldAt(base, int(path.Fields[0]), at)
+	// A may-leave-nil call that wrote the field, with nothing after it that
+	// may, left it possibly nil, as for a direct load (DEVELOP-7808).
+	if !found {
+		if call, left := f.leftNilFieldAt(base, int(path.Fields[0]), at); left {
+			if path.Len > 1 {
+				// The field may be nil, which the shorter path reports.
+				return Value{State: Unknown}
+			}
+			origin := Origin{Kind: LeftNil, Pos: call.Pos(), Index: leftNilField}
+			if callee, known := f.resolver.Resolve(&call.Call); known {
+				origin.Callee = callee.Object
+			}
+			return Value{State: MayNil}.withOrigin(origin)
+		}
+	}
 	// A local copy of a struct value holds that value's fields, unless an
 	// earlier load of the field on the copy, which a check may have
 	// narrowed since, decides it.
@@ -265,6 +280,41 @@ func (f *flow) pathValue(base ssa.Value, path FieldPath, at ssa.Instruction, cur
 		return f.lookup(value, current)
 	}
 	return f.pathValue(value, path.rest(), at, current)
+}
+
+// leftNilFieldAt returns the nearest may-leave-nil call that takes the
+// address of field of base and dominates at, when nothing between the
+// call and at may write that field.
+func (f *flow) leftNilFieldAt(base ssa.Value, field int, at ssa.Instruction) (*ssa.Call, bool) {
+	structPointer := base.Type()
+	for index := len(f.leftNilFieldCalls) - 1; index >= 0; index-- {
+		call := f.leftNilFieldCalls[index]
+		if !f.dominates(call.Block(), at.Block()) ||
+			call.Block() == at.Block() &&
+				instructionIndex(call) > instructionIndex(at) ||
+			!slices.ContainsFunc(
+				f.leftNilFields(call),
+				func(target *ssa.FieldAddr) bool {
+					return target.Field == field &&
+						types.Identical(target.X.Type(), structPointer) &&
+						f.canonical(target.X) == base
+				},
+			) {
+			continue
+		}
+		writes := func(instruction ssa.Instruction) bool {
+			return mayWriteField(
+				instruction,
+				field,
+				structPointer,
+				base,
+				f.canonical,
+				f.returnEscapes,
+			)
+		}
+		return call, !f.writesBetweenBy(call, at, writes)
+	}
+	return nil, false
 }
 
 // valuePathValue returns the state of the field at path from a struct
