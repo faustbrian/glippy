@@ -23,7 +23,7 @@ Rule metadata declares the earliest supported language family for each rule.
 The scheduler omits a rule when the selected source version is older than that
 minimum. The current built-in rules support Go 1.25 through Go 1.27.
 
-Glippy v1.14.0 release archives are built with Go 1.27.4 for macOS and Linux on
+Glippy v1.15.0 release archives are built with Go 1.27.4 for macOS and Linux on
 amd64 and arm64. They do not require a separately installed Go runtime.
 The module retains `go 1.27.0` as its minimum and recommends Go 1.27.4 through
 `toolchain go1.27.4`. Current CI, corpus, fuzz, and release workflows pin Go
