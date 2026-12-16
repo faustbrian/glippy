@@ -16,6 +16,14 @@ the discovered project root, or to the go.work directory for a
 [workspace member](command-reference.md#workspace-members) without its own
 configuration.
 
+Generation refuses an incomplete run. When a package fails to load or type
+check, or a source file fails validation, glippy writes nothing, leaves an
+existing baseline unchanged and exits with status 2, as `glippy lint` does
+for the same tree. A baseline written from that run would leave out every
+finding in the packages that failed, and `glippy lint` would report them as
+new once they load. Glippy loads packages offline, so download module
+dependencies before generating a baseline.
+
 Enable the document explicitly:
 
 ```toml

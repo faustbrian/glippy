@@ -831,6 +831,17 @@ func runLintGenerateBaseline(
 				err,
 			)
 		}
+		// Lint reports load and type errors with the source-error status; a
+		// baseline written from that run would miss the findings of every
+		// package that failed to load.
+		if err := validateLintPackagePrerequisites(result); err != nil {
+			return report(
+				stderr,
+				ExitSourceError,
+				"glippy lint: generate baseline: incomplete analysis, baseline not written: %v\n",
+				err,
+			)
+		}
 		for _, analyzed := range result.Files {
 			file, found := result.Sources.Lookup(analyzed.Path)
 			if !found {

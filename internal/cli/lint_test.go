@@ -10277,3 +10277,69 @@ func testReusedRootsFollowANewSetOfListings(t *testing.T, added bool) {
 		)
 	}
 }
+
+func TestRunLintGenerateBaselineRefusesIncompletePackageAnalysis(t *testing.T) {
+	t.Parallel()
+
+	for _, existing := range []bool{false, true} {
+		t.Run(fmt.Sprintf("existing=%t", existing), func(t *testing.T) {
+			t.Parallel()
+
+			root := t.TempDir()
+			files := map[string]string{
+				"go.mod": "module example.com/project\n\ngo 1.26.0\n",
+				".glippy.toml": "version = 1\n",
+				"ok/source.go": "package ok\nfunc run() { target() }\nfunc target() {}\n",
+				"broken/source.go": "package broken\nfunc run() { _ = missing; target() }\nfunc target() {}\n",
+			}
+			for name, content := range files {
+				path := filepath.Join(root, filepath.FromSlash(name))
+				if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
+					t.Fatal(err)
+				}
+				if err := os.WriteFile(path, []byte(content), 0o600); err != nil {
+					t.Fatal(err)
+				}
+			}
+			baselinePath := filepath.Join(root, ".glippy-baseline.json")
+			previous := []byte("previous baseline\n")
+			if existing {
+				if err := os.WriteFile(baselinePath, previous, 0o600); err != nil {
+					t.Fatal(err)
+				}
+			}
+			var stdout bytes.Buffer
+			var stderr bytes.Buffer
+
+			exitCode := runLintGenerateBaseline(
+				context.Background(),
+				lintInvocation{
+					paths: []string{filepath.Join(root, "...")},
+					generateBaseline: ".glippy-baseline.json",
+				},
+				&stdout,
+				&stderr,
+				newCLITypesRegistry(t),
+			)
+
+			if exitCode != ExitSourceError ||
+				stdout.Len() != 0 ||
+				!strings.Contains(stderr.String(), "glippy lint: generate baseline: ") ||
+				!strings.Contains(stderr.String(), "missing") {
+				t.Fatalf(
+					"runLintGenerateBaseline(incomplete) = exit %d, stdout %q, stderr %q",
+					exitCode,
+					stdout.String(),
+					stderr.String(),
+				)
+			}
+			got, err := os.ReadFile(baselinePath)
+			switch {
+			case existing && (err != nil || !bytes.Equal(got, previous)):
+				t.Fatalf("existing baseline = %q, error = %v; want it unchanged", got, err)
+			case !existing && !errors.Is(err, os.ErrNotExist):
+				t.Fatalf("baseline = %q, error = %v; want no file", got, err)
+			}
+		})
+	}
+}
