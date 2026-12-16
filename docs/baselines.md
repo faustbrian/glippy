@@ -23,8 +23,10 @@ for the same tree. A baseline written from that run would leave out every
 finding in the packages that failed, and `glippy lint` would report them as
 new once they load. Glippy loads packages offline, so download module
 dependencies before generating a baseline. A cgo source file analyzed with
-cgo enabled does not block generation: glippy never type checks it, so its
-syntax findings are recorded and no typed finding can appear there later.
+cgo enabled does not block generation: glippy's own typed analysis is
+unavailable for that file on every run, so a baseline from that run misses
+nothing a later run can report. `glippy lint` still exits with status 2 on
+that tree, since it reports the cgo boundary.
 
 Enable the document explicitly:
 

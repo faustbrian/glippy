@@ -832,9 +832,10 @@ func runLintGenerateBaseline(
 			)
 		}
 		// A baseline written from a run with load, type or source errors
-		// would miss the findings of every package that failed. A cgo
-		// boundary never resolves, so lint never gains typed findings there
-		// and it does not block generation.
+		// would miss the findings of every package that failed. Glippy's own
+		// typed analysis is unavailable for a cgo file on every run, so a
+		// cgo boundary hides nothing a later run can report and does not
+		// block generation.
 		if count := baselineGenerationBlockers(result); count > 0 {
 			return report(
 				stderr,
