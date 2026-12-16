@@ -8,6 +8,7 @@ release may change.
 | Version | Released | Notes |
 | --- | --- | --- |
 | Unreleased | | [Unreleased changes](unreleased.md) |
+| v1.14.0 | 2026-12-16 | [v1.14.0](v1.14.0.md) |
 | v1.13.1 | 2026-12-16 | [v1.13.1](v1.13.1.md) |
 | v1.13.0 | 2026-12-15 | [v1.13.0](v1.13.0.md) |
 | v1.12.0 | 2026-12-15 | [v1.12.0](v1.12.0.md) |
