@@ -129,8 +129,8 @@ type Origin struct {
 	// otherwise or for an anonymous function.
 	Callee *types.Func
 	// Index is the result index for CalleeResult, the parameter index for
-	// Parameter, with -1 for the receiver, and the condition for
-	// CalleeCondition.
+	// Parameter, with -1 for the receiver, the condition for
+	// CalleeCondition, and leftNilField for a LeftNil field target.
 	Index int
 	// Reason is the callee's reason code for CalleeResult.
 	Reason Reason

@@ -9,7 +9,9 @@ import (
 // TestMayLeaveNilFields covers a may-leave-nil call whose target is a
 // struct field, as `json.Unmarshal(b, &c.f)`: a later write or dereference
 // of the same field of the same object is reported, and a nil check, a
-// store, another object's field or a read keeps it silent (DEVELOP-7796).
+// store, another object's field, a read or a call between that could change
+// the field keeps it silent. A decode on only one path is not followed yet,
+// as for locals (DEVELOP-7796).
 func TestMayLeaveNilFields(t *testing.T) {
 	const decoders = `
 type failure struct{}
