@@ -50,6 +50,26 @@ func other(data []byte, v any) error { return nil }
 			1,
 			LeftNil,
 		},
+		"made map on the error path": {
+			`func run(b []byte) { m := map[string]int{}; if decode(b, &m) != nil { m["error"] = 1 } }`,
+			0,
+			LeftNil,
+		},
+		"made map on the error path through err": {
+			`func run(b []byte) { m := map[string]int{}; if err := decode(b, &m); err != nil { m["error"] = 1; return }; m["ok"] = 1 }`,
+			1,
+			LeftNil,
+		},
+		"zero map on the error path": {
+			`func run(b []byte) { var m map[string]int; if decode(b, &m) != nil { m["error"] = 1 } }`,
+			1,
+			Unassigned,
+		},
+		"made map where the error is unchecked": {
+			`func run(b []byte) { m := map[string]int{}; _ = decode(b, &m); m["k"] = 1 }`,
+			1,
+			LeftNil,
+		},
 		"unrelated call between the decode and the write": {
 			`func sink() {}; func run(b []byte) { var m map[string]int; if decode(b, &m) != nil { return }; sink(); m["k"] = 1 }`,
 			1,
