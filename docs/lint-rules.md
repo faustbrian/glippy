@@ -21995,7 +21995,8 @@ None.
   elements that is nil only through the storing function's parameters is not counted, and a map read
   gives no element demand on a parameter map. A local whose address is taken is tracked within its
   function until a call that its address escaped to, other than one a library model or contract says
-  fills it.
+  fills it; a local that only function literals reading it capture changes only where its function
+  stores to it, so a goroutine or deferred call of such a literal does not end the tracking.
 - A function literal that dereferences a parameter it captures, which nothing writes again, nothing
   compares with nil and no predicate or callee with conditions on it is given, demands the parameter
   non-nil where the literal is made, unless the enclosing function only calls the literal directly;
