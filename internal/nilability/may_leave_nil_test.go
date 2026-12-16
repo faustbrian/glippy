@@ -10,7 +10,8 @@ import (
 // TestMayLeaveNilLocals covers a call whose model says it may leave the
 // value an argument points to nil even when it succeeds, as json.Unmarshal
 // does for a JSON null (DEVELOP-7742): a later write or dereference of the
-// local is reported whatever the local held before, and a nil check, a
+// local is reported whatever the local held before, except where the call's
+// error is known not to be nil (DEVELOP-7795), and a nil check, a
 // store after the call or a callee without the model keeps it silent.
 func TestMayLeaveNilLocals(t *testing.T) {
 	const decoders = `
