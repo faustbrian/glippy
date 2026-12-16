@@ -120,6 +120,9 @@ type flow struct {
 	// zeroFields maps a load of a struct field to the allocation whose
 	// field it reads when nothing set that field since the allocation.
 	zeroFields map[*ssa.UnOp]*ssa.Alloc
+	// fieldLeftNil maps a load of a struct field to the may-leave-nil call
+	// that last wrote it, as `json.Unmarshal(b, &c.f)` does (DEVELOP-7796).
+	fieldLeftNil map[*ssa.UnOp]*ssa.Call
 	// fieldAccesses lists the field stores and loads in reverse postorder,
 	// and returnEscapes remembers which allocations escape other than by
 	// being returned, for the shapes of returned results.
@@ -1698,6 +1701,13 @@ func (f *flow) define(value ssa.Value, current *facts) Value {
 	case *ssa.Extract:
 		return f.extract(value, current)
 	case *ssa.UnOp:
+		if call, left := f.fieldLeftNil[value]; left {
+			origin := Origin{Kind: LeftNil, Pos: call.Pos()}
+			if callee, known := f.resolver.Resolve(&call.Call); known {
+				origin.Callee = callee.Object
+			}
+			return Value{State: MayNil}.withOrigin(origin)
+		}
 		if source, forwarded := f.fieldSources[value]; forwarded {
 			return f.lookup(source, current)
 		}
