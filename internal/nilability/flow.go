@@ -2502,6 +2502,12 @@ func (f *flow) refineCondition(cond ssa.Value, truth bool, current *facts, pos t
 	}
 	switch cond := cond.(type) {
 	case *ssa.BinOp:
+		// A positive length proves its operand is not nil, as in
+		// `if len(m) == 0 { return }` (DEVELOP-7794).
+		if operand, found := positiveLength(cond, truth); found {
+			f.refineNil(operand, false, current, pos, false)
+			return
+		}
 		if cond.Op != token.EQL && cond.Op != token.NEQ {
 			return
 		}
@@ -2572,6 +2578,73 @@ func (f *flow) refineCondition(cond ssa.Value, truth bool, current *facts, pos t
 		}
 	}
 	f.refineBool(cond, truth, current, pos)
+}
+
+// positiveLength returns x when cond being truth proves that len(x) is
+// above zero: a comparison of len(x) with an integer constant, such as
+// `len(m) > 0`, `len(m) != 0`, `0 < len(m)` or a failed `len(m) == 0`.
+// A nil map or channel has length zero.
+func positiveLength(cond *ssa.BinOp, truth bool) (ssa.Value, bool) {
+	// Interfaces compare dynamic types too, so any(int64(0)) != any(len(m))
+	// holds even for a nil m.
+	if types.IsInterface(cond.X.Type()) {
+		return nil, false
+	}
+	op, length, limit := cond.Op, cond.X, cond.Y
+	if _, isConst := limit.(*ssa.Const); !isConst {
+		op, length, limit = mirrored(op), cond.Y, cond.X
+	}
+	value, isConst := intConst(limit)
+	operand := lenOperand(length)
+	if !isConst || operand == nil || !nilCapable(operand.Type()) {
+		return nil, false
+	}
+	if !truth {
+		op = negated(op)
+	}
+	switch op {
+	case token.NEQ:
+		return operand, value == 0
+	case token.EQL, token.GEQ:
+		return operand, value >= 1
+	case token.GTR:
+		return operand, value >= 0
+	}
+	return nil, false
+}
+
+// mirrored returns the comparison that holds with its operands swapped.
+func mirrored(op token.Token) token.Token {
+	switch op {
+	case token.LSS:
+		return token.GTR
+	case token.GTR:
+		return token.LSS
+	case token.LEQ:
+		return token.GEQ
+	case token.GEQ:
+		return token.LEQ
+	}
+	return op
+}
+
+// negated returns the comparison that holds when op does not.
+func negated(op token.Token) token.Token {
+	switch op {
+	case token.EQL:
+		return token.NEQ
+	case token.NEQ:
+		return token.EQL
+	case token.LSS:
+		return token.GEQ
+	case token.GEQ:
+		return token.LSS
+	case token.GTR:
+		return token.LEQ
+	case token.LEQ:
+		return token.GTR
+	}
+	return op
 }
 
 // refineSiblingResults marks non-nil the other results of a call that,

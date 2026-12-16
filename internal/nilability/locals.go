@@ -25,6 +25,17 @@ type localSource struct {
 	// leavesNil marks a call whose library model or contract says it may
 	// leave the local nil even when it succeeds (may-leave-nil).
 	leavesNil bool
+	// prior is what the local held just before a leavesNil call, which it
+	// still holds where the call's final error is known not to be nil: a
+	// failed decode leaves its target alone (DEVELOP-7795). It is nil when
+	// that is not known.
+	prior *localSource
+}
+
+// leftLocal names one local a may-leave-nil call takes the address of.
+type leftLocal struct {
+	call *ssa.Call
+	local *ssa.Alloc
 }
 
 // localSources finds, for each load of an address-taken local, what it
@@ -39,6 +50,7 @@ type localSource struct {
 // capture it.
 func (f *flow) localSources() map[*ssa.UnOp]localSource {
 	sources := make(map[*ssa.UnOp]localSource)
+	priors := make(map[leftLocal]localSource)
 	escaped := newEscapeMemo(false)
 	var accesses []ssa.Instruction
 	for _, block := range f.order {
@@ -53,7 +65,20 @@ func (f *flow) localSources() map[*ssa.UnOp]localSource {
 					accesses = append(accesses, access)
 				}
 			case *ssa.Call:
-				if len(f.outParameters(access)) > 0 || len(f.leftNil(access)) > 0 {
+				left := f.leftNil(access)
+				for local := range left {
+					if prior, found := f.localSource(
+						access,
+						local,
+						accesses,
+						escaped,
+						priors,
+					);
+						found {
+						priors[leftLocal{call: access, local: local}] = prior
+					}
+				}
+				if len(f.outParameters(access)) > 0 || len(left) > 0 {
 					accesses = append(accesses, access)
 				}
 			case *ssa.UnOp:
@@ -61,7 +86,13 @@ func (f *flow) localSources() map[*ssa.UnOp]localSource {
 				if access.Op != token.MUL || !isAlloc || !trackedLocal(local) {
 					continue
 				}
-				if source, found := f.localSource(access, local, accesses, escaped);
+				if source, found := f.localSource(
+					access,
+					local,
+					accesses,
+					escaped,
+					priors,
+				);
 					found {
 					sources[access] = source
 				}
@@ -72,12 +103,15 @@ func (f *flow) localSources() map[*ssa.UnOp]localSource {
 	return sources
 }
 
-// localSource finds what one load of local reads.
+// localSource finds what local holds at load, a load of it or a call that
+// takes its address, from the accesses before it. priors holds what each
+// earlier may-leave-nil call found there.
 func (f *flow) localSource(
-	load *ssa.UnOp,
+	load ssa.Instruction,
 	local *ssa.Alloc,
 	accesses []ssa.Instruction,
 	escaped *escapeMemo,
+	priors map[leftLocal]localSource,
 ) (localSource, bool) {
 	// A cell that only ever holds a parameter's own value, which literals
 	// only read, keeps it whatever runs.
@@ -114,6 +148,10 @@ func (f *flow) localSource(
 				continue
 			}
 			source = localSource{call: access, guarded: guarded, leavesNil: leaves}
+			if prior, found := priors[leftLocal{call: access, local: local}];
+				leaves && found {
+				source.prior = &prior
+			}
 			if callee, known := f.resolver.Resolve(&access.Call); known {
 				source.callee = callee.Object
 			}
@@ -268,6 +306,15 @@ func (f *flow) localState(load *ssa.UnOp, source localSource, current *facts) Va
 	}
 	call := source.call
 	if source.leavesNil {
+		// Where the call's final error is known not to be nil, the decode
+		// failed and left the local as it was.
+		if source.prior != nil {
+			if guard := finalError(call); guard != nil {
+				if _, failed := current.failed[guard]; failed {
+					return f.localState(load, *source.prior, current)
+				}
+			}
+		}
 		return Value{
 			State: MayNil,
 		}.withOrigin(Origin{Kind: LeftNil, Pos: call.Pos(), Callee: source.callee})
@@ -282,6 +329,24 @@ func (f *flow) localState(load *ssa.UnOp, source localSource, current *facts) Va
 		)
 	}
 	return Value{State: NilWithError, Guards: guardOf(guard)}.withOrigin(origin)
+}
+
+// finalError returns the call's final result when it is an error: the call
+// itself for a single result, its extract otherwise, or nil when the call
+// returns no error or its error is never extracted.
+func finalError(call *ssa.Call) ssa.Value {
+	results := call.Call.Signature().Results()
+	if results.Len() == 0 || !isErrorType(results.At(results.Len() - 1).Type()) {
+		return nil
+	}
+	if results.Len() == 1 {
+		return call
+	}
+	// A typed nil *ssa.Extract must not become a non-nil ssa.Value.
+	if extract := extractOf(call, results.Len() - 1); extract != nil {
+		return extract
+	}
+	return nil
 }
 
 // guard returns the value that guards an out-parameter source: the call's

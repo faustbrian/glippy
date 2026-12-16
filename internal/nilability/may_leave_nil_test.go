@@ -10,7 +10,8 @@ import (
 // TestMayLeaveNilLocals covers a call whose model says it may leave the
 // value an argument points to nil even when it succeeds, as json.Unmarshal
 // does for a JSON null (DEVELOP-7742): a later write or dereference of the
-// local is reported whatever the local held before, and a nil check, a
+// local is reported whatever the local held before, except where the call's
+// error is known not to be nil (DEVELOP-7795), and a nil check, a
 // store after the call or a callee without the model keeps it silent.
 func TestMayLeaveNilLocals(t *testing.T) {
 	const decoders = `
@@ -47,6 +48,36 @@ func other(data []byte, v any) error { return nil }
 		},
 		"dereference where the error is nil": {
 			`func run(b []byte) int { var p *T; err := decode(b, &p); if err == nil { return p.f }; return 0 }`,
+			1,
+			LeftNil,
+		},
+		"made map on the error path": {
+			`func run(b []byte) { m := map[string]int{}; if decode(b, &m) != nil { m["error"] = 1 } }`,
+			0,
+			LeftNil,
+		},
+		"made map on the error path through err": {
+			`func run(b []byte) { m := map[string]int{}; if err := decode(b, &m); err != nil { m["error"] = 1; return }; m["ok"] = 1 }`,
+			1,
+			LeftNil,
+		},
+		"zero map on the error path": {
+			`func run(b []byte) { var m map[string]int; if decode(b, &m) != nil { m["error"] = 1 } }`,
+			1,
+			Unassigned,
+		},
+		"second decode on the error path after a first": {
+			`func run(b, c []byte) { m := map[string]int{}; _ = decode(b, &m); if decode(c, &m) != nil { m["x"] = 1 } }`,
+			1,
+			LeftNil,
+		},
+		"decode in a loop on the error path": {
+			`func run(bs [][]byte) { m := map[string]int{}; for _, b := range bs { if decode(b, &m) != nil { m["e"] = 1 } } }`,
+			1,
+			LeftNil,
+		},
+		"made map where the error is unchecked": {
+			`func run(b []byte) { m := map[string]int{}; _ = decode(b, &m); m["k"] = 1 }`,
 			1,
 			LeftNil,
 		},
