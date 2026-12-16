@@ -831,6 +831,20 @@ func runLintGenerateBaseline(
 				err,
 			)
 		}
+		// A baseline written from a run with load, type or source errors
+		// would miss the findings of every package that failed. Glippy's own
+		// typed analysis is unavailable for a cgo file on every run, so a
+		// cgo boundary hides nothing a later run can report and does not
+		// block generation.
+		if count := baselineGenerationBlockers(result); count > 0 {
+			return report(
+				stderr,
+				ExitSourceError,
+				"glippy lint: generate baseline: incomplete analysis, baseline not written (load, type or source errors: %d): %v\n",
+				count,
+				validateLintPackageFixPrerequisites(result),
+			)
+		}
 		for _, analyzed := range result.Files {
 			file, found := result.Sources.Lookup(analyzed.Path)
 			if !found {
@@ -2599,6 +2613,19 @@ func validateLintPackageFixPrerequisites(result analysis.PackageResult) error {
 		)
 	}
 	return nil
+}
+
+// baselineGenerationBlockers counts the source problems and the load
+// diagnostics other than cgo boundaries that make a package result
+// incomplete for baseline generation.
+func baselineGenerationBlockers(result analysis.PackageResult) int {
+	count := len(result.SourceProblems)
+	for _, diagnostic := range result.LoadDiagnostics {
+		if !diagnostic.IsCgoBoundary() {
+			count++
+		}
+	}
+	return count
 }
 
 func validateLintPackagePrerequisites(result analysis.PackageResult) error {
