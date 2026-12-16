@@ -127,3 +127,45 @@ func TestNilFlowAcceptsALengthGuardAfterJSONDecode(t *testing.T) {
 		}
 	}
 }
+
+// TestNilFlowKeepsAJSONTargetOnTheErrorPath checks, with the standard
+// library model, that a map made before a decode that fails is not reported
+// on the error path, while a zero map there still is (DEVELOP-7795).
+func TestNilFlowKeepsAJSONTargetOnTheErrorPath(t *testing.T) {
+	t.Parallel()
+
+	for _, test := range
+		[]struct {
+			body string
+			want []string
+		}{
+			{
+				`func run(data []byte) {
+	fields := map[string]int{}
+	if err := json.Unmarshal(data, &fields); err != nil {
+		fields["error"] = 1
+	}
+}`,
+				nil,
+			},
+			{
+				`func run(data []byte) {
+	var fields map[string]int
+	if err := json.Unmarshal(data, &fields); err != nil {
+		fields["error"] = 1
+	}
+}`,
+				[]string{"nil-flow nil-map-write:["},
+			},
+		} {
+		got := runNilFlowFile(
+			t,
+			"sample.go",
+			"package sample\n\nimport \"encoding/json\"\n\n" + test.body + "\n",
+			nil,
+		)
+		if !slices.Equal(got, test.want) {
+			t.Errorf("diagnostics for\n%s\n= %q, want %q", test.body, got, test.want)
+		}
+	}
+}
