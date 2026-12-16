@@ -33,4 +33,6 @@ case for `json.Unmarshal` too.
 `json.Unmarshal(b, &cfg.Fields)` followed by `cfg.Fields["k"] = v`,
 where before only locals were followed. A nil check or a store after
 the call keeps the use silent, and so, for a field, does any call
-between that could change it.
+between that could change it. Where the call's error is known not to be
+nil, the field's earlier value is not followed, so it is not reported
+there.

@@ -69,6 +69,10 @@ type config struct {
 			`func sink() {}; func run(b []byte) { var c config; if decode(b, &c.fields) != nil { return }; sink(); c.fields["k"] = 1 }`,
 			0,
 		},
+		"field on the error path": {
+			`func run(b []byte) { c := config{fields: map[string]int{}}; if decode(b, &c.fields) != nil { c.fields["e"] = 1 } }`,
+			0,
+		},
 		"field read": {
 			`func run(b []byte) int { var c config; if decode(b, &c.fields) != nil { return 0 }; return c.fields["k"] }`,
 			0,
