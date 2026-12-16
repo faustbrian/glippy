@@ -9,15 +9,15 @@ directory that holds `go.mod` or `go.work`. In a `go.work` workspace, keep
 ## 1. Install A Pinned Version
 
 Download the archive for your platform from the
-[v1.14.0 release](https://github.com/faustbrian/glippy/releases/tag/v1.14.0),
+[v1.15.0 release](https://github.com/faustbrian/glippy/releases/tag/v1.15.0),
 verify it, and put `glippy` on your `PATH`. On an Apple silicon Mac:
 
 ```sh
-base=https://github.com/faustbrian/glippy/releases/download/v1.14.0
-curl -fsSLO "$base/glippy_v1.14.0_darwin_arm64.tar.gz"
-curl -fsSLO "$base/glippy_v1.14.0_checksums.txt"
-grep "  glippy_v1.14.0_darwin_arm64.tar.gz$" glippy_v1.14.0_checksums.txt | shasum -a 256 -c -
-tar -xzf glippy_v1.14.0_darwin_arm64.tar.gz glippy
+base=https://github.com/faustbrian/glippy/releases/download/v1.15.0
+curl -fsSLO "$base/glippy_v1.15.0_darwin_arm64.tar.gz"
+curl -fsSLO "$base/glippy_v1.15.0_checksums.txt"
+grep "  glippy_v1.15.0_darwin_arm64.tar.gz$" glippy_v1.15.0_checksums.txt | shasum -a 256 -c -
+tar -xzf glippy_v1.15.0_darwin_arm64.tar.gz glippy
 sudo mv glippy /usr/local/bin/
 glippy version
 ```
@@ -26,7 +26,7 @@ Archives exist for `darwin_amd64`, `darwin_arm64`, `linux_amd64`, and
 `linux_arm64`. Windows is not supported. Or build from source with Go 1.27:
 
 ```sh
-go install github.com/faustbrian/glippy/cmd/glippy@v1.14.0
+go install github.com/faustbrian/glippy/cmd/glippy@v1.15.0
 ```
 
 Glippy checks source for Go 1.25 through 1.27, and needs the `go` command on
@@ -416,7 +416,7 @@ jobs:
       - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
         with:
           go-version: "1.27"
-      - run: go install github.com/faustbrian/glippy/cmd/glippy@v1.14.0
+      - run: go install github.com/faustbrian/glippy/cmd/glippy@v1.15.0
       - run: go mod download
       - run: glippy check --reporter=github ./...
 ```
