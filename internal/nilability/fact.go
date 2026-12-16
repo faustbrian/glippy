@@ -126,8 +126,10 @@ type FunctionNilability struct {
 	// result, error and sentinel.
 	Besides []BesideSummary
 	// MayLeaveNil holds, in Result.Params bits, the parameters whose
-	// pointee the function may leave nil even when it succeeds.
+	// pointee the function may leave nil even when it succeeds, and
+	// MayLeaveNilOnError those of them it may also leave nil when it fails.
 	MayLeaveNil uint64
+	MayLeaveNilOnError uint64
 }
 
 // BesideSummary is the fact form of one Beside.
@@ -186,6 +188,16 @@ func NewFact(summary Summary) (FunctionNilability, error) {
 			)
 		}
 		fact.MayLeaveNil |= bit
+	}
+	for _, param := range summary.MayLeaveNilOnError {
+		bit, fits := paramBit(param)
+		if !fits {
+			return FunctionNilability{}, fmt.Errorf(
+				"nilability may-leave-nil parameter %d cannot be a fact",
+				param,
+			)
+		}
+		fact.MayLeaveNilOnError |= bit
 	}
 	for index, result := range summary.Results {
 		fact.Results[index] = resultFact(result)
@@ -368,6 +380,9 @@ func (f FunctionNilability) Summary() Summary {
 	}
 	if f.MayLeaveNil != 0 {
 		summary.MayLeaveNil = paramIndexes(f.MayLeaveNil)
+	}
+	if f.MayLeaveNilOnError != 0 {
+		summary.MayLeaveNilOnError = paramIndexes(f.MayLeaveNilOnError)
 	}
 	for index, result := range f.Results {
 		summary.Results[index] = resultFromFact(result)
@@ -710,6 +725,11 @@ func (f FunctionNilability) validateRest() error {
 	if len(f.Params) < 63 && f.MayLeaveNil >> (len(f.Params) + 1) != 0 {
 		return errors.New("nilability may-leave-nil names a parameter the function lacks")
 	}
+	if f.MayLeaveNilOnError &^ f.MayLeaveNil != 0 {
+		return errors.New(
+			"nilability may-leave-nil on error names a parameter outside may-leave-nil",
+		)
+	}
 	for index, effect := range f.FieldEffects {
 		if int(effect.Param) < -1 || int(effect.Param) >= len(f.Params) {
 			return fmt.Errorf(
@@ -849,6 +869,7 @@ func (f *FunctionNilability) MarshalBinary() ([]byte, error) {
 		encoded = append(encoded, beside.Sentinel...)
 	}
 	encoded = binary.AppendUvarint(encoded, f.MayLeaveNil)
+	encoded = binary.AppendUvarint(encoded, f.MayLeaveNilOnError)
 	return encoded, nil
 }
 
@@ -984,6 +1005,7 @@ func (f *FunctionNilability) UnmarshalBinary(data []byte) error {
 		decoded.Besides = append(decoded.Besides, entry)
 	}
 	decoded.MayLeaveNil = reader.uvarint()
+	decoded.MayLeaveNilOnError = reader.uvarint()
 	if reader.err != nil {
 		return reader.err
 	}

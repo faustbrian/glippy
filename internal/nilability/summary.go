@@ -487,6 +487,12 @@ type Summary struct {
 	// the function passes on to such a parameter (DEVELOP-7796), with -1
 	// for the receiver. It is a may-property, so analyses join it.
 	MayLeaveNil []int
+	// MayLeaveNilOnError lists, sorted, the MayLeaveNil parameters whose
+	// pointee the call may leave nil also when its final error is not nil.
+	// Declared entries never are, since a failed json.Unmarshal never sets
+	// a target to nil; an inferred wrapper's are, since it may fail after a
+	// decode that succeeded.
+	MayLeaveNilOnError []int
 	// Shapes holds, by result, the field paths of a pointer-to-struct or
 	// struct result that may be nil after the call. It is inferred, and nil when
 	// no result has one.

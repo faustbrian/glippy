@@ -51,6 +51,7 @@ func (d Declared) apply(base Summary) Summary {
 		AssumesOnlyIf: append(base.AssumesOnlyIf, d.AssumesOnlyIf...),
 		Besides: mergeBesides(d.Besides, base.Besides),
 		MayLeaveNil: mergeIndices(base.MayLeaveNil, d.MayLeaveNil),
+		MayLeaveNilOnError: base.MayLeaveNilOnError,
 	}
 	if base.Shapes != nil {
 		summary.Shapes = append([]Shape(nil), base.Shapes...)
@@ -351,11 +352,13 @@ func withoutReceiver(summary Summary) Summary {
 			return alias.Param == -1
 		},
 	)
-	summary.MayLeaveNil = slices.DeleteFunc(
-		slices.Clone(summary.MayLeaveNil),
-		func(param int) bool {
-			return param == -1
-		},
+	notReceiver := func(param int) bool {
+		return param == -1
+	}
+	summary.MayLeaveNil = slices.DeleteFunc(slices.Clone(summary.MayLeaveNil), notReceiver)
+	summary.MayLeaveNilOnError = slices.DeleteFunc(
+		slices.Clone(summary.MayLeaveNilOnError),
+		notReceiver,
 	)
 	receiverBit, _ := paramBit(-1)
 	summary.CompleteEffects &^= receiverBit

@@ -348,12 +348,12 @@ func TestFactShapeDecodingIsStrict(t *testing.T) {
 	}
 	// The bare encoding ends with the shape, field demand and field
 	// effect counts, the complete effects, the result alias count, the
-	// sentinel relation count and the may-leave-nil parameters.
-	prefix = prefix[:len(prefix) - 7]
-	state := encoded[len(prefix) + 4:len(encoded) - 6]
+	// sentinel relation count and the two may-leave-nil sets.
+	prefix = prefix[:len(prefix) - 8]
+	state := encoded[len(prefix) + 4:len(encoded) - 7]
 	shape := func(entry ...byte) []byte {
 		encoded := append(append(append(slices.Clone(prefix), 1), entry...), state...)
-		return append(encoded, 0, 0, 0, 0, 0, 0)
+		return append(encoded, 0, 0, 0, 0, 0, 0, 0)
 	}
 	if !slices.Equal(shape(0, 1, 0), encoded) {
 		t.Fatalf("test layout %x does not match %x", shape(0, 1, 0), encoded)

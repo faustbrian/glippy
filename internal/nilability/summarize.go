@@ -18,8 +18,9 @@ func summarize(result *analyzed) Summary {
 	summary := Summary{
 		Results: make([]Result, signature.Results().Len()),
 		Params: make([]Param, signature.Params().Len()),
-		MayLeaveNil: result.flow.forwardedMayLeaveNil(),
 	}
+	summary.MayLeaveNil = result.flow.forwardedMayLeaveNil()
+	summary.MayLeaveNilOnError = slices.Clone(summary.MayLeaveNil)
 	written := result.flow.writtenParamPaths()
 	aliases := make(map[aliasKey][]ResultAlias)
 	returns := 0
@@ -980,6 +981,7 @@ func joinSummaries(left, right Summary) Summary {
 	joined.FieldEffects = joinFieldEffects(left.FieldEffects, right.FieldEffects)
 	// A parameter some analysis may leave nil stays so.
 	joined.MayLeaveNil = mergeIndices(left.MayLeaveNil, right.MayLeaveNil)
+	joined.MayLeaveNilOnError = mergeIndices(left.MayLeaveNilOnError, right.MayLeaveNilOnError)
 	// Inferred conditions shrink as solving goes on: the first analysis
 	// gives them, and each later one keeps only those it confirms, so a
 	// recursive component still settles.
@@ -1065,7 +1067,8 @@ func summariesEqual(left, right Summary) bool {
 		left.CompleteEffects == right.CompleteEffects &&
 		slices.Equal(left.ResultAliases, right.ResultAliases) &&
 		slices.Equal(left.Besides, right.Besides) &&
-		slices.Equal(left.MayLeaveNil, right.MayLeaveNil)
+		slices.Equal(left.MayLeaveNil, right.MayLeaveNil) &&
+		slices.Equal(left.MayLeaveNilOnError, right.MayLeaveNilOnError)
 }
 
 // pickReasons sets each result's reason code from the evidence seen while

@@ -26,6 +26,9 @@ type localSource struct {
 	// leavesNil marks a call whose library model or contract says it may
 	// leave the local nil even when it succeeds (may-leave-nil).
 	leavesNil bool
+	// leavesNilOnError marks a leavesNil call that may leave the local nil
+	// when it fails too, as a wrapper that validates after decoding may.
+	leavesNilOnError bool
 	// prior is what the local held just before a leavesNil call, which it
 	// still holds where the call's final error is known not to be nil: a
 	// failed decode leaves its target alone (DEVELOP-7795). It is nil when
@@ -144,11 +147,16 @@ func (f *flow) localSource(
 			source = localSource{value: access}
 		case *ssa.Call:
 			guarded, fills := f.outParameters(access)[local]
-			_, leaves := f.leftNil(access)[local]
+			onError, leaves := f.leftNil(access)[local]
 			if !fills && !leaves {
 				continue
 			}
-			source = localSource{call: access, guarded: guarded, leavesNil: leaves}
+			source = localSource{
+				call: access,
+				guarded: guarded,
+				leavesNil: leaves,
+				leavesNilOnError: onError,
+			}
 			if prior, found := priors[leftLocal{call: access, local: local}];
 				leaves && found {
 				source.prior = &prior
@@ -247,12 +255,12 @@ func (f *flow) outParameters(call *ssa.Call) map[*ssa.Alloc]int {
 // leftNil lists the local allocations a call may leave nil by its callee's
 // may-leave-nil parameters. An argument may reach the parameter through a
 // conversion to an empty interface, as json.Unmarshal's does.
-func (f *flow) leftNil(call *ssa.Call) map[*ssa.Alloc]struct{} {
+func (f *flow) leftNil(call *ssa.Call) map[*ssa.Alloc]bool {
 	callee, known := f.resolver.Resolve(&call.Call)
 	if !known || len(callee.Summary.MayLeaveNil) == 0 {
 		return nil
 	}
-	left := make(map[*ssa.Alloc]struct{})
+	left := make(map[*ssa.Alloc]bool)
 	for _, param := range callee.Summary.MayLeaveNil {
 		argument := argumentFor(&call.Call, param)
 		for {
@@ -263,7 +271,8 @@ func (f *flow) leftNil(call *ssa.Call) map[*ssa.Alloc]struct{} {
 			argument = converted.X
 		}
 		if local, isAlloc := argument.(*ssa.Alloc); isAlloc {
-			left[local] = struct{}{}
+			left[local] = left[local] ||
+				slices.Contains(callee.Summary.MayLeaveNilOnError, param)
 		}
 	}
 	return left
@@ -324,7 +333,7 @@ func (f *flow) localState(load *ssa.UnOp, source localSource, current *facts) Va
 	if source.leavesNil {
 		// Where the call's final error is known not to be nil, the decode
 		// failed and left the local as it was.
-		if source.prior != nil {
+		if source.prior != nil && !source.leavesNilOnError {
 			if guard := finalError(call); guard != nil {
 				if _, failed := current.failed[guard]; failed {
 					return f.localState(load, *source.prior, current)

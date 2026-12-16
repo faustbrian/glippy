@@ -33,6 +33,29 @@ func unrelated(data []byte, v any) error {
 	return decodeJSON(data, &own)
 }
 
+func check(v any) error { return nil }
+
+func decodeChecked(data []byte, v any) error {
+	if err := decodeJSON(data, v); err != nil {
+		return err
+	}
+	return check(v)
+}
+
+func reportedOnWrapperErrorPath(b []byte) {
+	m := map[string]int{}
+	if decodeChecked(b, &m) != nil {
+		m["e"] = 1
+	}
+}
+
+func silentOnDirectErrorPath(b []byte) {
+	m := map[string]int{}
+	if decodeJSON(b, &m) != nil {
+		m["e"] = 1
+	}
+}
+
 type codec struct{}
 
 func (codec) decode(data []byte, v any) error { return decodeJSON(data, v) }
@@ -74,7 +97,12 @@ func silentUnrelated(b []byte) {
 		},
 	)
 	for name, want := range
-		map[string][]int{"decode": {1}, "decodeTwice": {2, 3}, "unrelated": nil} {
+		map[string][]int{
+			"decode": {1},
+			"decodeTwice": {2, 3},
+			"unrelated": nil,
+			"decodeChecked": {1},
+		} {
 		if got := summaryOf(t, solved, pkg, name).MayLeaveNil; !slices.Equal(got, want) {
 			t.Errorf("%s may-leave-nil = %v, want %v", name, got, want)
 		}
@@ -84,6 +112,8 @@ func silentUnrelated(b []byte) {
 			"reportedThroughWrapper": 1,
 			"reportedThroughMethod": 1,
 			"silentUnrelated": 0,
+			"reportedOnWrapperErrorPath": 1,
+			"silentOnDirectErrorPath": 0,
 		} {
 		sinks := solved.Function(pkg.Func(name)).Sinks()
 		if len(sinks) != want {
@@ -108,6 +138,7 @@ func silentUnrelated(b []byte) {
 func TestFactCarriesMayLeaveNil(t *testing.T) {
 	summary := sampleSummary()
 	summary.MayLeaveNil = []int{-1, 1}
+	summary.MayLeaveNilOnError = []int{1}
 	fact, err := NewFact(summary)
 	if err != nil {
 		t.Fatal(err)
@@ -122,6 +153,14 @@ func TestFactCarriesMayLeaveNil(t *testing.T) {
 	}
 	if got := decoded.Summary().MayLeaveNil; !slices.Equal(got, []int{-1, 1}) {
 		t.Errorf("round trip may-leave-nil = %v, want [-1 1]", got)
+	}
+	if got := decoded.Summary().MayLeaveNilOnError; !slices.Equal(got, []int{1}) {
+		t.Errorf("round trip may-leave-nil on error = %v, want [1]", got)
+	}
+	outside := decoded
+	outside.MayLeaveNilOnError |= 1 << 1
+	if err := outside.validate(); err == nil {
+		t.Error("may-leave-nil on error outside may-leave-nil was accepted")
 	}
 	decoded.MayLeaveNil |= 1 << 5
 	if err := decoded.validate(); err == nil {
