@@ -1,8 +1,10 @@
 package nilability
 
 import (
+	"fmt"
 	"go/types"
 	"slices"
+	"strings"
 	"testing"
 )
 
@@ -217,5 +219,108 @@ func run(b []byte) {
 	}
 	if got := summaryOf(t, solved, pkg, "get").MayLeaveNil; len(got) != 0 {
 		t.Errorf("get may-leave-nil = %v, want the contract's fill to drop it", got)
+	}
+}
+
+// TestMayLeaveNilDeclaredOverInferredThroughInterface checks that a
+// concrete method whose body forwards to may-leave-nil and whose own
+// declaration repeats it keeps it through a devirtualized call whose
+// interface method declares a fill, as declared may-leave-nil wins
+// (DEVELOP-7796).
+func TestMayLeaveNilDeclaredOverInferredThroughInterface(t *testing.T) {
+	body := `
+type failure struct{}
+
+func (*failure) Error() string { return "" }
+
+func decodeJSON(data []byte, v any) error { return nil }
+
+type decoder interface{ decode(data []byte, v any) error }
+
+type jsonDecoder struct{}
+
+func (jsonDecoder) decode(data []byte, v any) error { return decodeJSON(data, v) }
+
+func run(b []byte) {
+	var d decoder = jsonDecoder{}
+	m := map[string]int{}
+	if d.decode(b, &m) != nil {
+		return
+	}
+	m["k"] = 1
+}
+`
+	solved, pkg := solveTest(
+		t,
+		body,
+		Config{
+			Declared: func(function *types.Func) (Declared, bool) {
+				switch function.Name() {
+				case "decodeJSON":
+					return Declared{MayLeaveNil: []int{1}}, true
+				case "decode":
+					signature, _ := function.Type().(*types.Signature)
+					if types.IsInterface(signature.Recv().Type()) {
+						return Declared{
+							NilErrorOnlyIf: []Condition{
+								{
+									Param: 1,
+									Holds: ConditionPointeeNonNil,
+								},
+							},
+						}, true
+					}
+					return Declared{MayLeaveNil: []int{1}}, true
+				}
+				return Declared{}, false
+			},
+		},
+	)
+	if sinks := solved.Function(pkg.Func("run")).Sinks(); len(sinks) != 1 {
+		t.Errorf("sinks = %+v, want the write the declared may-leave-nil reports", sinks)
+	}
+}
+
+// TestMayLeaveNilWrapperParameterPastFactBits checks that a forwarded
+// parameter past the last fact bit is left out instead of failing export.
+func TestMayLeaveNilWrapperParameterPastFactBits(t *testing.T) {
+	params := make([]string, 64)
+	for index := range params {
+		params[index] = fmt.Sprintf("p%d any", index)
+	}
+	body := `
+type failure struct{}
+
+func (*failure) Error() string { return "" }
+
+func decodeJSON(data []byte, v any) error { return nil }
+
+func wide(data []byte, ` +
+		strings.Join(params, ", ") +
+		`) error {
+	if err := decodeJSON(data, p61); err != nil {
+		return err
+	}
+	return decodeJSON(data, p62)
+}
+`
+	solved, pkg := solveTest(
+		t,
+		body,
+		Config{
+			Declared: func(function *types.Func) (Declared, bool) {
+				if function.Name() == "decodeJSON" {
+					return Declared{MayLeaveNil: []int{1}}, true
+				}
+				return Declared{}, false
+			},
+		},
+	)
+	summary := summaryOf(t, solved, pkg, "wide")
+	if !slices.Equal(summary.MayLeaveNil, []int{62}) {
+		t.Errorf("wide may-leave-nil = %v, want only parameter 62", summary.MayLeaveNil)
+	}
+	if _, err := NewFact(summary); err != nil {
+		t.Errorf("NewFact() error = %v", err)
 	}
 }

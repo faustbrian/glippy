@@ -69,9 +69,13 @@ func (d Declared) apply(base Summary) Summary {
 			slices.DeleteFunc(slices.Clone(base.MayLeaveNil), filled),
 			d.MayLeaveNil,
 		),
+		// A declared entry is never on-error, so a later declaration does not
+		// take it for an inferred one.
 		MayLeaveNilOnError: slices.DeleteFunc(
 			slices.Clone(base.MayLeaveNilOnError),
-			filled,
+			func(param int) bool {
+				return filled(param) || slices.Contains(d.MayLeaveNil, param)
+			},
 		),
 	}
 	if base.Shapes != nil {

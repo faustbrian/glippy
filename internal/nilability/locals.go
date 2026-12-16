@@ -308,11 +308,11 @@ func (f *flow) forwardedMayLeaveNil() []int {
 				if !isParameter {
 					continue
 				}
-				// A fact has no bit past maxFactParam; the may-property
-				// is dropped there, as field demands are.
+				// A fact's parameter bits stop at index 62; the
+				// may-property is dropped past them.
 				if index, own := f.params[parameter];
 					own &&
-						index <= maxFactParam &&
+						fitsParamBit(index) &&
 						!slices.Contains(forwarded, index) {
 					forwarded = append(forwarded, index)
 				}
@@ -321,6 +321,12 @@ func (f *flow) forwardedMayLeaveNil() []int {
 	}
 	slices.Sort(forwarded)
 	return forwarded
+}
+
+// fitsParamBit reports whether a parameter index has a Result.Params bit.
+func fitsParamBit(index int) bool {
+	_, fits := paramBit(index)
+	return fits
 }
 
 // localState returns the state a local's load reads from its source.
