@@ -2573,31 +2573,19 @@ func (f *flow) refineCondition(cond ssa.Value, truth bool, current *facts, pos t
 // positiveLength returns x when cond being truth proves that len(x) is
 // above zero: a comparison of len(x) with an integer constant, such as
 // `len(m) > 0`, `len(m) != 0`, `0 < len(m)` or a failed `len(m) == 0`.
-// A nil map, slice or channel has length zero.
+// A nil map or channel has length zero.
 func positiveLength(cond *ssa.BinOp, truth bool) (ssa.Value, bool) {
 	op, length, limit := cond.Op, cond.X, cond.Y
 	if _, isConst := limit.(*ssa.Const); !isConst {
 		op, length, limit = mirrored(op), cond.Y, cond.X
 	}
-	bound, isConst := limit.(*ssa.Const)
-	call, isCall := length.(*ssa.Call)
-	if !isConst || !isCall || bound.Value == nil || bound.Value.Kind() != constant.Int {
-		return nil, false
-	}
-	builtin, isBuiltin := call.Call.Value.(*ssa.Builtin)
-	if !isBuiltin || builtin.Name() != "len" || len(call.Call.Args) != 1 {
-		return nil, false
-	}
-	operand := call.Call.Args[0]
-	if !nilCapable(operand.Type()) {
+	value, isConst := intConst(limit)
+	operand := lenOperand(length)
+	if !isConst || operand == nil || !nilCapable(operand.Type()) {
 		return nil, false
 	}
 	if !truth {
 		op = negated(op)
-	}
-	value, exact := constant.Int64Val(bound.Value)
-	if !exact {
-		return nil, false
 	}
 	switch op {
 	case token.NEQ:

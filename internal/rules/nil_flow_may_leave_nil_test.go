@@ -91,31 +91,39 @@ func structTarget(data []byte) int {
 func TestNilFlowAcceptsALengthGuardAfterJSONDecode(t *testing.T) {
 	t.Parallel()
 
-	got := runNilFlowFile(
-		t,
-		"sample.go",
-		`package sample
-
-import "encoding/json"
-
-func guarded(data []byte) {
+	for _, test := range
+		[]struct {
+			body string
+			want []string
+		}{
+			{
+				`func run(data []byte) {
 	var fields map[string]int
 	if json.Unmarshal(data, &fields) != nil || len(fields) == 0 {
 		return
 	}
 	fields["guarded"] = 1
-}
-
-func emptyBranch(data []byte) {
+}`,
+				nil,
+			},
+			{
+				`func run(data []byte) {
 	var fields map[string]int
 	if json.Unmarshal(data, &fields) == nil && len(fields) == 0 {
 		fields["empty"] = 1
 	}
-}
-`,
-		nil,
-	)
-	if want := []string{"nil-flow nil-map-write:["}; !slices.Equal(got, want) {
-		t.Fatalf("diagnostics = %q, want %q", got, want)
+}`,
+				[]string{"nil-flow nil-map-write:["},
+			},
+		} {
+		got := runNilFlowFile(
+			t,
+			"sample.go",
+			"package sample\n\nimport \"encoding/json\"\n\n" + test.body + "\n",
+			nil,
+		)
+		if !slices.Equal(got, test.want) {
+			t.Errorf("diagnostics for\n%s\n= %q, want %q", test.body, got, test.want)
+		}
 	}
 }
