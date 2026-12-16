@@ -109,6 +109,30 @@ func silentRejectedNullResult(b []byte) {
 	c.fields["k"] = 1
 }
 
+func check(v any) error { return nil }
+
+func decodeChecked(data []byte, v any) error {
+	if err := decode(data, v); err != nil {
+		return err
+	}
+	return check(v)
+}
+
+func reportedFieldOnWrapperErrorPath(b []byte) {
+	c := config{fields: map[string]int{}}
+	if decodeChecked(b, &c.fields) != nil {
+		c.fields["e"] = 1
+	}
+}
+
+func reportedCopyOnWrapperErrorPath(b []byte) {
+	c := config{fields: map[string]int{}}
+	if decodeChecked(b, &c.fields) != nil {
+		out := c
+		out.fields["e"] = 1
+	}
+}
+
 func reportedResult(b []byte) {
 	c, err := load(b)
 	if err != nil {
@@ -147,6 +171,8 @@ func silentCheckedResult(b []byte) {
 			"silentCopyOnErrorPath": 0,
 			"silentDefaultResult": 0,
 			"silentRejectedNullResult": 0,
+			"reportedFieldOnWrapperErrorPath": 1,
+			"reportedCopyOnWrapperErrorPath": 1,
 		} {
 		sinks := solved.Function(pkg.Func(name)).Sinks()
 		if len(sinks) != want {

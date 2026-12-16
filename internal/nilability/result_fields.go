@@ -225,19 +225,7 @@ func (f *flow) pathValue(base ssa.Value, path FieldPath, at ssa.Instruction, cur
 				// The field may be nil, which the shorter path reports.
 				return Value{State: Unknown}
 			}
-			// Where the call's error is known not to be nil the field's
-			// earlier value is not followed, as for a direct load
-			// (DEVELOP-7795).
-			if guard := finalError(call); guard != nil {
-				if _, failed := current.failed[guard]; failed {
-					return Value{State: Unknown}
-				}
-			}
-			origin := Origin{Kind: LeftNil, Pos: call.Pos(), Index: leftNilField}
-			if callee, known := f.resolver.Resolve(&call.Call); known {
-				origin.Callee = callee.Object
-			}
-			return Value{State: MayNil}.withOrigin(origin)
+			return f.decodedFieldState(call, int(path.Fields[0]), current)
 		}
 	}
 	// A local copy of a struct value holds that value's fields, unless an
@@ -288,6 +276,40 @@ func (f *flow) pathValue(base ssa.Value, path FieldPath, at ssa.Instruction, cur
 		return f.lookup(value, current)
 	}
 	return f.pathValue(value, path.rest(), at, current)
+}
+
+// decodedFieldState returns the state a may-leave-nil call left in field
+// of the object whose field address it takes: possibly nil, except where
+// the call's error is known not to be nil and the call is not one that may
+// leave it nil also when it fails. A failed decode never sets a target that
+// held a value to nil, and what the field held before is not followed, so
+// the read is unknown there (DEVELOP-7795, DEVELOP-7808).
+func (f *flow) decodedFieldState(call *ssa.Call, field int, current *facts) Value {
+	origin := Origin{Kind: LeftNil, Pos: call.Pos(), Index: leftNilField}
+	onError := false
+	if callee, known := f.resolver.Resolve(&call.Call); known {
+		origin.Callee = callee.Object
+		for _, param := range callee.Summary.MayLeaveNilOnError {
+			argument := argumentFor(&call.Call, param)
+			for {
+				converted, isInterface := argument.(*ssa.MakeInterface)
+				if !isInterface {
+					break
+				}
+				argument = converted.X
+			}
+			if target, isField := argument.(*ssa.FieldAddr);
+				isField && target.Field == field {
+				onError = true
+			}
+		}
+	}
+	if guard := finalError(call); guard != nil && !onError {
+		if _, failed := current.failed[guard]; failed {
+			return Value{State: Unknown}
+		}
+	}
+	return Value{State: MayNil}.withOrigin(origin)
 }
 
 // leftNilFieldAt returns the nearest may-leave-nil call that takes the
