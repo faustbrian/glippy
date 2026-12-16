@@ -308,8 +308,12 @@ func (f *flow) forwardedMayLeaveNil() []int {
 				if !isParameter {
 					continue
 				}
+				// A fact has no bit past maxFactParam; the may-property
+				// is dropped there, as field demands are.
 				if index, own := f.params[parameter];
-					own && !slices.Contains(forwarded, index) {
+					own &&
+						index <= maxFactParam &&
+						!slices.Contains(forwarded, index) {
 					forwarded = append(forwarded, index)
 				}
 			}

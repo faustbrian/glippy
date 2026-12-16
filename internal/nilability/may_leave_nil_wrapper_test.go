@@ -171,3 +171,51 @@ func TestFactCarriesMayLeaveNil(t *testing.T) {
 		t.Errorf("joined may-leave-nil = %v, want [0 1]", joined.MayLeaveNil)
 	}
 }
+
+// TestMayLeaveNilWrapperContractFill checks that a wrapper whose contract
+// declares that it fills its target outranks the may-leave-nil its body
+// infers, so its callers stay silent past a nil error (DEVELOP-7796).
+func TestMayLeaveNilWrapperContractFill(t *testing.T) {
+	body := `
+type failure struct{}
+
+func (*failure) Error() string { return "" }
+
+func decodeJSON(data []byte, v any) error { return nil }
+
+func get(data []byte, out any) error { return decodeJSON(data, out) }
+
+func run(b []byte) {
+	var m map[string]int
+	if get(b, &m) != nil {
+		return
+	}
+	m["k"] = 1
+}
+`
+	solved, pkg := solveTest(
+		t,
+		body,
+		Config{
+			Declared: func(function *types.Func) (Declared, bool) {
+				switch function.Name() {
+				case "decodeJSON":
+					return Declared{MayLeaveNil: []int{1}}, true
+				case "get":
+					return Declared{
+						NilErrorOnlyIf: []Condition{
+							{Param: 1, Holds: ConditionPointeeNonNil},
+						},
+					}, true
+				}
+				return Declared{}, false
+			},
+		},
+	)
+	if sinks := solved.Function(pkg.Func("run")).Sinks(); len(sinks) != 0 {
+		t.Errorf("sinks = %+v, want none behind the contract's fill", sinks)
+	}
+	if got := summaryOf(t, solved, pkg, "get").MayLeaveNil; len(got) != 0 {
+		t.Errorf("get may-leave-nil = %v, want the contract's fill to drop it", got)
+	}
+}
