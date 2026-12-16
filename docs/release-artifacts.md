@@ -2,15 +2,15 @@
 
 Each Glippy release on
 [GitHub Releases](https://github.com/faustbrian/glippy/releases) has these
-files, shown here for v1.13.0:
+files, shown here for v1.13.1:
 
 ```text
-glippy_v1.13.0_darwin_amd64.tar.gz
-glippy_v1.13.0_darwin_arm64.tar.gz
-glippy_v1.13.0_linux_amd64.tar.gz
-glippy_v1.13.0_linux_arm64.tar.gz
-glippy_v1.13.0_manifest.json
-glippy_v1.13.0_checksums.txt
+glippy_v1.13.1_darwin_amd64.tar.gz
+glippy_v1.13.1_darwin_arm64.tar.gz
+glippy_v1.13.1_linux_amd64.tar.gz
+glippy_v1.13.1_linux_arm64.tar.gz
+glippy_v1.13.1_manifest.json
+glippy_v1.13.1_checksums.txt
 ```
 
 Each archive holds the `glippy` executable, `LICENSE`, and
@@ -23,14 +23,14 @@ load packages. Windows is not supported.
 Check the archive against the checksum file:
 
 ```sh
-grep "  glippy_v1.13.0_linux_amd64.tar.gz$" glippy_v1.13.0_checksums.txt | shasum -a 256 -c -
+grep "  glippy_v1.13.1_linux_amd64.tar.gz$" glippy_v1.13.1_checksums.txt | shasum -a 256 -c -
 ```
 
 Every file is also covered by a signed GitHub build attestation, which proves
 it was built by this repository's release workflow:
 
 ```sh
-gh attestation verify glippy_v1.13.0_linux_amd64.tar.gz --repo faustbrian/glippy
+gh attestation verify glippy_v1.13.1_linux_amd64.tar.gz --repo faustbrian/glippy
 ```
 
 The manifest records the release version, source revision, Go toolchain, and
