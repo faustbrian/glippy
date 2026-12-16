@@ -176,6 +176,51 @@ func TestNilFlowKeepsAJSONTargetOnTheErrorPath(t *testing.T) {
 	}
 }
 
+// TestNilFlowReportsAJSONFieldTarget checks, with the standard library
+// model, that a struct field json.Unmarshal filled through its address is
+// reported where it is written, and stays silent after a nil check
+// (DEVELOP-7796).
+func TestNilFlowReportsAJSONFieldTarget(t *testing.T) {
+	t.Parallel()
+
+	for _, test := range
+		[]struct {
+			body string
+			want []string
+		}{
+			{
+				`func run(data []byte) {
+	var cfg struct{ Fields map[string]int }
+	if json.Unmarshal(data, &cfg.Fields) != nil {
+		return
+	}
+	cfg.Fields["k"] = 1
+}`,
+				[]string{"nil-flow nil-map-write:["},
+			},
+			{
+				`func run(data []byte) {
+	var cfg struct{ Fields map[string]int }
+	if json.Unmarshal(data, &cfg.Fields) != nil || cfg.Fields == nil {
+		return
+	}
+	cfg.Fields["k"] = 1
+}`,
+				nil,
+			},
+		} {
+		got := runNilFlowFile(
+			t,
+			"sample.go",
+			"package sample\n\nimport \"encoding/json\"\n\n" + test.body + "\n",
+			nil,
+		)
+		if !slices.Equal(got, test.want) {
+			t.Errorf("diagnostics for\n%s\n= %q, want %q", test.body, got, test.want)
+		}
+	}
+}
+
 // TestNilFlowFollowsADecodeWrapper checks, with the standard library model,
 // that a wrapper passing its target to json.Unmarshal makes its callers
 // report what the decode may leave nil (DEVELOP-7796).

@@ -223,7 +223,11 @@ func originText(origin Origin) string {
 		if origin.Callee != nil {
 			name = origin.Callee.FullName()
 		}
-		return fmt.Sprintf("%s may leave the variable nil, even when it succeeds", name)
+		target := "the variable"
+		if origin.Index == leftNilField {
+			target = "the field"
+		}
+		return fmt.Sprintf("%s may leave %s nil, even when it succeeds", name, target)
 	}
 	return "the value may be nil"
 }

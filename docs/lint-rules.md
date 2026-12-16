@@ -21926,9 +21926,9 @@ at run time.
 
 Follows where a value may be nil: a nil literal, a map read, a failed type assertion, a result used
 after its error was discarded or not checked, a function whose summary says it may return nil, or a
-local that a call such as json.Unmarshal may leave nil, which a library model or project contract
-declares with may-leave-nil. It reports the operation that panics when the value is nil: a
-dereference, a field access, a method call through an interface or, through a pointer, a
+local or struct field that a call such as json.Unmarshal may leave nil, which a library model or
+project contract declares with may-leave-nil. It reports the operation that panics when the value is
+nil: a dereference, a field access, a method call through an interface or, through a pointer, a
 value-receiver method or a method promoted from an embedded field, a call of a function value, a
 write into a map, closing a channel, an argument to a parameter that the callee dereferences, or a
 collection whose elements may be nil passed to a parameter whose elements the callee dereferences
