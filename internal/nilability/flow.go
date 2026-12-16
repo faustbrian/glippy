@@ -2575,6 +2575,11 @@ func (f *flow) refineCondition(cond ssa.Value, truth bool, current *facts, pos t
 // `len(m) > 0`, `len(m) != 0`, `0 < len(m)` or a failed `len(m) == 0`.
 // A nil map or channel has length zero.
 func positiveLength(cond *ssa.BinOp, truth bool) (ssa.Value, bool) {
+	// Interfaces compare dynamic types too, so any(int64(0)) != any(len(m))
+	// holds even for a nil m.
+	if types.IsInterface(cond.X.Type()) {
+		return nil, false
+	}
 	op, length, limit := cond.Op, cond.X, cond.Y
 	if _, isConst := limit.(*ssa.Const); !isConst {
 		op, length, limit = mirrored(op), cond.Y, cond.X

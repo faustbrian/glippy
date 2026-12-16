@@ -1,6 +1,11 @@
 package nilability
 
-import "testing"
+import (
+	"go/constant"
+	"testing"
+
+	"golang.org/x/tools/go/ssa"
+)
 
 // TestFlowPositiveLengthProvesNonNil covers comparisons of len with a
 // constant: a branch where the length must be above zero proves the
@@ -31,6 +36,10 @@ func TestFlowPositiveLengthProvesNonNil(t *testing.T) {
 		},
 		"len >= 0 proves nothing": {
 			`func f() { ` + maybe + `if len(m) >= 0 { m["k"] = 1 } }`,
+			[]string{"map-update:may-nil"},
+		},
+		"interface comparison proves nothing": {
+			`func f() { ` + maybe + `if any(int64(0)) != any(len(m)) { m["k"] = 1 } }`,
 			[]string{"map-update:may-nil"},
 		},
 		"len <= 3 proves nothing": {
@@ -110,5 +119,10 @@ func f() {
 	sinks := solved.Function(pkg.Func("f")).Sinks()
 	if len(sinks) != 1 || sinks[0].Kind != SinkMapUpdate || sinks[0].Value.State != MayNil {
 		t.Fatalf("sinks = %+v, want only the write behind empty(m)", sinks)
+	}
+	update, isUpdate := sinks[0].Instr.(*ssa.MapUpdate)
+	key, isConst := update.Key.(*ssa.Const)
+	if !isUpdate || !isConst || constant.StringVal(key.Value) != "unguarded" {
+		t.Errorf("sink = %v, want the write behind empty(m)", sinks[0].Instr)
 	}
 }
