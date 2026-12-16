@@ -67,7 +67,13 @@ func (f *flow) localSources() map[*ssa.UnOp]localSource {
 			case *ssa.Call:
 				left := f.leftNil(access)
 				for local := range left {
-					if prior, found := f.localSource(access, local, accesses, escaped, priors);
+					if prior, found := f.localSource(
+						access,
+						local,
+						accesses,
+						escaped,
+						priors,
+					);
 						found {
 						priors[leftLocal{call: access, local: local}] = prior
 					}
@@ -80,7 +86,13 @@ func (f *flow) localSources() map[*ssa.UnOp]localSource {
 				if access.Op != token.MUL || !isAlloc || !trackedLocal(local) {
 					continue
 				}
-				if source, found := f.localSource(access, local, accesses, escaped, priors);
+				if source, found := f.localSource(
+					access,
+					local,
+					accesses,
+					escaped,
+					priors,
+				);
 					found {
 					sources[access] = source
 				}
@@ -136,7 +148,8 @@ func (f *flow) localSource(
 				continue
 			}
 			source = localSource{call: access, guarded: guarded, leavesNil: leaves}
-			if prior, found := priors[leftLocal{call: access, local: local}]; leaves && found {
+			if prior, found := priors[leftLocal{call: access, local: local}];
+				leaves && found {
 				source.prior = &prior
 			}
 			if callee, known := f.resolver.Resolve(&access.Call); known {
