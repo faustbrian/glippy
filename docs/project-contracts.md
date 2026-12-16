@@ -239,7 +239,11 @@ hide later writes through it. `may-leave-nil` states the same: a
 local whose address only such calls, or `pointee-non-nil` calls,
 receive is taken as written only at those calls. A parameter MUST NOT
 be listed in `may-leave-nil` and also have a `pointee-non-nil`
-condition.
+condition. For a call through an interface that analysis resolves to
+one concrete method, the interface method's declaration adds to the
+concrete method's: their `may-leave-nil` lists join, and where one
+declares `may-leave-nil` and the other `pointee-non-nil` on the same
+parameter, `may-leave-nil` wins, as the state that hides no nil.
 `pointee-non-nil` MAY appear only in `true-only-if` and `nil-error-only-if`,
 and `nil-error-only-if` MUST contain only `pointee-non-nil` and `non-nil`
 conditions.
