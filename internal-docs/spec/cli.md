@@ -322,7 +322,10 @@ contract without weakening check's non-mutation guarantee.
 before baseline application and write one deterministic strict JSON document
 relative to one project root. It MUST reject heterogeneous roots,
 non-portable output paths, all fix flags, and non-text reporting. It writes only
-the baseline, never source, and MUST use the shared rooted atomic writer. The
+the baseline, never source, and MUST use the shared rooted atomic writer. It
+MUST NOT write when the package result has source problems or load
+diagnostics other than cgo boundaries, and MUST exit with the source-error
+status instead, leaving an existing baseline unchanged. The
 [baseline reference](../../docs/baselines.md) defines identity, stale, expiry, and
 machine-reporting behavior.
 

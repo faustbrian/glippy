@@ -22,7 +22,9 @@ existing baseline unchanged and exits with status 2, as `glippy lint` does
 for the same tree. A baseline written from that run would leave out every
 finding in the packages that failed, and `glippy lint` would report them as
 new once they load. Glippy loads packages offline, so download module
-dependencies before generating a baseline.
+dependencies before generating a baseline. A cgo source file analyzed with
+cgo enabled does not block generation: glippy never type checks it, so its
+syntax findings are recorded and no typed finding can appear there later.
 
 Enable the document explicitly:
 

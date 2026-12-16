@@ -10278,6 +10278,19 @@ func testReusedRootsFollowANewSetOfListings(t *testing.T, added bool) {
 	}
 }
 
+func writeGenerateBaselineTree(t *testing.T, root string, files map[string]string) {
+	t.Helper()
+	for name, content := range files {
+		path := filepath.Join(root, filepath.FromSlash(name))
+		if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(path, []byte(content), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+}
+
 func TestRunLintGenerateBaselineRefusesIncompletePackageAnalysis(t *testing.T) {
 	t.Parallel()
 
@@ -10286,21 +10299,12 @@ func TestRunLintGenerateBaselineRefusesIncompletePackageAnalysis(t *testing.T) {
 			t.Parallel()
 
 			root := t.TempDir()
-			files := map[string]string{
+			writeGenerateBaselineTree(t, root, map[string]string{
 				"go.mod": "module example.com/project\n\ngo 1.26.0\n",
 				".glippy.toml": "version = 1\n",
-				"ok/source.go": "package ok\nfunc run() { target() }\nfunc target() {}\n",
-				"broken/source.go": "package broken\nfunc run() { _ = missing; target() }\nfunc target() {}\n",
-			}
-			for name, content := range files {
-				path := filepath.Join(root, filepath.FromSlash(name))
-				if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
-					t.Fatal(err)
-				}
-				if err := os.WriteFile(path, []byte(content), 0o600); err != nil {
-					t.Fatal(err)
-				}
-			}
+				"ok/source.go": "package ok\nfunc reset(value int) int { value = value; return value }\n",
+				"broken/source.go": "package broken\nfunc run() { _ = missing }\n",
+			})
 			baselinePath := filepath.Join(root, ".glippy-baseline.json")
 			previous := []byte("previous baseline\n")
 			if existing {
@@ -10311,23 +10315,26 @@ func TestRunLintGenerateBaselineRefusesIncompletePackageAnalysis(t *testing.T) {
 			var stdout bytes.Buffer
 			var stderr bytes.Buffer
 
-			exitCode := runLintGenerateBaseline(
-				context.Background(),
-				lintInvocation{
-					paths: []string{filepath.Join(root, "...")},
-					generateBaseline: ".glippy-baseline.json",
+			exitCode := Run(
+				[]string{
+					"lint",
+					"--generate-baseline=.glippy-baseline.json",
+					filepath.Join(root, "..."),
 				},
+				strings.NewReader(""),
 				&stdout,
 				&stderr,
-				newCLITypesRegistry(t),
 			)
 
 			if exitCode != ExitSourceError ||
 				stdout.Len() != 0 ||
-				!strings.Contains(stderr.String(), "glippy lint: generate baseline: ") ||
-				!strings.Contains(stderr.String(), "missing") {
+				!strings.Contains(
+					stderr.String(),
+					"glippy lint: generate baseline: incomplete analysis, baseline not written (load, type or source errors: ",
+				) ||
+				!strings.Contains(stderr.String(), "undefined: missing") {
 				t.Fatalf(
-					"runLintGenerateBaseline(incomplete) = exit %d, stdout %q, stderr %q",
+					"Run(generate incomplete baseline) = exit %d, stdout %q, stderr %q",
 					exitCode,
 					stdout.String(),
 					stderr.String(),
@@ -10341,5 +10348,92 @@ func TestRunLintGenerateBaselineRefusesIncompletePackageAnalysis(t *testing.T) {
 				t.Fatalf("baseline = %q, error = %v; want no file", got, err)
 			}
 		})
+	}
+}
+
+func TestRunLintGenerateBaselineRefusesIncompleteTargetMatrix(t *testing.T) {
+	t.Parallel()
+
+	root := t.TempDir()
+	writeGenerateBaselineTree(t, root, map[string]string{
+		"go.mod": "module example.com/project\n\ngo 1.26.0\n",
+		".glippy.toml": "version = 1\n\n" +
+			"[[analysis.targets]]\ngoos = \"linux\"\ngoarch = \"amd64\"\n\n" +
+			"[[analysis.targets]]\ngoos = \"darwin\"\ngoarch = \"arm64\"\n",
+		"common.go": "package project\n\nfunc common() { target() }\nfunc target() {}\n",
+		"broken_linux.go": "package project\n\nfunc broken() { _ = missing }\n",
+	})
+	var stdout bytes.Buffer
+	var stderr bytes.Buffer
+
+	exitCode := runLintGenerateBaseline(
+		context.Background(),
+		lintInvocation{
+			configPath: filepath.Join(root, ".glippy.toml"),
+			generateBaseline: "baseline.json",
+			paths: []string{filepath.Join(root, "...")},
+			reporter: glippyreport.Text,
+		},
+		&stdout,
+		&stderr,
+		newCLITypesRegistry(t),
+	)
+
+	_, err := os.Stat(filepath.Join(root, "baseline.json"))
+	if exitCode != ExitSourceError ||
+		stdout.Len() != 0 ||
+		!strings.Contains(stderr.String(), "undefined: missing") ||
+		!errors.Is(err, os.ErrNotExist) {
+		t.Fatalf(
+			"runLintGenerateBaseline(incomplete target) = exit %d, stdout %q, stderr %q, stat error %v",
+			exitCode,
+			stdout.String(),
+			stderr.String(),
+			err,
+		)
+	}
+}
+
+func TestRunLintGenerateBaselineAcceptsCgoPackageBoundary(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("Windows is not a supported Glippy runtime")
+	}
+	t.Parallel()
+
+	root := t.TempDir()
+	writeGenerateBaselineTree(t, root, map[string]string{
+		"go.mod": "module example.com/project\n\ngo 1.26.0\n",
+		".glippy.toml": "version = 1\n\n[analysis]\ncgo-enabled = true\n",
+		"native/native.go": "package native\n\n/* int answer(void) { return 42; } */\nimport \"C\"\n",
+		"regular/source.go": "package regular\n\nfunc run() { target() }\nfunc target() {}\n",
+	})
+	var stdout bytes.Buffer
+	var stderr bytes.Buffer
+
+	exitCode := runLintGenerateBaseline(
+		context.Background(),
+		lintInvocation{
+			generateBaseline: "baseline.json",
+			paths: []string{filepath.Join(root, "...")},
+			reporter: glippyreport.Text,
+		},
+		&stdout,
+		&stderr,
+		newCLITypesRegistry(t),
+	)
+
+	encoded, err := os.ReadFile(filepath.Join(root, "baseline.json"))
+	if exitCode != ExitSuccess ||
+		stderr.Len() != 0 ||
+		err != nil ||
+		!bytes.Contains(encoded, []byte(`"path": "regular/source.go"`)) {
+		t.Fatalf(
+			"runLintGenerateBaseline(cgo boundary) = exit %d, stdout %q, stderr %q, baseline %q, error %v",
+			exitCode,
+			stdout.String(),
+			stderr.String(),
+			encoded,
+			err,
+		)
 	}
 }

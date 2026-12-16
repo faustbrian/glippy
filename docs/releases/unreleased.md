@@ -9,4 +9,6 @@ package fails to load or type check, or a source file fails validation.
 It exits with status 2, as `glippy lint` does for the same tree, and
 leaves an existing baseline unchanged. Before, it wrote a baseline
 without the findings of the packages that failed and exited 0, so a
-later run reported those findings as new once the packages loaded.
+later run reported those findings as new once the packages loaded. A
+cgo source file, which glippy never type checks, still does not block
+generation.

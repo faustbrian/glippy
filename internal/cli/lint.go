@@ -831,15 +831,17 @@ func runLintGenerateBaseline(
 				err,
 			)
 		}
-		// Lint reports load and type errors with the source-error status; a
-		// baseline written from that run would miss the findings of every
-		// package that failed to load.
-		if err := validateLintPackagePrerequisites(result); err != nil {
+		// A baseline written from a run with load, type or source errors
+		// would miss the findings of every package that failed. A cgo
+		// boundary never resolves, so lint never gains typed findings there
+		// and it does not block generation.
+		if count := baselineGenerationBlockers(result); count > 0 {
 			return report(
 				stderr,
 				ExitSourceError,
-				"glippy lint: generate baseline: incomplete analysis, baseline not written: %v\n",
-				err,
+				"glippy lint: generate baseline: incomplete analysis, baseline not written (load, type or source errors: %d): %v\n",
+				count,
+				validateLintPackageFixPrerequisites(result),
 			)
 		}
 		for _, analyzed := range result.Files {
@@ -2610,6 +2612,19 @@ func validateLintPackageFixPrerequisites(result analysis.PackageResult) error {
 		)
 	}
 	return nil
+}
+
+// baselineGenerationBlockers counts the source problems and the load
+// diagnostics other than cgo boundaries that make a package result
+// incomplete for baseline generation.
+func baselineGenerationBlockers(result analysis.PackageResult) int {
+	count := len(result.SourceProblems)
+	for _, diagnostic := range result.LoadDiagnostics {
+		if !diagnostic.IsCgoBoundary() {
+			count++
+		}
+	}
+	return count
 }
 
 func validateLintPackagePrerequisites(result analysis.PackageResult) error {
