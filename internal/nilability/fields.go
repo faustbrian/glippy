@@ -185,6 +185,12 @@ func (f *flow) localFieldSources() map[*ssa.UnOp]ssa.Value {
 		}
 	}
 	// Other analyses read fieldAccesses as stores and loads alone.
+	f.leftNilFieldCalls = nil
+	for _, access := range accesses {
+		if call, isCall := access.(*ssa.Call); isCall {
+			f.leftNilFieldCalls = append(f.leftNilFieldCalls, call)
+		}
+	}
 	f.fieldAccesses = slices.DeleteFunc(
 		accesses,
 		func(access ssa.Instruction) bool {

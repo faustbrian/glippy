@@ -123,6 +123,9 @@ type flow struct {
 	// fieldLeftNil maps a load of a struct field to the may-leave-nil call
 	// that last wrote it, as `json.Unmarshal(b, &c.f)` does (DEVELOP-7796).
 	fieldLeftNil map[*ssa.UnOp]*ssa.Call
+	// leftNilFieldCalls lists, in order, the may-leave-nil calls that take
+	// a struct field's address (DEVELOP-7808).
+	leftNilFieldCalls []*ssa.Call
 	// fieldAccesses lists the field stores and loads in reverse postorder,
 	// and returnEscapes remembers which allocations escape other than by
 	// being returned, for the shapes of returned results.
@@ -1702,20 +1705,7 @@ func (f *flow) define(value ssa.Value, current *facts) Value {
 		return f.extract(value, current)
 	case *ssa.UnOp:
 		if call, left := f.fieldLeftNil[value]; left {
-			// A failed decode never sets a target that held a value to nil,
-			// and what the field held before is not followed, so the read
-			// is unknown where the call's error is known not to be nil
-			// (DEVELOP-7795).
-			if guard := finalError(call); guard != nil {
-				if _, failed := current.failed[guard]; failed {
-					return Value{State: Unknown}
-				}
-			}
-			origin := Origin{Kind: LeftNil, Pos: call.Pos(), Index: leftNilField}
-			if callee, known := f.resolver.Resolve(&call.Call); known {
-				origin.Callee = callee.Object
-			}
-			return Value{State: MayNil}.withOrigin(origin)
+			return f.decodedFieldState(call, value.X.(*ssa.FieldAddr).Field, current)
 		}
 		if source, forwarded := f.fieldSources[value]; forwarded {
 			return f.lookup(source, current)

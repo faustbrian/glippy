@@ -217,6 +217,17 @@ func (f *flow) pathValue(base ssa.Value, path FieldPath, at ssa.Instruction, cur
 		return value
 	}
 	value, zero, found, accessed := f.fieldAt(base, int(path.Fields[0]), at)
+	// A may-leave-nil call that wrote the field, with nothing after it that
+	// may, left it possibly nil, as for a direct load (DEVELOP-7808).
+	if !found {
+		if call, left := f.leftNilFieldAt(base, int(path.Fields[0]), at); left {
+			if path.Len > 1 {
+				// The field may be nil, which the shorter path reports.
+				return Value{State: Unknown}
+			}
+			return f.decodedFieldState(call, int(path.Fields[0]), current)
+		}
+	}
 	// A local copy of a struct value holds that value's fields, unless an
 	// earlier load of the field on the copy, which a check may have
 	// narrowed since, decides it.
@@ -265,6 +276,75 @@ func (f *flow) pathValue(base ssa.Value, path FieldPath, at ssa.Instruction, cur
 		return f.lookup(value, current)
 	}
 	return f.pathValue(value, path.rest(), at, current)
+}
+
+// decodedFieldState returns the state a may-leave-nil call left in field
+// of the object whose field address it takes: possibly nil, except where
+// the call's error is known not to be nil and the call is not one that may
+// leave it nil also when it fails. A failed decode never sets a target that
+// held a value to nil, and what the field held before is not followed, so
+// the read is unknown there (DEVELOP-7795, DEVELOP-7808).
+func (f *flow) decodedFieldState(call *ssa.Call, field int, current *facts) Value {
+	origin := Origin{Kind: LeftNil, Pos: call.Pos(), Index: leftNilField}
+	onError := false
+	if callee, known := f.resolver.Resolve(&call.Call); known {
+		origin.Callee = callee.Object
+		for _, param := range callee.Summary.MayLeaveNilOnError {
+			argument := argumentFor(&call.Call, param)
+			for {
+				converted, isInterface := argument.(*ssa.MakeInterface)
+				if !isInterface {
+					break
+				}
+				argument = converted.X
+			}
+			if target, isField := argument.(*ssa.FieldAddr);
+				isField && target.Field == field {
+				onError = true
+			}
+		}
+	}
+	if guard := finalError(call); guard != nil && !onError {
+		if _, failed := current.failed[guard]; failed {
+			return Value{State: Unknown}
+		}
+	}
+	return Value{State: MayNil}.withOrigin(origin)
+}
+
+// leftNilFieldAt returns the nearest may-leave-nil call that takes the
+// address of field of base and dominates at, when nothing between the
+// call and at may write that field.
+func (f *flow) leftNilFieldAt(base ssa.Value, field int, at ssa.Instruction) (*ssa.Call, bool) {
+	structPointer := base.Type()
+	for index := len(f.leftNilFieldCalls) - 1; index >= 0; index-- {
+		call := f.leftNilFieldCalls[index]
+		if !f.dominates(call.Block(), at.Block()) ||
+			call.Block() == at.Block() &&
+				instructionIndex(call) > instructionIndex(at) ||
+			!slices.ContainsFunc(
+				f.leftNilFields(call),
+				func(target *ssa.FieldAddr) bool {
+					return target.Field == field &&
+						types.Identical(target.X.Type(), structPointer) &&
+						f.canonical(target.X) == base
+				},
+			) {
+			continue
+		}
+		writes := func(instruction ssa.Instruction) bool {
+			return mayWriteField(
+				instruction,
+				field,
+				structPointer,
+				base,
+				f.canonical,
+				f.returnEscapes,
+			)
+		}
+		return call, !f.writesBetweenBy(call, at, writes)
+	}
+	return nil, false
 }
 
 // valuePathValue returns the state of the field at path from a struct
