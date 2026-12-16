@@ -225,6 +225,14 @@ func (f *flow) pathValue(base ssa.Value, path FieldPath, at ssa.Instruction, cur
 				// The field may be nil, which the shorter path reports.
 				return Value{State: Unknown}
 			}
+			// Where the call's error is known not to be nil the field's
+			// earlier value is not followed, as for a direct load
+			// (DEVELOP-7795).
+			if guard := finalError(call); guard != nil {
+				if _, failed := current.failed[guard]; failed {
+					return Value{State: Unknown}
+				}
+			}
 			origin := Origin{Kind: LeftNil, Pos: call.Pos(), Index: leftNilField}
 			if callee, known := f.resolver.Resolve(&call.Call); known {
 				origin.Callee = callee.Object

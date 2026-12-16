@@ -58,6 +58,57 @@ func loadChecked(b []byte) (*config, error) {
 	return c, nil
 }
 
+func silentCopyAfterCheck(b []byte) {
+	var c config
+	if decode(b, &c.fields) != nil || c.fields == nil {
+		return
+	}
+	out := c
+	out.fields["k"] = 1
+}
+
+func silentCopyOnErrorPath(b []byte) {
+	c := config{fields: map[string]int{}}
+	if decode(b, &c.fields) != nil {
+		out := c
+		out.fields["e"] = 1
+	}
+}
+
+func loadOrDefault(b []byte) *config {
+	c := &config{fields: map[string]int{}}
+	if err := decode(b, &c.fields); err != nil {
+		return c
+	}
+	if c.fields == nil {
+		c.fields = map[string]int{}
+	}
+	return c
+}
+
+func loadRejectingNull(b []byte) (*config, error) {
+	c := &config{}
+	if err := decode(b, &c.fields); err != nil {
+		return nil, err
+	}
+	if c.fields == nil {
+		return nil, &failure{}
+	}
+	return c, nil
+}
+
+func silentDefaultResult(b []byte) {
+	loadOrDefault(b).fields["k"] = 1
+}
+
+func silentRejectedNullResult(b []byte) {
+	c, err := loadRejectingNull(b)
+	if err != nil {
+		return
+	}
+	c.fields["k"] = 1
+}
+
 func reportedResult(b []byte) {
 	c, err := load(b)
 	if err != nil {
@@ -92,15 +143,31 @@ func silentCheckedResult(b []byte) {
 			"silentCopyAfterStore": 0,
 			"reportedResult": 1,
 			"silentCheckedResult": 0,
+			"silentCopyAfterCheck": 0,
+			"silentCopyOnErrorPath": 0,
+			"silentDefaultResult": 0,
+			"silentRejectedNullResult": 0,
 		} {
 		sinks := solved.Function(pkg.Func(name)).Sinks()
 		if len(sinks) != want {
 			t.Errorf("%s sinks = %+v, want %d", name, sinks, want)
 			continue
 		}
+		// A copy reads the call itself; a caller reads the callee's result
+		// shape.
+		kind := LeftNil
+		if name == "reportedResult" {
+			kind = ResultField
+		}
 		for _, sink := range sinks {
-			if sink.Value.State != MayNil {
-				t.Errorf("%s sink = %+v, want may-nil", name, sink.Value)
+			if sink.Value.State != MayNil ||
+				!slices.ContainsFunc(
+					sink.Value.Origins,
+					func(origin Origin) bool {
+						return origin.Kind == kind && origin.Callee != nil
+					},
+				) {
+				t.Errorf("%s sink = %+v, want a %d origin", name, sink.Value, kind)
 			}
 		}
 	}
