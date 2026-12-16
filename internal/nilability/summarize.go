@@ -706,6 +706,7 @@ func originReasons(kinds uint32) reasonSet {
 			ResultElement: ReturnsCalleeResult,
 			Unassigned: ReturnsNilLiteral,
 			OutParameter: ReturnsCalleeResult,
+			LeftNil: ReturnsCalleeResult,
 			DeclaredField: DeclaredByModel,
 		} {
 		if kinds & (1 << kind) != 0 {

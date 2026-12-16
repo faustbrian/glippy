@@ -96,6 +96,11 @@ const (
 	// DeclaredField is a read of a struct field a project contract declares
 	// nilable (DEVELOP-7093).
 	DeclaredField
+	// LeftNil is what a call left in a local whose pointee a library model
+	// or contract says it may leave nil even when it succeeds, as
+	// json.Unmarshal does for a JSON null. Unlike OutParameter no guard
+	// covers it, so a discarded error does not explain it.
+	LeftNil
 	maxOriginKind
 )
 
@@ -115,7 +120,8 @@ var _ [32 - maxOriginKind]struct{}
 type Origin struct {
 	Kind OriginKind
 	// Callee is the called function for CalleeResult, ResultField,
-	// ResultElement, ArgumentField, OutParameter and CalleeCondition, and nil
+	// ResultElement, ArgumentField, OutParameter, LeftNil and CalleeCondition,
+	// and nil
 	// otherwise or for an anonymous function.
 	Callee *types.Func
 	// Index is the result index for CalleeResult, the parameter index for

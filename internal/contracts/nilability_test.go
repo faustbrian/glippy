@@ -8,6 +8,7 @@ import (
 	"go/types"
 	"reflect"
 	"runtime"
+	"slices"
 	"strings"
 	"testing"
 	"weak"
@@ -222,6 +223,41 @@ symbol = "example.com/project/config.Lookup"
 	returns := parse(nilabilityContract + "returns = true\n")
 	if !bytes.Contains(returns, []byte("nilability-v6")) || bytes.Equal(base, returns) {
 		t.Fatal("returns is not bound into a version 6 identity")
+	}
+	leavesNil := parse(nilabilityContract + "may-leave-nil = [2]\n")
+	if !bytes.Contains(leavesNil, []byte("nilability-v7")) ||
+		bytes.Equal(base, leavesNil) ||
+		bytes.Equal(leavesNil, parse(nilabilityContract + "may-leave-nil = [1]\n")) {
+		t.Fatal("may-leave-nil is not bound into a version 7 identity")
+	}
+	onlyLeavesNil, err := ParseFiles(
+		[]File{
+			{
+				Path: "l.toml",
+				Bytes: []byte(
+					"version = 1\n[[functions]]\nsymbol = \"example.com/p.F\"\nmay-leave-nil = [1, 1]\n",
+				),
+			},
+		},
+	)
+	if err == nil || !strings.Contains(err.Error(), "may-leave-nil") {
+		t.Fatalf("a duplicate may-leave-nil index parsed to %v, %v", onlyLeavesNil, err)
+	}
+	onlyLeavesNil, err = ParseFiles(
+		[]File{
+			{
+				Path: "l.toml",
+				Bytes: []byte(
+					"version = 1\n[[functions]]\nsymbol = \"example.com/p.F\"\nmay-leave-nil = [1]\n",
+				),
+			},
+		},
+	)
+	if err != nil ||
+		len(onlyLeavesNil.Functions()) != 1 ||
+		!slices.Equal(onlyLeavesNil.Functions()[0].MayLeaveNil, []int{1}) ||
+		!onlyLeavesNil.Functions()[0].HasNilability() {
+		t.Fatalf("a may-leave-nil-only contract parsed to %v, %v", onlyLeavesNil, err)
 	}
 	onlyReturns, err := ParseFiles(
 		[]File{
@@ -882,6 +918,39 @@ func TestValidateNilabilityChecksMethodsVariadicsAndGuards(t *testing.T) {
 			false,
 		),
 	)
+	// func Fill(target **int, count *int)
+	fill := types.NewFunc(
+		token.NoPos,
+		package_,
+		"Fill",
+		types.NewSignatureType(
+			nil,
+			nil,
+			nil,
+			types.NewTuple(
+				variable(types.NewPointer(types.NewPointer(types.Typ[types.Int]))),
+				variable(types.NewPointer(types.Typ[types.Int])),
+			),
+			nil,
+			false,
+		),
+	)
+	// func Probe(target **int) bool
+	probe := types.NewFunc(
+		token.NoPos,
+		package_,
+		"Probe",
+		types.NewSignatureType(
+			nil,
+			nil,
+			nil,
+			types.NewTuple(
+				variable(types.NewPointer(types.NewPointer(types.Typ[types.Int]))),
+			),
+			types.NewTuple(variable(types.Typ[types.Bool])),
+			false,
+		),
+	)
 	pointerName := types.NewTypeName(token.NoPos, package_, "P", nil)
 	pointerParam := types.NewTypeParam(
 		pointerName,
@@ -996,6 +1065,58 @@ func TestValidateNilabilityChecksMethodsVariadicsAndGuards(t *testing.T) {
 				raw,
 				NilabilityDeclaration{RequiresNonNil: []int{1}},
 				"parameter 1 is not nil-capable",
+			},
+			{
+				"may-leave-nil through any",
+				load,
+				NilabilityDeclaration{MayLeaveNil: []int{0}},
+				"",
+			},
+			{
+				"may-leave-nil through a pointer to a pointer",
+				fill,
+				NilabilityDeclaration{MayLeaveNil: []int{0}},
+				"",
+			},
+			{
+				"may-leave-nil through a pointer to an int",
+				fill,
+				NilabilityDeclaration{MayLeaveNil: []int{1}},
+				"may-leave-nil parameter 1 does not point to a nil-capable value",
+			},
+			{
+				"may-leave-nil on a slice",
+				noError,
+				NilabilityDeclaration{MayLeaveNil: []int{1}},
+				"may-leave-nil parameter 1 does not point to a nil-capable value",
+			},
+			{
+				"may-leave-nil beside pointee-non-nil",
+				fill,
+				NilabilityDeclaration{
+					MayLeaveNil: []int{0},
+					NilErrorOnlyIf: []ConditionDeclaration{
+						{Param: 0, State: "pointee-non-nil"},
+					},
+				},
+				"may-leave-nil parameter 0 also has a pointee-non-nil condition",
+			},
+			{
+				"may-leave-nil beside a true-only-if pointee-non-nil",
+				probe,
+				NilabilityDeclaration{
+					MayLeaveNil: []int{0},
+					TrueOnlyIf: []ConditionDeclaration{
+						{Param: 0, State: "pointee-non-nil"},
+					},
+				},
+				"may-leave-nil parameter 0 also has a pointee-non-nil condition",
+			},
+			{
+				"may-leave-nil past the parameters",
+				fill,
+				NilabilityDeclaration{MayLeaveNil: []int{2}},
+				"may-leave-nil parameter index 2 exceeds 2 parameters",
 			},
 			{
 				"pointer type parameter",

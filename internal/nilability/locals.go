@@ -22,13 +22,17 @@ type localSource struct {
 	// the call's bool result and for a call whose only result is the
 	// error, where the call value itself is the guard.
 	guarded int
+	// leavesNil marks a call whose library model or contract says it may
+	// leave the local nil even when it succeeds (may-leave-nil).
+	leavesNil bool
 }
 
 // localSources finds, for each load of an address-taken local, what it
 // reads within this function (divergence N9): the nearest dominating
 // store to it or load of it, the allocation itself, which starts it at its
-// zero value, or a call whose library model or contract says it fills it
-// when its error is nil or its bool result is true, when nothing that could
+// zero value, a call whose library model or contract says it fills it
+// when its error is nil or its bool result is true, or a call that may
+// leave it nil even when it succeeds, when nothing that could
 // change it runs between. A store to it, and, once its address escapes, a
 // store through another pointer or a call, goroutine, defer or channel
 // operation can change it, unless only function literals that read it
@@ -49,7 +53,7 @@ func (f *flow) localSources() map[*ssa.UnOp]localSource {
 					accesses = append(accesses, access)
 				}
 			case *ssa.Call:
-				if len(f.outParameters(access)) > 0 {
+				if len(f.outParameters(access)) > 0 || len(f.leftNil(access)) > 0 {
 					accesses = append(accesses, access)
 				}
 			case *ssa.UnOp:
@@ -105,10 +109,11 @@ func (f *flow) localSource(
 			source = localSource{value: access}
 		case *ssa.Call:
 			guarded, fills := f.outParameters(access)[local]
-			if !fills {
+			_, leaves := f.leftNil(access)[local]
+			if !fills && !leaves {
 				continue
 			}
-			source = localSource{call: access, guarded: guarded}
+			source = localSource{call: access, guarded: guarded, leavesNil: leaves}
 			if callee, known := f.resolver.Resolve(&access.Call); known {
 				source.callee = callee.Object
 			}
@@ -140,7 +145,8 @@ func (f *flow) localSource(
 					return false
 				}
 				_, fills := f.outParameters(call)[local]
-				return fills
+				_, leaves := f.leftNil(call)[local]
+				return fills || leaves
 			}
 			return escapes(local, 0, escaped)
 		}
@@ -199,6 +205,31 @@ func (f *flow) outParameters(call *ssa.Call) map[*ssa.Alloc]int {
 	return filled
 }
 
+// leftNil lists the local allocations a call may leave nil by its callee's
+// may-leave-nil parameters. An argument may reach the parameter through a
+// conversion to an empty interface, as json.Unmarshal's does.
+func (f *flow) leftNil(call *ssa.Call) map[*ssa.Alloc]struct{} {
+	callee, known := f.resolver.Resolve(&call.Call)
+	if !known || len(callee.Summary.MayLeaveNil) == 0 {
+		return nil
+	}
+	left := make(map[*ssa.Alloc]struct{})
+	for _, param := range callee.Summary.MayLeaveNil {
+		argument := argumentFor(&call.Call, param)
+		for {
+			converted, isInterface := argument.(*ssa.MakeInterface)
+			if !isInterface {
+				break
+			}
+			argument = converted.X
+		}
+		if local, isAlloc := argument.(*ssa.Alloc); isAlloc {
+			left[local] = struct{}{}
+		}
+	}
+	return left
+}
+
 // localState returns the state a local's load reads from its source.
 func (f *flow) localState(load *ssa.UnOp, source localSource, current *facts) Value {
 	switch {
@@ -210,6 +241,11 @@ func (f *flow) localState(load *ssa.UnOp, source localSource, current *facts) Va
 		}.withOrigin(Origin{Kind: Unassigned, Pos: source.zero.Pos()})
 	}
 	call := source.call
+	if source.leavesNil {
+		return Value{
+			State: MayNil,
+		}.withOrigin(Origin{Kind: LeftNil, Pos: call.Pos(), Callee: source.callee})
+	}
 	guard := source.guard()
 	// The resolver's object names the method of a call devirtualized
 	// through an interface, which has no static callee (DEVELOP-7366).
@@ -245,8 +281,8 @@ func trackedLocal(local *ssa.Alloc) bool {
 }
 
 // onlyFilled reports whether a local's address is only loaded, stored to,
-// or given to calls that fill it as an out-parameter, directly or through
-// a conversion to an interface those calls alone use.
+// or given to calls that fill it as an out-parameter or may leave it nil,
+// directly or through a conversion to an interface those calls alone use.
 func (f *flow) onlyFilled(local *ssa.Alloc) bool {
 	if local.Referrers() == nil {
 		return false
@@ -257,7 +293,8 @@ func (f *flow) onlyFilled(local *ssa.Alloc) bool {
 			return false
 		}
 		_, filled := f.outParameters(candidate)[local]
-		return filled
+		_, left := f.leftNil(candidate)[local]
+		return filled || left
 	}
 	filledAny := false
 	for _, user := range *local.Referrers() {

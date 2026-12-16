@@ -21925,20 +21925,22 @@ Why it matters: a value that may be nil reaching a dereference, field access or 
 at run time.
 
 Follows where a value may be nil: a nil literal, a map read, a failed type assertion, a result used
-after its error was discarded or not checked, or a function whose summary says it may return nil. It
-reports the operation that panics when the value is nil: a dereference, a field access, a method
-call through an interface or, through a pointer, a value-receiver method or a method promoted from
-an embedded field, a call of a function value, a write into a map, closing a channel, an argument to
-a parameter that the callee dereferences, or a collection whose elements may be nil passed to a
-parameter whose elements the callee dereferences without checking them. Elements of slices, arrays,
-maps and channels are followed: a nil stored into a collection makes reads of its elements may-nil
-within the function, a returned collection carries that to its callers, and a package-level
-collection joins what the package stores into it. Each finding explains the steps from where the nil
-comes from to where it panics. When the only nil comes from an error or ok result discarded with _
-in the same function, the finding stands whatever invariant the code relies on and asks for that
-invariant: if the call, map read or assertion cannot fail, suppress the finding with the reason.
-Function summaries cross packages, and library models and project contracts declare what the
-summaries cannot infer. A dereference of a value proven nil is left to the nilness rule.
+after its error was discarded or not checked, a function whose summary says it may return nil, or a
+local that a call such as json.Unmarshal may leave nil, which a library model or project contract
+declares with may-leave-nil. It reports the operation that panics when the value is nil: a
+dereference, a field access, a method call through an interface or, through a pointer, a
+value-receiver method or a method promoted from an embedded field, a call of a function value, a
+write into a map, closing a channel, an argument to a parameter that the callee dereferences, or a
+collection whose elements may be nil passed to a parameter whose elements the callee dereferences
+without checking them. Elements of slices, arrays, maps and channels are followed: a nil stored into
+a collection makes reads of its elements may-nil within the function, a returned collection carries
+that to its callers, and a package-level collection joins what the package stores into it. Each
+finding explains the steps from where the nil comes from to where it panics. When the only nil comes
+from an error or ok result discarded with _ in the same function, the finding stands whatever
+invariant the code relies on and asks for that invariant: if the call, map read or assertion cannot
+fail, suppress the finding with the reason. Function summaries cross packages, and library models
+and project contracts declare what the summaries cannot infer. A dereference of a value proven nil
+is left to the nilness rule.
 
 - Default severity: `warn`
 - Presets: `nursery`
@@ -21995,8 +21997,10 @@ None.
   elements that is nil only through the storing function's parameters is not counted, and a map read
   gives no element demand on a parameter map. A local whose address is taken is tracked within its
   function until a call that its address escaped to, other than one a library model or contract says
-  fills it; a local that only function literals reading it capture changes only where its function
-  stores to it, so a goroutine or deferred call of such a literal does not end the tracking.
+  fills it or may leave it nil, as json.Unmarshal may for a JSON null, after which the local may be
+  nil whatever it held; a local that only function literals reading it capture changes only where
+  its function stores to it, so a goroutine or deferred call of such a literal does not end the
+  tracking.
 - A function literal that dereferences a parameter it captures, which nothing writes again, nothing
   compares with nil and no predicate or callee with conditions on it is given, demands the parameter
   non-nil where the literal is made, unless the enclosing function only calls the literal directly;

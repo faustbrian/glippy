@@ -589,6 +589,7 @@ func contractEffectDescription(function contracts.Function) string {
 	if function.ReceiverRequiresNonNil {
 		effects = append(effects, "receiver-requires-non-nil")
 	}
+	effects = appendContractIndices(effects, "may-leave-nil", function.MayLeaveNil)
 	if function.WritesNothing {
 		effects = append(effects, "writes-nothing")
 	}

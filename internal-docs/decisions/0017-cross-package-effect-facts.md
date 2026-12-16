@@ -1081,6 +1081,14 @@ that calls one gets the facts a package run gives it. No fact field
 changes, but a file run's facts do, so the active schema becomes 79 and
 the cache component `native-effects-v79`.
 
+DEVELOP-7742 adds the `may-leave-nil` nilability key, which library models
+and project contracts use to state that a call may leave the value a
+parameter points to nil even when it succeeds, as `json.Unmarshal` does
+for a JSON null. Contract bytes that declare it now change the summaries
+of their calls, and the contract identity moves to `nilability-v7`. No
+fact field changes, so the active schema becomes 80 and the cache
+component `native-effects-v80`.
+
 ## Alternatives
 
 - Load the complete dependency syntax closure with `packages.NeedDeps`:

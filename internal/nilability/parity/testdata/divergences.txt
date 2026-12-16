@@ -348,9 +348,6 @@ missed go.uber.org/looprange/looprange.go:178#1 N25: only a nilable annotation c
 missed go.uber.org/trustedfunc/cadence.go:26#1 N9: cadence Future.Get is not modeled, so the target whose address it takes is Unknown after the call
 missed go.uber.org/trustedfunc/cadence.go:31#1 N9: cadence Future.Get is not modeled, so the target whose address it takes is Unknown after the call
 missed go.uber.org/trustedfunc/cadence.go:36#1 N9: cadence Future.Get is not modeled, so the target whose address it takes is Unknown after the call
-missed go.uber.org/trustedfunc/json.go:25#1 N9: json.Unmarshal is not modeled, so the target whose address it takes is Unknown after the call
-missed go.uber.org/trustedfunc/json.go:30#1 N9: json.Unmarshal is not modeled, so the target whose address it takes is Unknown after the call
-missed go.uber.org/trustedfunc/json.go:35#1 N9: json.Unmarshal is not modeled, so the target whose address it takes is Unknown after the call
 missed go.uber.org/trustedfunc/trustedfuncs.go:49#1 N25: only a nilable annotation comment makes this value nilable
 missed go.uber.org/trustedfunc/trustedfuncs.go:131#1 N25: only a nilable annotation comment makes this value nilable
 missed go.uber.org/trustedfunc/trustedfuncs.go:137#1 N25: only a nilable annotation comment makes this value nilable
@@ -568,3 +565,5 @@ extra structinitv2/paramfield/paramfield.go:136 nil-field-access N19: the fixtur
 extra structinitv2/limitations/limitations.go:159 nil-field-access N19: the fixture marks this as a NilAway false negative; the callee leaves the field nil here
 extra structinitv2/limitations/limitations_deepwrite.go:86 nil-field-access N19: the fixture marks this as a NilAway false negative; the callee leaves the field nil here
 extra structinitv2/paramsideeffect/transitive.go:115 nil-field-access N19: the fixture marks this as a NilAway false negative; the callee leaves the field nil here
+extra go.uber.org/trustedfunc/json.go:13 nil-dereference N57: json.Unmarshal may leave the target nil for a JSON null even when its error is nil
+extra go.uber.org/trustedfunc/json.go:19 nil-dereference N57: json.Unmarshal may leave the target nil for a JSON null even when its error is nil

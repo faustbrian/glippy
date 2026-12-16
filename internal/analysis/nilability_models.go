@@ -7,6 +7,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
 
@@ -181,6 +182,9 @@ func declaredNilability(source models.Declared) (nilability.Declared, bool) {
 				Demands: nilability.Demands(0).With(nilability.SinkDemandedParam),
 			}
 		}
+		if param.MayLeaveNil {
+			declared.MayLeaveNil = append(declared.MayLeaveNil, index)
+		}
 		for _, entry := range
 			[]struct {
 				conditions []contracts.ParamCondition
@@ -207,6 +211,7 @@ func declaredNilability(source models.Declared) (nilability.Declared, bool) {
 			}
 		}
 	}
+	slices.Sort(declared.MayLeaveNil)
 	return declared, true
 }
 

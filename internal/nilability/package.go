@@ -32,6 +32,8 @@ type Declared struct {
 	AssumesOnlyIf []Condition
 	// Besides lists results not nil beside a named sentinel error.
 	Besides []Beside
+	// MayLeaveNil lists parameters whose pointee the call may leave nil.
+	MayLeaveNil []int
 }
 
 // apply replaces the entries the declaration names in base.
@@ -48,6 +50,7 @@ func (d Declared) apply(base Summary) Summary {
 		NilErrorOnlyIf: append(base.NilErrorOnlyIf, d.NilErrorOnlyIf...),
 		AssumesOnlyIf: append(base.AssumesOnlyIf, d.AssumesOnlyIf...),
 		Besides: mergeBesides(d.Besides, base.Besides),
+		MayLeaveNil: mergeIndices(base.MayLeaveNil, d.MayLeaveNil),
 	}
 	if base.Shapes != nil {
 		summary.Shapes = append([]Shape(nil), base.Shapes...)
@@ -527,4 +530,18 @@ func (p *Package) distinctSentinels() map[*ssa.Global]bool {
 		p.sentinels = distinctSentinels(p.pkg, p.functions)
 	}
 	return p.sentinels
+}
+
+// mergeIndices returns the sorted union of two index lists, as an
+// interface method's declaration adds to the concrete method's.
+func mergeIndices(left, right []int) []int {
+	if len(left) == 0 {
+		return right
+	}
+	if len(right) == 0 {
+		return left
+	}
+	merged := slices.Concat(left, right)
+	slices.Sort(merged)
+	return slices.Compact(merged)
 }

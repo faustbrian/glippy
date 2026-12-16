@@ -218,6 +218,12 @@ func originText(origin Origin) string {
 			name = origin.Callee.FullName()
 		}
 		return fmt.Sprintf("the variable is set by %s only when that call succeeds", name)
+	case LeftNil:
+		name := "the called function"
+		if origin.Callee != nil {
+			name = origin.Callee.FullName()
+		}
+		return fmt.Sprintf("%s may leave the variable nil, even when it succeeds", name)
 	}
 	return "the value may be nil"
 }
